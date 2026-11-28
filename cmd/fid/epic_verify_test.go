@@ -27,7 +27,8 @@ func TestEpicValidationVerifyUsesCleanDefaultAndRecordsFailures(t *testing.T) {
 				}
 			}
 			identityGit(t, f.workspace, "add", ".fid.toml", "fixture.txt", ".gitignore")
-			identityGit(t, f.workspace, "commit", "-qm", "Validation policy")
+			identityGit(t, f.workspace, "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "-c", "commit.gpgsign=false",
+				"commit", "-qm", "Validation policy")
 			commit := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
 			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", commit)
 			lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Canonical fixture verified", "--verifier", "check:epicproof", "--actor", "agent:builder", "--idempotency-key", "claim"), "epic.validation.add")
