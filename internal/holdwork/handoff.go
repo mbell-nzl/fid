@@ -21,12 +21,18 @@ func Handoff(options Options) (Result, error) {
 	if options.IdempotencyKey == "" {
 		return Result{}, fmt.Errorf("handoff requires an idempotency key")
 	}
+	preview, observedErr := prepareHandoffObservation(options)
 	return write(options, "task.handoff", func(ctx writeContext) (journal.Event, map[string]any, error) {
 		hold, err := ctx.current()
 		if err != nil {
 			return journal.Event{}, nil, err
 		}
-		record, err := ctx.prepareHandoff(hold)
+		record, err := ctx.prepareHandoff(hold, func() (project.Observation, error) {
+			if observedErr != nil {
+				return project.Observation{}, observedErr
+			}
+			return preview.Recheck(options.WorkspaceRoot)
+		})
 		if err != nil {
 			return journal.Event{}, nil, err
 		}
@@ -53,7 +59,22 @@ func Handoff(options Options) (Result, error) {
 	})
 }
 
-func (ctx writeContext) prepareHandoff(hold holds.Hold) (handoffrecord.Record, error) {
+func prepareHandoffObservation(options Options) (project.Preview, error) {
+	if !policy.Allows(options.Actor, policy.WorkSet) {
+		return project.Preview{}, nil // The writer owns the authority refusal.
+	}
+	request, err := idempotencyRequest(options, "task.handoff")
+	if err != nil {
+		return project.Preview{}, err
+	}
+	_, found, err := journal.ReadIdempotent(options.WorkspaceRoot, options.MigrationsFS, request)
+	if err != nil || found {
+		return project.Preview{}, err
+	}
+	return project.PrepareObservation(options.WorkspaceRoot, true)
+}
+
+func (ctx writeContext) prepareHandoff(hold holds.Hold, observe func() (project.Observation, error)) (handoffrecord.Record, error) {
 	var record handoffrecord.Record
 	loaded, err := policy.Load(ctx.options.WorkspaceRoot)
 	if err != nil {
@@ -73,7 +94,7 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold) (handoffrecord.Record, e
 	if !loaded.Effective.TestAdequacySet {
 		return record, &checkrecord.Refusal{Code: "test-paths-not-configured", TaskID: hold.TaskID, Message: "no test paths set in .fid.toml", Details: map[string]any{}, Next: "add [review] test_adequacy, then merge .fid.toml and git fetch"}
 	}
-	observation, err := project.ObserveHead(ctx.options.WorkspaceRoot)
+	observation, err := observe()
 	if err != nil {
 		return record, err
 	}

@@ -4582,3 +4582,16 @@ rounds and verify keys. Those files are coordination only, never canonical
 records or exported state. They are not
 unlinked, avoiding competing inode ownership, and process exit releases
 their locks. Completed receipts and retry results remain in the journal.
+
+The helper audit in 3.1a2's rework also covers configured Git clean filters,
+merge drivers and filesystem monitors. Check observations, hand-off status
+and default-conflict merges run before locking, preserving configured filter
+and merge behavior. The locked phase compares raw worktree bytes, index
+entries/flags, HEAD, operation, config and effective attributes without
+running helpers; conflict claims also recheck the default ref/commit and
+current hand-off/head from the refreshed projection. Stale inputs cannot
+produce a check start, hand-off or default-conflict receipt. Raw validation
+disables filesystem monitors and lazy fetching. Recorded check and hand-off
+retry keys skip helper execution, with the retry lookup repeated under the
+lock. The blocking-boundary guard rejects direct worktree observation,
+hand-off status and merge inspection under the journal lock.

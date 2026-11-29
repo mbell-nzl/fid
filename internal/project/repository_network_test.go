@@ -13,7 +13,7 @@ import (
 
 //nolint:paralleltest // The fake remote helper owns PATH and the lazy-fetch environment.
 func TestRepositoryEvidenceNeverLazyFetchesUnderLock(t *testing.T) {
-	for _, operation := range []string{"observation", "ancestry"} {
+	for _, operation := range []string{"observation", "preview", "ancestry"} {
 		t.Run(operation, func(t *testing.T) {
 			root := initRepositoryFixture(t)
 			resolve := func(ref string) string {
@@ -27,7 +27,7 @@ func TestRepositoryEvidenceNeverLazyFetchesUnderLock(t *testing.T) {
 			}
 			head := resolve("HEAD")
 			missing := head
-			if operation == "observation" {
+			if operation != "ancestry" {
 				missing = resolve("HEAD:tracked.txt")
 				writeFixtureFile(t, root, "tracked.txt", "edited\n")
 			}
@@ -48,7 +48,14 @@ func TestRepositoryEvidenceNeverLazyFetchesUnderLock(t *testing.T) {
 			if err := os.MkdirAll(config.LedgerDir(root), 0o700); err != nil {
 				t.Fatal(err)
 			}
+			var previewErr error
+			if operation == "preview" {
+				_, previewErr = PrepareObservation(root, false)
+			}
 			err := journal.WithLock(root, journal.LockOwner{Command: "evidence recheck"}, func(*journal.WriteLock) error {
+				if operation == "preview" {
+					return previewErr
+				}
 				if operation == "observation" {
 					_, err := ObserveRepository(root)
 					return err
@@ -60,7 +67,7 @@ func TestRepositoryEvidenceNeverLazyFetchesUnderLock(t *testing.T) {
 				t.Fatal("missing local object was accepted")
 			}
 			if _, err := os.Stat(marker); !os.IsNotExist(err) {
-				t.Fatalf("%s attempted a lazy fetch under the journal lock", operation)
+				t.Fatalf("%s attempted a lazy fetch for local repository evidence", operation)
 			}
 		})
 	}

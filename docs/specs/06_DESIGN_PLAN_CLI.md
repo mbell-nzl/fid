@@ -2308,6 +2308,17 @@ confirmation and external observations precede it, followed by a refreshed
 state check before appending. Local git reads needed to recheck evidence
 remain inside the short write transaction.
 
+Git worktree observations (including hand-off status) and merge-conflict
+inspection may execute configured clean filters or merge drivers. Run those
+before acquiring the journal lock. Bind the observation to the raw worktree
+bytes, index entries and flags, HEAD, operation marker, effective Git config
+and attributes; recheck those inputs under the lock without invoking helpers.
+Conflict claims also recheck the local default ref/commit and the refreshed
+hand-off identity and head. Changed inputs refuse stale evidence with a retry
+message rather than recording it. Raw validation disables filesystem monitors
+and lazy fetching. A keyed check or hand-off retry looks up its original
+result before running helpers and repeats that lookup under the write lock.
+
 `epic validation verify` serializes its project-scoped retry key with a
 separate OS operation lock before reading the retry result or running checks.
 Overlapping identical requests run the checks once and return the same result

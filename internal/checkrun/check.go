@@ -62,7 +62,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 	replayed := false
 	replayRecords := []checkrecord.Record{}
 	var first checkrecord.Record
-	err := options.write(func(db store) error {
+	err := options.writeObserved(true, func(db store, observe func() (project.Observation, error)) error {
 		var err error
 		ex.request, err = db.request()
 		if err != nil {
@@ -122,10 +122,10 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			}
 			ex.response.Names = ex.options.Names
 		}
-		if err := policysnapshot.Ensure(db.lock, db.conn, ex.policy, db.now); err != nil {
-			return err
-		}
 		if len(ex.options.Names) == 0 {
+			if err := policysnapshot.Ensure(db.lock, db.conn, ex.policy, db.now); err != nil {
+				return err
+			}
 			return ex.empty(db)
 		}
 		if err := ex.previous(db); err != nil {
@@ -133,7 +133,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		}
 		// Reserve the key before releasing the lock used for retry lookup.
 		// A competing invocation can only replay or observe an incomplete request.
-		first.Start, err = ex.start(db, ex.options.Names[0])
+		first.Start, err = ex.start(db, ex.options.Names[0], observe)
 		return err
 	})
 	if err != nil {
@@ -158,7 +158,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		record := first
 		if index > 0 {
 			stopped := false
-			err := options.write(func(db store) error {
+			err := options.writeObserved(false, func(db store, observe func() (project.Observation, error)) error {
 				admission := db.current()
 				if admission == nil {
 					admission = ex.previous(db)
@@ -169,7 +169,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 				}
 				var err error
 				record = checkrecord.Record{}
-				record.Start, err = ex.start(db, name)
+				record.Start, err = ex.start(db, name, observe)
 				return err
 			})
 			if err != nil {
@@ -199,8 +199,8 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			return ex.response, err
 		}
 		result := process.Result
-		err = options.write(func(db store) error {
-			observation, err := project.ObserveRepository(options.WorkspaceRoot)
+		err = options.writeObserved(false, func(db store, observe func() (project.Observation, error)) error {
+			observation, err := observe()
 			if err != nil {
 				return err
 			}
@@ -325,14 +325,20 @@ func tree(observation project.Observation) checkrecord.Tree {
 	return checkrecord.Tree{Head: observation.HeadOID, Tree: observation.TreeOID, Dirty: observation.Dirty, DirtyDigest: observation.DirtyDigest}
 }
 
-func (ex *execution) start(db store, name string) (checkrecord.Start, error) {
+func (ex *execution) start(db store, name string, observe func() (project.Observation, error)) (checkrecord.Start, error) {
 	id, err := db.newCheckID(journal.GenerateID)
 	if err != nil {
 		return checkrecord.Start{}, err
 	}
-	observation, err := project.ObserveRepository(ex.options.WorkspaceRoot)
+	observation, err := observe()
 	if err != nil {
 		return checkrecord.Start{}, err
+	}
+	first := ex.requestID == ""
+	if first {
+		if err := policysnapshot.Ensure(db.lock, db.conn, ex.policy, db.now); err != nil {
+			return checkrecord.Start{}, err
+		}
 	}
 	owner, err := processIdentity(os.Getpid())
 	if err != nil {
@@ -345,7 +351,6 @@ func (ex *execution) start(db store, name string) (checkrecord.Start, error) {
 		return start, err
 	}
 	effects := []journal.Effect{}
-	first := ex.requestID == ""
 	if first {
 		ex.requestID = id
 		effects = append(effects, journal.Effect{Op: "insert", Table: "check_requests", PK: map[string]any{"id": id}, Values: map[string]any{"task_id": start.TaskID, "hold_id": start.HoldID, "actor": start.Actor, "names_json": encoded(ex.options.Names), "response_json": nil}})

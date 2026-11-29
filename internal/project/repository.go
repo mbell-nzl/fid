@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
 const maxRepositoryPaths = 10000
@@ -62,6 +63,9 @@ type Observation struct {
 
 // ObserveRepository reads a complete Git worktree snapshot without modifying it.
 func ObserveRepository(root string) (Observation, error) {
+	if err := lockguard.Check("Git worktree observation"); err != nil {
+		return Observation{}, err
+	}
 	return captureRepository(func() (Observation, error) { return observeRepository(root) })
 }
 
@@ -154,11 +158,11 @@ func IsAncestor(root, earlier, later string) (bool, error) {
 }
 
 func changedPaths(root string) ([]string, error) {
-	staged, err := gitNUL(root, "diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD", "--")
+	staged, err := gitNUL(root, "diff", "--no-ext-diff", "--no-textconv", "--cached", "--name-only", "-z", "--no-renames", "HEAD", "--")
 	if err != nil {
 		return nil, unsafeRepository("enumerate index changes: %v", err)
 	}
-	tracked, err := gitNUL(root, "diff", "--name-only", "-z", "--no-renames", "--")
+	tracked, err := gitNUL(root, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--no-renames", "--")
 	if err != nil {
 		return nil, unsafeRepository("enumerate tracked changes: %v", err)
 	}
@@ -366,10 +370,10 @@ func gitText(root string, arguments ...string) (string, error) {
 }
 
 func gitOutput(root string, arguments ...string) ([]byte, error) {
-	command := exec.Command("git", append([]string{"-C", root}, arguments...)...)
-	// Check start/finish observes under the journal lock. A missing promisor
-	// object is unavailable local evidence, never permission to fetch it.
-	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
+	command := exec.Command("git", append([]string{"-C", root, "-c", "core.fsmonitor=false"}, arguments...)...)
+	// Raw validation reads run under the journal lock. Never fetch a missing
+	// promisor object or invoke a configured filesystem-monitor process.
+	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
 	output, err := command.Output()
 	if err != nil {
 		return nil, err

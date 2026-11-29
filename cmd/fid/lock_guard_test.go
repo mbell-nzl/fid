@@ -6,14 +6,16 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/approvalwork"
+	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/lockguard"
+	"github.com/mbell-nzl/fid/internal/project"
 )
 
 func TestWriteLockGuardRejectsBlockingBoundaries(t *testing.T) {
 	t.Parallel()
-	for _, boundary := range []string{"prompt", "github", "git-network"} {
+	for _, boundary := range []string{"prompt", "github", "git-network", "git-worktree", "git-head", "git-merge"} {
 		t.Run(boundary, func(t *testing.T) {
 			t.Parallel()
 			f := reviewFixture(t)
@@ -30,6 +32,15 @@ func TestWriteLockGuardRejectsBlockingBoundaries(t *testing.T) {
 						return err
 					}
 					_, err = client.PostComment(t.Context(), "https://github.com/mbell-nzl/fid/pull/63", "marker", "body")
+					return err
+				case "git-worktree":
+					_, err := project.ObserveRepository(f.workspace)
+					return err
+				case "git-head":
+					_, err := project.ObserveHead(f.workspace)
+					return err
+				case "git-merge":
+					_, err := defaultconflict.Inspect(f.workspace, "HOF-abcdef", "HEAD")
 					return err
 				default:
 					return lockguard.Git([]string{"--git-dir=test", "fetch", "origin"})
