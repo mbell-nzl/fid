@@ -1,6 +1,7 @@
 package project
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +11,85 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
+
+func TestObservationPreviewRechecksReplacementRefs(t *testing.T) {
+	t.Parallel()
+	for _, headOnly := range []bool{false, true} {
+		for _, change := range []string{"add", "retarget", "remove", "unchanged", "repack"} {
+			t.Run(fmt.Sprintf("headOnly=%t/%s", headOnly, change), func(t *testing.T) {
+				t.Parallel()
+				checkReplacementPreview(t, headOnly, change)
+			})
+		}
+	}
+}
+
+//nolint:paralleltest // Git selects its replacement namespace from process-global environment.
+func TestObservationPreviewRechecksCustomReplacementRefs(t *testing.T) {
+	t.Setenv("GIT_REPLACE_REF_BASE", "refs/fid-test-replacements/")
+	checkReplacementPreview(t, false, "retarget")
+}
+
+func checkReplacementPreview(t *testing.T, headOnly bool, change string) {
+	t.Helper()
+	root := initRepositoryFixture(t)
+	base := replacementOID(t, root)
+	runGit(t, root, "commit", "--amend", "--allow-empty", "-qm", "Same tree replacement")
+	sameTree := replacementOID(t, root)
+	writeFixtureFile(t, root, "tracked.txt", "replacement contents\n")
+	runGit(t, root, "add", "tracked.txt")
+	runGit(t, root, "commit", "--amend", "-qm", "Different tree replacement")
+	differentTree := replacementOID(t, root)
+	runGit(t, root, "reset", "--hard", base)
+	if change != "add" {
+		runGit(t, root, "replace", base, sameTree)
+	}
+	if change != "repack" {
+		runGit(t, root, "pack-refs", "--all", "--prune")
+	}
+	preview, err := PrepareObservation(root, headOnly)
+	if err != nil || preview.observation.Dirty {
+		t.Fatalf("prepare clean observation: %#v/%v", preview.observation, err)
+	}
+	switch change {
+	case "add", "retarget":
+		runGit(t, root, "replace", "-f", base, differentTree)
+		fresh, err := ObserveRepository(root)
+		if err != nil || !fresh.Dirty || fresh.TreeOID == preview.observation.TreeOID {
+			t.Fatalf("replacement did not change Git's effective tree: %#v/%v", fresh, err)
+		}
+	case "remove":
+		runGit(t, root, "replace", "-d", base)
+	case "repack":
+		runGit(t, root, "pack-refs", "--all", "--prune")
+	}
+	if err := os.MkdirAll(config.LedgerDir(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = journal.WithLock(root, journal.LockOwner{Command: "recheck replacement refs"}, func(*journal.WriteLock) error {
+		got, err := preview.Recheck(root)
+		if err == nil && !reflect.DeepEqual(got, preview.observation) {
+			t.Fatalf("cached observation differs: %#v", got)
+		}
+		return err
+	})
+	if change == "unchanged" || change == "repack" {
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if err == nil || !strings.Contains(err.Error(), "evidence changed; retry") {
+		t.Fatalf("stale replacement evidence accepted: %v", err)
+	}
+}
+
+func replacementOID(t *testing.T, root string) string {
+	t.Helper()
+	oid, err := gitText(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return oid
+}
 
 func TestObservationPreviewRechecksLocalInputs(t *testing.T) {
 	t.Parallel()

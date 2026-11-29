@@ -51,10 +51,17 @@ func (p Preview) Recheck(root string) (Observation, error) {
 // commits supply paths whose attributes matter to a pending merge, even when
 // absent from this checkout. Object IDs bind committed contents. Raw worktree
 // bytes also catch edits that a configured clean filter would normalize away.
+// Replacement mappings bind Git's effective objects even when HEAD and the
+// committed path set stay the same; Git's listing honors GIT_REPLACE_REF_BASE.
 func LocalState(root string, commits ...string) (string, error) {
 	hash := sha256.New()
 	add := func(value []byte) { _, _ = fmt.Fprintf(hash, "%d:", len(value)); _, _ = hash.Write(value) }
-	for _, args := range [][]string{{"rev-parse", "HEAD"}, {"ls-files", "--stage", "-v", "-z"}, {"config", "--null", "--list", "--includes"}} {
+	for _, args := range [][]string{
+		{"rev-parse", "HEAD"},
+		{"replace", "--list", "--format=medium"},
+		{"ls-files", "--stage", "-v", "-z"},
+		{"config", "--null", "--list", "--includes"},
+	} {
 		out, err := gitOutput(root, args...)
 		if err != nil {
 			return "", unsafeRepository("read local repository inputs: %v", err)

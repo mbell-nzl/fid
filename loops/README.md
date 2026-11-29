@@ -30,9 +30,13 @@ A valid refusal with `error.retryable: true` retries the exact same command,
 including its retry key, after 1, 2, 4, 8, 16 and then 30 seconds. Each retry
 is printed. A three-minute elapsed budget includes the refused calls and
 backoff; exhaustion stops loudly, using the usual interruption handling.
-Other failures stop immediately. Today `lock-unavailable` and
-`repository-unavailable` are retryable; contract and operation mismatches
-are never retried. This does not change `fid-cli.v2`.
+Other failures stop immediately. The retryable public codes are
+`lock-unavailable`, `repository-unavailable`, `done-not-merged`,
+`done-ci-waiting`, `done-ci-not-green`, `done-observation-stale` and
+`github-unavailable`. Batch `done` returns its per-task refusals in a
+successful result (exit 0), so those outcomes are printed and reconciled on a
+later batch call without entering the top-level refusal retry path. Contract
+and operation mismatches are never retried. This does not change `fid-cli.v2`.
 
 `usage record` is the one non-gating call: its failures are printed and the
 loop continues, because usage is insight rather than an evidence gate.

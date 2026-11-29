@@ -2311,8 +2311,11 @@ remain inside the short write transaction.
 Git worktree observations (including hand-off status) and merge-conflict
 inspection may execute configured clean filters or merge drivers. Run those
 before acquiring the journal lock. Bind the observation to the raw worktree
-bytes, index entries and flags, HEAD, operation marker, effective Git config
-and attributes; recheck those inputs under the lock without invoking helpers.
+bytes, index entries and flags, HEAD, effective replacement-ref mappings,
+operation marker, effective Git config and attributes; recheck those inputs
+under the lock without invoking helpers. Replacement mappings include both
+original and replacement object IDs in Git's selected namespace, independent
+of loose or packed ref storage.
 Conflict claims also recheck the local default ref/commit and the refreshed
 hand-off identity and head. Changed inputs refuse stale evidence with a retry
 message rather than recording it. Raw validation disables filesystem monitors

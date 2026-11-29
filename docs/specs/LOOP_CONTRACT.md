@@ -70,8 +70,12 @@ elapsed-time budget including refused calls. It prints each retry and stops
 loudly if the budget expires. Non-retryable failures stop immediately, as do
 malformed replies, mismatched operations and unsupported contract versions.
 The current retryable public codes are `lock-unavailable` (including backup
-clone contention) and `repository-unavailable`. The wire contract remains
-`fid-cli.v2`.
+clone contention), `repository-unavailable`, `done-not-merged`,
+`done-ci-waiting`, `done-ci-not-green`, `done-observation-stale` and
+`github-unavailable`. Batch `done` carries per-task refusals inside a
+successful result (exit 0); these do not enter the top-level refusal retry
+path. The loop prints each outcome and reconciles again on a later batch
+call. The wire contract remains `fid-cli.v2`.
 
 People and an orchestrator may use fid while the loop runs. Ordinary writes
 and stale-projection reads wait up to 30 seconds for the journal lock; fresh
