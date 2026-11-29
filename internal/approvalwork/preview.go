@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/lockguard"
+
 	"github.com/mbell-nzl/fid/internal/approvalrecord"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/cli"
@@ -66,6 +68,9 @@ func previewFor(conn reviewrecord.Queryer, task string, h handoffrecord.Record, 
 // WritePrompt writes all evidence before the confirmation, escaping ledger text
 // so a reason, reviewer or path cannot control the person's terminal.
 func WritePrompt(w io.Writer, p Preview) error {
+	if err := lockguard.Check("blocking terminal prompt"); err != nil {
+		return err
+	}
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	esc := cli.EscapeControlText

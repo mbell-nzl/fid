@@ -5,18 +5,25 @@ import (
 	"io"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/lockguard"
+
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
 type Preview struct {
+	Fingerprint  fingerprint.Result
 	TaskID, Lane string
 	Handoff      handoffrecord.Record
 	Floor        policy.Floor
 }
 
 func WritePrompt(w io.Writer, p Preview) error {
+	if err := lockguard.Check("blocking terminal prompt"); err != nil {
+		return err
+	}
 	var b strings.Builder
 	esc := cli.EscapeControlText
 	floor, hard := "none", "none"

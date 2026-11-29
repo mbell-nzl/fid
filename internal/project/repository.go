@@ -141,6 +141,7 @@ func observeRepository(root string) (Observation, error) {
 // IsAncestor reports whether earlier is an ancestor of later without changing refs.
 func IsAncestor(root, earlier, later string) (bool, error) {
 	command := exec.Command("git", "-C", root, "merge-base", "--is-ancestor", earlier, later)
+	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
 	err := command.Run()
 	if err == nil {
 		return true, nil
@@ -366,6 +367,9 @@ func gitText(root string, arguments ...string) (string, error) {
 
 func gitOutput(root string, arguments ...string) ([]byte, error) {
 	command := exec.Command("git", append([]string{"-C", root}, arguments...)...)
+	// Check start/finish observes under the journal lock. A missing promisor
+	// object is unavailable local evidence, never permission to fetch it.
+	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
 	output, err := command.Output()
 	if err != nil {
 		return nil, err

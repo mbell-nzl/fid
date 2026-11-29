@@ -14,7 +14,11 @@ branch. Briefs must already be on that branch, as described in
 worktree for new work; interrupted work may have changes to resume.
 
 Run one loop per machine. The loop does not serialise test suites; two full
-suites at once slow each other, as described in AGENTS.md.
+suites at once slow each other, as described in AGENTS.md. People and an
+orchestrator may use fid at the same time as the loop: reads, issue writes,
+acceptance and interactive approvals share the ledger across worktrees.
+Prompts and network calls hold no journal write lock. Writes and reads that
+need catch-up wait up to 30 seconds; fresh reads do not wait.
 
 Every fid call uses `--json` and is checked against
 [fid-cli.v2](../docs/specs/LOOP_CONTRACT.md). A contract mismatch, unknown
@@ -22,6 +26,14 @@ kind or waiting kind, missing declared field, invalid/empty JSON or unexpected
 nonzero exit stops the loop with the reply quoted. Empty output never means
 no work. Every batch `done` outcome is printed, including refusals and
 unavailable GitHub observations; a batch's exit 0 does not imply completion.
+A valid refusal with `error.retryable: true` retries the exact same command,
+including its retry key, after 1, 2, 4, 8, 16 and then 30 seconds. Each retry
+is printed. A three-minute elapsed budget includes the refused calls and
+backoff; exhaustion stops loudly, using the usual interruption handling.
+Other failures stop immediately. Today `lock-unavailable` and
+`repository-unavailable` are retryable; contract and operation mismatches
+are never retried. This does not change `fid-cli.v2`.
+
 `usage record` is the one non-gating call: its failures are printed and the
 loop continues, because usage is insight rather than an evidence gate.
 

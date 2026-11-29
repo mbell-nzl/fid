@@ -63,7 +63,20 @@ names `next.claim`. Failure codes identify the refusal; their category and
 retryability are defined by the CLI's closed error-code registry. In
 particular, a stale heartbeat is `hold-not-current` (exit 4, not retryable):
 the loop stops that session. Retryable means the same request may succeed
-when its external condition changes; it does not authorize blind retries.
+when its external condition changes. A retryable refusal records nothing, so
+the loop retries the identical argv, retaining any idempotency key. It waits
+1, 2, 4, 8, 16 and then 30 seconds between attempts, capped by a three-minute
+elapsed-time budget including refused calls. It prints each retry and stops
+loudly if the budget expires. Non-retryable failures stop immediately, as do
+malformed replies, mismatched operations and unsupported contract versions.
+The current retryable public codes are `lock-unavailable` (including backup
+clone contention) and `repository-unavailable`. The wire contract remains
+`fid-cli.v2`.
+
+People and an orchestrator may use fid while the loop runs. Ordinary writes
+and stale-projection reads wait up to 30 seconds for the journal lock; fresh
+reads never wait. Prompts and GitHub/network calls run outside the write
+lock, with decision previews rechecked after confirmation.
 
 ## Work selection
 

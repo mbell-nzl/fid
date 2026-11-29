@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/lockguard"
+
 	"github.com/mattn/go-isatty"
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/epicplan"
@@ -132,6 +134,9 @@ func newEpicApproveCommand(terminal func(any) bool) *cobra.Command {
 }
 
 func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
+	if err := lockguard.Check("blocking terminal prompt"); err != nil {
+		return err
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Approve epic %s\nPlan:\n", cli.EscapeControlText(p.EpicID))
 	for _, t := range p.Tasks {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/operationlock"
 	"github.com/mbell-nzl/fid/internal/reviewcomment"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
@@ -29,59 +30,62 @@ func Round(ctx context.Context, root string, migrations fs.FS, round string, run
 	if !strings.HasPrefix(round, "RND-") {
 		return Result{}, fmt.Errorf("review post requires a round")
 	}
+	release, err := operationlock.Acquire(ctx, root, "review-post:"+round)
+	if err != nil {
+		return Result{}, err
+	}
+	defer release()
+	if _, err := journal.EnsureProjectionFresh(root, migrations); err != nil {
+		return Result{}, err
+	}
+	conn, err := reviewwork.OpenProjection(root)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { _ = conn.Close() }()
+	ids, err := pendingIDs(conn, round)
+	if err != nil {
+		return Result{}, err
+	}
 	result := Result{Posted: []string{}, Pending: []string{}}
-	err := journal.WithLock(root, journal.LockOwner{Command: "fid review post"}, func(lock *journal.WriteLock) error {
-		if _, err := journal.EnsureProjectionFreshWithLock(lock, migrations); err != nil {
-			return err
-		}
-		conn, err := reviewwork.OpenProjection(root)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = conn.Close() }()
-		if _, err := reviewcomment.ReadSubject(conn, round); err != nil {
-			if errors.Is(err, reviewcomment.ErrSealed) {
-				return nil
+	for i, id := range ids {
+		if err := post(ctx, root, migrations, conn, id, run); err != nil {
+			if errors.Is(err, errReceiptCommit) {
+				result.Pending = append(result.Pending, ids[i:]...)
+				break
 			}
-			return err
+			result.Pending = append(result.Pending, id)
+		} else {
+			result.Posted = append(result.Posted, id)
 		}
-		ids := []string{round}
-		rows, err := conn.Query(`SELECT a.id FROM finding_responses a JOIN round_findings f ON f.id=a.finding_id WHERE f.round_id=? ORDER BY a.rowid`, round)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		_ = rows.Close()
-		for i, id := range ids {
-			if err := post(ctx, lock, conn, id, run); err != nil {
-				if errors.Is(err, errReceiptCommit) {
-					// A receipt may already be appended but not projected. Leave
-					// the checkpoint behind it so the next invocation catches up.
-					result.Pending = append(result.Pending, ids[i:]...)
-					break
-				}
-				result.Pending = append(result.Pending, id)
-			} else {
-				result.Posted = append(result.Posted, id)
-			}
-		}
-		return nil
-	})
-	return result, err
+	}
+	return result, nil
 }
 
-func post(ctx context.Context, lock *journal.WriteLock, conn *sql.DB, id string, run github.Runner) error {
+func pendingIDs(conn *sql.DB, round string) ([]string, error) {
+	if _, err := reviewcomment.ReadSubject(conn, round); err != nil {
+		if errors.Is(err, reviewcomment.ErrSealed) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	ids := []string{round}
+	rows, err := conn.Query(`SELECT a.id FROM finding_responses a JOIN round_findings f ON f.id=a.finding_id WHERE f.round_id=? ORDER BY a.rowid`, round)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func post(ctx context.Context, root string, migrations fs.FS, conn *sql.DB, id string, run github.Runner) error {
 	var count int
 	if err := conn.QueryRow(`SELECT count(*) FROM review_posts WHERE id=?`, id).Scan(&count); err != nil {
 		return err
@@ -115,9 +119,27 @@ func post(ctx context.Context, lock *journal.WriteLock, conn *sql.DB, id string,
 	if variant == 1 {
 		s, version = legacy, 1
 	}
-	now := time.Now().UTC().Truncate(time.Second)
-	e := journal.Event{EventSchema: 2, EventType: "review.posted", CommandName: "review.post", OccurredAt: now, ActorV2: journal.EventActor{ActorID: "fid-review-post", ActorType: "service", Producer: "fid", ProvenanceRef: "fid:review-post"}, Aggregate: journal.Aggregate{ID: id, Type: "review-post", Sequence: 1}, Effects: []journal.Effect{{Op: "insert", Table: "review_posts", PK: map[string]any{"id": id}, Values: map[string]any{"task_id": s.TaskID, "handoff_id": s.HandoffID, "pr": s.PR, "url": url, "render_version": version, "digest": reviewcomment.Digest(s.Body), "posted_at": now.Format(time.RFC3339)}}}}
-	_, err = journal.CommitEvent(lock, conn, e)
+	err = journal.WithLock(root, journal.LockOwner{Command: "fid review post"}, func(lock *journal.WriteLock) error {
+		if _, err := journal.EnsureProjectionFreshWithLock(lock, migrations); err != nil {
+			return err
+		}
+		// Another receipt may have arrived before this short write lock.
+		current, err := reviewwork.OpenProjection(root)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = current.Close() }()
+		if err := current.QueryRow(`SELECT count(*) FROM review_posts WHERE id=?`, id).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return nil
+		}
+		now := time.Now().UTC().Truncate(time.Second)
+		e := journal.Event{EventSchema: 2, EventType: "review.posted", CommandName: "review.post", OccurredAt: now, ActorV2: journal.EventActor{ActorID: "fid-review-post", ActorType: "service", Producer: "fid", ProvenanceRef: "fid:review-post"}, Aggregate: journal.Aggregate{ID: id, Type: "review-post", Sequence: 1}, Effects: []journal.Effect{{Op: "insert", Table: "review_posts", PK: map[string]any{"id": id}, Values: map[string]any{"task_id": s.TaskID, "handoff_id": s.HandoffID, "pr": s.PR, "url": url, "render_version": version, "digest": reviewcomment.Digest(s.Body), "posted_at": now.Format(time.RFC3339)}}}}
+		_, err = journal.CommitEvent(lock, current, e)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", errReceiptCommit, err)
 	}

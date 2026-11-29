@@ -6,6 +6,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+
+	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
 // Commit identity for backups. fid sets it itself so a backup never depends
@@ -100,6 +102,9 @@ func runGit(directory string, environment []string, stdin io.Reader, arguments .
 
 // streamGit is runGit writing git's output to stdout.
 func streamGit(directory string, environment []string, stdin io.Reader, stdout io.Writer, arguments ...string) error {
+	if err := lockguard.Git(arguments); err != nil {
+		return err
+	}
 	arguments = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, arguments...)
 	command := exec.Command("git", arguments...)
 	command.Dir = directory

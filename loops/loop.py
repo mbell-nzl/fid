@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import contextlib, json, os, re, shlex, signal, sys, threading, uuid
+import contextlib, json, os, re, shlex, signal, sys, threading, time, uuid
 from pathlib import Path
 import subprocess as sp
 
@@ -19,25 +19,41 @@ def required(value, path):
     child = value[key.removesuffix("?")]
     for item in child if array else [child]: required(item, tail)
 def fid(cwd, *args):
-    p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
-    raw = p.stdout if p.returncode == 0 else p.stderr
-    try:
-        if not raw.strip(): raise ValueError("empty output")
-        reply = json.loads(raw)
-        expected = "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
-        if reply["operation"] != expected: raise ValueError("unexpected operation")
-        if reply["contract_version"] != "fid-cli.v2" or p.returncode != 0 or reply["ok"] is not True:
-            raise ValueError(f"unsupported contract or command failure (exit {p.returncode})")
-        result = reply["result"]
-        if not isinstance(result, dict): raise ValueError("result must be an object")
-        for path in CONTRACT["fields"][reply["operation"]]:
-            required(result, path.split("."))
-        if args[0] == "next" and (result["kind"] not in CONTRACT["next_kinds"] or result["waiting"] and result["waiting"]["kind"] not in CONTRACT["waiting_kinds"]):
-            raise ValueError("unknown next.kind or waiting.kind")
-        if args[0] == "next" and ((result["kind"] == "none") != (result["task"] is None) or "--claim" in args and (result["kind"] == "none") != (result["hold"] is None)): raise ValueError("missing task/hold or work on none")
-        return result
-    except (ValueError, KeyError, TypeError) as e:
-        raise RuntimeError(f"fid {args}: {e}; reply={raw!r}; stdout={p.stdout!r}; stderr={p.stderr!r}") from e
+    deadline, backoff = time.monotonic() + 180, 1
+    while True:
+        p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
+        raw = p.stdout if p.returncode == 0 else p.stderr
+        try:
+            if not raw.strip(): raise ValueError("empty output")
+            reply = json.loads(raw)
+            expected = "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
+            if reply["operation"] != expected: raise ValueError("unexpected operation")
+            if reply["contract_version"] == "fid-cli.v2" and p.returncode != 0 and reply["ok"] is False and reply.get("error", {}).get("retryable") is True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    print("fid retry budget exhausted after 180 seconds", file=sys.stderr, flush=True)
+                    raise ValueError("retry budget exhausted")
+                delay = min(backoff, remaining)
+                print(f"fid {args}: {reply['error'].get('code')}; retrying in {delay:g}s", file=sys.stderr, flush=True)
+                time.sleep(delay)
+                if time.monotonic() >= deadline:
+                    print("fid retry budget exhausted after 180 seconds", file=sys.stderr, flush=True)
+                    raise ValueError("retry budget exhausted")
+                backoff = min(backoff * 2, 30)
+                continue
+            if reply["contract_version"] != "fid-cli.v2" or p.returncode != 0 or reply["ok"] is not True:
+                raise ValueError(f"unsupported contract or command failure (exit {p.returncode})")
+            result = reply["result"]
+            if not isinstance(result, dict): raise ValueError("result must be an object")
+            for path in CONTRACT["fields"][reply["operation"]]:
+                required(result, path.split("."))
+            if args[0] == "next" and (result["kind"] not in CONTRACT["next_kinds"] or result["waiting"] and result["waiting"]["kind"] not in CONTRACT["waiting_kinds"]):
+                raise ValueError("unknown next.kind or waiting.kind")
+            if args[0] == "next" and ((result["kind"] == "none") != (result["task"] is None) or "--claim" in args and (result["kind"] == "none") != (result["hold"] is None)): raise ValueError("missing task/hold or work on none")
+            return result
+        except (ValueError, KeyError, TypeError) as e:
+            raise RuntimeError(f"fid {args}: {e}; reply={raw!r}; stdout={p.stdout!r}; stderr={p.stderr!r}") from e
+
 def next_work(cwd, actor, model, claim=False):
     scope = ["--epic", os.environ["LOOP_EPIC"]] if os.getenv("LOOP_EPIC") else []
     return fid(cwd, "next", *scope, "--actor", actor, *(["--claim", "--model", model] if claim else []))
@@ -233,12 +249,13 @@ def main():
         ACTIVE = None
         print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
 
-try: main()
-except (Exception, KeyboardInterrupt) as error:
-    print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
-    if ACTIVE:
-        cwd, hold, reviewing = ACTIVE
-        for args in ([] if reviewing else [("park", *hold, "--interrupted", "--reason", str(error)[:500] or "Ctrl-C", "--idempotency-key", uuid.uuid4().hex)]) + [("backup",)]:
-            try: fid(cwd, *args)
-            except Exception as park_error: print(f"park/backup failed: {park_error}", file=sys.stderr)
-    sys.exit(1)
+if __name__ == "__main__":
+    try: main()
+    except (Exception, KeyboardInterrupt) as error:
+        print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
+        if ACTIVE:
+            cwd, hold, reviewing = ACTIVE
+            for args in ([] if reviewing else [("park", *hold, "--interrupted", "--reason", str(error)[:500] or "Ctrl-C", "--idempotency-key", uuid.uuid4().hex)]) + [("backup",)]:
+                try: fid(cwd, *args)
+                except Exception as park_error: print(f"park/backup failed: {park_error}", file=sys.stderr)
+        sys.exit(1)

@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
 // Client is immutable after construction and supports concurrent reads. The
@@ -53,6 +55,9 @@ func newClient(repo Repository, defaultBranch string, run Runner) (*Client, erro
 var oidPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func (client *Client) request(ctx context.Context, args []string, pr bool) ([]byte, error) {
+	if err := lockguard.Check("blocking GitHub request"); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
 	defer cancel()
 	result := client.run(ctx, args, append([]string(nil), client.environment...))
