@@ -15,6 +15,8 @@ import (
 const fidVersion = "0.1.0"
 
 type CreateOptions struct {
+	// Clock is injectable for disposable fixtures; nil uses the real clock.
+	Clock          func() time.Time
 	WorkspaceRoot  string
 	MigrationsFS   fs.FS
 	Lane           *string
@@ -28,7 +30,6 @@ type CreateOptions struct {
 	SpecMDPath     *string
 	Labels         []string
 	Scheduling     string
-	now            func() time.Time
 }
 
 type CreateResult struct {

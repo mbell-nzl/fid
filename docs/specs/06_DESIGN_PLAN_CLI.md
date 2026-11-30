@@ -343,7 +343,7 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
 ```
 
 - **NEEDS YOU** lists what waits on a person, each item a summary and its
-  next step. Besides backup, waiting-for-you and worktree-missing, RESET 2.1
+  next step. Besides backup, waiting-for-you, worktree-missing and hold-lapsed, RESET 2.1
   adds `rework-cap`, `approval` and `merge`. Approval and merge items appear
   only after the latest hand-off's required primary and separate review gates
   and task-wide majors gate are satisfied, using the same evaluator as done. As in V5, a person closing the last
@@ -575,7 +575,7 @@ capped, with or without `--all`. `event` is null.
   `ref` and `commit` are strings when known, null otherwise. `lanes` uses
   lowercase names in the text's order.
 - A NEEDS YOU item is `{kind, summary, next_action, subject}`. `kind` includes
-  `backup`, `waiting-for-you`, `worktree-missing` and `epic-ready-to-close`.
+  `backup`, `waiting-for-you`, `worktree-missing`, `hold-lapsed` and `epic-ready-to-close`.
   `subject` is null for backup and `{type, id}` for an Issue. An open epic
   (`todo` or `in_progress`) with at least one direct task and no open task
   gets `epic-ready-to-close`, subject `{type: "epic", id}`, summary
@@ -1406,6 +1406,25 @@ A check that cannot finish (permissions or git errors) adds warning kind
 These warnings follow policy warnings. Waiting and missing worktree items
 precede backup NEEDS YOU items, in hold/planner order respectively. Status
 reads the question, work and hold state from its one projection snapshot.
+
+**A builder stopped without a park (RESET 3.1c; Mark, 2026-11-29).** A
+started task whose open hold has lapsed without a park adds NEEDS YOU kind
+`hold-lapsed`, subject `{type: "task", id: <task>}`. Its summary names the
+builder's actor, the local lapse time (`YYYY-MM-DD HH:MM`), and the
+worktree's directory name. The next action is the person's takeover:
+
+```text
+  ✗ FID-9f13aa stopped: agent:sol-builder's hold lapsed at
+    2026-11-29 14:05 without a park, in fid-wt2
+      → fid takeover FID-9f13aa --actor human:<name> --reason "<why>"
+```
+
+It sits with waiting and missing-worktree items, in planner order before
+backup items. A confirmed missing worktree gets only `worktree-missing`,
+never both. A live hold, an interrupted park, and a lapsed hold on an
+unstarted task get no `hold-lapsed` item. The latter remains free for
+anyone to take. Status remains read-only and offline; JSON adds this
+kind to the existing item shape and keeps contract version `fid-cli.v2`.
 
 **Accepted work and rework allowances (RESET 2.1b).**
 

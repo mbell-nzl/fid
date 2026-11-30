@@ -23,7 +23,7 @@ func TestTask8IssueEventsUseFixedClockAndAggregateOrder(t *testing.T) {
 		WorkspaceRoot: workspace,
 		MigrationsFS:  testIssueMigrationsFS(t),
 		Kind:          "task", Title: "Fixed clock Issue", Actor: "agent:task-8", IdempotencyKey: "fixed-create",
-		now: clock,
+		Clock: clock,
 	})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
