@@ -127,7 +127,10 @@ criteria below.
 | **3.1a2** | Concurrent fid use: no command holds the write lock across a prompt or a network call (`fid approve` keeps its typed ID and locks after confirmation), reads and writes wait out a normal write, and the loop retries retryable refusals (2026-11-28; supersedes three Later tasks) | Assured | The loop, a person and the orchestrator use fid at the same time without `lock-unavailable` refusals (done 2026-11-30) |
 | **3.1b** | The merged digest in `fid status` (a MERGED section: tasks merged in the last day, or since `--since`, those held before merge first) and each human validation's recipe in `fid show <epic>` (2026-11-29: no `fid brief` command) | Standard | `fid status` lists recently merged tasks with holds on top and `fid show <epic>` shows each human validation's recipe, offline |
 | **3.1c** | V1's fixture recipe: a fixture that stages a builder that died mid-build (a lapsed hold, no park, half-done work kept), a NEEDS YOU item that points to `fid takeover` once the hold has lapsed, and the steps Mark follows | Standard | V1's fixture recipe runs from `fid show` |
-| **3.2** | Squash the 42 migrations into a baseline; tidy `go.mod`, unless an earlier Assured task already has; release v0.2.0; create the permanent ledger; run a restore drill; restore rebuilds the projection from the archive's journal with the running fid, so an older archive restores and one from a newer fid is refused (decisions record, 11 November 2026, item 10) | Assured | A fresh clone restores the ledger from backup; `go mod tidy -diff` reports nothing |
+| **3.1d** | RESET's check validations as named checks in `.fid.toml` (`two-worktree`, `interrupt-scenario`, `done-refusals`, `approval-binding`, `policy-from-main`, `restore`, `loop-selftest`, `concurrency`), listed by no lane, each failing when its named test is missing; V4 gets its scenario test (2026-11-29) | Assured | `fid epic validation verify` can run each of V3–V9 and V11 by its check name, and each check fails if its test is renamed or deleted |
+| **3.2a** | Backups that last: restore rebuilds the projection from the archive's journal, so an archive from an older fid restores and one from a newer fid is refused (decisions record, 11 November 2026, item 10); restore checks each member against the manifest's digests instead of rebuilt ZIP bytes; each kept Artifact is capped at 50 MiB (2026-11-29) | Assured | A backup made by an older fid restores with today's fid, one from a newer fid is refused, restore no longer depends on reproducing ZIP bytes, and no kept Artifact exceeds 50 MiB |
+| **3.2b** | Squash the 45 migrations into one baseline that a fresh ledger and every existing projection reach; an archive made before the baseline restores after it; tidy `go.mod` | Assured | The migrations are one baseline, older projections rebuild to it, a pre-baseline archive restores, and `go mod tidy -diff` reports nothing |
+| **3.2c** | Release v0.2.0: the CHANGELOG (the loop), then the tag and release (Mark), the permanent ledger (today's, 2026-11-29) and a restore drill (Mark and the orchestrator, from the brief's runbook) | Routine | CHANGELOG.md covers v0.2.0; v0.2.0 is tagged and released; today's ledger is the permanent one, and a restore drill from backup into a fresh clone matches |
 | **3.3** | Kit: plain-copy install, `plan`, `tdd`, builder habit; the default loop promoted from 2.5 | kit | Installed in kauri; the loop self-test passes |
 | **3.4** | kauri: archive its V1 docs, one-page AGENTS.md, `.fid.toml`, install the kit, pre-register and randomly assign 10 trial tasks | Mark | Ready for the trial |
 
@@ -152,6 +155,8 @@ On 2026-11-28 Mark chose to build all of 3.1 before the trial; the orchestrator 
 3.1a-3.1c. 3.1a is Assured: it adds a migration and person decisions.
 The same day Mark added 3.1a2, so the loop, a person and the orchestrator can use fid at once.
 On 2026-11-29 Mark folded 3.1b's digest into `fid status` and `fid show` instead of adding `fid brief`.
+The same day he added 3.1d, so phase 3's epic carries RESET's validations as named checks (V2 retired, V10 moved to the
+trial, V11 added), and split 3.2 into 3.2a–3.2c.
 
 Weeks 4–6 run the trial; it may slip to week 7.
 
@@ -160,7 +165,7 @@ Weeks 4–6 run the trial; it may slip to week 7.
 | ID | Claim | Verifier |
 |---|---|---|
 | V1 | Mark takes control of a stuck task in two commands (`fid status`, then `fid takeover`), in under five minutes, unaided | human, fixture recipe |
-| V2 | No kernel nouns or IDs appear in human output | `check:leak-test` |
+| V2 | No kernel nouns or IDs appear in human output | Retired 2026-11-29: the kernel is gone; `TestV2Human*` stay in `make test` |
 | V3 | Two worktrees share one ledger and never claim the same task; `next` respects dependencies | `check:two-worktree` |
 | V4 | An interrupted task resumes in the same worktree from fid alone | `check:interrupt-scenario` |
 | V5 | `done` refuses on a missing receipt, an open major finding or a stale approval, and accepts only merged work with CI green | `check:done-refusals` |
@@ -168,7 +173,8 @@ Weeks 4–6 run the trial; it may slip to week 7.
 | V7 | Working-tree edits to `.fid.toml` change nothing until merged | `check:policy-from-main` |
 | V8 | Back up, wipe and restore yields identical state | `check:restore` |
 | V9 | The loop refuses to start on a contract mismatch and stops loudly on an unknown `next.kind` | `check:loop-selftest` |
-| V10 | Review catches the seeded defects | `review:test-adequacy`, seeded defects |
+| V10 | Review catches the seeded defects | `review:test-adequacy`, seeded defects; moved to the trial (2026-11-29) |
+| V11 | The loop, a person and the orchestrator use fid at the same time without `lock-unavailable` refusals (2026-11-29) | `check:concurrency` |
 
 ## Trial (kauri)
 
