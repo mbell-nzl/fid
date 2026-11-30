@@ -26,6 +26,8 @@
       "epics": [],
       "tasks": []
     },
+    "merged": [],
+    "merged_since": "2026-11-07T09:00:00Z",
     "needs_you": [],
     "ready": {
       "next": "FID-77aa01",

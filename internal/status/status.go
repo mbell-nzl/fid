@@ -30,21 +30,26 @@ type Options struct {
 	Environment []string
 	// Now is when status is judged, in the time zone it shows times in.
 	Now time.Time
+	// Since changes only the merge window; nil means the last 24 hours.
+	Since *string
 }
 
 // Result is everything fid status shows, uncapped.
 type Result struct {
-	GeneratedAt time.Time
-	Backup      Backup
-	NeedsYou    []NeedsYouItem
-	Warnings    []Warning
-	InProgress  issues.OverviewSection
-	Ready       issues.OverviewSection
-	Next        *string
-	entries     map[string]next.Entry
-	merges      map[string]*mergerecord.ReviewState
-	approvals   map[string]decisionview.Approval
-	judges      map[string][]reviewrecord.RoundView
+	GeneratedAt  time.Time
+	MergedSince  time.Time
+	Merged       []MergedTask
+	mergedWindow string
+	Backup       Backup
+	NeedsYou     []NeedsYouItem
+	Warnings     []Warning
+	InProgress   issues.OverviewSection
+	Ready        issues.OverviewSection
+	Next         *string
+	entries      map[string]next.Entry
+	merges       map[string]*mergerecord.ReviewState
+	approvals    map[string]decisionview.Approval
+	judges       map[string][]reviewrecord.RoundView
 	// Hint is set only when the project has no epics or tasks at all.
 	Hint *Hint
 }
@@ -105,7 +110,7 @@ func build(options Options, afterOverview func()) (Result, error) {
 
 // Fields is the result as the project.status JSON result.
 func (result Result) Fields() map[string]any {
-	return map[string]any{
+	fields := map[string]any{
 		"generated_at": result.GeneratedAt.UTC().Format(time.RFC3339),
 		"backup":       result.Backup,
 		"needs_you":    result.NeedsYou,
@@ -116,4 +121,9 @@ func (result Result) Fields() map[string]any {
 		"ready": result.readyFields(),
 		"hint":  result.Hint,
 	}
+	if !result.MergedSince.IsZero() {
+		fields["merged_since"] = result.MergedSince.UTC().Format(time.RFC3339)
+		fields["merged"] = result.Merged
+	}
+	return fields
 }

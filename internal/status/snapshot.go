@@ -81,5 +81,8 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	if err := result.readPendingPosts(tx); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
+	if err := result.readMerged(tx, options); err != nil {
+		return issues.Overview{}, next.Result{}, nil, err
+	}
 	return overview, planned, result, nil
 }
