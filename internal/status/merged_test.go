@@ -32,7 +32,8 @@ func mergedDB(t *testing.T) *sql.DB {
 		`CREATE TABLE merge_calls(handoff_id TEXT,verdict TEXT,actor TEXT,reason TEXT,source_id TEXT,at TEXT)`,
 		`CREATE TABLE usage_sessions(task_id TEXT,record_json TEXT)`,
 		`CREATE TABLE ci_results(task_id TEXT,merge_id TEXT,record_json TEXT)`,
-		`CREATE TABLE completions(task_id TEXT)`,
+		`CREATE TABLE completions(task_id TEXT,record_json TEXT)`,
+		`CREATE TABLE person_decisions(id TEXT,kind TEXT,subject_id TEXT,actor TEXT,reason TEXT,decided_at TEXT,binding_json TEXT)`,
 	} {
 		mergedExec(t, q, statement)
 	}

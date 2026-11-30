@@ -28,7 +28,7 @@ func TestShowHumanRecipes(t *testing.T) {
 		t.Fatal(err)
 	}
 	recipe := "First line\n\n  keep indentation and " + strings.Repeat("long ", 20) + "\ncontrol\t\x1b\r\n"
-	for name, data := range map[string]string{"recipe.md": recipe, "binary": "\x00\xff"} {
+	for name, data := range map[string]string{"recipe.md": recipe, "binary": "\x00\xff", "invalid-utf8": "\xff", "nul": "valid UTF-8\x00"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,8 @@ func TestShowHumanRecipes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"recipe.md", "missing.md", "binary"} {
+	paths := []string{"recipe.md", "missing.md", "binary", "invalid-utf8", "nul"}
+	for _, path := range paths {
 		_, err := epicwork.Change(epicwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, EpicID: e.ID, Actor: "human:mark", IdempotencyKey: path, Validation: epicplan.Validation{Claim: "Inspect " + path, Verifier: "human", Recipe: path}}, "add")
 		if err != nil {
 			t.Fatal(err)
@@ -80,6 +81,11 @@ func TestShowHumanRecipes(t *testing.T) {
 	if !strings.Contains(text, "missing.md: recipe unavailable") || !strings.Contains(text, "binary: recipe unavailable") {
 		t.Fatalf("missing recipe explanation: %s", text)
 	}
+	for _, path := range []string{"invalid-utf8", "nul"} {
+		if !strings.Contains(text, path+": recipe unavailable: not readable as text") {
+			t.Errorf("missing unreadable-text explanation for %s: %s", path, text)
+		}
+	}
 	raw, err := json.Marshal(r.Fields()["validations"])
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +97,13 @@ func TestShowHumanRecipes(t *testing.T) {
 	if views[0]["recipe_text"] != recipe || views[1]["recipe_text"] != nil || views[1]["recipe_error"] == nil || views[2]["recipe_error"] == nil {
 		t.Fatalf("recipe JSON: %s", raw)
 	}
-	if _, present := views[3]["recipe_text"]; present {
+	for i, path := range paths[2:] {
+		view := views[i+2]
+		if value, present := view["recipe_text"]; !present || value != nil || view["recipe_error"] != "not readable as text" {
+			t.Errorf("unreadable recipe %s JSON: %v", path, view)
+		}
+	}
+	if _, present := views[len(paths)]["recipe_text"]; present {
 		t.Fatalf("review validation gained recipe text: %s", raw)
 	}
 }

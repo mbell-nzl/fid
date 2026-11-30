@@ -2,12 +2,14 @@ package status
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -44,8 +46,12 @@ func (result *Result) readMerged(q reviewrecord.Queryer, options Options) error 
 		return err
 	}
 	for _, c := range candidates {
-		if err := c.task.readDetails(q, c.merge); err != nil {
-			return fmt.Errorf("merged task %s: %w", c.task.ID, err)
+		if err := c.task.readDetails(options.WorkspaceRoot, q, c.merge); err != nil {
+			var failure *fingerprint.Failure
+			if !errors.As(err, &failure) {
+				return fmt.Errorf("merged task %s: %w", c.task.ID, err)
+			}
+			result.Warnings = append(result.Warnings, ApprovalUnavailableWarning(c.task.ID, err))
 		}
 		result.Merged = append(result.Merged, c.task)
 	}
@@ -102,7 +108,7 @@ func readMergedCandidates(q reviewrecord.Queryer, start, now time.Time) ([]merge
 	return candidates, rows.Err()
 }
 
-func (task *MergedTask) readDetails(q reviewrecord.Queryer, merge mergerecord.Merge) error {
+func (task *MergedTask) readDetails(root string, q reviewrecord.Queryer, merge mergerecord.Merge) error {
 	var raw string
 	if err := q.QueryRow(`SELECT record_json FROM handoffs WHERE id=?`, merge.HandoffID).Scan(&raw); err != nil {
 		return err
@@ -146,6 +152,13 @@ func (task *MergedTask) readDetails(q reviewrecord.Queryer, merge mergerecord.Me
 		}
 	}
 	task.Tokens, err = mergedTokens(q, task.ID)
+	if err != nil {
+		return err
+	}
+	lane, err := mergedLane(root, q, h, task.Done)
+	if err == nil {
+		task.Lane = lane
+	}
 	return err
 }
 

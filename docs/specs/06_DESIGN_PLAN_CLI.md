@@ -375,8 +375,10 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
   the ID and title; unfinished tasks also show the existing status wording,
   such as `merged, waiting for CI` or `merged, CI not green`, flush right.
   An indented detail line, wrapping under itself, gives the merged hand-off's
-  lane, `PR #<n>`, local merge time (`YYYY-MM-DD HH:MM`), judge comparison,
+  effective lane, `PR #<n>`, local merge time (`YYYY-MM-DD HH:MM`), judge comparison,
   holds, reworks and rounded tokens, separated by ` · `.
+  Matching waivers set that lane; stale waivers do not. Done tasks compare
+  waivers against their completion's recorded fingerprint, as `show` does.
   The merged hand-off's judge reads `judge <CALL>, agrees` or
   `judge <CALL>, disagrees` against the person's first call on that hand-off;
   `no judge` means no judge round, and `judge sealed` means a round exists
