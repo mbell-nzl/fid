@@ -18,6 +18,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/operationlock"
 	"github.com/mbell-nzl/fid/internal/persondecision"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/project"
@@ -123,15 +124,20 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 	if !policy.Allows(o.Actor, policy.WorkSet) {
 		return Result{}, &persondecision.DeniedError{Actor: o.Actor}
 	}
+	req, err := o.request("epic.validation.verify")
+	if err != nil {
+		return Result{}, err
+	}
+	release, err := operationlock.Acquire(ctx, o.WorkspaceRoot, req.OperationScope+":"+o.IdempotencyKey)
+	if err != nil {
+		return Result{}, err
+	}
+	defer release()
 	q, err := o.open()
 	if err != nil {
 		return Result{}, err
 	}
 	defer func() { _ = q.Close() }()
-	req, err := o.request("epic.validation.verify")
-	if err != nil {
-		return Result{}, err
-	}
 	prior, found, err := journal.ReplayIdempotent(q, req)
 	if err != nil {
 		return Result{}, err

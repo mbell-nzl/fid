@@ -6,6 +6,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+import contextlib
+import io
+import loop
 
 SOURCE = Path(__file__).resolve().parent
 ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "answer-wrong-operation", "answer-missing-field", "answer-before-check", "answer-other-actor")
@@ -187,6 +191,47 @@ def stub(name):
 
 
 class Selftest(unittest.TestCase):
+    def test_retryable_refusals(self):
+        failure = {"contract_version":"fid-cli.v2", "operation":"task.start", "ok":False,
+                   "error":{"code":"lock-unavailable", "retryable":True}}
+        success = {"contract_version":"fid-cli.v2", "operation":"task.start", "ok":True,
+                   "result":{"task_id":"FID-123abc", "hold_id":"HLD-123abc", "status":"in_progress"}}
+        args = ("start", "--hold", "HLD-123abc", "--idempotency-key", "same-key")
+        for scenario in ("success", "persistent", "nonretryable", "wrong-contract", "wrong-operation"):
+            with self.subTest(scenario=scenario):
+                envelope = json.loads(json.dumps(failure))
+                if scenario == "nonretryable": envelope["error"]["retryable"] = False
+                if scenario == "wrong-contract": envelope["contract_version"] = "fid-cli.future"
+                if scenario == "wrong-operation": envelope["operation"] = "task.done"
+                now, delays, calls = [0], [], []
+                def execute(argv, **kwargs):
+                    calls.append(argv)
+                    self.assertLessEqual(len(calls), 16, "retry stop bound")
+                    ok = scenario == "success" and len(calls) == 4
+                    return subprocess.CompletedProcess(argv, 0 if ok else 4,
+                        json.dumps(success) if ok else "", "" if ok else json.dumps(envelope))
+                def sleep(delay):
+                    delays.append(delay)
+                    now[0] += delay
+                output = io.StringIO()
+                with mock.patch.object(loop.sp, "run", side_effect=execute), mock.patch.object(loop.time, "monotonic", side_effect=lambda:now[0]), mock.patch.object(loop.time, "sleep", side_effect=sleep), contextlib.redirect_stderr(output):
+                    if scenario == "success":
+                        self.assertEqual(loop.fid(".", *args), success["result"])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "fid .*start"):
+                            loop.fid(".", *args)
+                if scenario == "success":
+                    self.assertEqual(delays, [1,2,4])
+                elif scenario == "persistent":
+                    self.assertEqual(delays, [1,2,4,8,16,30,30,30,30,29])
+                    self.assertEqual(sum(delays), 180)
+                    self.assertIn("retry budget exhausted", output.getvalue())
+                else:
+                    self.assertEqual(delays, [])
+                    self.assertEqual(len(calls), 1)
+                self.assertTrue(all(call == calls[0] for call in calls))
+                self.assertEqual(output.getvalue().count("retrying"), len(delays))
+
     def test_judge_role(self):
         result,calls=self.run_loop("judge",usage="none")
         self.assertEqual(result.returncode,0,result.stderr)

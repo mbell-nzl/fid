@@ -5,13 +5,20 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
 // ObserveHead reads the committed head and whether anything needs committing.
 // Unlike a full repository image, dirty paths need no content digest: hand-off
-// refuses them, including unmerged paths. Every git child stays local and leaves
-// the index alone. Hidden tracked changes are refused as in ObserveRepository.
+// refuses them, including unmerged paths. Configured clean filters may run, so
+// callers prepare and recheck this observation around the journal lock. Git
+// leaves the index alone and never lazy-fetches missing objects. Hidden tracked
+// changes are refused as in ObserveRepository.
 func ObserveHead(root string) (Observation, error) {
+	if err := lockguard.Check("Git worktree observation"); err != nil {
+		return Observation{}, err
+	}
 	return captureRepository(func() (Observation, error) {
 		observation := Observation{Root: root, WorktreeID: WorktreeID(root)}
 		status, err := localHeadGit(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
@@ -45,7 +52,7 @@ func ObserveHead(root string) (Observation, error) {
 }
 
 func localHeadGit(root string, args ...string) ([]byte, error) {
-	command := exec.Command("git", append([]string{"-C", root}, args...)...)
+	command := exec.Command("git", append([]string{"-C", root, "-c", "core.fsmonitor=false"}, args...)...)
 	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
 	output, err := command.Output()
 	if err != nil {

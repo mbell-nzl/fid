@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/lockguard"
+
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/spf13/cobra"
@@ -42,6 +44,9 @@ func initIsTerminal(stream any, isTerminal func(uintptr) bool) bool {
 }
 
 func promptInitBackupTarget(cmd *cobra.Command, path string) error {
+	if err := lockguard.Check("blocking terminal prompt"); err != nil {
+		return err
+	}
 	if path == "" {
 		return nil
 	}

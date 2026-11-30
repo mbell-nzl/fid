@@ -115,6 +115,12 @@ else:
         sys.exit(0)
     if first and scenario == "interrupt":
         sys.exit(42)
+    if first and scenario == "concurrent":
+        import time
+        deadline = time.monotonic() + 30
+        while not (state / "release-build").exists():
+            if time.monotonic() > deadline: raise RuntimeError("concurrency journey never released builder")
+            time.sleep(0.01)
     if first and scenario == "ctrl-c":
         import time
         time.sleep(30)

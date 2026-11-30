@@ -4541,3 +4541,58 @@ passes the same `TIMEOUT` (`-timeout 20m`) as CI's shards to both package
 groups. The local check timed out in `cmd/fid` at Go's 600-second default
 (`CHK-791783`). This changes no other check behavior: race classification,
 test caching, selection and failure propagation stay as before.
+
+
+## Decided 2026-11-28 (3.1a2)
+
+Mark chose one Assured task between 3.1a and 3.1b for concurrent fid use by
+the loop, a person and the orchestrator. It supersedes the approval-prompt
+lock, loop lock refusal and overlapping verify-key follow-ups.
+
+- Keep approval's exact typed task ID. Approval, waiver and every other
+  prompt show evidence and confirm without the journal write lock. Then
+  acquire the lock, refresh, rebuild and compare the preview. Changed
+  evidence refuses with a retry message and records nothing. Identical
+  keyed retries return the original decision without prompting. Existing
+  text and JSON results otherwise remain unchanged.
+- Move GitHub delivery out of the journal lock. Read pending canonical
+  records, post outside it, and record each receipt under a short lock after
+  checking for an existing receipt. Serialize overlapping delivery outside
+  the journal so each comment posts once; marker reconciliation recovers
+  lost receipts. Delivery stays best effort and failures remain pending.
+- No network operation or prompt under the journal lock. Add a test guard
+  at GitHub runner, git network and terminal prompt boundaries, covering
+  existing command tests as well as new concurrency tests.
+- Raise the journal wait from five to 30 seconds for writes and stale reads
+  catching up. `lock-unavailable` stays retryable with its holder diagnostics.
+  Fresh reads continue without a write lock.
+- The loop retries valid `retryable: true` refusals using identical arguments
+  and keys, with 1, 2, 4, 8, 16, then 30 second backoff and a three-minute
+  elapsed budget, printing retries and stopping loudly on exhaustion.
+  Non-retryable failures still stop immediately; the contract is `fid-cli.v2`.
+- Serialize a verify retry key before checks execute, so overlapping
+  identical `epic validation verify` requests run once and return the same
+  result and Event. No migration is needed.
+
+The approved brief dated 2026-11-29 requires failing-first tests, a concurrent
+loop/person/orchestrator journey, a bounded mutation sweep and the usual
+checks. Implementation uses kernel-managed file locks in
+`<git common directory>/fid-operations/`, beside the ledger, for delivery
+rounds and verify keys. Those files are coordination only, never canonical
+records or exported state. They are not
+unlinked, avoiding competing inode ownership, and process exit releases
+their locks. Completed receipts and retry results remain in the journal.
+
+The helper audit in 3.1a2's rework also covers configured Git clean filters,
+merge drivers and filesystem monitors. Check observations, hand-off status
+and default-conflict merges run before locking, preserving configured filter
+and merge behavior. The locked phase compares raw worktree bytes, index
+entries/flags, HEAD, effective replacement-ref mappings, operation, config
+and effective attributes without running helpers; conflict claims also
+recheck the default ref/commit and current hand-off/head from the refreshed
+projection. Stale inputs cannot
+produce a check start, hand-off or default-conflict receipt. Raw validation
+disables filesystem monitors and lazy fetching. Recorded check and hand-off
+retry keys skip helper execution, with the retry lookup repeated under the
+lock. The blocking-boundary guard rejects direct worktree observation,
+hand-off status and merge inspection under the journal lock.

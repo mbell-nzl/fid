@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
 const (
 	lockDirectoryName      = "write.lock"
 	lockMetadataFileName   = "owner.json"
-	defaultLockWaitTimeout = 5 * time.Second
+	defaultLockWaitTimeout = 30 * time.Second
 	defaultLockRetryDelay  = 10 * time.Millisecond
 )
 
@@ -95,7 +96,7 @@ func withLedgerLockOptions(ledgerDir string, owner LockOwner, options lockOption
 		return err
 	}
 
-	callbackErr := fn(lock)
+	callbackErr := lockguard.Holding(func() error { return fn(lock) })
 	releaseErr := lock.release()
 	if callbackErr != nil {
 		return callbackErr

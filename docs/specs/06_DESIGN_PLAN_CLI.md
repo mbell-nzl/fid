@@ -1093,7 +1093,7 @@ or reasons:
 | `--claim` without `--actor` | `next.claim` | `invalid-argument` / 2, `argument: --actor` |
 | A malformed actor | `next.claim` | `invalid-argument` / 2, `argument: --actor` |
 | A `service:*` actor with `--claim` (trust by actor type, ADR-0014) | `next.claim` | `authority-denied` / 5 |
-| The write lock still busy after its 5-second wait | `next.claim` | `lock-unavailable` / 4, retryable |
+| The write lock still busy after its 30-second wait | `next.claim` | `lock-unavailable` / 4, retryable |
 | Outside a repository, at an unsafe ledger location, or with no ledger | either | as every project command (section 1) |
 
 Grammar refusals from the parser, such as an unknown flag or an argument,
@@ -1816,7 +1816,14 @@ the lane and finding locations; reviewer-written Markdown passes through.
 Version 1 remains byte-for-byte available to verify old receipts. Admission uses
 the receipt's recorded version and refuses unknown versions. Schema 42 permits
 versions 1 and 2; schema 41 permits only version 1. Posting is
-serialized under the journal lock. A stable record/digest HTML marker lets fid
+serialized per round using a separate OS file lock in
+`<git common directory>/fid-operations/`, beside the ledger. It is shared
+across worktrees and released on process exit.
+The file stays in place to keep one lock inode. No journal write lock is held
+while listing comments or posting to GitHub. After each post, a short journal
+lock refreshes the projection, checks again for an existing receipt and
+records one only when absent. Two overlapping deliveries of the same round
+therefore post each item once. A stable record/digest HTML marker lets fid
 recover a comment after a lost local receipt: it reads bounded, paginated PR
 comments before calling `gh pr comment`. An edited matching marker refuses a
 second post. Reconciliation checks both supported canonical renderings; a
@@ -1890,7 +1897,11 @@ when applicable, otherwise empty). Other input and terminal refusals use
 
 The confirmation on stderr shows the task, hand-off lane, floor and setting
 paths, hard floor and setting paths, and new lane. Only typing the exact task
-ID followed by Enter confirms. EOF or another answer cancels successfully
+ID followed by Enter confirms. Preview and confirmation hold no write lock.
+After confirmation, fid locks, refreshes and rebuilds the preview, including
+its hand-off and frozen floor. Changed evidence refuses with
+`waiver preview changed; retry`, with no decision or retry result recorded.
+An unchanged preview succeeds. EOF or another answer cancels successfully
 without writing a decision or retry result. The immutable `task.waived` Event
 records a `person_decisions` entry of kind `waive`. Its `binding_json` contains
 `lane`, `algorithm`, `fingerprint`, `handoff_id`, `base` and `head`;
@@ -1980,7 +1991,12 @@ The person types the exact task ID, followed by Enter. A different line or
 end of input cancels with exit 0, a cancellation message on standard error,
 no result and no Event. There is no `--yes` flag. Missing reviews and open
 majors do not prevent approval; `done` will enforce its gates separately.
-The ledger lock covers the preview, confirmation and append.
+The preview and typed confirmation take place without the journal write lock.
+After confirmation, fid takes the lock, refreshes the projection and rebuilds
+the preview. If any displayed evidence has changed, it refuses with
+`approval preview changed; retry`, recording no decision or retry result.
+A task that ceased to be eligible likewise refuses with a retry message.
+An unchanged preview is appended under the lock.
 
 The success result contains `decision` and `occurred_at`. The decision has
 `decision_id`, `task_id`, `actor`, `reason`, `at` and a `binding` with
@@ -2282,6 +2298,36 @@ Every mutation:
 4. holds the write lock across catch-up, append, fsync, projection transaction,
    and metadata update; and
 5. returns the entity revision and Event identity.
+
+The journal lock waits up to 30 seconds for an ordinary writer, including
+reads that need projection catch-up. After that bound, `lock-unavailable`
+remains retryable and retains its lock path and existing holder diagnostics.
+A read with a fresh projection takes no write lock and never waits for it.
+No terminal prompt or network operation may run under this lock; prompt
+confirmation and external observations precede it, followed by a refreshed
+state check before appending. Local git reads needed to recheck evidence
+remain inside the short write transaction.
+
+Git worktree observations (including hand-off status) and merge-conflict
+inspection may execute configured clean filters or merge drivers. Run those
+before acquiring the journal lock. Bind the observation to the raw worktree
+bytes, index entries and flags, HEAD, effective replacement-ref mappings,
+operation marker, effective Git config and attributes; recheck those inputs
+under the lock without invoking helpers. Replacement mappings include both
+original and replacement object IDs in Git's selected namespace, independent
+of loose or packed ref storage.
+Conflict claims also recheck the local default ref/commit and the refreshed
+hand-off identity and head. Changed inputs refuse stale evidence with a retry
+message rather than recording it. Raw validation disables filesystem monitors
+and lazy fetching. A keyed check or hand-off retry looks up its original
+result before running helpers and repeats that lookup under the write lock.
+
+`epic validation verify` serializes its project-scoped retry key with a
+separate OS operation lock before reading the retry result or running checks.
+Overlapping identical requests run the checks once and return the same result
+and Event. A conflicting request with the same key is checked after the
+first finishes. This lock holds no journal lock while checks execute; process
+exit releases it, and a completed keyed result remains canonical.
 
 For a keyed mutation, the request digest covers the closed input object as
 written, plus the operation, project ID and resolved Actor components already

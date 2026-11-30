@@ -2,11 +2,13 @@
 package waiverwork
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -38,8 +40,40 @@ func Record(o Options) (waiverrecord.Result, error) {
 	if strings.TrimSpace(o.Reason) == "" {
 		return waiverrecord.Result{}, &persondecision.ReasonRequiredError{}
 	}
+	if _, err := journal.EnsureProjectionFresh(o.WorkspaceRoot, o.MigrationsFS); err != nil {
+		return waiverrecord.Result{}, err
+	}
+	conn, err := reviewwork.OpenProjection(o.WorkspaceRoot)
+	if err != nil {
+		return waiverrecord.Result{}, err
+	}
+	request, err := requestFor(o)
+	if err != nil {
+		_ = conn.Close()
+		return waiverrecord.Result{}, err
+	}
+	prior, found, err := retry(conn, o, request)
+	if err != nil || found {
+		_ = conn.Close()
+		return prior, err
+	}
+	confirmed, err := prepare(conn, o)
+	_ = conn.Close()
+	if err != nil {
+		return waiverrecord.Result{}, err
+	}
+	if o.Confirm == nil {
+		return waiverrecord.Result{}, fmt.Errorf("waiver requires interactive confirmation")
+	}
+	yes, err := o.Confirm(confirmed)
+	if err != nil {
+		return waiverrecord.Result{}, err
+	}
+	if !yes {
+		return waiverrecord.Result{}, &Cancelled{}
+	}
 	var result waiverrecord.Result
-	err := journal.WithLock(o.WorkspaceRoot, journal.LockOwner{Command: "fid waive"}, func(lock *journal.WriteLock) error {
+	err = journal.WithLock(o.WorkspaceRoot, journal.LockOwner{Command: "fid waive"}, func(lock *journal.WriteLock) error {
 		if _, err := journal.EnsureProjectionFreshWithLock(lock, o.MigrationsFS); err != nil {
 			return err
 		}
@@ -52,43 +86,20 @@ func Record(o Options) (waiverrecord.Result, error) {
 		if err != nil {
 			return err
 		}
-		if o.IdempotencyKey != "" {
-			prior, found, err := journal.ReplayIdempotent(conn, request)
-			if err != nil {
-				return err
-			}
-			if found {
-				result, err = journal.ReadWaiverRetry(conn, prior.ResultJSON, prior.EntityID)
-				if err == nil && (result.Decision.TaskID != o.TaskID || result.Decision.Actor != o.Actor || result.Decision.Reason != o.Reason || result.Decision.Binding.Lane != o.Lane) {
-					return fmt.Errorf("waiver retry differs from requested task, actor, reason or lane")
-				}
-				result.EventID = prior.EventID
-				return err
-			}
-		}
-		h, floor, err := waiverrecord.Context(conn, o.TaskID, o.Lane)
-		if err != nil {
+		prior, found, err := retry(conn, o, request)
+		if err != nil || found {
+			result = prior
 			return err
 		}
-		fp, err := fingerprint.Compute(o.WorkspaceRoot, h.Base, h.Head)
+		preview, err := prepare(conn, o)
 		if err != nil {
-			var failure *fingerprint.Failure
-			if errors.As(err, &failure) && failure.Kind == fingerprint.MissingObject {
-				return fmt.Errorf("%w; restore the recorded base and head objects locally, then retry", err)
-			}
-			return err
+			return fmt.Errorf("waiver preview changed; retry: %w", err)
 		}
-		preview := Preview{TaskID: o.TaskID, Handoff: h, Floor: floor, Lane: o.Lane}
-		if o.Confirm == nil {
-			return fmt.Errorf("waiver requires interactive confirmation")
+		if !reflect.DeepEqual(preview, confirmed) {
+			return fmt.Errorf("waiver preview changed; retry")
 		}
-		yes, err := o.Confirm(preview)
-		if err != nil {
-			return err
-		}
-		if !yes {
-			return &Cancelled{}
-		}
+		h, fp := preview.Handoff, preview.Fingerprint
+
 		now := time.Now()
 		if o.Clock != nil {
 			now = o.Clock()
@@ -136,4 +147,40 @@ func requestFor(o Options) (journal.IdempotencyRequest, error) {
 	}
 	digest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": o.Actor, "operation": "task.waive", "project_id": cfg.ProjectID, "request": map[string]any{"task": o.TaskID, "reason": o.Reason, "lane": o.Lane}}, o.Actor, map[string]string{"task": "task", "reason": "--reason", "lane": "--lane"})
 	return journal.IdempotencyRequest{OperationScope: "task.waive:" + cfg.ProjectID, IdempotencyKey: o.IdempotencyKey, RequestDigest: digest, RequestFieldDigests: fields}, err
+}
+
+func retry(conn *sql.DB, o Options, request journal.IdempotencyRequest) (result waiverrecord.Result, found bool, err error) {
+	if o.IdempotencyKey != "" {
+		prior, found, err := journal.ReplayIdempotent(conn, request)
+		if err != nil {
+			return result, found, err
+		}
+		if found {
+			result, err = journal.ReadWaiverRetry(conn, prior.ResultJSON, prior.EntityID)
+			if err == nil && (result.Decision.TaskID != o.TaskID || result.Decision.Actor != o.Actor || result.Decision.Reason != o.Reason || result.Decision.Binding.Lane != o.Lane) {
+				return result, true, fmt.Errorf("waiver retry differs from requested task, actor, reason or lane")
+			}
+			result.EventID = prior.EventID
+			return result, found, err
+		}
+	}
+	return result, false, nil
+}
+
+func prepare(conn *sql.DB, o Options) (preview Preview, err error) {
+	h, floor, err := waiverrecord.Context(conn, o.TaskID, o.Lane)
+	if err != nil {
+		return preview, err
+	}
+	fp, err := fingerprint.Compute(o.WorkspaceRoot, h.Base, h.Head)
+	if err != nil {
+		var failure *fingerprint.Failure
+		if errors.As(err, &failure) && failure.Kind == fingerprint.MissingObject {
+			return preview, fmt.Errorf("%w; restore the recorded base and head objects locally, then retry", err)
+		}
+		return preview, err
+	}
+	preview = Preview{TaskID: o.TaskID, Handoff: h, Floor: floor, Lane: o.Lane}
+	preview.Fingerprint = fp
+	return preview, nil
 }

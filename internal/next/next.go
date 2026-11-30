@@ -41,7 +41,8 @@ type Options struct {
 	Actor string
 	Model string
 	// Epic limits every kind of work to tasks in this epic; empty is unscoped.
-	Epic string
+	Epic            string
+	inspectConflict func(root, handoff, head string) (*defaultconflict.Evidence, error)
 }
 
 // Result is what fid next shows. Hold and Event are set only when --claim
@@ -128,8 +129,13 @@ func Claim(options Options) (Result, error) {
 	if options.Model != "" && !modelid.Valid(options.Model) || strings.HasPrefix(options.Actor, "agent:") && options.Model == "" {
 		return Result{}, fmt.Errorf("a model as <family>/<model> is required for an agent taking work")
 	}
+	var err error
+	options, err = prepareConflicts(options)
+	if err != nil {
+		return Result{}, err
+	}
 	var result Result
-	err := journal.WithLock(options.WorkspaceRoot, journal.LockOwner{Command: "fid next --claim --actor " + options.Actor}, func(lock *journal.WriteLock) error {
+	err = journal.WithLock(options.WorkspaceRoot, journal.LockOwner{Command: "fid next --claim --actor " + options.Actor}, func(lock *journal.WriteLock) error {
 		if _, err := journal.EnsureProjectionFreshWithLock(lock, options.MigrationsFS); err != nil {
 			return err
 		}

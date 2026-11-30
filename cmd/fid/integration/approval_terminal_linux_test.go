@@ -21,6 +21,11 @@ import (
 // is built without coverage; no helper test process is launched here.
 func approvalCorpusCommand(t *testing.T, workspace, binary string, args ...string) (string, string, error) {
 	t.Helper()
+	return approvalCorpusCommandWithPrompt(t, workspace, binary, nil, args...)
+}
+
+func approvalCorpusCommandWithPrompt(t *testing.T, workspace, binary string, beforeConfirm func() error, args ...string) (string, string, error) {
+	t.Helper()
 	task, action := "", "approve"
 	epic := false
 	for _, arg := range args {
@@ -62,6 +67,7 @@ func approvalCorpusCommand(t *testing.T, workspace, binary string, args ...strin
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	reached := make(chan []byte, 1)
+	var promptErr error
 	go func() {
 		var read bytes.Buffer
 		sent := false
@@ -72,6 +78,13 @@ func approvalCorpusCommand(t *testing.T, workspace, binary string, args ...strin
 				read.Write(chunk[:n])
 				if !sent && strings.Contains(read.String(), "Type "+task+" to "+action+": ") {
 					sent = true
+					if beforeConfirm != nil {
+						promptErr = beforeConfirm()
+						if promptErr != nil {
+							cancel()
+							break
+						}
+					}
 					_, _ = io.WriteString(leader, task+"\n")
 				}
 			}
@@ -87,6 +100,9 @@ func approvalCorpusCommand(t *testing.T, workspace, binary string, args ...strin
 		err = cmd.Wait()
 	}
 	prompt := string(bytes.ReplaceAll(<-reached, []byte("\r\n"), []byte("\n")))
+	if promptErr != nil {
+		t.Fatal(promptErr)
+	}
 	stderr := prompt
 	if err == nil {
 		if prompt != "" && ((action == "approve" && !epic && !strings.Contains(prompt, "Diffstat:")) || !strings.Contains(prompt, "Type "+task+" to "+action+": ")) {

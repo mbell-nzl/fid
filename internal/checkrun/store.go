@@ -11,6 +11,7 @@ import (
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/project"
 )
 
 type store struct {
@@ -18,6 +19,33 @@ type store struct {
 	lock    *journal.WriteLock
 	conn    *sql.DB
 	now     time.Time
+}
+
+// Observations may invoke configured Git helpers. Capture them before acquiring
+// the write lock, then check only their raw inputs when the action needs them.
+// Deferred errors let a completed keyed retry keep returning its original result.
+func (options Options) writeObserved(initial bool, action func(store, func() (project.Observation, error)) error) error {
+	var preview project.Preview
+	var observedErr error
+	found := false
+	if initial {
+		request, err := (store{options: options}).request()
+		observedErr = err
+		if err == nil {
+			_, found, observedErr = journal.ReadIdempotent(options.WorkspaceRoot, options.MigrationsFS, request)
+		}
+	}
+	if !found && observedErr == nil {
+		preview, observedErr = project.PrepareObservation(options.WorkspaceRoot, false)
+	}
+	return options.write(func(db store) error {
+		return action(db, func() (project.Observation, error) {
+			if observedErr != nil {
+				return project.Observation{}, observedErr
+			}
+			return preview.Recheck(options.WorkspaceRoot)
+		})
+	})
 }
 
 func (options Options) write(action func(store) error) error {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
 const (
@@ -31,6 +33,9 @@ type Result struct {
 // Both streams share one memory limit. Exceeding it terminates the process;
 // neither a partial response nor a successful exit can hide truncation.
 func RunGH(ctx context.Context, args, environment []string) Result {
+	if err := lockguard.Check("blocking GitHub request"); err != nil {
+		return Result{Err: err}
+	}
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
 	defer cancel()
 	output := &boundedOutput{limit: DefaultOutputLimit, cancel: cancel}

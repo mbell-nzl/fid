@@ -88,7 +88,11 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			return nil, err
 		}
 		if awaiting {
-			evidence, err := defaultconflict.Inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
+			inspect := options.inspectConflict
+			if inspect == nil {
+				inspect = defaultconflict.Inspect
+			}
+			evidence, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
 			if err != nil {
 				candidate.unavailable = err.Error()
 			}

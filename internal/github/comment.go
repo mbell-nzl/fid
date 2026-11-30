@@ -30,7 +30,7 @@ func ValidCommentURL(pr, comment string) bool {
 
 // PostComment reconciles a stable marker before writing, including recovery
 // when GitHub accepted a post but the local receipt could not be appended.
-// The caller serializes attempts under the journal lock.
+// The caller serializes attempts using an operation lock outside the journal.
 func (client *Client) PostComment(ctx context.Context, pr, marker, body string) (string, error) {
 	url, _, err := client.PostCommentVariants(ctx, pr, CommentBody{Marker: marker, Body: body})
 	return url, err
