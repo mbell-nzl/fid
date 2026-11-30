@@ -313,9 +313,10 @@ ledger location, `restore` refuses as every project command does
 (section 1).
 
 `fid status` shows what needs you, the epics and tasks in progress and
-ready, and how current the ledger's backup is (decisions record D4 / F1
-and D8, tasks 1.3 and 1.4b). It takes no arguments and one flag,
-`--all`. It reads the projection, the backup record and user config, and
+ready, recent merges, and how current the ledger's backup is (decisions
+record D4 / F1, D5 and D8, tasks 1.3, 1.4b and 3.1b). It takes no arguments
+and accepts `--all` and `--since <date-or-duration>`. It reads the
+projection, local git objects, the backup record and user config, and
 writes nothing. Text output is a rounded box 72 columns wide, headed
 `fid status` and today's local date:
 
@@ -365,6 +366,37 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
   apply. Completed tasks have neither. Each IN PROGRESS task's JSON keeps
   the same `approval` and `no_other_model_review` fields as show (below),
   even while reviews are still running.
+- **MERGED** follows NEEDS YOU and precedes IN PROGRESS, omitted when empty.
+  It lists tasks whose latest recorded merge falls within the last 24 hours,
+  whether or not `done` has finished. Subtasks never appear. Its header is
+  `MERGED  last 24 hours`, or `MERGED  since <date>` with `--since`.
+  Tasks held before their merge come first; within each group the newest
+  merge comes first, with ID breaking equal-time ties. Each `✓` row has
+  the ID and title; unfinished tasks also show the existing status wording,
+  such as `merged, waiting for CI` or `merged, CI not green`, flush right.
+  An indented detail line, wrapping under itself, gives the merged hand-off's
+  effective lane, `PR #<n>`, local merge time (`YYYY-MM-DD HH:MM`), judge comparison,
+  holds, reworks and rounded tokens, separated by ` · `.
+  Matching waivers set that lane; stale waivers do not. Done tasks compare
+  waivers against their completion's recorded fingerprint, as `show` does.
+  The merged hand-off's judge reads `judge <CALL>, agrees` or
+  `judge <CALL>, disagrees` against the person's first call on that hand-off;
+  `no judge` means no judge round, and `judge sealed` means a round exists
+  without a person's call. Sealed calls never reach text or JSON.
+  Holds count `fid hold` records on any of the task's hand-offs at or before
+  its merge: `held once` or `held <n> times`, omitted for zero. Reworks count
+  every task review round with verdict CHANGES, in any stream: `1 rework`
+  or `<n> reworks`, omitted for zero. Tokens sum all task usage sessions:
+  raw integers below 1,000, whole thousands (`950K tokens`), or millions to
+  one decimal (`82.5M tokens`). They are omitted when no session exists.
+  Current held work keeps its existing NEEDS YOU item.
+- **`--since`** changes only MERGED. A date `YYYY-MM-DD` starts at local
+  midnight on that day. A duration is a nonnegative whole number of hours
+  or days, such as `36h` or `7d`; a day is 24 hours. The header for a duration
+  shows the resolved local start date and time. The window includes its
+  start and ends at the status clock's current time. Other values, including
+  fractional, negative or overflowing durations, refuse with
+  `invalid-argument`, naming both forms. It works with `--all` and `--json`.
 - **Epics and tasks** appear; subtasks never do. An epic whose own state is
   completed or cancelled is hidden. An epic is in progress when its own
   state's category is `started`, or any of its tasks is started or
@@ -511,6 +543,14 @@ capped, with or without `--all`. `event` is null.
 
 - `generated_at` is UTC. `last_backup_at` and `ledger_started_at` are UTC
   RFC 3339 times; `last_backup_at` is null when no backup is recorded.
+- Optional additive fields `merged_since` (UTC RFC 3339) and `merged`
+  describe the digest window and its complete ordered list, `[]` when empty.
+  Each entry has `id`, `title`, `lane`, `pr_number`, `pr_url`, `merged_at`
+  (UTC RFC 3339), `judge_call` and `judge_agrees` (null without a revealed
+  comparison), `hold_count`, `rework_count`, `tokens` (integer or null without
+  usage), `done` (boolean) and `done_state` (the row's status wording).
+  A sealed judge adds `judge_sealed: true` and leaves both comparison fields
+  null. These additions keep contract version `fid-cli.v2`.
 - `age_seconds` is null when the record can't be read. `latest` is the
   record's last whole line, or null. `target_set` is null when user config
   can't be read, and `user_config_path` null when it can't be located.
@@ -680,6 +720,18 @@ every read, records no Event and makes no network calls. Text output is
   lists every subtask. Each child shows its state on the right or, while
   it is unstarted and has open blockers, `blocked by <ID>` and `+N` as
   `status` does. A subtask has no children.
+- **Validation recipes (RESET 3.1b).** In an epic's VALIDATIONS block, each
+  human validation's recipe text follows its row, indented to the value
+  column. It comes from the locally known default-branch commit that
+  `fid epic validation pass` uses, never the worktree or index, and never
+  fetches. Its lines, blank lines and indentation are preserved without
+  wrapping; controls within a line are escaped by the usual rules. A
+  missing recipe, non-regular file, missing local object, unavailable default
+  branch or unreadable text produces one line naming its path and reason,
+  and show still succeeds. Text must be valid UTF-8 without NUL bytes.
+  Human validation JSON adds optional `recipe_text` and `recipe_error`:
+  the text as stored and null error on success, or null text and the reason
+  on failure. `check:` and `review:` validations gain neither field.
 - Sequence, revision, workflow ID and times appear only in the JSON's
   `issue`. Neither text nor JSON shows open concerns, triage status, the
   owner role or actor (apart from actors in Working, Approval and Completed),
@@ -2123,7 +2175,8 @@ that closure evidence without consulting Git objects.
 `show <epic>` adds Approval, Plan and VALIDATIONS after Spec. JSON adds
 optional `epic_approval`, `plan` and `validations`. Each validation shows its
 claim, verifier, recipe, state and evidence commit; review ones include round
-IDs. NEEDS YOU adds `epic-approval` for an epic with unstarted tasks awaiting
+IDs. Human ones also show the committed recipe's text and add `recipe_text`
+and `recipe_error` as described in section 3. NEEDS YOU adds `epic-approval` for an epic with unstarted tasks awaiting
 approval. With no open tasks it lists `epic-validation-verify` or
 `epic-validation-pass` before the existing close item, with commands. Read
 commands remain offline and append no Events. Validation revisions, results,

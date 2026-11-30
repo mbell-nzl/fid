@@ -1,0 +1,17 @@
+╭ fid status ────────────────────────────────────────────── 2026-11-30 ╮
+
+  NEEDS YOU
+  ✗ A decision
+
+  MERGED  last 24 hours
+  ✓ FID-held2   Title of FID-held2
+      standard · PR #63 · merged 2026-11-30 13:00 · no judge · held
+      once
+  ✓ FID-held    Title of FID-held
+      standard · PR #63 · merged 2026-11-30 12:00 · judge MERGE,
+      disagrees · held 2 times · 2 reworks · 82.5M tokens
+  ✓ FID-new     Title of FID-new                merged, waiting for CI
+      standard · PR #63 · merged 2026-11-30 15:00 · no judge
+  ✓ FID-sealed  Title of FID-sealed
+      standard · PR #63 · merged 2026-11-30 14:00 · judge sealed
+╰──────────────────────────────────────────────────────────────────────╯

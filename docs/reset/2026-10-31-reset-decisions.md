@@ -3823,7 +3823,8 @@ for confirmation".
   not the loop, so interactive sessions and the loop post the same comment.
   It is fid's third use of the network (ADR-0013, Consequences).
 - **Digest:** `fid brief --merged-since …`, one line per merged task, holds on
-  top.
+  top. Amended 2026-11-29 for 3.1b: this became `fid status`'s MERGED
+  section, with `--since`; no `fid brief` command (details below).
 - **Sensors now:** escaped defects via `caused_by` links. Seeded defects run in
   the trial. The rest (judge disagreement, code-health trend, rework and hold
   rate, automatic dial) are on the later list.
@@ -4596,3 +4597,37 @@ disables filesystem monitors and lazy fetching. Recorded check and hand-off
 retry keys skip helper execution, with the retry lookup repeated under the
 lock. The blocking-boundary guard rejects direct worktree observation,
 hand-off status and merge inspection under the journal lock.
+
+## Decided 2026-11-29 (3.1b)
+
+Approved by Mark in `docs/briefs/3.1b.md`. The merged digest lives in
+`fid status`, so the same command answers what happened while Mark was away
+and what needs him. There is no `fid brief` command.
+
+1. MERGED covers the last 24 hours by default. `--since` takes a local
+   `YYYY-MM-DD` date at midnight or a duration in whole hours or days, such
+   as `36h` or `7d`. It changes only the digest and works with `--all` and
+   `--json`.
+2. Currently held work stays in NEEDS YOU. MERGED puts tasks held at some
+   point before their merge first, then the others, newest merge first in
+   each group. It includes recorded merges still waiting for `done`, using
+   status's existing words for what they wait for. Subtasks never appear.
+3. Each row shows the task and, beneath it, the merged hand-off's lane, PR,
+   merge time, judge's call and whether the person's first call agreed,
+   number of holds, review rounds asking for rework, and total session
+   tokens. Missing judge rounds say `no judge`; a judge without a person's
+   call stays sealed. Zero holds/reworks and absent usage are omitted.
+4. `fid show <epic>` prints each human validation's recipe text from the
+   locally known default-branch commit used by validation pass. It keeps
+   the recipe's lines without wrapping and escapes controls. An absent or
+   unreadable recipe gets a one-line explanation naming its path, while
+   show still succeeds. Check and review validations are unchanged.
+5. Both commands stay offline, reading the projection and local git
+   objects only. JSON additions are optional fields in `fid-cli.v2`.
+
+Under Mark's delegation, the approved brief settles the display details:
+MERGED follows NEEDS YOU, before IN PROGRESS, omitted when empty. Its header
+names `last 24 hours` or `since <date>`. Each task has a row and a wrapping
+detail line. Missing or unreadable recipe text is diagnostic, not a command
+failure. This task adds no migration or Event and does not mark RESET 3.1b
+done; completion belongs to the loop.

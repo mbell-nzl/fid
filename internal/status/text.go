@@ -45,6 +45,9 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool) 
 		}
 		blocks = append(blocks, block)
 	}
+	if len(result.Merged) > 0 {
+		blocks = append(blocks, text.merged(result))
+	}
 	if result.Hint != nil {
 		blocks = append(blocks, text.item(display.RoleNormal, display.SymbolUnstarted, result.Hint.Summary, &result.Hint.NextAction))
 	}
@@ -198,6 +201,9 @@ func (text textWriter) row(indent string, symbol display.Symbol, id, title, righ
 func idWidth(result Result) int {
 	width := 0
 	measure := func(id string) { width = max(width, len([]rune(cli.EscapeControlText(id)))) }
+	for _, task := range result.Merged {
+		measure(task.ID)
+	}
 	for _, section := range []issues.OverviewSection{result.InProgress, result.Ready} {
 		for _, epic := range section.Epics {
 			measure(epic.ID)

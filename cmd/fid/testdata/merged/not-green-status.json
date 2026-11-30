@@ -65,6 +65,24 @@
         }
       ]
     },
+    "merged": [
+      {
+        "id": "FID-<task>",
+        "title": "Done evaluator subject",
+        "lane": "standard",
+        "pr_number": 63,
+        "pr_url": "https://github.com/MBELL-NZL/FID/pull/63",
+        "merged_at": "<time>",
+        "judge_call": null,
+        "judge_agrees": null,
+        "hold_count": 0,
+        "rework_count": 0,
+        "tokens": null,
+        "done": false,
+        "done_state": "merged, CI not green"
+      }
+    ],
+    "merged_since": "<time>",
     "needs_you": [],
     "ready": {
       "next": null,

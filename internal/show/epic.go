@@ -11,7 +11,18 @@ import (
 type EpicPlan struct {
 	Approval    epicplan.Approval `json:"approval"`
 	Plan        epicplan.Plan     `json:"plan"`
-	Validations []epicplan.View   `json:"validations"`
+	Validations []Validation      `json:"validations"`
+}
+
+// Validation adds locally committed recipe text only for human validations.
+type Validation struct {
+	epicplan.View
+	*RecipeContent
+}
+
+type RecipeContent struct {
+	Text  *string `json:"recipe_text"`
+	Error *string `json:"recipe_error"`
 }
 
 func (r *Result) readEpic(root string) error {
@@ -32,7 +43,19 @@ func (r *Result) readEpic(root string) error {
 	if err != nil {
 		return err
 	}
-	e.Validations, err = epicplan.Views(q, r.Issue.ID, root)
+	views, err := epicplan.Views(q, r.Issue.ID, root)
+	if err != nil {
+		return err
+	}
+	e.Validations = []Validation{}
+	for _, view := range views {
+		v := Validation{View: view}
+		if view.Verifier == "human" {
+			recipe := readRecipe(root, view.Recipe)
+			v.RecipeContent = &recipe
+		}
+		e.Validations = append(e.Validations, v)
+	}
 	r.EpicPlan = e
 	return err
 }
@@ -75,6 +98,9 @@ func (text textWriter) epic(e *EpicPlan) []string {
 			value += " · rounds " + strings.Join(v.Rounds, ", ")
 		}
 		lines = append(lines, text.value(v.ID, value)...)
+		if v.RecipeContent != nil {
+			lines = append(lines, text.recipe(v.Recipe, *v.RecipeContent)...)
+		}
 	}
 	return lines
 }

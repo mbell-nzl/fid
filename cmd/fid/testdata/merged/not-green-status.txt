@@ -1,5 +1,9 @@
 ╭ fid status ────────────────────────────────────────────── <date> ╮
 
+  MERGED  last 24 hours
+  ✓ FID-<task>  Done evaluator subject            merged, CI not green
+      standard · PR #63 · merged <date> <clock> · no judge
+
   IN PROGRESS
   ● FID-<task>  Done evaluator subject            merged, CI not green
 
