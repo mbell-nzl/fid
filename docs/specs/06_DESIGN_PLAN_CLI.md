@@ -276,7 +276,8 @@ restored <project-id>/ from commit <40 hex digits> into <absolute-ledger-path>/
 
 The `project.restore` JSON result is
 `{restore:{project_id,commit,archive_digest,event_count,terminal_event_hash,genesis_event_hash},ledger_path}`:
-the commit restored from, the archive's `sha256:` digest, the restored
+the commit restored from, the original archive's recorded `sha256:` digest
+from `backup.json` (independent of the rebuilt ZIP's bytes), the restored
 journal's Event count, terminal Event hash and genesis Event hash, and the
 ledger's absolute path. `event` is null.
 
@@ -300,15 +301,32 @@ Other subjects are null, and `invalid-argument`'s `value` is null.
 restore, or names another project (check `backup-manifest-invalid`); when
 the export's `manifest.json` is missing (`archive-missing`), malformed or
 names another project (`backup-manifest-invalid`); when a member isn't a
-regular file (`backup-manifest-invalid`); when the reconstructed ZIP's digest isn't
-`backup.json`'s `archive_digest` (`archive-digest-mismatch`); or when the
-archive fails `export validate`'s checks, which keep their own codes. fid's
-own three checks have a null `entry`. `archive-invalid` is an integrity
-failure and isn't retryable; `archive_path` names the reconstructed export
-logically as `<project-id>/export.zip`, since the temporary ZIP is deleted.
-Task 1.2c adds the `repository-unavailable`
-reason `no-backup`, which Mark approved on 8 November 2026, and those three
-check codes; no other code or reason. Outside a repository and at an unsafe
+regular file (`backup-manifest-invalid`); when a declared member is absent
+(`entry-missing`), an undeclared member is present (`entry-extra`), its size
+differs (`size-mismatch`), or its SHA-256 digest differs
+(`member-digest-mismatch`); or when the archive fails `export validate`'s
+checks, which keep their own codes. Member refusals name the member. Folder
+checks have a null `entry`; import checks retain their own located entries.
+`archive-invalid` is an integrity failure and isn't retryable; `archive_path`
+names the reconstructed export logically as `<project-id>/export.zip`, since
+the temporary ZIP is deleted. `backup.json`'s original `archive_digest` stays
+on record and is reported, but never gates restore. Recompression may change
+ZIP bytes without changing any member.
+
+`fid export create <archive-path>` writes a deterministic portable archive
+with a journal and available Artifacts. `fid export validate <archive-path>`
+checks it without importing. `fid export import <archive-path> --repository
+<root> --idempotency-key <key>` validates it, stages its journal and Artifacts,
+then rebuilds a projection with the running fid and installs it atomically.
+Import and restore accept supported older projection schemas (from the lean
+schema 19 onwards), as well as the running schema; the archive's projection
+is never installed. Unknown manifest schemas and projection schemas above
+the running fid's are refused as `archive-invalid` with a nonretryable
+`archive-from-newer-fid` check. Its detail names the archive and supported
+versions and says to upgrade fid. ADR-0014's kernel-event refusal remains
+`schema-unsupported`. No migration is needed for an older backup's projection.
+
+Outside a repository and at an unsafe
 ledger location, `restore` refuses as every project command does
 (section 1).
 

@@ -2,7 +2,6 @@ package backup
 
 import (
 	"archive/zip"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,12 +34,9 @@ func TestRebuiltArchiveHasPrivatePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	scratch := t.TempDir()
-	// A mismatched expected digest leaves the completed private archive
-	// available to inspect, without requiring this fixture to be an export.
-	_, err = zipFolder(repository, tree, "project", "mismatched", scratch)
-	var failed *Error
-	if !errors.As(err, &failed) || failed.Kind != KindArchiveInvalid {
-		t.Fatalf("rebuild = %v, want an archive digest mismatch", err)
+	_, err = zipFolder(repository, tree, "project", scratch)
+	if err != nil {
+		t.Fatalf("rebuild = %v", err)
 	}
 	archive := filepath.Join(scratch, ArchiveName)
 	info, err := os.Stat(archive)

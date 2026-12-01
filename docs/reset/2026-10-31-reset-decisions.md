@@ -4701,3 +4701,30 @@ the epic at its close. This task defines checks without adding validations.
   required, then carries on with its commit and uncommitted edits intact.
   The scenario uses temporary repositories, explicit git identities and an
   injected clock; it does not need new product behaviour.
+
+
+## Decided 2026-11-29 (3.2a)
+
+Mark chose these answers before the permanent ledger at v0.2.0:
+
+1. **Restore across upgrades.** As decided on 11 November 2026, item 10,
+   restore ignores the archive's projection and rebuilds it from the journal
+   with the running fid. Supported older projection schemas restore. A
+   higher projection schema or an unknown manifest schema is refused with
+   `archive-from-newer-fid`, not retryable, naming both versions and asking
+   the user to upgrade fid. ADR-0014's kernel-event refusal stays.
+2. **Member integrity.** Restore verifies each backup-folder member against
+   the export manifest's digest and size, refusing missing, extra, changed
+   or resized members and naming the member. Existing check codes remain
+   where they fit; changed contents use `member-digest-mismatch`.
+   `backup.json`'s original ZIP `archive_digest` remains on record and in
+   restore output, but no longer gates restore. The temporary archive for
+   import need not reproduce the original ZIP bytes. This settles #49's
+   cross-toolchain concern without freezing Go's compressor output.
+3. **Artifact cap.** Each newly kept check Artifact is at most 50 MiB.
+   A larger listed file isn't kept, is recorded with the existing refusal
+   reason `oversized`, and prevents qualification as other not-kept
+   Artifacts do. Exactly 50 MiB is allowed. The config spec records the cap.
+   Chunked storage of larger Artifacts remains Later. The archive format's
+   historical 1 GiB Artifact ceiling and 64 MiB journal/non-Artifact
+   ceilings stay; the cap does not rewrite older imported history.

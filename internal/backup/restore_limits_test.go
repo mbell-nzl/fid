@@ -85,17 +85,14 @@ func TestReconstructionChecksResourceLimitsBeforeCreatingArchive(t *testing.T) {
 				}
 				repository, tree := restoreLimitFolder(t, files)
 				scratch := t.TempDir()
-				_, err := zipFolderWithLimits(repository, tree, "project", "mismatched", scratch, limits)
+				_, err := zipFolderWithLimits(repository, tree, "project", scratch, limits)
 				var invalid *export.InvalidArchiveError
-				if !errors.As(err, &invalid) || len(invalid.Checks) != 1 {
-					t.Fatalf("reconstruction = %v, want one archive check", err)
-				}
-				want := CheckArchiveDigest
 				if delta > 0 {
-					want = "resource-limit"
-				}
-				if invalid.Checks[0].Code != want {
-					t.Fatalf("check = %+v, want %s", invalid.Checks[0], want)
+					if !errors.As(err, &invalid) || len(invalid.Checks) != 1 || invalid.Checks[0].Code != "resource-limit" {
+						t.Fatalf("reconstruction = %v, want one resource-limit check", err)
+					}
+				} else if err != nil {
+					t.Fatalf("within-limit reconstruction = %v", err)
 				}
 				_, statErr := os.Stat(filepath.Join(scratch, ArchiveName))
 				if delta > 0 && !os.IsNotExist(statErr) || delta <= 0 && statErr != nil {

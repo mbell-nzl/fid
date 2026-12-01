@@ -3,10 +3,7 @@ package backup
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -37,15 +34,14 @@ func checkExportIdentity(repository clone, commit, id string) error {
 	return nil
 }
 
-// zipFolder mirrors export's deterministic writer: sorted names, deflate,
-// 0644 member modes and the ZIP epoch. Only member contents are stored in
-// git; restoring them must reproduce the original export's archive digest.
+// zipFolder encodes verified members for import. Its bytes may differ from
+// the original ZIP after a Go toolchain upgrade; only member contents matter.
 // Members stream directly from git and are never extracted to local paths.
-func zipFolder(repository clone, commit, id, expected, scratch string) (string, error) {
-	return zipFolderWithLimits(repository, commit, id, expected, scratch, export.ArchiveResourceLimits())
+func zipFolder(repository clone, commit, id, scratch string) (string, error) {
+	return zipFolderWithLimits(repository, commit, id, scratch, export.ArchiveResourceLimits())
 }
 
-func zipFolderWithLimits(repository clone, commit, id, expected, scratch string, limits export.ResourceLimits) (string, error) {
+func zipFolderWithLimits(repository clone, commit, id, scratch string, limits export.ResourceLimits) (string, error) {
 	entries, err := listFolderMembers(repository, commit, id, limits)
 	if err != nil {
 		return "", err
@@ -59,8 +55,7 @@ func zipFolderWithLimits(repository clone, commit, id, expected, scratch string,
 		return "", failure(KindInternal, err, "create the restore's archive")
 	}
 	defer func() { _ = file.Close() }()
-	hash := sha256.New()
-	writer := zip.NewWriter(io.MultiWriter(file, hash))
+	writer := zip.NewWriter(file)
 	for _, entry := range entries {
 		header := &zip.FileHeader{Name: entry.name, Method: zip.Deflate, Modified: time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)}
 		header.SetMode(0o644)
@@ -77,9 +72,6 @@ func zipFolderWithLimits(repository clone, commit, id, expected, scratch string,
 	}
 	if err := file.Close(); err != nil {
 		return "", failure(KindInternal, err, "write the restore's archive")
-	}
-	if digest := "sha256:" + hex.EncodeToString(hash.Sum(nil)); digest != expected {
-		return "", damaged(id, folderCheck(CheckArchiveDigest, "the rebuilt %s/%s has digest %s, but %s names %q", id, ArchiveName, digest, ManifestName, expected))
 	}
 	return path, nil
 }

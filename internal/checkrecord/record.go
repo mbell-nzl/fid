@@ -13,7 +13,7 @@ import (
 const (
 	OutputLimit   = 10 << 20
 	ExcerptLimit  = 16 << 10
-	ArtifactLimit = 64 << 20
+	ArtifactLimit = 50 << 20
 )
 
 type Definition struct {

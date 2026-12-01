@@ -21,7 +21,7 @@ import (
 const (
 	CheckManifestInvalid = "backup-manifest-invalid"
 	CheckArchiveMissing  = "archive-missing"
-	CheckArchiveDigest   = "archive-digest-mismatch"
+	CheckMemberDigest    = "member-digest-mismatch"
 )
 
 // RestoreOptions identifies the project and the environment a restore runs
@@ -49,8 +49,9 @@ type Restored struct {
 // folderHeader is what a restore reads from backup.json before it knows
 // the folder's format.
 type folderHeader struct {
-	Schema    string `json:"schema"`
-	ProjectID string `json:"project_id"`
+	Schema        string `json:"schema"`
+	ProjectID     string `json:"project_id"`
+	ArchiveDigest string `json:"archive_digest"`
 }
 
 // Restore imports the project's folder, from the tip of the backup
@@ -103,7 +104,7 @@ func Restore(options RestoreOptions) (Restored, string, error) {
 	if err != nil {
 		return Restored{}, ledgerPath, failure(KindInternal, err, "restored %s/, but reading its genesis Event failed", ledgerPath)
 	}
-	return Restored{ProjectID: id, Commit: commit, ArchiveDigest: imported.ArchiveDigest, EventCount: imported.EventCount,
+	return Restored{ProjectID: id, Commit: commit, ArchiveDigest: header.ArchiveDigest, EventCount: imported.EventCount,
 		TerminalEventHash: imported.TerminalEventHash, GenesisEventHash: genesis}, ledgerPath, nil
 }
 
@@ -187,7 +188,10 @@ func folderArchive(repository clone, commit, id, schema string, payload []byte, 
 	if err := checkExportIdentity(repository, commit, id); err != nil {
 		return "", err
 	}
-	return zipFolder(repository, commit, id, written.ArchiveDigest, scratch)
+	if err := verifyFolderMembers(repository, commit, id); err != nil {
+		return "", err
+	}
+	return zipFolder(repository, commit, id, scratch)
 }
 
 // folderBlob writes the file at path in commit to output and reports whether

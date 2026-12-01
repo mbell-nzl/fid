@@ -126,6 +126,9 @@ func invalidValidation(archivePath, archiveDigest string, checks []Check) (Valid
 }
 
 func decodeManifest(data []byte) (manifest, []Check) {
+	if checks := ManifestVersionChecks(data); len(checks) != 0 {
+		return manifest{}, checks
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var decoded manifest
@@ -136,13 +139,34 @@ func decodeManifest(data []byte) (manifest, []Check) {
 	if err != nil || !bytes.Equal(canonical, data) || (decoded.Schema != manifestSchema && decoded.Schema != legacyManifestSchema) || decoded.ProjectID == "" || decoded.EventCount < 1 || decoded.TerminalEventHash == "" {
 		return manifest{}, []Check{check("manifest-invalid", "manifest.json", "manifest fields are invalid or noncanonical")}
 	}
-	if decoded.Schema != manifestSchema || decoded.ProjectionSchema != fiddb.ActiveMigrationVersion {
+	if decoded.Schema != manifestSchema || decoded.ProjectionSchema < 19 {
 		return manifest{}, []Check{check("schema-unsupported", "manifest.json", "unsupported archive schema or projection")}
 	}
 	if _, err := decoded.ProjectConfig.projectConfig(decoded.ProjectID); err != nil {
 		return manifest{}, []Check{check("configuration-invalid", "manifest.json", err.Error())}
 	}
 	return decoded, nil
+}
+
+// ManifestVersionChecks recognizes archives from newer fid versions before
+// decoding their inventory with this fid's schema. Backup restore uses it
+// before checking folder members too. Full validation must still check the
+// manifest's structure, canonical bytes, configuration and member inventory.
+func ManifestVersionChecks(data []byte) []Check {
+	var version struct {
+		Schema           string `json:"schema"`
+		ProjectionSchema int    `json:"projection_schema"`
+	}
+	if err := json.Unmarshal(data, &version); err != nil {
+		return nil
+	}
+	if version.Schema != "" && version.Schema != manifestSchema && version.Schema != legacyManifestSchema {
+		return []Check{check("archive-from-newer-fid", "manifest.json", fmt.Sprintf("archive came from a newer fid: manifest schema %q; this fid supports %q; upgrade fid", version.Schema, manifestSchema))}
+	}
+	if version.ProjectionSchema > fiddb.ActiveMigrationVersion {
+		return []Check{check("archive-from-newer-fid", "manifest.json", fmt.Sprintf("archive came from a newer fid: projection schema %d; this fid supports up to %d; upgrade fid", version.ProjectionSchema, fiddb.ActiveMigrationVersion))}
+	}
+	return nil
 }
 
 func validateManifestEntries(manifest manifest, entries map[string]scannedEntry) []Check {

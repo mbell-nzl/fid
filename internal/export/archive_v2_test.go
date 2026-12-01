@@ -129,7 +129,7 @@ func TestValidateRecoveryManifestClosedConfigurationAndInventory(t *testing.T) {
 		{"configuration invalid limits", "configuration-invalid", func(m map[string]any, _ map[string][]byte) {
 			m["project_config"].(map[string]any)["executor_limits"].(map[string]any)["max_output_bytes"] = 0
 		}},
-		{"unsupported projection", "schema-unsupported", func(m map[string]any, _ map[string][]byte) { m["projection_schema"] = 999 }},
+		{"unsupported projection", "archive-from-newer-fid", func(m map[string]any, _ map[string][]byte) { m["projection_schema"] = 999 }},
 		{"journal ordinal gap", "journal-invalid", func(m map[string]any, c map[string][]byte) {
 			c["journal/00000002.jsonl"] = c["journal/00000001.jsonl"]
 			delete(c, "journal/00000001.jsonl")
