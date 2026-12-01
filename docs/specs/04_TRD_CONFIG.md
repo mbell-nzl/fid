@@ -392,9 +392,15 @@ format changed in task 1.2d, so there is no migration.
 (`checkrecord.ArtifactLimit`), stored as one raw Git blob. A listed file over
 that cap is recorded as refused with reason `oversized`; the check does not
 qualify (`artifact-not-kept`). Exactly 50 MiB is allowed. Chunked storage of
-larger Artifacts is deferred. Export/import still accepts historical
-Artifacts up to 1 GiB, so older imported Artifacts can exceed the target's
-per-file limit; the new retention cap does not rewrite historical records.
+larger Artifacts is deferred. Journal admission preserves historical
+Artifacts up to 64 MiB (`checkrecord.ArtifactAdmissionLimit`) on append,
+replay, rebuild and import, including re-export under today's schema.
+This separate ceiling never raises capture's 50 MiB cap and does not depend
+on writer-supplied dates, schema or Event sequence. Epic validation
+Artifacts use the same ceilings. Larger journal references are refused.
+The archive scanner's 1 GiB defensive member limit remains; semantic
+admission bounds actual retained Artifacts to 64 MiB. The new retention
+cap does not rewrite historical records.
 Journal pieces remain at most 64 MiB and manifest files use the 64 MiB
 non-Artifact ceiling. These can exceed GitHub's 50 MiB warning threshold,
 but remain below its 100 MiB refusal threshold.

@@ -107,6 +107,8 @@ lane, policy snapshot, hold, task start and a successful check that kept a
 52,428,801-byte sparse file. The older binary accepted and validated all
 11 Events under schema 44's 64 MiB limit. Its archive SHA-256 is
 `7125bc9e721d36cfe73cdd59aa6f0e344b160ff85dd8035e45da7ff28a079fd1`.
-The compressed fixture is about 55 KiB. It currently exposes the unresolved
-conflict between the new capture cap and historical journal admission in
-`TestOlderArchiveKeepsHistoricallyValidArtifactOverNewRetentionCap`.
+The compressed fixture is about 55 KiB.
+`TestOlderArchiveKeepsHistoricallyValidArtifactOverNewRetentionCap` protects
+its import, rebuild and re-export under today's schema. Capture now keeps
+at most 50 MiB; canonical admission retains the historical 64 MiB ceiling
+(answer `PDN-ad786d`).

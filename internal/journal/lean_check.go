@@ -299,7 +299,7 @@ func validateCheckFile(tx *sql.Tx, event Event, start checkrecord.Start) error {
 			if err := tx.QueryRow(`SELECT size_bytes FROM referenced_artifacts WHERE id=?`, artifact.PK["id"]).Scan(&size); err != nil {
 				return err
 			}
-			if size < 0 || size > checkrecord.ArtifactLimit {
+			if size < 0 || size > checkrecord.ArtifactAdmissionLimit {
 				return fmt.Errorf("check Artifact exceeds its limit")
 			}
 			return nil
@@ -309,7 +309,7 @@ func validateCheckFile(tx *sql.Tx, event Event, start checkrecord.Start) error {
 		}
 		var size int64
 		data, _ := json.Marshal(artifact.Values["size_bytes"])
-		if json.Unmarshal(data, &size) != nil || size < 0 || size > checkrecord.ArtifactLimit {
+		if json.Unmarshal(data, &size) != nil || size < 0 || size > checkrecord.ArtifactAdmissionLimit {
 			return fmt.Errorf("check Artifact exceeds its limit")
 		}
 	} else {
@@ -317,7 +317,7 @@ func validateCheckFile(tx *sql.Tx, event Event, start checkrecord.Start) error {
 		if err := tx.QueryRow(`SELECT size_bytes FROM referenced_artifacts WHERE id=? AND availability='available'`, file.Values["artifact_id"]).Scan(&size); err != nil {
 			return err
 		}
-		if size > checkrecord.ArtifactLimit {
+		if size > checkrecord.ArtifactAdmissionLimit {
 			return fmt.Errorf("check Artifact exceeds its limit")
 		}
 	}

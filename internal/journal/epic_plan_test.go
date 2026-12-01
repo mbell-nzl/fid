@@ -28,7 +28,7 @@ func epicValidationEvent(action string) Event {
 
 func TestEpicValidationEvidenceAdmission(t *testing.T) {
 	t.Parallel()
-	for _, probe := range []string{"person valid", "person invalid commit", "check valid", "check nonzero pass", "check unrelated artifact"} {
+	for _, probe := range []string{"person valid", "person invalid commit", "check valid", "check nonzero pass", "check unrelated artifact", "check historical artifact valid", "check oversized artifact"} {
 		t.Run(probe, func(t *testing.T) {
 			t.Parallel()
 			change := epicValidationEvent("add")
@@ -57,6 +57,15 @@ func TestEpicValidationEvidenceAdmission(t *testing.T) {
 				}
 				p.Definition = &checkrecord.Definition{Run: []string{"true"}, Timeout: time.Second, Environment: checkrecord.EnvironmentNames(), Artifacts: []string{}}
 				p.Check = &checkrecord.Result{Outcome: "passed", ExitCode: &code, Counts: true, Tree: checkrecord.Tree{Head: p.Commit, Tree: strings.Repeat("b", 40)}, FinishedAt: p.At, Reasons: []string{}, Artifacts: []checkrecord.Artifact{}, RefusedArtifacts: []checkrecord.RefusedArtifact{}, OutputDigest: checkrecord.BytesDigest(nil)}
+				if probe == "check historical artifact valid" || probe == "check oversized artifact" {
+					size := int64(64 << 20)
+					if probe == "check oversized artifact" {
+						size++
+					}
+					p.Definition.Artifacts = []string{"large"}
+					p.Check.Artifacts = []checkrecord.Artifact{{ID: "ART-a1b2c3", Path: "large", Digest: "sha256:" + strings.Repeat("c", 64), SizeBytes: size}}
+					effects = append(effects, Effect{Op: "insert", Table: "referenced_artifacts", PK: map[string]any{"id": "ART-a1b2c3"}, Values: map[string]any{"digest": p.Check.Artifacts[0].Digest, "media_type": "text/plain", "size_bytes": size, "retention_class": "evidence", "availability": "available", "location_policy": "content-addressed", "created_at": p.At, "expires_at": nil}})
+				}
 				if probe == "check unrelated artifact" {
 					effects = append(effects, Effect{Op: "insert", Table: "referenced_artifacts", PK: map[string]any{"id": "ART-a1b2c3"}, Values: map[string]any{"digest": "sha256:" + strings.Repeat("c", 64), "media_type": "text/plain", "size_bytes": 1, "retention_class": "evidence", "availability": "available", "location_policy": "content-addressed", "created_at": p.At, "expires_at": nil}})
 				}

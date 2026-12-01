@@ -4725,6 +4725,16 @@ Mark chose these answers before the permanent ledger at v0.2.0:
    A larger listed file isn't kept, is recorded with the existing refusal
    reason `oversized`, and prevents qualification as other not-kept
    Artifacts do. Exactly 50 MiB is allowed. The config spec records the cap.
-   Chunked storage of larger Artifacts remains Later. The archive format's
-   historical 1 GiB Artifact ceiling and 64 MiB journal/non-Artifact
+   Chunked storage of larger Artifacts remains Later. The archive scanner's
+   defensive 1 GiB Artifact ceiling and 64 MiB journal/non-Artifact
    ceilings stay; the cap does not rewrite older imported history.
+4. **Historical admission ceiling.** Answer `PDN-ad786d` to `QST-75d0f5`,
+   given by the orchestrator (Claude) on Mark's delegation, 2026-11-29:
+   capture uses the 50 MiB cap; all journal admission uses a separate named
+   64 MiB ceiling, the most fid has ever kept. Append, replay, rebuild,
+   import and re-export under today's schema preserve older valid Artifacts
+   up to that ceiling and refuse larger ones. Admission is not versioned by
+   date, schema or Event sequence; writer-supplied timestamps cannot gate it.
+   GitHub warns over 50 MiB but refuses only over 100 MiB. Mark's live ledger
+   has no referenced Artifacts, so this allowance serves older archives.
+   No migration.

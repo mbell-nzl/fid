@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/gittest"
@@ -122,7 +123,48 @@ func TestOlderArchiveKeepsHistoricallyValidArtifactOverNewRetentionCap(t *testin
 		t.Fatal(err)
 	}
 	target := gittest.NewWorkspace(t)
-	if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "older-large"}); err != nil {
-		t.Fatalf("import historically valid Artifact: %v", err)
+	for _, key := range []string{"older-large", "current-reexport"} {
+		if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: key}); err != nil {
+			t.Fatalf("import historically valid Artifact: %v", err)
+		}
+		stats, err := journal.RebuildWorkspace(target, testMigrationsFS(t))
+		if err != nil || stats.EventsReplayed != 11 {
+			t.Fatalf("historical rebuild = %+v, %v", stats, err)
+		}
+		assertHistoricalArtifact(t, target)
+		archive = filepath.Join(t.TempDir(), "current.zip")
+		if _, err := Create(CreateOptions{WorkspaceRoot: target, ArchivePath: archive}); err != nil {
+			t.Fatal(err)
+		}
+		if archiveManifest(t, archive)["projection_schema"] != float64(fiddb.ActiveMigrationVersion) {
+			t.Fatal("re-export must use today's projection schema")
+		}
+		target = gittest.NewWorkspace(t)
+	}
+}
+
+func assertHistoricalArtifact(t *testing.T, root string) {
+	t.Helper()
+	conn, err := fiddb.Open(config.WorkspacePathsForRoot(root).DatabasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	var task string
+	if err := conn.QueryRow(`SELECT task_id FROM check_starts`).Scan(&task); err != nil {
+		t.Fatal(err)
+	}
+	records, err := checkread.Read(conn, task)
+	if err != nil || len(records) != 1 || records[0].Result == nil || !records[0].Result.Counts || len(records[0].Result.Artifacts) != 1 {
+		t.Fatalf("historical records = %+v, %v", records, err)
+	}
+	artifact := records[0].Result.Artifacts[0]
+	body := filepath.Join(config.LedgerDir(root), "artifacts", strings.TrimPrefix(artifact.Digest, "sha256:"))
+	info, err := os.Stat(body)
+	if err != nil || info.Size() != (50<<20)+1 || artifact.SizeBytes != (50<<20)+1 {
+		t.Fatalf("historical body = %+v, %v; metadata = %+v", info, err, artifact)
+	}
+	if got, err := fileDigest(body); err != nil || got != artifact.Digest {
+		t.Fatalf("historical body digest = %q, %v", got, err)
 	}
 }

@@ -11,14 +11,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/journal"
 )
 
 // The fixture is an unmodified export made by fid at the commit documented
 // beside it. Only the backup wrapper and ZIP encoding vary in these tests.
 func historicalBackupFolder(t *testing.T) (string, map[string]string, backupFolderManifestForTest) {
 	t.Helper()
-	archive := filepath.Join("..", "..", "internal", "backup", "testdata", "schema-44.zip")
+	return historicalBackupFolderFromArchive(t, "schema-44.zip")
+}
+
+func historicalBackupFolderFromArchive(t *testing.T, name string) (string, map[string]string, backupFolderManifestForTest) {
+	t.Helper()
+	archive := filepath.Join("..", "..", "internal", "backup", "testdata", name)
 	payload, err := os.ReadFile(archive)
 	if err != nil {
 		t.Fatal(err)
@@ -26,6 +33,14 @@ func historicalBackupFolder(t *testing.T) (string, map[string]string, backupFold
 	members := exportMembersForBackup(t, payload)
 	var m backupFolderManifestForTest
 	if err := json.Unmarshal(members["manifest.json"], &m); err != nil {
+		t.Fatal(err)
+	}
+	var genesis journal.Event
+	if err := genesis.UnmarshalJSON(bytes.SplitN(members["journal/00000001.jsonl"], []byte{'\n'}, 2)[0]); err != nil {
+		t.Fatal(err)
+	}
+	m.GenesisEventHash, err = journal.HashEvent(genesis)
+	if err != nil {
 		t.Fatal(err)
 	}
 	m.ManifestSchema, m.Schema = m.Schema, "fid.backup.v2"
@@ -165,5 +180,48 @@ func TestRestoreChecksEveryMemberAgainstManifest(t *testing.T) {
 				t.Fatalf("member refusal = %s, want %s naming %s", detail, row.code, member)
 			}
 		})
+	}
+}
+
+func TestRestoreHistoricalArtifactSurvivesCurrentBackup(t *testing.T) {
+	t.Parallel()
+	id, files, m := historicalBackupFolderFromArchive(t, "schema-44-large-artifact.zip")
+	files[id+"/backup.json"] = mustJSON(t, m)
+	fixture := newBackupFixture(t)
+	fixture.setTarget(fixture.target)
+	fixture.commitToTarget(files)
+	workspace := fixture.restoreWorkspace(id)
+	for _, generation := range []string{"older", "current"} {
+		restored, _ := decodeRestoreSuccess(t, fixture.restore(workspace, "--json"))
+		if restored.EventCount != 11 {
+			t.Fatalf("%s restore Event count = %d", generation, restored.EventCount)
+		}
+		runFIDCommand(t, workspace, "rebuild")
+		conn, err := fiddb.Open(config.WorkspacePathsForRoot(workspace).DatabasePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var size int64
+		var digest string
+		err = conn.QueryRow(`SELECT size_bytes,digest FROM referenced_artifacts`).Scan(&size, &digest)
+		_ = conn.Close()
+		if err != nil || size != (50<<20)+1 {
+			t.Fatalf("%s historical Artifact = %d, %v", generation, size, err)
+		}
+		body := filepath.Join(config.LedgerDir(workspace), "artifacts", strings.TrimPrefix(digest, "sha256:"))
+		data, err := os.ReadFile(body)
+		if err != nil || fmt.Sprintf("sha256:%x", sha256.Sum256(data)) != digest {
+			t.Fatalf("%s historical Artifact bytes changed: %v", generation, err)
+		}
+		if generation == "older" {
+			// This backup re-exports the old Events with today's schema.
+			saved := fixture.backup(workspace, "--json")
+			if saved.err != nil {
+				t.Fatalf("backup restored history: %+v", saved)
+			}
+			if err := os.RemoveAll(config.LedgerDir(workspace)); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
