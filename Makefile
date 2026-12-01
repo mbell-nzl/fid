@@ -1,6 +1,9 @@
-.PHONY: fmt-check lint test coverage build check-restore check-two-worktree check-policy-from-main check-leak-test check-approval-binding check-done-refusals check-loop-selftest
+.PHONY: fmt-check lint test coverage build check-restore check-two-worktree check-policy-from-main check-leak-test check-approval-binding check-done-refusals check-loop-selftest check-interrupt-scenario check-concurrency
 
 FMT_DIRS = cmd internal loops .github/scripts
+
+# Require a run and pass event for every named test, even if go test exits 0.
+NAMED_TEST = python3 .github/scripts/named_test.py
 
 # gofmt -l exits 0 even when it lists files, so any listed file fails the check.
 fmt-check:
@@ -30,19 +33,24 @@ check-leak-test:
 # V8 (RESET.md), check:restore: back up, wipe, restore and compare. make test
 # runs it too; this runs only it.
 check-restore:
-	go test -count=1 -run '^TestV8BackupWipeRestoreYieldsIdenticalState$$' ./cmd/fid
+	$(NAMED_TEST) ./cmd/fid TestV8BackupWipeRestoreYieldsIdenticalState
 
 # V3 (RESET.md), check:two-worktree: worktrees sharing one ledger never hold
 # the same task, and fid next respects dependencies. make test runs it too;
 # this runs only it.
 check-two-worktree:
-	go test -count=1 -run '^TestV3TwoWorktreesNeverHoldTheSameTask$$' ./cmd/fid
+	$(NAMED_TEST) ./cmd/fid TestV3TwoWorktreesNeverHoldTheSameTask
+
+# V4 (RESET.md): a stopped builder's committed and uncommitted work resumes
+# in its worktree using fid's output, including the reason or open question.
+check-interrupt-scenario:
+	$(NAMED_TEST) ./cmd/fid TestV4InterruptedTaskResumesInItsWorktreeFromFidAlone
 
 # V7 (RESET.md), check:policy-from-main: working-tree, index and local-branch
 # edits cannot change policy; only the caller refreshing origin/<default> can.
 # make test runs it too; this runs only it.
 check-policy-from-main:
-	go test -count=1 -run '^TestV7WorkingTreeEditsToPolicyChangeNothingUntilMerged$$' ./cmd/fid
+	$(NAMED_TEST) ./cmd/fid TestV7WorkingTreeEditsToPolicyChangeNothingUntilMerged
 
 coverage:
 	go test -race -gcflags=modernc.org/...=-d=checkptr=0 -coverprofile=coverage.out ./...
@@ -54,15 +62,20 @@ build:
 # V9 (RESET.md): stub-process contract and session guards. make test
 # runs these too, through the test-only Go package.
 check-loop-selftest:
-	go test -count=1 ./loops
+	$(NAMED_TEST) ./loops TestV9LoopSelftest
 
 # V6 (RESET.md), check:approval-binding: a real-terminal approval survives a
 # clean rebase, becomes stale on an edit, and is renewed by a new decision.
 check-approval-binding:
-	go test -count=1 -run '^TestV6ApprovalSurvivesCleanRebaseAndStalesOnEdit$$' ./cmd/fid
+	$(NAMED_TEST) ./cmd/fid TestV6ApprovalSurvivesCleanRebaseAndStalesOnEdit
 
 # V5 (RESET.md), check:done-refusals: public journeys refuse missing receipts,
 # open majors and stale approvals; only merged work with green CI completes.
 # make test runs it too; this runs only it.
 check-done-refusals:
-	go test -count=1 -run '^TestV5DoneRefusesWithoutReceiptsAndAcceptsMergedGreenWork$$' ./cmd/fid
+	$(NAMED_TEST) ./cmd/fid TestV5DoneRefusesWithoutReceiptsAndAcceptsMergedGreenWork
+
+# V11 (RESET.md): loop, person and orchestrator share the ledger concurrently.
+# The runner uses -count=1: this integration test builds fid in a subprocess.
+check-concurrency:
+	$(NAMED_TEST) --tags integration ./cmd/fid/integration TestConcurrentLoopPersonAndOrchestrator

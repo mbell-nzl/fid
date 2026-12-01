@@ -33,6 +33,55 @@ run = ["go", "test", "-count=1", "-tags", "integration", "./cmd/fid/integration/
 timeout = "20m"
 when_changed = ["cmd/**", "internal/**", "migrations/**", "go.mod", "go.sum"]
 
+# RESET V3: worktrees sharing a ledger never hold the same task.
+# Validation checks are deliberately absent from every lane's check list.
+[checks.two-worktree]
+run = ["make", "check-two-worktree"]
+timeout = "10m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V4: an interrupted task resumes in its worktree from fid alone.
+[checks.interrupt-scenario]
+run = ["make", "check-interrupt-scenario"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V5: done refuses missing receipts and accepts merged, green work.
+[checks.done-refusals]
+run = ["make", "check-done-refusals"]
+timeout = "10m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V6: approval survives a clean rebase and stales on an edit.
+[checks.approval-binding]
+run = ["make", "check-approval-binding"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V7: only the locally known default branch controls policy.
+[checks.policy-from-main]
+run = ["make", "check-policy-from-main"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V8: backup, wipe and restore yield identical state.
+[checks.restore]
+run = ["make", "check-restore"]
+timeout = "10m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V9: loop contract and session guards, using stub processes.
+[checks.loop-selftest]
+run = ["make", "check-loop-selftest"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V11: the loop, a person and the orchestrator use fid concurrently.
+[checks.concurrency]
+run = ["make", "check-concurrency"]
+timeout = "10m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
 # A change's lane floor is the highest lane any committed changed path needs.
 # A path in no list is Standard. .fid.toml and .github/workflows/** are
 # always Assured; that's built into fid and can't be waived.
