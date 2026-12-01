@@ -4631,3 +4631,35 @@ names `last 24 hours` or `since <date>`. Each task has a row and a wrapping
 detail line. Missing or unreadable recipe text is diagnostic, not a command
 failure. This task adds no migration or Event and does not mark RESET 3.1b
 done; completion belongs to the loop.
+
+## Decided 2026-11-29 (3.1c)
+
+Mark defined V1's stuck task as a builder that died mid-build: its hold
+lapsed, it never parked, and its half-done work remains in its worktree.
+This covers a killed session, a crash, or a usage limit.
+
+- Once that hold lapses, `fid status` adds a task-subject NEEDS YOU item,
+  kind `hold-lapsed`, pointing to `fid takeover <task> --actor
+  human:<name> --reason "<why>"`. Its summary names the builder's actor,
+  when the hold lapsed and the worktree's directory. It sits with waiting
+  and missing-worktree items. A missing worktree gets only
+  `worktree-missing`; live holds, interrupted parks and lapsed holds on
+  unstarted tasks get no new item. Status stays read-only and offline,
+  with the existing `fid-cli.v2` item shape.
+- The fixture stages a throwaway git repository and ledger, an epic and
+  a few tasks, and an agent's started task in its own worktree. The agent
+  has a lapsed hold with no heartbeat for over an hour, no park, a commit
+  on its branch and uncommitted edits. It uses fid's Go packages with an
+  injected clock, never a binary clock override or an hour's wait.
+  Everything it writes stays inside its temporary directory, including
+  any user config. It prints setup, start and deletion instructions.
+  Nothing else in its status asks Mark to act.
+- `docs/recipes/v1-stuck-task.md` gives setup and the goal, without naming
+  the two commands V1 tests. Mark has under five minutes from the first
+  command, using only what fid shows. He records pass or fail, elapsed
+  time and confusion, and checks that he holds the task with the builder's
+  work intact. `fid show <epic>` presents the recipe under V1. The
+  orchestrator adds V1 to phase 3's epic later.
+- The fixture command lives inside the module and stays out of the
+  Makefile, `.fid.toml` and CI. Its implementation and the recipe are
+  Standard work; 3.1c does not mark itself done in RESET.md.

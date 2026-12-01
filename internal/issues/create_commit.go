@@ -110,7 +110,7 @@ func createIdentifiers(conn *sql.DB, prefix string, request createRequest) (stri
 }
 
 func createIssueEffects(options CreateOptions, request createRequest, issueID string, resolved issuestate.ResolvedIssueWorkflow) (map[string]any, []journal.Effect) {
-	timestamp := issueMutationNow(options.now).Format(time.RFC3339)
+	timestamp := issueMutationNow(options.Clock).Format(time.RFC3339)
 	values := map[string]any{"kind": request.kind, "title": options.Title, "workflow_id": resolved.ID, "status": resolved.InitialState, "revision": 1, "owner_role": defaultIssueOwnerRole(request.kind), "created_at": timestamp, "updated_at": timestamp}
 	if options.Lane != nil {
 		values["lane"] = *options.Lane
@@ -138,7 +138,7 @@ func createIssueEffects(options CreateOptions, request createRequest, issueID st
 }
 
 func prepareCreateEvent(lock *journal.WriteLock, options CreateOptions, request createRequest, issueID, activityID string, values map[string]any, effects []journal.Effect) (journal.Event, error) {
-	event := journal.Event{EventSchema: journal.EventSchemaV2, EventType: "issue.created", OccurredAt: issueMutationNow(options.now), ActorV2: request.actor.eventActor(), Aggregate: journal.Aggregate{ID: issueID, Sequence: 1, Type: "issue"}, CommandName: "issue.create", Effects: effects}
+	event := journal.Event{EventSchema: journal.EventSchemaV2, EventType: "issue.created", OccurredAt: issueMutationNow(options.Clock), ActorV2: request.actor.eventActor(), Aggregate: journal.Aggregate{ID: issueID, Sequence: 1, Type: "issue"}, CommandName: "issue.create", Effects: effects}
 	prepared, err := journal.PrepareEvent(lock, event)
 	if err != nil {
 		return journal.Event{}, err

@@ -2,6 +2,8 @@ package status
 
 import (
 	"fmt"
+	"path/filepath"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/next"
@@ -27,6 +29,14 @@ func (result *Result) checkWorktrees(root string, planned next.Result) {
 		} else if !present {
 			action := fmt.Sprintf(`fid takeover %s --actor human:<name> --reason "<why>"`, entry.ID)
 			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "worktree-missing", Subject: &Subject{Type: "task", ID: entry.ID}, Summary: fmt.Sprintf("%s is kept for a worktree that no longer exists: %s", entry.ID, worktree), NextAction: &action})
+			continue
+		}
+		if hold := entry.Working; hold != nil && hold.Lapsed && entry.StatusCategory == "started" && entry.Kept.Mode == "interrupted" {
+			// The hold reader already validated this RFC 3339 timestamp.
+			lapsed, _ := time.Parse(time.RFC3339, hold.ExpiresAt)
+			action := fmt.Sprintf(`fid takeover %s --actor human:<name> --reason "<why>"`, entry.ID)
+			summary := fmt.Sprintf("%s stopped: %s's hold lapsed at %s without a park, in %s", entry.ID, hold.Actor, lapsed.In(result.GeneratedAt.Location()).Format("2006-01-02 15:04"), filepath.Base(worktree))
+			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "hold-lapsed", Subject: &Subject{Type: "task", ID: entry.ID}, Summary: summary, NextAction: &action})
 		}
 	}
 }

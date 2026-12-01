@@ -166,6 +166,15 @@
     "merged_since": "2026-11-07T09:00:00Z",
     "needs_you": [
       {
+        "kind": "hold-lapsed",
+        "summary": "FID-77aa01 stopped: agent:claude-builder's hold lapsed at 2026-11-08 21:00 without a park, in 001",
+        "next_action": "fid takeover FID-77aa01 --actor human:<name> --reason \"<why>\"",
+        "subject": {
+          "type": "task",
+          "id": "FID-77aa01"
+        }
+      },
+      {
         "kind": "worktree-missing",
         "summary": "FID-71a0c2 is kept for a worktree that no longer exists: /home/mark/projects/fid-wt4",
         "next_action": "fid takeover FID-71a0c2 --actor human:<name> --reason \"<why>\"",

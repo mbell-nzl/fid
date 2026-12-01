@@ -1,0 +1,94 @@
+{
+  "contract_version": "fid-cli.v2",
+  "event": null,
+  "ok": true,
+  "operation": "project.status",
+  "result": {
+    "backup": {
+      "state": "current",
+      "reasons": [],
+      "summary": "Backed up 1 hour ago",
+      "next_action": null,
+      "last_backup_at": "2026-11-08T08:00:00Z",
+      "ledger_started_at": "2026-11-08T07:00:00Z",
+      "age_seconds": 3600,
+      "latest": {
+        "schema": "fid.backup-record.v1",
+        "started_at": "2026-11-08T07:59:56Z",
+        "finished_at": "2026-11-08T08:00:00Z",
+        "outcome": "pushed",
+        "project_id": "project-0123456789abcdef0123456789abcdef",
+        "commit": "cccccccccccccccccccccccccccccccccccccccc",
+        "archive_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "event_count": 12,
+        "terminal_event_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "failure": null
+      },
+      "consecutive_failures": 0,
+      "target_set": true,
+      "user_config_path": "<CONFIG>/fid/config.toml",
+      "user_config_error": null,
+      "record_path": "<ROOT>/.git/fid/backups.jsonl",
+      "record_error": null
+    },
+    "generated_at": "2026-11-08T09:00:00Z",
+    "hint": null,
+    "in_progress": {
+      "epics": [],
+      "tasks": [
+        {
+          "id": "FID-aaaaaa",
+          "title": "Finish the greeting",
+          "status": "in_progress",
+          "status_category": "started",
+          "epic_id": null,
+          "sequence": null,
+          "priority": null,
+          "blocked_by": [],
+          "working": {
+            "hold_id": "HLD-aaaaaa",
+            "worktree": "<ROOT>",
+            "here": true,
+            "actor": "agent:claude-builder",
+            "model": "",
+            "since": "2026-11-08T07:00:00Z",
+            "expires_at": "2026-11-08T08:00:00Z",
+            "last_heartbeat_at": "2026-11-08T07:00:00Z",
+            "lapsed": true
+          },
+          "kept": {
+            "worktree": "<ROOT>",
+            "here": true,
+            "mode": "interrupted",
+            "reason": null,
+            "since": "2026-11-08T07:00:00Z",
+            "hold_id": "HLD-aaaaaa",
+            "actor": "agent:claude-builder",
+            "model": ""
+          },
+          "approval": null,
+          "no_other_model_review": null
+        }
+      ]
+    },
+    "merged": [],
+    "merged_since": "2026-11-07T09:00:00Z",
+    "needs_you": [
+      {
+        "kind": "hold-lapsed",
+        "summary": "FID-aaaaaa stopped: agent:claude-builder's hold lapsed at 2026-11-08 21:00 without a park, in builder",
+        "next_action": "fid takeover FID-aaaaaa --actor human:<name> --reason \"<why>\"",
+        "subject": {
+          "type": "task",
+          "id": "FID-aaaaaa"
+        }
+      }
+    ],
+    "ready": {
+      "next": null,
+      "epics": [],
+      "tasks": []
+    },
+    "warnings": []
+  }
+}

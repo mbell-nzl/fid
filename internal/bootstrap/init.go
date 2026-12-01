@@ -17,6 +17,8 @@ import (
 )
 
 type InitOptions struct {
+	// Clock is injectable for disposable fixtures; nil uses the real clock.
+	Clock         func() time.Time
 	WorkspaceRoot string
 	MigrationsFS  fs.FS
 	Prefix        string
@@ -55,6 +57,7 @@ type initPlan struct {
 	prefix        string
 	explicit      bool
 	migrationsFS  fs.FS
+	clock         func() time.Time
 }
 
 type AlreadyInitializedError struct {
@@ -165,7 +168,7 @@ func prepareInitialization(options InitOptions) (initPlan, error) {
 	if err == nil {
 		projectConfig.ProjectID = id
 	}
-	return initPlan{workspaceRoot, targetPaths, projectConfig, prefix, explicit, options.MigrationsFS}, nil
+	return initPlan{workspaceRoot, targetPaths, projectConfig, prefix, explicit, options.MigrationsFS, options.Clock}, nil
 }
 
 func stageWorkspace(stagedLedger string, projectConfig config.ProjectConfig, hooks initHooks) (config.WorkspacePaths, error) {
@@ -189,7 +192,7 @@ func initializeStagedWorkspace(stagedLedger, databasePath string, plan initPlan,
 	if err := runInitHook(hooks, initStageSchemaInitialized); err != nil {
 		return InitResult{}, err
 	}
-	result, err := initializeJournaledState(stagedLedger, databasePath, plan.targetPaths.JournalDir, plan.projectConfig.ProjectID, plan.prefix)
+	result, err := initializeJournaledState(stagedLedger, databasePath, plan.targetPaths.JournalDir, plan.projectConfig.ProjectID, plan.prefix, plan.clock)
 	if err != nil {
 		return InitResult{}, err
 	}
@@ -297,10 +300,13 @@ func DefaultPrefix(workspaceRoot string) string {
 // initializeJournaledState appends and projects the genesis Event in the
 // staged ledger at stagedLedger. The result names the journal file by its
 // absolute path under targetJournalDir, where it lives once activated.
-func initializeJournaledState(stagedLedger, dbPath, targetJournalDir, projectID, prefix string) (InitResult, error) {
+func initializeJournaledState(stagedLedger, dbPath, targetJournalDir, projectID, prefix string, clock func() time.Time) (InitResult, error) {
 	var result InitResult
 	err := journal.WithLedgerLock(stagedLedger, journal.LockOwner{Command: "fid init"}, func(lock *journal.WriteLock) error {
 		event := BuildProjectInitializedEvent(projectID)
+		if clock != nil {
+			event.OccurredAt = clock().UTC()
+		}
 		appended, err := journal.AppendEvent(lock, event)
 		if err != nil {
 			return err
