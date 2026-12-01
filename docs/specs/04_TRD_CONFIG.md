@@ -162,6 +162,18 @@ No changed paths means no floor, so the planned lane stands. Only the two
 built-in patterns set an unwaivable hard floor; `defined_by` and configured
 Assured paths can be waived by a person with `fid waive`.
 
+fid's RESET validations define eight checks that no lane lists:
+`two-worktree` (V3), `interrupt-scenario` (V4), `done-refusals` (V5),
+`approval-binding` (V6), `policy-from-main` (V7), `restore` (V8),
+`loop-selftest` (V9) and `concurrency` (V11). Each runs its `make check-<name>`
+target through `.github/scripts/named_test.py`, requiring a run and pass
+event for its exact named Go test. A missing, skipped or failing test fails
+the check. The runner always disables Go's test cache with `-count=1`,
+including the integration-tagged concurrency journey. These checks are
+available to epic validation verify without adding hand-off requirements.
+Their `defined_by` paths are the Makefile and runner; changes to their test
+files already require test-adequacy review in every lane.
+
 An unnamed `check` selects requirements at the higher of the task's lane and
 the floor. It never edits the task. Hand-off uses the same comparison and
 raises the task's lane when needed, in the same Issue update that moves it

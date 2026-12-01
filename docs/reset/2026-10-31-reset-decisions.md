@@ -4663,3 +4663,41 @@ This covers a killed session, a crash, or a usage limit.
 - The fixture command lives inside the module and stays out of the
   Makefile, `.fid.toml` and CI. Its implementation and the recipe are
   Standard work; 3.1c does not mark itself done in RESET.md.
+
+## Decided 2026-11-29 (3.1d)
+
+Phase 3 carries V1 as a human validation with 3.1c's fixture recipe, V3–V9
+as checks, and V11 as 3.1a2's concurrent loop/person/orchestrator journey.
+V2 retires because the kernel is gone; `TestV2Human*` remain in `make test`.
+V10's seeded defects move to the trial. The orchestrator adds the epic's
+validations once its last unstarted task has started, and Mark re-approves
+the epic at its close. This task defines checks without adding validations.
+
+| Validation | Check | Timeout |
+|---|---|---|
+| V3 | `two-worktree` | 10m |
+| V4 | `interrupt-scenario` | 5m |
+| V5 | `done-refusals` | 10m |
+| V6 | `approval-binding` | 5m |
+| V7 | `policy-from-main` | 5m |
+| V8 | `restore` | 10m |
+| V9 | `loop-selftest` | 5m |
+| V11 | `concurrency` | 10m |
+
+- Each check runs its Makefile target. None joins a lane's required checks,
+  so the hand-off requirements stay unchanged. The Makefile and the shared
+  runner are its `defined_by` paths, not the test files: changes to tests
+  already need a test-adequacy review in every lane.
+- A passing process exit alone cannot qualify a validation. The runner
+  reads `go test -json` and requires both a run and pass event for each
+  exact named test, as well as a successful process with no failure event.
+  Missing and skipped tests fail. V9 names `TestV9LoopSelftest` explicitly.
+  Every target uses `-count=1`; V11 also uses the integration tag because
+  the subprocess-built fid binary is invisible to Go's test cache.
+- V4's public-command scenario covers interrupted parks, lapsed holds
+  without parks, and waiting parks with an open question. Another worktree
+  cannot take the task. The builder's worktree gets the task, location and
+  reason or lapse from fid's output, waits for a person's answer when
+  required, then carries on with its commit and uncommitted edits intact.
+  The scenario uses temporary repositories, explicit git identities and an
+  injected clock; it does not need new product behaviour.
