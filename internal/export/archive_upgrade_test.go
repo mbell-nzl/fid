@@ -18,7 +18,16 @@ import (
 
 func TestOlderArchiveImportsAndRebuildsWithCurrentProjection(t *testing.T) {
 	t.Parallel()
-	archive := filepath.Join("..", "backup", "testdata", "schema-44.zip")
+	for _, name := range []string{"schema-44.zip", "schema-45.zip"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assertOlderArchiveRebuild(t, filepath.Join("..", "backup", "testdata", name))
+		})
+	}
+}
+
+func assertOlderArchiveRebuild(t *testing.T, archive string) {
+	t.Helper()
 	m := archiveManifest(t, archive)
 	if m["projection_schema"].(float64) >= float64(fiddb.ActiveMigrationVersion) {
 		t.Fatal("historical fixture must predate the current migration")

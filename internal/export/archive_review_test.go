@@ -36,17 +36,32 @@ func reviewArchiveFixtureWithLane(t *testing.T, lane string) (*semanticValidator
 		r.Findings = append(r.Findings, reviewrecord.Finding{ID: []string{"FND-1", "FND-2", "FND-3"}[i], FindingInput: reviewrecord.FindingInput{Profile: "code", Severity: severity, Summary: "Problem", Evidence: "Observed behaviour", Fix: "Add regression coverage"}})
 	}
 	e := journal.Event{EventSchema: journal.EventSchemaV2, EventID: "EVT-20261110-000004", EventType: "review.round-recorded", CommandName: "review.record", OccurredAt: time.Date(2026, 11, 10, 9, 6, 0, 0, time.UTC), ActorV2: journal.EventActor{ActorType: "human", ActorID: "courier", Producer: "fid-standalone", ProvenanceRef: "project-local-attribution"}, Aggregate: journal.Aggregate{Type: "review", ID: r.ID, Sequence: 1}}
+	e.Effects = []journal.Effect{
+		{Op: "update", Table: "issues", PK: map[string]any{"id": "FID-a"}, Values: map[string]any{"status": "in_progress", "revision": 3, "updated_at": r.At}, Preconditions: map[string]any{"status": "in_review", "revision": 2}},
+		{Op: "update", Table: "holds", PK: map[string]any{"id": "HLD-1"}, Values: map[string]any{"rework_at": r.At}, Preconditions: map[string]any{"kept": true, "end_reason": "review", "rework_at": nil}},
+	}
 	setReviewArchiveRound(t, &e, r)
 	return v, e
 }
 
 func setReviewArchiveRound(t *testing.T, e *journal.Event, r reviewrecord.Round) {
 	t.Helper()
+	// Keep the explicit baseline rework transition when rebuilding a CHANGES
+	// fixture. APPROVE rounds carry no return-to-builder transition.
+	var rework []journal.Effect
+	if r.Verdict == "CHANGES" {
+		for _, effect := range e.Effects {
+			if effect.Table == "issues" || effect.Table == "holds" {
+				rework = append(rework, effect)
+			}
+		}
+	}
 	var err error
 	e.Effects, err = reviewwork.Effects(r)
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.Effects = append(e.Effects, rework...)
 	takeoverArchiveRetry(e)
 	e.Idempotency.Scope = "review.record:project-test"
 	retry := &e.Effects[len(e.Effects)-1]

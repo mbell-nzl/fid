@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestMigration0008EnforcesWorkflowAndStateForeignKeys(t *testing.T) {
+func TestBaselineEnforcesWorkflowAndStateForeignKeys(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "fid.sqlite")
@@ -112,174 +112,10 @@ func TestMigration0008EnforcesWorkflowAndStateForeignKeys(t *testing.T) {
 		}
 	}
 
-	assertIssuesWorkflowForeignKeys(t, conn)
-	assertForeignKeyCheckClean(t, conn)
-}
-
-func TestMigration0008PreservesIssuesAndDependentObjectsThroughDownUp(t *testing.T) {
-	t.Parallel()
-
-	dbPath := filepath.Join(t.TempDir(), "fid.sqlite")
-	migrator, conn := newTestMigrator(t, dbPath, testMigrationsFS(t))
-	defer closeMigrator(t, migrator, conn)
-
-	if err := migrator.Migrate(7); err != nil {
-		t.Fatalf("Migrate(7) error = %v", err)
-	}
-	seedMigration0008Fixture(t, conn)
-
-	beforeRows := issueSnapshot(t, conn, "issues")
-	beforeViewRows := issueSnapshot(t, conn, "issues_enriched")
-	beforeFingerprint := schemaFingerprintExceptIssuesTable(t, conn)
-
-	if err := migrator.Migrate(8); err != nil {
-		t.Fatalf("Migrate(8) error = %v", err)
-	}
-
-	if got := issueSnapshot(t, conn, "issues"); !reflect.DeepEqual(got, beforeRows) {
-		t.Fatalf("issues snapshot after migration = %#v, want %#v", got, beforeRows)
-	}
-	if got := issueSnapshot(t, conn, "issues_enriched"); !reflect.DeepEqual(got, beforeViewRows) {
-		t.Fatalf("issues_enriched snapshot after migration = %#v, want %#v", got, beforeViewRows)
-	}
-	if got := schemaFingerprintExceptIssuesTable(t, conn); !reflect.DeepEqual(got, beforeFingerprint) {
-		t.Fatalf("sqlite_schema fingerprint after migration = %#v, want %#v", got, beforeFingerprint)
-	}
-
-	assertIssuesWorkflowForeignKeys(t, conn)
 	assertIssuesWorkflowChecksReplaced(t, conn)
 	assertIssuesAutoIndexes(t, conn)
-	assertForeignKeyCheckClean(t, conn)
-	assertRetainedIssueReferenceTriggersFunctional(t, conn)
-
-	if err := migrator.Migrate(7); err != nil {
-		t.Fatalf("Migrate(7) down error = %v", err)
-	}
-	if err := migrator.Migrate(8); err != nil {
-		t.Fatalf("Migrate(8) second up error = %v", err)
-	}
-
-	if got := schemaFingerprintExceptIssuesTable(t, conn); !reflect.DeepEqual(got, beforeFingerprint) {
-		t.Fatalf("sqlite_schema fingerprint after down/up = %#v, want %#v", got, beforeFingerprint)
-	}
-	if got := issueSnapshot(t, conn, "issues"); !reflect.DeepEqual(got, beforeRows) {
-		t.Fatalf("issues snapshot after down/up = %#v, want %#v", got, beforeRows)
-	}
 	assertIssuesWorkflowForeignKeys(t, conn)
-	assertIssuesAutoIndexes(t, conn)
 	assertForeignKeyCheckClean(t, conn)
-}
-
-func seedMigration0008Fixture(t *testing.T, conn *sql.DB) {
-	t.Helper()
-
-	issues := []struct {
-		id, kind, parentID, title, workflowID, status, specPath, dueDate, ownerRole, ownerActor, createdAt, updatedAt string
-		priority, sequence, estTokens                                                                                 any
-		inInbox                                                                                                       bool
-	}{
-		{
-			id: "FID-epic-0001", kind: "epic", title: "Migration fixture epic", workflowID: "epic-default", status: "todo",
-			priority: 5, specPath: "project-docs/epics/FID-epic-0001.md", dueDate: "2026-07-31", inInbox: true,
-			ownerRole: "tl", ownerActor: "human:mark", createdAt: "2026-07-19T01:00:00Z", updatedAt: "2026-07-19T01:01:00Z",
-		},
-		{
-			id: "FID-task-0001", kind: "task", parentID: "FID-epic-0001", title: "Migration fixture task", workflowID: "task-default", status: "in_progress",
-			priority: 0, sequence: 1, specPath: "project-docs/tasks/FID-task-0001.md", estTokens: 1234, dueDate: "2026-07-30",
-			ownerRole: "developer", ownerActor: "agent", createdAt: "2026-07-19T01:02:00Z", updatedAt: "2026-07-19T01:03:00Z",
-		},
-		{
-			id: "FID-subtask-0001", kind: "subtask", parentID: "FID-task-0001", title: "Migration fixture subtask", workflowID: "subtask-default", status: "done",
-			priority: 2, sequence: 1, estTokens: 21, inInbox: true, ownerRole: "developer", createdAt: "2026-07-19T01:04:00Z", updatedAt: "2026-07-19T01:05:00Z",
-		},
-	}
-
-	for _, issue := range issues {
-		if _, err := conn.Exec(`
-			INSERT INTO issues (
-				id, kind, parent_id, title, workflow_id, status, priority, sequence,
-				spec_md_path, est_tokens, due_date, in_inbox, owner_role, owner_actor,
-				created_at, updated_at
-			) VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?)
-		`, issue.id, issue.kind, issue.parentID, issue.title, issue.workflowID, issue.status, issue.priority, issue.sequence,
-			issue.specPath, issue.estTokens, issue.dueDate, issue.inInbox, issue.ownerRole, issue.ownerActor, issue.createdAt, issue.updatedAt); err != nil {
-			t.Fatalf("insert fixture issue %q: %v", issue.id, err)
-		}
-		if issue.id == "FID-epic-0001" {
-			if _, err := conn.Exec(`INSERT INTO epic_metadata (issue_id, scheduling) VALUES (?, ?)`, issue.id, "sequential"); err != nil {
-				t.Fatalf("insert fixture epic metadata: %v", err)
-			}
-		}
-	}
-}
-
-func issueSnapshot(t *testing.T, conn *sql.DB, table string) []string {
-	t.Helper()
-
-	columns := `quote(id), quote(kind), quote(parent_id), quote(title), quote(workflow_id), quote(status), quote(priority), quote(sequence), quote(spec_md_path), quote(est_tokens), quote(due_date), quote(in_inbox), quote(owner_role), quote(owner_actor), quote(created_at), quote(updated_at)`
-	if table == "issues_enriched" {
-		columns += `, quote(concerns_raised), quote(open_concerns_count), quote(triage_status)`
-	}
-	rows, err := conn.Query(`SELECT ` + columns + ` FROM ` + table + ` ORDER BY id`)
-	if err != nil {
-		t.Fatalf("snapshot %s: %v", table, err)
-	}
-	defer closeRows(t, rows)
-
-	var snapshot []string
-	for rows.Next() {
-		values := make([]string, 16)
-		if table == "issues_enriched" {
-			values = make([]string, 19)
-		}
-		pointers := make([]any, len(values))
-		for index := range values {
-			pointers[index] = &values[index]
-		}
-		if err := rows.Scan(pointers...); err != nil {
-			t.Fatalf("scan %s snapshot: %v", table, err)
-		}
-		snapshot = append(snapshot, strings.Join(values, "\x1f"))
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate %s snapshot: %v", table, err)
-	}
-	return snapshot
-}
-
-type schemaFingerprintRow struct {
-	typeName string
-	name     string
-	table    string
-	sql      string
-}
-
-func schemaFingerprintExceptIssuesTable(t *testing.T, conn *sql.DB) []schemaFingerprintRow {
-	t.Helper()
-
-	rows, err := conn.Query(`
-		SELECT type, name, tbl_name, COALESCE(sql, '')
-		FROM sqlite_schema
-		WHERE NOT (type = 'table' AND name = 'issues')
-		ORDER BY type, name
-	`)
-	if err != nil {
-		t.Fatalf("query sqlite_schema fingerprint: %v", err)
-	}
-	defer closeRows(t, rows)
-
-	var fingerprint []schemaFingerprintRow
-	for rows.Next() {
-		var row schemaFingerprintRow
-		if err := rows.Scan(&row.typeName, &row.name, &row.table, &row.sql); err != nil {
-			t.Fatalf("scan sqlite_schema fingerprint: %v", err)
-		}
-		fingerprint = append(fingerprint, row)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate sqlite_schema fingerprint: %v", err)
-	}
-	return fingerprint
 }
 
 func assertIssuesWorkflowForeignKeys(t *testing.T, conn *sql.DB) {
@@ -339,7 +175,6 @@ func assertIssuesWorkflowChecksReplaced(t *testing.T, conn *sql.DB) {
 	for _, fragment := range []string{
 		"CHECK (kind IN ('epic', 'task', 'subtask'))",
 		"CHECK (priority IS NULL OR (priority >= 0 AND priority <= 5))",
-		"CHECK (kind != 'epic' OR est_tokens IS NULL)",
 		"CHECK (sequence IS NULL OR sequence > 0)",
 		"UNIQUE (parent_id, sequence)",
 	} {
@@ -420,32 +255,4 @@ func assertForeignKeyCheckClean(t *testing.T, conn *sql.DB) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate foreign_key_check: %v", err)
 	}
-}
-
-func assertRetainedIssueReferenceTriggersFunctional(t *testing.T, conn *sql.DB) {
-	t.Helper()
-
-	tests := []struct {
-		name, query, want string
-		args              []any
-	}{
-		{"acceptance criteria kind guard", `INSERT INTO acceptance_criteria (id, issue_id, ordinal, text) VALUES (?, ?, ?, ?)`, "acceptance_criteria: issue_id must reference a task or subtask", []any{"AC-fk-rebuild", "FID-epic-0001", 1, "Invalid"}},
-		{"task completion kind guard", `INSERT INTO task_completions (id, issue_id, attempt_number, completed_at) VALUES (?, ?, ?, ?)`, "task_completions: issue_id must reference a task or subtask", []any{"TC-fk-rebuild", "FID-epic-0001", 1, "2026-07-19T02:00:00Z"}},
-		{"epic metadata kind guard", `INSERT INTO epic_metadata (issue_id, scheduling) VALUES (?, ?)`, "epic_metadata: issue_id must reference an epic", []any{"FID-task-0001", "sequential"}},
-		{"triage epic kind guard", `INSERT INTO triage_events (id, epic_id, issue_id, triager_role, source, verdict, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, "triage_events: epic_id must reference an epic", []any{"TRG-fk-rebuild", "FID-task-0001", "FID-task-0001", "qa_lead", "task_completion", "BLOCK", "2026-07-19T02:01:00Z"}},
-		{"decision epic kind guard", `INSERT INTO decisions (id, epic_id, author_role, summary, body_md_path, status) VALUES (?, ?, ?, ?, ?, ?)`, "decisions: epic_id must reference an epic when set", []any{"DEC-fk-rebuild", "FID-task-0001", "tl", "Invalid", "project-docs/decisions/DEC-fk-rebuild.md", "open"}},
-		{"link from ref guard", `INSERT INTO links (from_type, from_id, relation, to_type, to_id) VALUES (?, ?, ?, ?, ?)`, "links: from endpoint must resolve to an existing row", []any{"issue", "FID-missing", "relates_to", "issue", "FID-task-0001"}},
-		{"link to ref guard", `INSERT INTO links (from_type, from_id, relation, to_type, to_id) VALUES (?, ?, ?, ?, ?)`, "links: to endpoint must resolve to an existing row", []any{"issue", "FID-task-0001", "relates_to", "issue", "FID-missing"}},
-		{"claim ref guard", `INSERT INTO claims (ref_type, ref_id, claimed_by, claimed_at) VALUES (?, ?, ?, ?)`, "claims: ref_type/ref_id must resolve to an existing row", []any{"issue", "FID-missing", "developer", "2026-07-19T02:02:00Z"}},
-		{"activity ref guard", `INSERT INTO activity_log (id, journal_event_id, ref_type, ref_id, event, occurred_at) VALUES (?, ?, ?, ?, ?, ?)`, "activity_log: ref_type/ref_id must resolve to an existing row", []any{"ACT-fk-rebuild", "EVT-20260719-000001", "issue", "FID-missing", "status_changed", "2026-07-19T02:03:00Z"}},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := conn.Exec(test.query, test.args...)
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("Exec() error = %v, want %q", err, test.want)
-			}
-		})
-	}
-
 }

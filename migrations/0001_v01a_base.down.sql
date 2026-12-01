@@ -1,3 +1,0 @@
-DROP TABLE IF EXISTS issues;
-DROP TABLE IF EXISTS roles;
-DROP TABLE IF EXISTS projection_meta;

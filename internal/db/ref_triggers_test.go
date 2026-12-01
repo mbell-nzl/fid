@@ -2,13 +2,11 @@ package db_test
 
 import (
 	"database/sql"
-	"io/fs"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/journal"
-	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
 func TestPolymorphicRefTriggersRejectDanglingRefsAndAllowResolvableRows(t *testing.T) {
@@ -104,16 +102,16 @@ func TestLinkScopeAndRelationTriggersRejectInvalidCombosAndAllowValidRows(t *tes
 		_, err := conn.Exec(`
 			INSERT INTO links (from_type, from_id, relation, to_type, to_id, created_at)
 			VALUES (?, ?, ?, ?, ?, ?)
-		`, "decision", "DEC-link-001", "supersedes", "issue", "FID-link-task-a", "2026-06-07T15:10:00Z")
-		assertRefSQLErrorContains(t, err, "links: endpoint types must be issue or requirement in v0.1")
+		`, "decision", "FID-link-task-b", "supersedes", "issue", "FID-link-task-a", "2026-06-07T15:10:00Z")
+		assertRefSQLErrorContains(t, err, "links: endpoint types must be issue")
 	})
 
 	t.Run("rejects escalation endpoint", func(t *testing.T) {
 		_, err := conn.Exec(`
 			INSERT INTO links (from_type, from_id, relation, to_type, to_id, created_at)
 			VALUES (?, ?, ?, ?, ?, ?)
-		`, "issue", "FID-link-task-a", "relates_to", "escalation", "ESC-link-001", "2026-06-07T15:11:00Z")
-		assertRefSQLErrorContains(t, err, "links: endpoint types must be issue or requirement in v0.1")
+		`, "issue", "FID-link-task-a", "relates_to", "escalation", "FID-link-task-b", "2026-06-07T15:11:00Z")
+		assertRefSQLErrorContains(t, err, "links: endpoint types must be issue")
 	})
 
 	t.Run("rejects incompatible relation", func(t *testing.T) {
@@ -121,7 +119,7 @@ func TestLinkScopeAndRelationTriggersRejectInvalidCombosAndAllowValidRows(t *tes
 			INSERT INTO links (from_type, from_id, relation, to_type, to_id, created_at)
 			VALUES (?, ?, ?, ?, ?, ?)
 		`, "issue", "FID-link-task-a", "implements", "issue", "FID-link-task-b", "2026-06-07T15:12:00Z")
-		assertRefSQLErrorContains(t, err, "links: relation/endpoint combination is not allowed in v0.1")
+		assertRefSQLErrorContains(t, err, "links: relation/endpoint combination is not allowed")
 	})
 
 	t.Run("accepts blocks issue to issue", func(t *testing.T) {
@@ -220,12 +218,7 @@ func TestValidJournalProjectedLinkAndActivityRowsStillApplyWithRefTriggersActive
 func openRefTriggerDB(t *testing.T) *sql.DB {
 	t.Helper()
 
-	return openSchema17DB(t, testRefTriggerMigrationsFS(t))
-}
-
-func testRefTriggerMigrationsFS(t *testing.T) fs.FS {
-	t.Helper()
-	return fidmigrations.FS
+	return openKindTriggerDB(t)
 }
 
 func closeRefTriggerDB(t *testing.T, conn *sql.DB) {

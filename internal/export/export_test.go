@@ -78,22 +78,22 @@ func TestCreateIsByteIdenticalWithCompleteDeterministicInventory(t *testing.T) {
 	}
 }
 
-func TestSchema43ArchiveImportsAndSchema18ManifestFailsClosed(t *testing.T) {
+func TestBaselineArchiveImportsAndSchema18ManifestFailsClosed(t *testing.T) {
 	t.Parallel()
 	source := gittest.NewWorkspace(t)
 	if _, err := bootstrap.InitializeWorkspace(bootstrap.InitOptions{WorkspaceRoot: source, MigrationsFS: testMigrationsFS(t), Prefix: "FID"}); err != nil {
 		t.Fatal(err)
 	}
 	addLeanArtifactExportFacts(t, source)
-	archivePath := filepath.Join(t.TempDir(), "schema43.zip")
+	archivePath := filepath.Join(t.TempDir(), "baseline.zip")
 	if _, err := Create(CreateOptions{WorkspaceRoot: source, ArchivePath: archivePath}); err != nil {
 		t.Fatal(err)
 	}
-	if got := archiveManifest(t, archivePath)["projection_schema"]; got != float64(45) {
-		t.Fatalf("manifest projection_schema = %v, want 45", got)
+	if got := archiveManifest(t, archivePath)["projection_schema"]; got != float64(db.ActiveMigrationVersion) {
+		t.Fatalf("manifest projection_schema = %v, want current baseline", got)
 	}
 	if _, err := Validate(ValidateOptions{ArchivePath: archivePath, MigrationsFS: testMigrationsFS(t)}); err != nil {
-		t.Fatalf("validate schema-45 archive: %#v", err)
+		t.Fatalf("validate baseline archive: %#v", err)
 	}
 	if _, err := Import(ImportOptions{ArchivePath: archivePath, RepositoryRoot: gittest.NewWorkspace(t), MigrationsFS: testMigrationsFS(t), IdempotencyKey: "schema43"}); err != nil {
 		t.Fatal(err)

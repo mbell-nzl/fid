@@ -14,7 +14,7 @@ import (
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
-func TestMigration0007SeedsFrozenV01WorkflowDefinitions(t *testing.T) {
+func TestBaselineSeedsFrozenV01WorkflowDefinitions(t *testing.T) {
 	t.Parallel()
 
 	conn := migratedWorkflowSeedDB(t)
@@ -27,7 +27,7 @@ func TestMigration0007SeedsFrozenV01WorkflowDefinitions(t *testing.T) {
 	assertSeededRequirements(t, conn, definitions)
 }
 
-func TestMigration0007ReservesGateObligationShapeWithoutSeedingReservedRules(t *testing.T) {
+func TestBaselineReservesGateObligationShapeWithoutSeedingReservedRules(t *testing.T) {
 	t.Parallel()
 
 	conn := migratedWorkflowSeedDB(t)

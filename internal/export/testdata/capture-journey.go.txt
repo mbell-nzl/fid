@@ -1,0 +1,187 @@
+//go:build integration
+
+package integration
+
+import (
+	"encoding/json"
+	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func TestGeneratePreBaselineJourneyFixture(t *testing.T) {
+	t.Parallel()
+	binary := integrationFIDBinary(t)
+	workspace := t.TempDir()
+	issue := leanFlagFixture(t, binary, workspace)
+	p24StartKeyedCapture(workspace)
+	call := func(args ...string) map[string]any {
+		t.Helper()
+		return p21Run(t, binary, workspace, append([]string{"--project", workspace, "--json"}, args...)...)
+	}
+	call("label", "add", "parity", "--colour", "red", "--actor", "agent:developer", "--idempotency-key", "single-label")
+	call("issue", "transition", issue, "--to", "in_progress", "--expected-revision", "1", "--actor", "agent:developer", "--idempotency-key", "single-transition")
+	call("issue", "ac", "add", issue, "--text", "Parity criterion", "--ordinal", "1", "--actor", "agent:developer", "--idempotency-key", "single-ac")
+	call("issue", "update", issue, "--title", "Parity update", "--expected-revision", "3", "--actor", "agent:developer", "--idempotency-key", "single-update")
+	call("issue", "label", "add", issue, "parity", "--actor", "agent:developer", "--idempotency-key", "single-label-add")
+	call("issue", "label", "remove", issue, "parity", "--actor", "agent:developer", "--idempotency-key", "single-label-remove")
+	peer := call("issue", "create", "--kind", "task", "--title", "Parity peer", "--actor", "agent:developer", "--idempotency-key", "single-peer")
+	peerID := p21PathString(t, peer, "result", "issue", "id")
+	call("link", "add", issue, "blocks", peerID, "--from-type", "issue", "--to-type", "issue", "--actor", "agent:developer", "--idempotency-key", "single-link-add")
+	call("link", "remove", issue, "blocks", peerID, "--from-type", "issue", "--to-type", "issue", "--actor", "agent:developer", "--idempotency-key", "single-link-remove")
+	task := p24LifecycleCommands(t, binary, workspace)
+	done := completeRetainedLifecycle(t, binary, workspace, task)
+	output := filepath.Join(t.TempDir(), "agent.stdout")
+	if err := os.WriteFile(output, readP21File(t, "../../../internal/usagerecord/testdata/codex.jsonl"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	call("usage", "record", "--hold", done.hold, "--actor", "human:mark", "--tool", "codex", "--tool-output", output, "--tool-version", "codex-cli 0.172.0", "--idempotency-key", "single-usage")
+	connArtifact := p22FaultDB(t, workspace)
+	var artifactID string
+	p22FaultOK(t, connArtifact.QueryRow("SELECT id FROM referenced_artifacts ORDER BY id LIMIT 1").Scan(&artifactID))
+	p22FaultOK(t, connArtifact.Close())
+	input := p21Input(t, workspace, "single-verify", map[string]any{"artifact_id": artifactID})
+	call("artifact", "verify", "--input", input, "--actor", "human:mark", "--idempotency-key", "single-verify")
+	p24EpicCommands(t, workspace, binary, "pass")
+	captured := p24EndKeyedCapture(workspace)
+	want := retainedKeyedLeaves(t)
+	got := p24CapturedNames(captured)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("retained keyed inventory=%v, want %v", got, want)
+	}
+	for _, operation := range want {
+		if operation == "task.done" {
+			assertDoneKeyedRetries(t, done, captured[operation])
+			continue
+		}
+		field := p24FlagFields[operation]
+		if field == "" {
+			field = p24LifecycleFields[operation]
+		}
+		if field == "" {
+			field = p24UsageFields[operation]
+		}
+		if field == "" {
+			field = p24HoldFields[operation]
+		}
+		if field == "" {
+			field = p24EpicFields[operation]
+		}
+		if operation == "artifact.verify" {
+			field = "artifact_id"
+		}
+		if operation == "issue.create" {
+			field = "--title"
+		}
+		p24ExerciseCapturedLeaf(t, workspace, binary, operation, field, captured[operation])
+	}
+	conn := p22FaultDB(t, workspace)
+	rows, err := conn.Query("SELECT DISTINCT operation_scope FROM idempotency_results ORDER BY operation_scope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := []string{}
+	for rows.Next() {
+		var scope string
+		if err := rows.Scan(&scope); err != nil {
+			t.Fatal(err)
+		}
+		operation, _, _ := strings.Cut(scope, ":")
+		scopes = append(scopes, operation)
+	}
+	p22FaultOK(t, rows.Err())
+	p22FaultOK(t, rows.Close())
+	p22FaultOK(t, conn.Close())
+	sort.Strings(scopes)
+	if !reflect.DeepEqual(scopes, want) {
+		t.Fatalf("stored retained scopes=%v, want %v", scopes, want)
+	}
+	assertLeanIntegrationJournal(t, workspace)
+	p24AssertRebuildMapParity(t, workspace, binary)
+	baselineCaptureExtra(t, workspace, binary)
+}
+
+func baselineCaptureExtra(t *testing.T, root, binary string) {
+	t.Helper()
+	w := loopWorker{t, binary, root, "human:mark"}
+	task := w.create("task", "Expanded migration corpus", "", "--lane", "standard")
+	w.call("accept", task, "--actor", "human:mark")
+	w.call("rework", "allow", task, "--rounds", "2", "--actor", "human:mark", "--reason", "Cover the fixture")
+	took := w.call("takeover", task, "--actor", "human:mark", "--reason", "Capture old projection")
+	hold := p21PathString(t, took, "result", "hold_id")
+	w.call("start", "--hold", hold, "--actor", w.actor, "--idempotency-key", "expanded-start")
+	w.call("park", "--hold", hold, "--actor", w.actor, "--interrupted", "--reason", "Resume corpus", "--idempotency-key", "expanded-park")
+	took = w.call("next", "--claim", "--actor", w.actor)
+	hold = p21PathString(t, took, "result", "hold", "id")
+	// Keep a real artifact refusal as well as successful captures.
+	artifact := filepath.Join(root, "lifecycle-artifact.txt")
+	data, err := os.ReadFile(artifact)
+	p22FaultOK(t, err)
+	p22FaultOK(t, os.Remove(artifact))
+	_, _, _ = closureRunCommand(root, binary, "--json", "check", "pass", "--hold", hold, "--actor", w.actor, "--idempotency-key", "expanded-refusal")
+	p22FaultOK(t, os.WriteFile(artifact, data, 0600))
+	loopCommit(t, root, "Expanded migration corpus change")
+	w.call("check", "pass", "--hold", hold, "--actor", w.actor, "--idempotency-key", "expanded-check")
+	w.call("handoff", "--hold", hold, "--actor", w.actor, "--pr", "https://github.com/mbell-nzl/fid/pull/63", "--idempotency-key", "expanded-handoff")
+	reviewer := loopWorker{t, binary, gittest.AddWorktree(t, root), "agent:reviewer"}
+	took = reviewer.call("next", "--claim", "--actor", reviewer.actor, "--model", "claude/opus-5.5")
+	reviewHold := p21PathString(t, took, "result", "hold", "id")
+	reviewer.call("heartbeat", "--hold", reviewHold, "--actor", reviewer.actor)
+	in := map[string]any{"reviewer": map[string]any{"actor": reviewer.actor, "model": "claude/opus-5.5", "session_id": "expanded"}, "stream": "primary", "profiles": []string{"code"}, "verdict": "APPROVE", "purpose": "Capture baseline fixture", "verification": "Public journey", "findings": []any{
+		map[string]any{"profile": "code", "severity": "minor", "summary": "Answer me", "location": nil, "evidence": "Fixture", "fix": "Answer"},
+		map[string]any{"profile": "code", "severity": "nit", "summary": "Later", "location": nil, "evidence": "Fixture", "fix": "Defer"},
+	}}
+	input := p21Input(t, t.TempDir(), "expanded-review", in)
+	round := reviewer.call("review", "record", task, "--input", input, "--actor", reviewer.actor, "--idempotency-key", "expanded-review")
+	r := round["result"].(map[string]any)["round"].(map[string]any)
+	findings := r["findings"].([]any)
+	w.call("finding", "answer", findings[0].(map[string]any)["id"].(string), "--actor", w.actor, "--text", "Captured")
+	w.call("finding", "defer", findings[1].(map[string]any)["id"].(string), "--actor", w.actor, "--title", "Later fixture task")
+	// This stub accepts only comment listing and creation, and increments URLs.
+	bin := t.TempDir()
+	stub := `#!/usr/bin/python3
+import sys,os
+if sys.argv[1]=='api': print('[]')
+elif sys.argv[1:3]==['pr','comment']:
+ p=os.environ['FIXTURE_COMMENT_COUNT']
+ try: n=int(open(p).read())+1
+ except FileNotFoundError: n=1
+ open(p,'w').write(str(n))
+ print('https://github.com/mbell-nzl/fid/issues/63#issuecomment-'+str(n))
+else: sys.exit(97)
+`
+	p22FaultOK(t, os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0700))
+	cmd := exec.Command(binary, "--json", "review", "post", r["id"].(string))
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "FIXTURE_COMMENT_COUNT="+filepath.Join(bin, "count"))
+	raw, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("post: %v %s", err, raw)
+	}
+	epic := w.create("epic", "Close the baseline corpus", "", "--scheduling", "prioritised")
+	_, _, err = approvalCorpusCommand(t, root, binary, "--json", "epic", "approve", epic, "--actor", w.actor, "--reason", "Approve fixture", "--idempotency-key", "expanded-epic")
+	p22FaultOK(t, err)
+	w.call("done", epic, "--actor", w.actor, "--reason", "Empty approved plan", "--idempotency-key", "expanded-close")
+	// Force a local default conflict against the approved hand-off.
+	other := gittest.AddWorktree(t, root)
+	closureRun(t, other, "git", "checkout", "--detach", "origin/trunk")
+	loopCommit(t, other, "Conflicting default change")
+	closureRun(t, other, "git", "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	w.call("next", "--claim", "--actor", w.actor)
+	w.call("rebuild")
+	destination := os.Getenv("FID_BASELINE_CAPTURE")
+	w.call("export", "create", filepath.Join(destination, "real-shaped-45.zip"))
+	raw, err = json.MarshalIndent(p22FaultProjection(t, root), "", "  ")
+	p22FaultOK(t, err)
+	p22FaultOK(t, os.WriteFile(filepath.Join(destination, "real-shaped-45.rows.json"), raw, 0600))
+	raw, err = os.ReadFile(filepath.Join(config.LedgerDir(root), "fid.sqlite"))
+	p22FaultOK(t, err)
+	p22FaultOK(t, os.WriteFile(filepath.Join(destination, "real-shaped-45.sqlite"), raw, 0600))
+}

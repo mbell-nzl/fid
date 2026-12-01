@@ -4738,3 +4738,26 @@ Mark chose these answers before the permanent ledger at v0.2.0:
    GitHub warns over 50 MiB but refuses only over 100 MiB. Mark's live ledger
    has no referenced Artifacts, so this allowance serves older archives.
    No migration.
+
+
+## Decided (3.2b)
+
+Mark's approved brief, implemented 2026-12-01, settles D11's migration squash:
+
+1. **One baseline at 46.** Replace the 45 development migration pairs with
+   `0046_baseline`, preserving the final schema, triggers, indexes and fixed
+   workflow seeds. A committed golden records the old chain's result.
+   Future schema changes add migrations above 46. Compatibility obligations
+   start at this baseline; the ledger becomes permanent with v0.2.0 (3.2c).
+   Every later fid must continue reading journals written since then.
+2. **Rebuild derived projections.** Raise the projection cache version from
+   26 to 27. Every older projection rebuilds from its journal on next use;
+   none is migrated in place across the squash. A baseline down migration
+   drops the derived schema, without changing the journal.
+3. **Restore across the squash.** Keep 3.2a's older-archive admission and
+   newer-fid refusal. Since historical migration files are gone, validate
+   pre-baseline archives against the trusted baseline, retaining their Event
+   family profile, then rebuild from their journals as before. Committed
+   archives from migrations 44 and 45 exercise this boundary.
+4. **Keep modules tidy.** Run `go mod tidy`; `make lint` now requires
+   `go mod tidy -diff` to produce no diff. No dependency version is changed.

@@ -282,7 +282,7 @@ func TestIssueSequenceSchedulingTriggerRejectsInvalidTaskStatesAndAllowsValidRow
 func TestIssueKindGuardTriggersRejectWrongKindsAndAllowValidRows(t *testing.T) {
 	t.Parallel()
 
-	conn := openSchema17DB(t, testKindTriggerMigrationsFS(t))
+	conn := openKindTriggerDB(t)
 	defer closeKindTriggerDB(t, conn)
 
 	insertIssueRow(t, conn, issueRow{
@@ -372,7 +372,7 @@ func TestIssueKindGuardTriggersRejectWrongKindsAndAllowValidRows(t *testing.T) {
 func TestEpicReferenceKindGuardTriggersRejectWrongKindsAndAllowValidRows(t *testing.T) {
 	t.Parallel()
 
-	conn := openSchema17DB(t, testKindTriggerMigrationsFS(t))
+	conn := openKindTriggerDB(t)
 	defer closeKindTriggerDB(t, conn)
 
 	insertIssueRow(t, conn, issueRow{
@@ -398,14 +398,6 @@ func TestEpicReferenceKindGuardTriggersRejectWrongKindsAndAllowValidRows(t *test
 	`, "TRG-invalid", "FID-triage-task", "FID-triage-task", "qa_lead", "task_completion", "BLOCK", "2026-06-07T14:10:00Z")
 	assertSQLErrorContains(t, err, "triage_events: epic_id must reference an epic")
 
-	_, err = conn.Exec(`
-		INSERT INTO decisions (
-			id, epic_id, author_role, summary, body_md_path, status, created_at
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, "DEC-invalid", "FID-triage-task", "tl", "Invalid decision", "project-docs/decisions/DEC-invalid.md", "open", "2026-06-07T14:11:00Z")
-	assertSQLErrorContains(t, err, "decisions: epic_id must reference an epic when set")
-
 	if _, err := conn.Exec(`
 		INSERT INTO triage_events (
 			id, epic_id, issue_id, triager_role, source, verdict, created_at
@@ -415,23 +407,6 @@ func TestEpicReferenceKindGuardTriggersRejectWrongKindsAndAllowValidRows(t *test
 		t.Fatalf("insert triage_events(valid epic) error = %v", err)
 	}
 
-	if _, err := conn.Exec(`
-		INSERT INTO decisions (
-			id, epic_id, author_role, summary, body_md_path, status, created_at
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, "DEC-valid-epic", "FID-triage-epic", "tl", "Valid decision", "project-docs/decisions/DEC-valid-epic.md", "open", "2026-06-07T14:13:00Z"); err != nil {
-		t.Fatalf("insert decisions(valid epic) error = %v", err)
-	}
-
-	if _, err := conn.Exec(`
-		INSERT INTO decisions (
-			id, epic_id, author_role, summary, body_md_path, status, created_at
-		)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, "DEC-valid-null", nil, "tl", "Decision without epic", "project-docs/decisions/DEC-valid-null.md", "open", "2026-06-07T14:14:00Z"); err != nil {
-		t.Fatalf("insert decisions(NULL epic_id) error = %v", err)
-	}
 }
 
 func TestIssueKindImmutabilityTriggerRejectsKindChangesAndAllowsOtherUpdates(t *testing.T) {

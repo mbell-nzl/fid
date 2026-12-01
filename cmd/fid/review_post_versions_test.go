@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 	fidexport "github.com/mbell-nzl/fid/internal/export"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -63,20 +63,16 @@ func TestReviewPostVersionsSurviveRebuild(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A caught-up schema-41 cache must upgrade even with no pending Events.
-	down, err := fs.ReadFile(fidmigrations.FS, "0042_review_render_versions.down.sql")
-	if err != nil {
+	// A caught-up pre-baseline cache must rebuild even with no pending Events.
+	// Migration 45 has the same physical schema, including both render versions.
+	if _, err := conn.Exec(`UPDATE schema_migrations SET version=45; UPDATE projection_meta SET projection_schema_version=26`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(string(down)); err != nil {
-		t.Fatal(err)
+	refreshed, err := journal.EnsureProjectionFresh(f.workspace, fidmigrations.FS)
+	if err != nil || refreshed.Decision != fiddb.ProjectionRebuild {
+		t.Fatalf("refresh = %+v/%v, want rebuild", refreshed, err)
 	}
-	if _, err := conn.Exec(`UPDATE schema_migrations SET version=41; UPDATE projection_meta SET projection_schema_version=22`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := journal.EnsureProjectionFresh(f.workspace, fidmigrations.FS); err != nil {
-		t.Fatal(err)
-	}
+
 	second, _ := lifecycleResult(t, recordReviewTask(t, f, in, "new-round", "human:courier", task), "review.record")
 	newID := second["round"].(map[string]any)["id"].(string)
 	run, _, _ := recoveryCommentRunner(t, false)
@@ -103,7 +99,7 @@ func TestReviewPostVersionsSurviveRebuild(t *testing.T) {
 		}
 	}
 	var migration int
-	if err := rebuilt.QueryRow(`SELECT version FROM schema_migrations`).Scan(&migration); err != nil || migration != 45 {
+	if err := rebuilt.QueryRow(`SELECT version FROM schema_migrations`).Scan(&migration); err != nil || migration != fiddb.ActiveMigrationVersion {
 		t.Fatalf("upgraded migration=%d / %v", migration, err)
 	}
 	archive := filepath.Join(t.TempDir(), "mixed.zip")

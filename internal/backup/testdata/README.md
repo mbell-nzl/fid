@@ -112,3 +112,31 @@ The compressed fixture is about 55 KiB.
 its import, rebuild and re-export under today's schema. Capture now keeps
 at most 50 MiB; canonical admission retains the historical 64 MiB ceiling
 (answer `PDN-ad786d`).
+
+## Immediately before the migration baseline
+
+`schema-45.zip` was created and validated by fid built from the unmodified
+commit `d07f036f6e4a025163ca00ae504b32c5ea34e8e6`, before RESET 3.2b,
+with `go1.26.2 linux/amd64` on 2026-12-01. Its SHA-256 is
+`b177fc7713fab0b3db841c0141e1557d588d603f2af44aedb689814959b20553`.
+It has three Events: initialization, a person's task creation, and a label.
+
+Use the temporary source/project and isolated environment recipe above,
+with this pin and these commands to remake it:
+
+```sh
+fid-old --json init --prefix OLD
+fid-old --json issue create --kind task --title 'Before the migration baseline' \
+  --actor human:fixture --idempotency-key baseline-task
+fid-old --json label add baseline --actor human:fixture --idempotency-key baseline-label
+fid-old --json export create /absolute/temporary/schema-45.zip
+fid-old --json export validate /absolute/temporary/schema-45.zip
+```
+
+Run each command in the temporary project, never in fid's checkout.
+`TestRestorePreBaseline45BackupRebuildsAtBaseline` restores these original
+members through a local temporary backup repository. The export upgrade
+matrix also imports both schema 44 and schema 45 and checks a fresh rebuild.
+The journal's committed projections and the larger public-journey fixture
+are documented in `internal/journal/testdata/BASELINE.md` and
+`internal/export/testdata/README.md`.

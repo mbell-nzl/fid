@@ -11,8 +11,40 @@
 This document replaces the speculative pre-ADR-0011 DDL. It is the accepted
 logical schema for roadmap planning and conformance. Physical SQLite DDL and
 canonical Event payloads are added here slice by slice before product code may
-depend on them. The final convergence slice consolidates those migrations into
-the first supported pre-dogfood baseline.
+depend on them. RESET 3.2b consolidates the development migrations into the
+first supported baseline described below. Older numbered slices in this
+spec describe development history; the baseline takes precedence for the
+shipped physical schema.
+
+## Supported migration baseline (RESET 3.2b)
+
+Migration `0046_baseline` replaces migrations 1–45. It creates exactly the
+schema, triggers, indexes and fixed workflow seed rows produced by that
+chain. `internal/db/testdata/migration45.golden.json` records the old chain's
+normalized `sqlite_master`, every seed row and connection pragmas. The
+baseline retains the frozen V1 telemetry tables; their removal is separate
+work.
+
+The migration/export version is **46** and the projection cache version is
+**27**. On next use, a projection with an older cache version is replaced by
+a fresh baseline projection replayed from its canonical journal. Existing
+projections are never migrated in place across the squash. The down migration
+drops the entire derived schema, including its data; it cannot undo journal
+history. A rollback to the previous binary rebuilds its own projection from
+the journal, provided no unsupported later Events have been written.
+
+New schema changes add migrations **above 46**; they do not rewrite this
+baseline. Starting with the permanent ledger at v0.2.0 (RESET 3.2c), every
+later fid must continue reading every journal written since that ledger
+began. The journal is canonical; SQLite remains a disposable projection.
+
+Archive manifest v2 at a supported projection version from 19 through the
+running version is admitted. Archives at version 45 or earlier use the
+trusted baseline for semantic validation; later archives use their installed
+migration profile. Import and restore rebuild the projection from the
+archive's journal with the running fid. An archive from a newer projection
+or unknown manifest schema is refused with `archive-from-newer-fid` and
+upgrade guidance. The kernel Event refusal remains in force.
 
 ## 1. Shared Rules
 

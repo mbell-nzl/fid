@@ -1,4 +1,4 @@
-// Package migrations supplies the SQL history shipped with this fid build.
+// Package migrations supplies the SQL baseline and subsequent migrations shipped with this fid build.
 package migrations
 
 import (

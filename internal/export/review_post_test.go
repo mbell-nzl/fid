@@ -50,8 +50,6 @@ func TestReviewPostRenderVersions(t *testing.T) {
 				want := ""
 				if version == 3 {
 					want = "unknown review render version 3"
-				} else if schema == 41 && version == 2 {
-					want = "CHECK constraint failed"
 				}
 				if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 					t.Fatalf("receipt admission: %v; want %q", err, want)

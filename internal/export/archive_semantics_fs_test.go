@@ -7,12 +7,11 @@ import (
 	"testing/fstest"
 )
 
-func TestSemanticProjectionUsesProvidedFSAndProfile(t *testing.T) {
+func TestSemanticProjectionUsesProvidedBaselineForOlderArchive(t *testing.T) {
 	t.Parallel()
 	files := fstest.MapFS{
-		"0019_fixture.up.sql": {Data: []byte("CREATE TABLE fixture (n INTEGER); INSERT INTO fixture VALUES (19);")},
-		"0020_fixture.up.sql": {Data: []byte("INSERT INTO fixture VALUES (20);")},
-		"0021_fixture.up.sql": {Data: []byte("CREATE TABLE later (n INTEGER);")},
+		"0046_fixture.up.sql": {Data: []byte("CREATE TABLE fixture (n INTEGER); INSERT INTO fixture VALUES (46);")},
+		"0047_fixture.up.sql": {Data: []byte("CREATE TABLE later (n INTEGER);")},
 	}
 	validator, err := newSemanticValidator(files, 20)
 	if err != nil {
@@ -29,8 +28,8 @@ func TestSemanticProjectionUsesProvidedFSAndProfile(t *testing.T) {
 	if err := validator.conn.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name = 'later'").Scan(&later); err != nil {
 		t.Fatal(err)
 	}
-	if version != 20 || total != 39 || later != 0 {
-		t.Fatalf("version=%d total=%d later=%d, want 20, 39, 0", version, total, later)
+	if version != 46 || total != 46 || later != 0 {
+		t.Fatalf("version=%d total=%d later=%d, want 46, 46, 0", version, total, later)
 	}
 	if len(validator.tables) != 1 || validator.tables["fixture"].columns["n"] != "INTEGER" {
 		t.Fatalf("trusted tables = %v, want only the supplied fixture", validator.tables)

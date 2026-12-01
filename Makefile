@@ -17,6 +17,7 @@ fmt-check:
 # worktree goes with it.
 lint: export GOLANGCI_LINT_CACHE = $(CURDIR)/.golangci-cache
 lint:
+	go mod tidy -diff
 	golangci-lint run ./...
 	golangci-lint run .github/scripts/race_packages.go
 

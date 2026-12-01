@@ -1,0 +1,99 @@
+package db
+
+import (
+	"database/sql"
+	"encoding/json"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+)
+
+type baselineState struct {
+	Schema  map[string]string
+	Rows    map[string][]string
+	Pragmas map[string]string
+}
+
+func snapshotBaseline(t *testing.T, conn *sql.DB) baselineState {
+	t.Helper()
+	state := baselineState{Schema: map[string]string{}, Rows: map[string][]string{}, Pragmas: map[string]string{}}
+	rows, err := conn.Query(`SELECT type,name,coalesce(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND tbl_name!='schema_migrations' ORDER BY type,name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables := []string{}
+	for rows.Next() {
+		var kind, name, definition string
+		if err := rows.Scan(&kind, &name, &definition); err != nil {
+			t.Fatal(err)
+		}
+		state.Schema[kind+":"+name] = strings.Join(strings.Fields(definition), " ")
+		if kind == "table" {
+			tables = append(tables, name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range tables {
+		state.Rows[table] = baselineTableRows(t, conn, table)
+	}
+	for _, pragma := range []string{"foreign_keys", "recursive_triggers", "busy_timeout", "synchronous", "journal_mode", "auto_vacuum", "encoding", "user_version", "application_id"} {
+		var value string
+		if err := conn.QueryRow("PRAGMA " + pragma).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		state.Pragmas[pragma] = value
+	}
+	return state
+}
+
+func baselineTableRows(t *testing.T, conn *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := conn.Query(`SELECT * FROM "` + table + `"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRows(t, rows)
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := []string{}
+	for rows.Next() {
+		values, pointers := make([]any, len(columns)), make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result = append(result, string(data))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func TestCaptureMigration45Golden(t *testing.T) {
+	t.Parallel()
+	conn := migratedWorkflowTablesDB(t)
+	defer closeDB(t, conn)
+	raw, err := json.MarshalIndent(snapshotBaseline(t, conn), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("FID_BASELINE_GOLDEN"), append(raw, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
