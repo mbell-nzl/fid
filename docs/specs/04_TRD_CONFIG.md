@@ -138,7 +138,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 | `checks.<name>.run` | Required non-empty string argv list with a non-empty executable; no shell |
 | `checks.<name>.timeout` | Required positive Go-duration string, e.g. `"15m"` |
 | `checks.<name>.defined_by` | Optional glob list; changes to any check-defining path require Assured |
-| `checks.<name>.artifacts` | Optional plain worktree-relative file paths, not globs; retained after successful and unsuccessful execution, at most 64 MB each. Missing or unsafe files are recorded as refused and prevent qualification |
+| `checks.<name>.artifacts` | Optional plain worktree-relative file paths, not globs; retained after successful and unsuccessful execution, at most 50 MiB each. Files over the cap, missing files and unsafe files are recorded as refused and prevent qualification |
 | `checks.<name>.when_changed` | Optional glob list restricting when the check is required |
 | `lanes.<lane>.paths` | Optional glob list for `routine` and `assured`; refused even when empty under `standard` |
 | `lanes.<lane>.checks` | Defined check names; missing means not set up, explicit `[]` means no checks required |
@@ -388,13 +388,22 @@ every backup; it never changes another path in the repository. The older
 `fid.backup.v1` ZIP folder is unsupported; no real backups existed when the
 format changed in task 1.2d, so there is no migration.
 
-**Storage limitation (deferred before permanent backups in 3.2).** Each
-Artifact remains a single raw Git blob, and export accepts Artifacts up to
-1 GiB. An Artifact can therefore exceed a backup target's per-file limit
-even when its compressed contents would fit inside the former ZIP folder.
-The journal's 64 MiB pieces do not bound Artifact sizes. Mark accepted
-documenting this constraint in 1.2d; a smaller Artifact ceiling or a
-different storage design remains undecided.
+**Artifact storage.** Each newly kept check Artifact is at most 50 MiB
+(`checkrecord.ArtifactLimit`), stored as one raw Git blob. A listed file over
+that cap is recorded as refused with reason `oversized`; the check does not
+qualify (`artifact-not-kept`). Exactly 50 MiB is allowed. Chunked storage of
+larger Artifacts is deferred. Journal admission preserves historical
+Artifacts up to 64 MiB (`checkrecord.ArtifactAdmissionLimit`) on append,
+replay, rebuild and import, including re-export under today's schema.
+This separate ceiling never raises capture's 50 MiB cap and does not depend
+on writer-supplied dates, schema or Event sequence. Epic validation
+Artifacts use the same ceilings. Larger journal references are refused.
+The archive scanner's 1 GiB defensive member limit remains; semantic
+admission bounds actual retained Artifacts to 64 MiB. The new retention
+cap does not rewrite historical records.
+Journal pieces remain at most 64 MiB and manifest files use the 64 MiB
+non-Artifact ceiling. These can exceed GitHub's 50 MiB warning threshold,
+but remain below its 100 MiB refusal threshold.
 
 **One ledger per folder.** Clones of one project each make their own ledger
 with the project's ID, and so does `fid init` on a new machine, so their
@@ -539,13 +548,23 @@ wrapper is outside the export's member count and total. An excess is an
 a `fid.backup.v2` folder into the archive to import: it streams
 the export members directly from git into a `0600` ZIP file in that private
 directory, using export's sorted names, deflate, `0644` member modes and
-1980-01-01 UTC timestamps. The rebuilt archive's `sha256:` digest must
-match `archive_digest`. Missing, malformed or mismatched manifests and
-unsupported folder schemas are refused as damaged. Scratch is beside the
+1980-01-01 UTC timestamps. Before writing it, restore checks every member
+against the export manifest's size and SHA-256 digest and refuses missing
+or extra members. `manifest.json` is checked against the project identity;
+import validates its structure and the journal's semantics. `archive_digest`
+remains the original ZIP's recorded digest and is reported by restore, but
+is not compared with the rebuilt ZIP: compressor and ZIP-header changes
+across toolchains cannot invalidate member contents. Missing, malformed or
+mismatched manifests and unsupported folder schemas are refused as damaged. Scratch is beside the
 ledger rather than under `$TMPDIR`, which may be memory-backed; import
 also holds its own archive snapshot beside the ledger. Restore needs disk
 space for both archives, the fetched repository and staged ledger. It
-imports the archive as `fid export import` does, with the idempotency key
+imports the archive as `fid export import` does, accepting supported older
+projection schemas and rebuilding the projection from the journal with the
+running fid. An unknown manifest schema or a projection schema higher than
+the running fid's is refused with an `archive-from-newer-fid` check naming
+both versions and asking the user to upgrade fid. Kernel history remains
+unsupported (ADR-0014). Import uses the idempotency key
 `fid-restore:<commit>`, into `<git-common-dir>/fid`, the ledger every
 worktree shares. The event count and genesis Event aren't checked at run
 time; V8's test checks them.

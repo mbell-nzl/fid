@@ -15,6 +15,7 @@ var errFolderResourceLimit = errors.New("archive resource limit exceeded")
 type folderMember struct {
 	name string
 	oid  string
+	size int64
 }
 
 // folderInventory consumes Git's NUL-delimited metadata incrementally. The
@@ -79,7 +80,7 @@ func (inventory *folderInventory) add(record string) error {
 		return folderResourceLimit(inventory.id, path)
 	}
 	inventory.total += size
-	inventory.members = append(inventory.members, folderMember{name: name, oid: fields[2]})
+	inventory.members = append(inventory.members, folderMember{name: name, oid: fields[2], size: size})
 	return nil
 }
 

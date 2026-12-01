@@ -19,6 +19,9 @@ func validateEpicFiles(tx *sql.Tx, event Event, result checkrecord.Result, defin
 	}
 	seen := map[string]bool{}
 	for _, file := range result.Artifacts {
+		if file.SizeBytes < 0 || file.SizeBytes > checkrecord.ArtifactAdmissionLimit {
+			return fmt.Errorf("validation Artifact exceeds its limit")
+		}
 		if !declared[file.Path] || seen[file.Path] {
 			return fmt.Errorf("validation artifact must name a declared path once")
 		}

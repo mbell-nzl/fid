@@ -356,6 +356,7 @@ func TestValidateRejectsEveryArchiveInvalidCheckWithoutMutation(t *testing.T) {
 	t.Parallel()
 	fixture := newExportSourceFixture(t, addLeanArtifactExportFacts)
 	for _, corruption := range []string{
+		"archive-from-newer-fid",
 		"artifact-reference-invalid",
 		"capability-snapshot-mismatch",
 		"digest-mismatch",
@@ -412,6 +413,8 @@ func corruptArchiveForCheck(t *testing.T, code, workspace, archivePath string) {
 		manifest["event_count"] = json.Number("2")
 		updateManifestEntry(t, manifest, journalPath, entries[journalPath])
 	case "manifest-invalid":
+		manifest["event_count"] = -1
+	case "archive-from-newer-fid":
 		manifest["schema"] = "invalid"
 	case "path-unsafe":
 		entries["../unsafe.txt"] = []byte("unsafe\n")

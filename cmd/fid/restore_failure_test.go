@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -213,6 +214,16 @@ func TestRestoreRefusesADamagedFolder(t *testing.T) {
 	otherFolder := folder("manifest.json", otherProject)
 	otherFolder[id+"/backup.json"] = manifestFor(written.ArchiveDigest, folderArchiveDigestForTest(t, id, otherFolder))
 	invalidExport := folder("journal/00000001.jsonl", "not an Event\n")
+	// Integrity matches this deliberately invalid journal, so semantic
+	// validation must still reject it after the folder's member checks.
+	var exportManifest map[string]any
+	if err := json.Unmarshal([]byte(invalidExport[id+"/manifest.json"]), &exportManifest); err != nil {
+		t.Fatal(err)
+	}
+	journalEntry := exportManifest["entries"].([]any)[0].(map[string]any)
+	journalEntry["size_bytes"] = len("not an Event\n")
+	journalEntry["digest"] = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("not an Event\n")))
+	invalidExport[id+"/manifest.json"] = mustJSON(t, exportManifest)
 	invalidExport[id+"/backup.json"] = manifestFor(written.ArchiveDigest, folderArchiveDigestForTest(t, id, invalidExport))
 	for _, test := range []struct {
 		name  string
@@ -227,11 +238,11 @@ func TestRestoreRefusesADamagedFolder(t *testing.T) {
 		{"export manifest missing", folder("manifest.json", ""), "archive-missing"},
 		{"export manifest malformed", folder("manifest.json", "not json\n"), "backup-manifest-invalid"},
 		{"export manifest naming another project with a matching archive digest", otherFolder, "backup-manifest-invalid"},
-		{"journal member missing", folder("journal/00000001.jsonl", ""), "archive-digest-mismatch"},
-		{"journal member changed", folder("journal/00000001.jsonl", string(members["journal/00000001.jsonl"])+"x"), "archive-digest-mismatch"},
-		{"unexpected member", folder("extra.txt", "unexpected\n"), "archive-digest-mismatch"},
+		{"journal member missing", folder("journal/00000001.jsonl", ""), "entry-missing"},
+		{"journal member changed", folder("journal/00000001.jsonl", string(members["journal/00000001.jsonl"])+"x"), "size-mismatch"},
+		{"unexpected member", folder("extra.txt", "unexpected\n"), "entry-extra"},
 		{"a file where the folder should be", map[string]string{id: "not a folder\n"}, "backup-manifest-invalid"},
-		// The digest matches, so only import's own validation finds it.
+		// Member sizes and digests match, so import's semantic checks find it.
 		{"members that are not a valid export", invalidExport, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -252,7 +263,7 @@ func TestRestoreRefusesADamagedFolder(t *testing.T) {
 			for _, check := range checks {
 				codes = append(codes, check.(map[string]any)["code"].(string))
 			}
-			ours := []string{"backup-manifest-invalid", "archive-missing", "archive-digest-mismatch"}
+			ours := []string{"backup-manifest-invalid", "archive-missing", "member-digest-mismatch"}
 			if test.code != "" && (len(codes) != 1 || codes[0] != test.code || checks[0].(map[string]any)["entry"] != nil) ||
 				test.code == "" && slices.ContainsFunc(codes, func(code string) bool { return slices.Contains(ours, code) }) {
 				t.Fatalf("checks = %v, want %q", checks, test.code)

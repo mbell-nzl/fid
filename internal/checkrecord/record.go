@@ -13,7 +13,12 @@ import (
 const (
 	OutputLimit   = 10 << 20
 	ExcerptLimit  = 16 << 10
-	ArtifactLimit = 64 << 20
+	ArtifactLimit = 50 << 20
+
+	// ArtifactAdmissionLimit preserves history written under the former capture
+	// cap. Journal admission uses this ceiling for every schema, including when
+	// historical Events are re-exported; only capture uses ArtifactLimit.
+	ArtifactAdmissionLimit = 64 << 20
 )
 
 type Definition struct {
