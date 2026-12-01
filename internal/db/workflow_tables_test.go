@@ -56,7 +56,7 @@ func TestMigrateUpSeedsTaskDefaultWorkflowStates(t *testing.T) {
 	}
 }
 
-func TestMigration0007CreatesWorkflowSchema(t *testing.T) {
+func TestBaselineCreatesWorkflowSchema(t *testing.T) {
 	t.Parallel()
 
 	conn := migratedWorkflowTablesDB(t)
@@ -84,7 +84,7 @@ func TestMigration0007CreatesWorkflowSchema(t *testing.T) {
 	assertNoPrimaryKeyOrUniqueConstraint(t, conn, "workflow_transition_requires")
 }
 
-func TestMigration0007DownAndUpRestoresWorkflowTables(t *testing.T) {
+func TestBaselineDownAndUpRestoresWorkflowTables(t *testing.T) {
 	t.Parallel()
 
 	dbPath := filepath.Join(t.TempDir(), "fid.sqlite")
@@ -94,8 +94,8 @@ func TestMigration0007DownAndUpRestoresWorkflowTables(t *testing.T) {
 	if err := migrator.Up(); err != nil {
 		t.Fatalf("Up() error = %v", err)
 	}
-	if err := migrator.Migrate(6); err != nil {
-		t.Fatalf("Migrate(6) error = %v", err)
+	if err := migrator.Down(); err != nil {
+		t.Fatalf("Down() error = %v", err)
 	}
 	for _, table := range workflowTableNames {
 		assertTableDoesNotExist(t, conn, table)

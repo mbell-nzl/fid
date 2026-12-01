@@ -225,3 +225,35 @@ func TestRestoreHistoricalArtifactSurvivesCurrentBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestRestorePreBaseline45BackupRebuildsAtBaseline(t *testing.T) {
+	t.Parallel()
+	id, files, m := historicalBackupFolderFromArchive(t, "schema-45.zip")
+	files[id+"/backup.json"] = mustJSON(t, m)
+	fixture := newBackupFixture(t)
+	fixture.setTarget(fixture.target)
+	fixture.commitToTarget(files)
+	root := fixture.restoreWorkspace(id)
+	restored, _ := decodeRestoreSuccess(t, fixture.restore(root, "--json"))
+	if restored.EventCount != 3 || restored.TerminalEventHash != m.TerminalEventHash {
+		t.Fatalf("restored = %+v", restored)
+	}
+	before := executeCommandForTest(root, "--json", "issue", "list")
+	if before.err != nil || !strings.Contains(before.stdout, "Before the migration baseline") {
+		t.Fatalf("historical task = %+v", before)
+	}
+	runFIDCommand(t, root, "rebuild")
+	after := executeCommandForTest(root, "--json", "issue", "list")
+	if after.err != nil || after.stdout != before.stdout {
+		t.Fatalf("historical state changed after rebuild = %+v", after)
+	}
+	conn, err := fiddb.Open(config.WorkspacePathsForRoot(root).DatabasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeCommandDB(t, conn)
+	var version int
+	if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != 46 {
+		t.Fatalf("restored migration = %d/%v", version, err)
+	}
+}

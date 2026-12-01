@@ -103,7 +103,7 @@ func seedTakeoverRelease(t *testing.T, conn *sql.DB, status, root, expires strin
 			t.Fatal(err)
 		}
 	}
-	if _, err := conn.Exec(`INSERT INTO person_decisions VALUES ('PDN-old','takeover','human:mark','task','FID-b','Earlier decision','FID-b',?)`, holds.Timestamp(time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC))); err != nil {
+	if _, err := conn.Exec(`INSERT INTO person_decisions(id,kind,actor,subject_type,subject_id,reason,binding_id,decided_at) VALUES ('PDN-old','takeover','human:mark','task','FID-b','Earlier decision','FID-b',?)`, holds.Timestamp(time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC))); err != nil {
 		t.Fatal(err)
 	}
 }

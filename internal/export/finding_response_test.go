@@ -31,16 +31,6 @@ func responseArchiveFixture(t *testing.T, deferred bool) (*semanticValidator, jo
 		t.Fatal(err)
 	}
 	v.profile = 40
-	var round reviewrecord.Round
-	if err := json.Unmarshal([]byte(initial.Effects[0].Values["record_json"].(string)), &round); err != nil {
-		t.Fatal(err)
-	}
-	rework, err := journal.ReviewReworkEffects(v.conn, round)
-	if err != nil {
-		t.Fatal(err)
-	}
-	retry := initial.Effects[len(initial.Effects)-1]
-	initial.Effects = append(append(initial.Effects[:len(initial.Effects)-1:len(initial.Effects)-1], rework...), retry)
 	acceptMergeArchiveEvent(t, v, initial)
 	r := reviewrecord.Response{HandoffID: "HOF-100001", ID: "FRS-one", FindingID: "FND-2", TaskID: "FID-a", Actor: "human:mark", Text: "Follow up after merge", At: "2026-11-10T09:07:00Z"}
 	verb, family := "answer", "answered"

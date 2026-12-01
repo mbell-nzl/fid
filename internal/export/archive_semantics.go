@@ -11,13 +11,16 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	migratesqlite "github.com/golang-migrate/migrate/v4/database/sqlite"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/journal"
 	_ "modernc.org/sqlite"
 )
 
 // semanticValidator replays a bounded archive's already-integrity-checked
-// Event lines against only the installed migration profile selected by its
-// manifest. It never reads archive-supplied SQL or writes a project database.
+// Event lines against the trusted baseline (or a later installed migration).
+// The manifest still selects the Event family profile. Historical projections
+// are disposable; their journals must rebuild with the baseline. It never reads
+// archive-supplied SQL or writes a project database.
 type semanticValidator struct {
 	conn         *sql.DB
 	profile      int
@@ -61,7 +64,7 @@ type archiveSemanticFacts struct {
 }
 
 func newSemanticValidator(migrationsFS fs.FS, projectionSchema int) (*semanticValidator, error) {
-	if projectionSchema != 19 && projectionSchema != 20 && projectionSchema != 21 && projectionSchema != 22 && projectionSchema != 23 && projectionSchema != 24 && projectionSchema != 25 && projectionSchema != 26 && projectionSchema != 27 && projectionSchema != 28 && projectionSchema != 29 && projectionSchema != 30 && projectionSchema != 31 && projectionSchema != 32 && projectionSchema != 33 && projectionSchema != 34 && projectionSchema != 35 && projectionSchema != 36 && projectionSchema != 37 && projectionSchema != 38 && projectionSchema != 39 && projectionSchema != 40 && projectionSchema != 41 && projectionSchema != 42 && projectionSchema != 43 && projectionSchema != 44 && projectionSchema != 45 {
+	if projectionSchema < 19 || projectionSchema > fiddb.ActiveMigrationVersion {
 		return nil, fmt.Errorf("semantic archive validation: unsupported projection schema %d", projectionSchema)
 	}
 	if migrationsFS == nil {
@@ -115,7 +118,7 @@ func migrateSemanticProjection(conn *sql.DB, migrationsFS fs.FS, projectionSchem
 	if err != nil {
 		return fmt.Errorf("semantic archive validation: open trusted migrations: %w", err)
 	}
-	if err := migrator.Migrate(uint(projectionSchema)); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+	if err := migrator.Migrate(uint(max(projectionSchema, 46))); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("semantic archive validation: apply trusted migrations: %w", err)
 	}
 	return nil
@@ -308,8 +311,8 @@ func (validator *semanticValidator) validateEvent(event journal.Event) error {
 	return nil
 }
 
-// validateEffects checks each Effect against the archive's own projection
-// profile. The family's Effect grammar is the journal's (ValidateEventGrammar).
+// validateEffects checks each Effect against the trusted projection schema.
+// The family's Effect grammar is the journal's (ValidateEventGrammar).
 func (validator *semanticValidator) validateEffects(event journal.Event) error {
 	if err := journal.ValidateEventUpdates(event); err != nil {
 		return err

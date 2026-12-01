@@ -26,11 +26,6 @@ func reworkArchiveFixture(t *testing.T) (*semanticValidator, journal.Event) {
 	if _, err := v.conn.Exec(`UPDATE holds SET worktree_id=?`, project.WorktreeID("/w/one")); err != nil {
 		t.Fatal(err)
 	}
-	index := len(e.Effects) - 1
-	e.Effects = append(e.Effects[:index],
-		journal.Effect{Op: "update", Table: "issues", PK: map[string]any{"id": "FID-a"}, Values: map[string]any{"status": "in_progress", "revision": 3, "updated_at": "2026-11-10T09:06:00Z"}, Preconditions: map[string]any{"status": "in_review", "revision": 2}},
-		journal.Effect{Op: "update", Table: "holds", PK: map[string]any{"id": "HLD-1"}, Values: map[string]any{"rework_at": "2026-11-10T09:06:00Z"}, Preconditions: map[string]any{"kept": true, "end_reason": "review", "rework_at": nil}},
-		e.Effects[index])
 	return v, e
 }
 

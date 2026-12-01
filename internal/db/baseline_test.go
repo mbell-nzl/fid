@@ -1,0 +1,158 @@
+package db
+
+import (
+	"database/sql"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+)
+
+type baselineState struct {
+	Schema  map[string]string
+	Rows    map[string][]string
+	Pragmas map[string]string
+}
+
+func TestBaselineMatchesMigration45Golden(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/migration45.golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want baselineState
+	if err := json.Unmarshal(data, &want); err != nil {
+		t.Fatal(err)
+	}
+	conn := migratedWorkflowTablesDB(t)
+	defer closeDB(t, conn)
+	got := snapshotBaseline(t, conn)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("baseline differs from migration 45 golden: schema=%v rows=%v pragmas=%v", reflect.DeepEqual(got.Schema, want.Schema), reflect.DeepEqual(got.Rows, want.Rows), reflect.DeepEqual(got.Pragmas, want.Pragmas))
+	}
+	entries, err := fs.Glob(testMigrationsFS(t), "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(entries, []string{"0046_baseline.down.sql", "0046_baseline.up.sql"}) {
+		t.Errorf("migrations = %v, want one baseline pair at 46", entries)
+	}
+	var version int
+	var dirty bool
+	if err := conn.QueryRow(`SELECT version,dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil {
+		t.Fatal(err)
+	}
+	if version != 46 || dirty || ActiveMigrationVersion != 46 || ProjectionSchemaVersion != 27 {
+		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want 46/27", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
+	}
+	assertForeignKeyCheckClean(t, conn)
+	assertIntegrityCheckClean(t, conn)
+}
+
+func snapshotBaseline(t *testing.T, conn *sql.DB) baselineState {
+	t.Helper()
+	state := baselineState{Schema: map[string]string{}, Rows: map[string][]string{}, Pragmas: map[string]string{}}
+	rows, err := conn.Query(`SELECT type,name,coalesce(sql,'') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND tbl_name!='schema_migrations' ORDER BY type,name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables := []string{}
+	for rows.Next() {
+		var kind, name, definition string
+		if err := rows.Scan(&kind, &name, &definition); err != nil {
+			t.Fatal(err)
+		}
+		state.Schema[kind+":"+name] = strings.Join(strings.Fields(definition), " ")
+		if kind == "table" {
+			tables = append(tables, name)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range tables {
+		state.Rows[table] = baselineTableRows(t, conn, table)
+	}
+	for _, pragma := range []string{"foreign_keys", "recursive_triggers", "busy_timeout", "synchronous", "journal_mode", "auto_vacuum", "encoding", "user_version", "application_id"} {
+		var value string
+		if err := conn.QueryRow("PRAGMA " + pragma).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		state.Pragmas[pragma] = value
+	}
+	return state
+}
+
+func baselineTableRows(t *testing.T, conn *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := conn.Query(`SELECT * FROM "` + table + `"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRows(t, rows)
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := []string{}
+	for rows.Next() {
+		values, pointers := make([]any, len(columns)), make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result = append(result, string(data))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func TestBaselineDownDropsEveryObjectAndRecreatesGolden(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "projection.sqlite")
+	if err := MigrateUp(path, testMigrationsFS(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateDown(path, testMigrationsFS(t)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB(t, conn)
+	empty := snapshotBaseline(t, conn)
+	if len(empty.Schema) != 0 || len(empty.Rows) != 0 {
+		t.Fatalf("down retained objects: %v", empty.Schema)
+	}
+	if err := MigrateUp(path, testMigrationsFS(t)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("testdata/migration45.golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want baselineState
+	if err := json.Unmarshal(data, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(snapshotBaseline(t, conn), want) {
+		t.Fatal("up after down differs from old chain golden")
+	}
+}
