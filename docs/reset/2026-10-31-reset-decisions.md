@@ -3882,6 +3882,10 @@ truth until then. Squash fid's 38 migrations into one baseline; compatibility
 obligations start there. Dogfood with a pinned release binary, released at
 each epic close. Order: fid, then kauri from week 3 (hosting the trial), then
 yoyu after the trial if fid survives its kill criteria. atlas is out of scope.
+(Amended 2026-12-02, 3.2c: the baseline landed in 3.2b and v0.2.0 is
+released, so the ledger is no longer disposable. fid's ledger is the
+permanent record of fid's work; `RESET.md` stays the plan, the rules and the
+task list. See Decided 2026-12-02 (3.2c).)
 
 **V1 docs archive.** One private repo (for example `v1-workflow-archive`) with
 a folder per project and a README naming the source commit. Per project: tag
@@ -4761,3 +4765,35 @@ Mark's approved brief, implemented 2026-12-01, settles D11's migration squash:
    archives from migrations 44 and 45 exercise this boundary.
 4. **Keep modules tidy.** Run `go mod tidy`; `make lint` now requires
    `go mod tidy -diff` to produce no diff. No dependency version is changed.
+
+
+## Decided 2026-12-02 (3.2c)
+
+Mark's approved brief (`docs/briefs/3.2c.md`) and its runbook, carried out
+2026-12-02, release v0.2.0 and make fid's ledger permanent:
+
+1. **v0.2.0.** `CHANGELOG.md` covers v0.2.0 (PR #141). Mark tagged `v0.2.0`,
+   annotated like `v0.1.0`, on its merge commit `d524fb7b`, and published a
+   GitHub release whose notes are that section, with no binaries and no new
+   CI (the brief's decision 3). The installed fid is built from the tag with
+   `-trimpath`.
+2. **The permanent ledger.** The ledger begun 2026-11-17 is the permanent
+   one (the brief's decision 2), and from v0.2.0 it is the permanent record
+   of fid's work (D11, amended). An Event's hash is the SHA-256 of its
+   canonical JSON. At v0.2.0:
+   - project ID `project-5e1b9c41fba0f1104438c7886c68de74`;
+   - genesis Event `EVT-20261117-000001`,
+     `sha256:c37cbee7756c2acb6f09a6a8acd0cfbcc19d23b7b8d7233733599dee807e7f69`;
+   - 3,724 Events, the last `EVT-20261202-000004`,
+     `sha256:b4ae791d704aab10f047e7692146b607766a77b2039015dc0bc0a2cb3767145c`;
+   - backup commit `b1edf9f301b3a269fbf81b92ac4e8f9da5d9ffb8` in
+     `fid-ledgers`, archive
+     `sha256:8ffe97fe1c6679b7710dee86f3aba0cdae66cbc14236455fdf4ce0fce8a37ba7`.
+3. **Restore drill.** In a fresh clone of fid, the released fid's
+   `fid restore` fetched that backup and restored it in 17 seconds. The
+   project ID, Event count and genesis and last hashes matched the live
+   ledger, and so did `fid --json status`, `fid --json show` for five tasks,
+   the projection metadata and the row counts of all 42 projection tables,
+   before and after `fid rebuild` in both. Only backup health differed, by
+   design: the backup log belongs to each machine and isn't archived. The
+   live ledger was unchanged, and the clone was deleted.
