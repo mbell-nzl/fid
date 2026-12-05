@@ -6,6 +6,11 @@
 > `.fid/config.toml` no longer hold. Project policy lives in `.fid.toml`.
 > Journal-canonical, SQLite-derived and no daemon stand. `pricing.toml` was
 > removed on 9 November 2026, since nothing read it.
+>
+> **Amended on 2026-12-05 by ADR-0015.** The next invocation still catches
+> the DB up before answering, but it reads from the projection's checkpoint
+> and validates only the lines after it. Full validation of the journal runs
+> on rebuild, import, restore, export and `fid maintenance check`.
 
 ## Decision
 
