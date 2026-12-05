@@ -164,6 +164,11 @@ func TestLoopContractDeclaration(t *testing.T) {
 	if d.Version != "fid-cli.v2" || len(d.Fields) != 19 {
 		t.Fatalf("incomplete declaration: %+v", d)
 	}
+	for _, path := range []string{"checks[].name", "checks[].required", "checks[].satisfied"} {
+		if !slices.Contains(d.Fields["issue.show"], path) {
+			t.Errorf("issue.show missing declared field %s", path)
+		}
+	}
 	for _, operation := range []string{"next.get", "next.claim"} {
 		var allowance []string
 		for _, path := range d.Fields[operation] {

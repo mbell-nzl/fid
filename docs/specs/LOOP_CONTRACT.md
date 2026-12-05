@@ -178,6 +178,15 @@ is restored. Unscoped selection is unchanged.
   path. Briefs use `docs/briefs/<RESET row ID, else fid ID>.md`.
   `handoff` is null before hand-off; otherwise `handoff.pr` is the latest
   recorded hand-off's PR URL.
+  `checks[]` carries `name` (string), `required` and `satisfied` (each boolean
+  or null when unavailable). A required check with no result still appears,
+  with `satisfied: false`. Satisfaction uses the same evaluator as hand-off
+  and done: the latest result on the current HEAD tree and current check
+  definition counts and passed. A pass before a later tree change does not
+  satisfy it. Before running checks, the loop reads `show` and reuses the
+  receipts only when every entry with `required: true` has `satisfied: true`;
+  otherwise it runs `check`. An empty required set needs no run. Hand-off
+  still enforces the receipts. These fields are additive in `fid-cli.v2`.
 - `status`: `needs_you[]` with `kind` and nullable `subject`, whose `id`
   identifies the task when `kind` is `merge` or `approval`. These two kinds
   mean fid has satisfied the current hand-off's required reviews and open
@@ -347,6 +356,9 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "issue.acceptance_criteria[].id",
       "issue.acceptance_criteria[].ordinal",
       "issue.acceptance_criteria[].text",
+      "checks[].name",
+      "checks[].required",
+      "checks[].satisfied",
       "handoff.pr",
       "judge_rounds?[].sealed?",
       "judge_rounds?[].verdict",

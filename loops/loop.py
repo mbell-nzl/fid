@@ -134,7 +134,7 @@ def agent(cwd, role, actor, model, work, output):
     spec = context["task"]["spec_md_path"]
     prompt = (HERE / "prompts" / (role + ".md")).read_text() + "\n" + json.dumps(context) + "\n" + ((Path(cwd) / spec).read_text() if spec else "")
     (output / "prompt.md").write_text(prompt)
-    env = {**os.environ, **{"LOOP_" + k: str(v) for k, v in {"ACTOR": actor, "MODEL": model, "HOLD": hold, "SESSION": session, "CONTEXT": output / "context.json", "REPORT": output / "report.md", "REVIEW": output / "review.json", "ANSWERS": output / "answers.json"}.items()}}
+    env = {**os.environ, **{"LOOP_" + k: str(v) for k, v in {"FID": os.getenv("LOOP_FID", "fid"), "ACTOR": actor, "MODEL": model, "HOLD": hold, "SESSION": session, "CONTEXT": output / "context.json", "REPORT": output / "report.md", "REVIEW": output / "review.json", "ANSWERS": output / "answers.json"}.items()}}
     interval = fid(cwd, "heartbeat", "--hold", hold, "--actor", actor)["heartbeat_interval_seconds"]
     stop, errors = threading.Event(), []
     def renew():
@@ -239,7 +239,11 @@ def main():
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError(f"agent left uncommitted changes; see {output}")
             if work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):
                 record_answers(cwd, actor, work["task"]["id"], output / "answers.json")
-            fid(cwd, "check", *hold, "--idempotency-key", output.name + "-check")
+            checks = fid(cwd, "show", work["task"]["id"])["checks"]
+            if all(c["satisfied"] is True for c in checks if c["required"] is True):
+                print(f"reusing required checks for {work['task']['id']} on the current tree", flush=True)
+            else:
+                fid(cwd, "check", *hold, "--idempotency-key", output.name + "-check")
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
             run(cwd, "git", "push", "-u", "origin", branch)
             prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))

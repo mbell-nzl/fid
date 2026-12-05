@@ -4,6 +4,15 @@
   "ok": true,
   "operation": "issue.show",
   "result": {
+    "checks[].name": [
+      "test"
+    ],
+    "checks[].required": [
+      true
+    ],
+    "checks[].satisfied": [
+      true
+    ],
     "handoff.pr": "https://github.com/mbell-nzl/fid/pull/63",
     "issue.acceptance_criteria[].id": [
       "\u003cAC\u003e"

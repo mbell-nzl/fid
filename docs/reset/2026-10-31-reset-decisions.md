@@ -4797,3 +4797,22 @@ Mark's approved brief (`docs/briefs/3.2c.md`) and its runbook, carried out
    before and after `fid rebuild` in both. Only backup health differed, by
    design: the backup log belongs to each machine and isn't archived. The
    live ledger was unchanged, and the clone was deleted.
+
+## Decided 2026-12-05 (FID-fa6a62)
+
+Mark's approved brief makes the builder's `fid check` count: builders use
+targeted tests while working, then run the required checks once through fid
+with their own hold after the last commit. The loop reads `show.checks` and
+reuses the receipts when every required check is satisfied on the current
+tree; hand-off still enforces them. The additive `checks[].name`,
+`checks[].required` and `checks[].satisfied` fields retain `fid-cli.v2`.
+
+The brief records the 2026-12-05 measurement: since 2026-11-28 the loop's 14
+`fid check` runs took 3.5 hours, 13 passed first time, almost every one after
+the builder had already run the same suites. Loop `make test` took 650–760 s
+(once 1,875 s) and integration 158–190 s; builder runs took 550–830 s and
+105–178 s respectively. The one failure, `CHK-791783`, was Go's ten-minute
+test timeout on a colder cache, fixed by `ff6fac1d`'s 20-minute local timeout;
+it was not a test reaching the installed fid. A warm builder cache is
+acceptable because the same check definitions run and CI still checks every
+merge on a cold cache. Serialising checks per ledger remains FID-7f7dec.
