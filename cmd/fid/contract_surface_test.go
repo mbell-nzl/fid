@@ -37,6 +37,7 @@ func TestLiveLeafCommandsMatchContractInventories(t *testing.T) {
 		"issue get",
 		"issue list",
 		"issue update",
+		"issue move",
 		"issue transition",
 		"issue ac add",
 		"issue ac list",
@@ -53,8 +54,8 @@ func TestLiveLeafCommandsMatchContractInventories(t *testing.T) {
 	}
 	legacy := []string{"sql", "journal inspect"}
 
-	if len(retained) != 54 || len(legacy) != 2 {
-		t.Fatalf("contract inventory counts = retained %d, legacy %d; want 54 and 2", len(retained), len(legacy))
+	if len(retained) != 55 || len(legacy) != 2 {
+		t.Fatalf("contract inventory counts = retained %d, legacy %d; want 55 and 2", len(retained), len(legacy))
 	}
 	want := append([]string{}, retained...)
 	want = append(want, legacy...)

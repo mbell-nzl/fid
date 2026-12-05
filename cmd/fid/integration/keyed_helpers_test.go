@@ -146,6 +146,7 @@ var p24PositionalNames = map[string][]string{"epic.approve": {"epic"}, "epic.val
 	"finding.close": {"finding"},
 	"task.answer":   {"task", "text"},
 	"task.takeover": {"task"},
+	"issue.move":    {"task"},
 	"issue.update":  {"id"}, "issue.transition": {"id"}, "issue.ac.add": {"issue-id"},
 	"issue.label.add": {"issue-id", "label"}, "issue.label.remove": {"issue-id", "label"},
 	"label.add": {"name"}, "link.add": {"from-id", "relation", "to-id"}, "link.remove": {"from-id", "relation", "to-id"},

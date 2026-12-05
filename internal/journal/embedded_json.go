@@ -116,6 +116,8 @@ func embeddedJSONType(event Event, table, column string) reflect.Type {
 		return reflect.TypeFor[checkrecord.Response]()
 	case "issue.created", "issue.transitioned":
 		return reflect.TypeFor[issueObjectRetryJSON]()
+	case "issue.moved":
+		return reflect.TypeFor[issueMoveRetry]()
 	case "issue.updated":
 		return reflect.TypeFor[issueUpdateRetryJSON]()
 	case "issue.ac-added":

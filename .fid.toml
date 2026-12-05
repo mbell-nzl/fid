@@ -4,6 +4,10 @@
 [project]
 id = "project-5e1b9c41fba0f1104438c7886c68de74"
 
+# Orchestrators may regroup unaccepted, unstarted work between unapproved epics.
+[actors]
+orchestrators = ["agent:orchestrator"]
+
 # Checks fid runs itself. defined_by: files that change what the check
 # does; a change to any of them is Assured.
 [checks.fmt]

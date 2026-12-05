@@ -7,7 +7,7 @@ import (
 )
 
 var p24FlagFields = map[string]string{
-	"label.add": "--colour", "issue.ac.add": "--text", "issue.update": "--title", "issue.label.add": "label", "issue.label.remove": "label", "issue.transition": "--to", "link.add": "relation", "link.remove": "relation",
+	"issue.move": "--reason", "label.add": "--colour", "issue.ac.add": "--text", "issue.update": "--title", "issue.label.add": "label", "issue.label.remove": "label", "issue.transition": "--to", "link.add": "relation", "link.remove": "relation",
 }
 
 func leanFlagFixture(t *testing.T, binary, workspace string) string {
@@ -41,6 +41,8 @@ func TestP24FlagKeyedLeafCorpus(t *testing.T) {
 	peerID := p21PathString(t, other, "result", "issue", "id")
 	call("link", "add", issueID, "blocks", peerID, "--from-type", "issue", "--to-type", "issue", "--actor", "agent:developer", "--idempotency-key", "p24-link-add")
 	call("link", "remove", issueID, "blocks", peerID, "--from-type", "issue", "--to-type", "issue", "--actor", "agent:developer", "--idempotency-key", "p24-link-remove")
+
+	p24MoveCommands(t, workspace, binary)
 	captured := p24EndKeyedCapture(workspace)
 	for operation, name := range p24FlagFields {
 		entry, found := captured[operation]
@@ -56,4 +58,16 @@ func TestP24FlagKeyedLeafCorpus(t *testing.T) {
 	}
 	assertLeanIntegrationJournal(t, workspace)
 	p24AssertRebuildMapParity(t, workspace, binary)
+}
+
+func p24MoveCommands(t *testing.T, workspace, binary string) {
+	t.Helper()
+	call := func(args ...string) map[string]any {
+		t.Helper()
+		return p21Run(t, binary, workspace, append([]string{"--project", workspace, "--json"}, args...)...)
+	}
+	source := call("issue", "create", "--kind", "epic", "--title", "Move source", "--scheduling", "prioritised", "--actor", "human:mark", "--idempotency-key", "p24-move-source")
+	target := call("issue", "create", "--kind", "epic", "--title", "Move target", "--scheduling", "sequential", "--actor", "human:mark", "--idempotency-key", "p24-move-target")
+	moving := call("issue", "create", "--kind", "task", "--title", "Move task", "--epic", p21PathString(t, source, "result", "issue", "id"), "--actor", "human:mark", "--idempotency-key", "p24-move-task")
+	call("issue", "move", p21PathString(t, moving, "result", "issue", "id"), "--epic", p21PathString(t, target, "result", "issue", "id"), "--reason", "Split backlog", "--actor", "human:mark", "--idempotency-key", "p24-move")
 }

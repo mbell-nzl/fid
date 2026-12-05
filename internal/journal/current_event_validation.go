@@ -119,6 +119,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 		}
 		return nil
 	}
+	if event.EventType == "issue.moved" {
+		return validateIssueMove(tx, event)
+	}
 	if event.EventType == "usage.recorded" {
 		return validateUsage(tx, event)
 	}

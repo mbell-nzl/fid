@@ -9,6 +9,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/spf13/cobra"
 )
@@ -151,6 +152,17 @@ func issueMutationFailure(cmd *cobra.Command, operation, issueID string, mutatio
 	}
 	if failure, handled, err := personDecisionFailure(operation, mutationErr); handled || err != nil {
 		return failure, err
+	}
+	var source *policy.SourceError
+	if errors.As(mutationErr, &source) {
+		failure, err := cli.NewFailure(cli.CodePolicyUnavailable, cli.BoundedMessage(source.Error()), nil, source.Details())
+		failure.NextAction = source.NextAction()
+		return failure, err
+	}
+	var move *journal.IssueMoveError
+	if errors.As(mutationErr, &move) && move.Authority {
+		actor, _ := cmd.Flags().GetString("actor")
+		return cli.NewFailure(cli.CodeAuthorityDenied, cli.BoundedMessage(move.Error()), nil, map[string]any{"actor_id": actor, "operation": operation, "required_actions": []string{operation}, "required_capabilities": []string{operation}})
 	}
 	var laneErr *issues.LaneError
 	if errors.As(mutationErr, &laneErr) {

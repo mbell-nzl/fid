@@ -36,6 +36,9 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer) error {
 	if rows := text.rows(result); len(rows) > 0 {
 		blocks = append(blocks, rows)
 	}
+	for _, move := range result.Moves {
+		blocks = append(blocks, text.value("Moved", move.At+" · "+move.FromEpic+" → "+move.ToEpic+" · "+move.Actor+" · "+move.Reason))
+	}
 	for _, r := range result.JudgeRounds {
 		blocks = append(blocks, text.value("Judge", r.JudgeText()))
 	}

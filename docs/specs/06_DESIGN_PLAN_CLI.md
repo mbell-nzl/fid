@@ -904,7 +904,7 @@ Task 1.3b adds the operation `issue.show`, and no codes or reasons.
 ### Issue tracker
 
 ```text
-fid issue create|get|list|update|transition
+fid issue create|get|list|update|move|transition
 fid issue ac add|list
 fid label add|list
 fid issue label add|remove
@@ -918,6 +918,47 @@ attribution. No execution-chain authority is required for an Issue transition.
 `issue transition` refuses every completed-category target for a task or epic and
 points at `fid done`; subtasks retain their plain transitions. Cancelling
 tasks and epics is a person's decision, with the contract below.
+
+**`fid issue move`** (FID-195870, approved 2026-12-05):
+
+```text
+fid issue move <task> --epic <epic> --reason <text> [--sequence <n>] --actor <actor> [--idempotency-key <key>] [--json]
+```
+
+Operation `issue.move` appends one `issue.moved` Event to move an open task
+between different open epics. Done and cancelled tasks and epics refuse;
+subtasks move with their task and cannot move independently. The source
+must be an epic. Generic `issue update` keeps `parent_id` immutable.
+
+In a sequential target, `--sequence` selects a positive position. Omitted,
+it appends after the largest occupied sequence (or takes 1 in an empty
+epic). A taken position refuses and names its holder. Other source positions
+stay unchanged, including gaps. In a prioritised target the sequence is
+cleared and priority is preserved; `--sequence` is refused. Subtask parent
+IDs and blocks links stay unchanged; `next` honours blocks across epics.
+
+A `human:*` actor may move any task meeting these rules. An `agent:*` must
+be named in trusted `[actors] orchestrators`, and its task must have no
+person's accept decision, epic-plan acceptance or human creator, no hold
+history and no start. Neither epic may have any plan approval, current or
+stale. All other agents and every service receive `authority-denied`
+(exit 5); the message names the violated rule. Invalid subjects, states,
+sequences and reasons receive `invalid-argument` (exit 2). Missing required
+flags use the ordinary grammar refusal. Unavailable origin policy uses
+`policy-unavailable` (exit 4). A refused move changes no task or links.
+
+JSON success contains `{task_id, from_epic, to_epic, sequence, actor,
+reason, replayed}`, with `sequence: null` for a prioritised target, and the
+ordinary Event metadata. Text names the task, both epics, actor and reason.
+An identical keyed retry returns the original result and Event, even after
+the task moves again; changing the keyed request gives `idempotency-conflict`.
+Without a key, each call is a new request. A move records the trusted policy
+snapshot when the effective digest has changed.
+
+Moving does not accept work or stale epic approvals, which bind the
+validation list. An unaccepted moved-in task still needs `accept` or the
+next epic approval. `show` includes move history with both epics, actor,
+reason and timestamp; JSON adds `moves` when there are recorded moves.
 
 **`fid next`** (task 1.4a; decisions record, D8's 1.4 details) hands a
 worktree its next task. It walks one order and serves the first task

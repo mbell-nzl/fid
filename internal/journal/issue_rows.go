@@ -33,7 +33,7 @@ func validateIssueRows(event Event) error {
 	}
 	maxima := map[string]int{"issues": 1, "epic_metadata": 1, "acceptance_criteria": 1, "labels": 1, "activity_log": 1, "holds": 1}
 	switch family {
-	case "issue.updated", "issue.transitioned":
+	case "issue.updated", "issue.transitioned", "issue.moved":
 		delete(maxima, "issues")
 	case "link.added", "link.removed":
 		delete(maxima, "issues")
@@ -45,7 +45,7 @@ func validateIssueRows(event Event) error {
 			return rowFailure(event, table, fmt.Sprintf("stage may write at most %d rows", maximum))
 		}
 	}
-	if (family == "issue.updated" || family == "issue.transitioned") && (counts["issues"] != 2 || !seen[event.Aggregate.ID+"/revision"]) {
+	if (family == "issue.updated" || family == "issue.transitioned" || family == "issue.moved") && (counts["issues"] != 2 || !seen[event.Aggregate.ID+"/revision"]) {
 		return rowFailure(event, "issues", "update requires one scalar row and one revision row")
 	}
 	if family == "link.added" || family == "link.removed" {
@@ -151,6 +151,8 @@ func validateIssueUpdateRow(event Event, effect Effect, seen map[string]bool) er
 	}
 	allowed := ""
 	switch event.EventType {
+	case "issue.moved":
+		allowed = "parent_id sequence updated_at"
 	case "issue.updated":
 		allowed = "title priority spec_md_path lane updated_at"
 	case "issue.transitioned":

@@ -40,6 +40,7 @@ type Result struct {
 	JudgeRounds []reviewrecord.RoundView
 	EpicPlan    *EpicPlan
 	Usage       *Usage
+	Moves       []Move
 }
 
 // Build reads the issue whose ID is exactly options.ID.
@@ -49,6 +50,9 @@ func Build(options Options) (Result, error) {
 		return Result{}, fmt.Errorf("read show: %w", err)
 	}
 	result := Result{IssueView: view, Now: options.Now}
+	if err := result.readMoves(options.WorkspaceRoot); err != nil {
+		return Result{}, fmt.Errorf("read show moves: %w", err)
+	}
 	if err := result.readEpic(options.WorkspaceRoot); err != nil {
 		return Result{}, fmt.Errorf("read epic plan: %w", err)
 	}
@@ -98,6 +102,9 @@ func (result Result) Fields() map[string]any {
 		"working":               result.Working,
 		"kept":                  result.Kept,
 		"scheduling":            result.Scheduling,
+	}
+	if len(result.Moves) > 0 {
+		fields["moves"] = result.Moves
 	}
 	if result.EpicPlan != nil {
 		fields["epic_approval"] = result.EpicPlan.Approval
