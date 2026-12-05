@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -193,6 +194,77 @@ def stub(name):
 
 
 class Selftest(unittest.TestCase):
+    def test_review_context_findings(self):
+        findings = []
+        for finding_id, severity, opened in (("RND-123abc-1", "major", False),
+                                             ("RND-123abc-2", "minor", True),
+                                             ("RND-123abc-3", "major", True),
+                                             ("RND-456def-1", "nit", False),
+                                             ("RND-123abc-4", "minor", False),
+                                             ("RND-123abc-5", "nit", True),
+                                             ("RND-123abc-6", "nit", False)):
+            findings.append({"id": finding_id, "profile": "code", "severity": severity, "open": opened,
+                             "summary": "summary:" + finding_id, "location": None,
+                             "evidence": "evidence:" + finding_id, "fix": "fix:" + finding_id,
+                             "responses": [{"actor": "agent:builder", "text": "response:" + finding_id}]})
+        reviews = {"task_id": "FID-123abc", "rounds": [
+            {"id": "RND-123abc", "stream": "primary", "current": False,
+             "purpose": "primary round sentinel", "findings": [f for f in findings if f["id"].startswith("RND-123abc-")]},
+            {"id": "RND-456def", "stream": "separate", "current": False,
+             "purpose": "separate round sentinel", "findings": [findings[3]]}]}
+        reply = {"kind": "review", "task": {"id": "FID-123abc"}, "hold": {"id": "RCL-123abc"},
+                 "review": {"stream": "primary", "required_profiles": ["code"], "findings": findings,
+                            "handoff": {"id": "HOF-123abc", "head": "unused", "base": "unused", "pr": "unused"}}}
+        shown = {"issue": {"id": "FID-123abc", "spec_md_path": None}, "handoff": None}
+        def fid_reply(cwd, command, *args):
+            return json.loads(json.dumps({"show": shown, "review": reviews,
+                                          "heartbeat": {"heartbeat_interval_seconds": 300}}[command]))
+
+        with tempfile.TemporaryDirectory(prefix="fid-loop-context-") as tmp:
+            root = Path(tmp)
+            isolated = {"XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
+            subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)],
+                           env={**os.environ, **isolated}, check=True)
+            child = root / "agent.py"
+            child.write_text('import os, pathlib, sys\n'
+                             'if sys.argv[1:] == ["--version"]: print("stub-agent 1")\n'
+                             'else: pathlib.Path(os.environ["LOOP_REPORT"]).write_text(sys.stdin.read())\n')
+            for role, stream in (("reviewer", "separate"), ("reviewer", "primary"),
+                                 ("judge", "judge"), ("builder", "primary")):
+                with self.subTest(role=role, stream=stream):
+                    work = json.loads(json.dumps(reply))
+                    work["review"]["stream"] = stream
+                    work["kind"] = "judge" if role == "judge" else "rework" if role == "builder" else "review"
+                    output = root / (role + "-" + stream)
+                    output.mkdir()
+                    env = {"LOOP_" + role.upper() + "_COMMAND": shlex.join([sys.executable, str(child)]),
+                           "LOOP_" + role.upper() + "_USAGE": "none", **isolated}
+                    original_work = json.dumps(work)
+                    with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.dict(os.environ, env):
+                        context = loop.agent(root, role, "agent:test", "openai/test", work, output)
+                    saved = json.loads((output / "context.json").read_text())
+                    prompt = (output / "prompt.md").read_text()
+                    self.assertEqual(context, saved)
+                    self.assertEqual(prompt, (output / "report.md").read_text())
+                    self.assertIn(json.dumps(saved), prompt)
+                    self.assertEqual(json.dumps(work), original_work, "context must not mutate the next reply")
+                    expected = [findings[2], findings[3]] if stream == "separate" else findings
+                    self.assertEqual(saved["work"]["review"]["findings"], expected)
+                    for finding in findings:
+                        for value in (finding["summary"], finding["evidence"], finding["fix"], finding["responses"][0]["text"]):
+                            if finding in expected:
+                                self.assertIn(value, prompt)
+                            else:
+                                self.assertNotIn(value, prompt)
+                    if stream == "separate":
+                        self.assertEqual(saved["reviews"]["rounds"], [reviews["rounds"][1]])
+                        self.assertNotIn("primary round sentinel", prompt)
+                    else:
+                        self.assertEqual(saved["reviews"], reviews)
+                        self.assertEqual(saved["work"], work)
+                    if role == "judge":
+                        self.assertEqual(saved["receipts"], shown)
+
     def test_retryable_refusals(self):
         failure = {"contract_version":"fid-cli.v2", "operation":"task.start", "ok":False,
                    "error":{"code":"lock-unavailable", "retryable":True}}
