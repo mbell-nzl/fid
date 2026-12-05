@@ -156,13 +156,23 @@ func Read(root string) ([]Waiting, error) {
 	return result, nil
 }
 func readInfos(dir, pattern string) ([]Info, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, pattern))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []Info{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	result := []Info{}
-	for _, path := range paths {
-		info, live, err := readInfo(path)
+	for _, entry := range entries {
+		matched, err := filepath.Match(pattern, entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		if !matched {
+			continue
+		}
+		info, live, err := readInfo(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return nil, err
 		}

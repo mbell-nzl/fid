@@ -15,14 +15,14 @@ func readUserSettings(path string) (UserConfig, error) {
 	result := UserConfig{MaxParallelChecks: 1}
 	info, err := os.Lstat(path)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("inspect config %q: %w", path, err)
 	}
 	if !info.Mode().IsRegular() {
 		return result, fmt.Errorf("read config %q: expected a regular file", path)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("open config %q: %w", path, err)
 	}
 	defer closeConfigFile(file)
 	scanner := bufio.NewScanner(file)
@@ -37,7 +37,7 @@ func readUserSettings(path string) (UserConfig, error) {
 			header, _, _ := strings.Cut(line, "#")
 			header = strings.TrimSpace(header)
 			if (header != "[backup]" && header != "[checks]") || tables[header] {
-				return result, fmt.Errorf("unsupported or duplicate section %q", header)
+				return result, fmt.Errorf("parse config %q: unsupported or duplicate section %q", path, header)
 			}
 			tables[header] = true
 			section = strings.Trim(header, "[]")
@@ -46,7 +46,7 @@ func readUserSettings(path string) (UserConfig, error) {
 		name, raw, ok := splitAssignment(line)
 		key := section + "." + name
 		if !ok || keys[key] || (key != "backup.target" && key != "checks.max_parallel") {
-			return result, fmt.Errorf("unsupported, duplicate or invalid key %q", key)
+			return result, fmt.Errorf("parse config %q: unsupported, duplicate or invalid key %q", path, key)
 		}
 		keys[key] = true
 		if key == "backup.target" {
@@ -60,11 +60,11 @@ func readUserSettings(path string) (UserConfig, error) {
 			result.MaxParallelChecks = value.Value
 		}
 		if err != nil {
-			return result, fmt.Errorf("%s: %w", key, err)
+			return result, fmt.Errorf("parse config %q %s: %w", path, key, err)
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return result, err
+		return result, fmt.Errorf("read config %q: %w", path, err)
 	}
 	return result, nil
 }

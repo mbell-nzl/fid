@@ -62,7 +62,7 @@ func ReadUserConfig(path string) (UserConfig, error) {
 		return UserConfig{MaxParallelChecks: 1}, nil
 	}
 	if err != nil {
-		return UserConfig{}, &InvalidConfigError{Path: path, Err: fmt.Errorf("parse user config %q: %w", path, err)}
+		return UserConfig{}, &InvalidConfigError{Path: path, Err: err}
 	}
 	return result, nil
 }

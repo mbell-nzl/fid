@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -11,54 +10,6 @@ import (
 	"strings"
 	"unicode/utf8"
 )
-
-// readStringConfig reads a single string setting in a config file.
-// Like the ledger config parser, it refuses unknown and duplicate
-// keys. These files support single-line TOML basic and literal strings.
-func readStringConfig(path, section, key string) (string, bool, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return "", false, fmt.Errorf("inspect config %q: %w", path, err)
-	}
-	if !info.Mode().IsRegular() {
-		return "", false, fmt.Errorf("read config %q: expected a regular file", path)
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return "", false, fmt.Errorf("open config %q: %w", path, err)
-	}
-	defer closeConfigFile(file)
-	scanner := bufio.NewScanner(file)
-	var value string
-	var seenSection, seenKey bool
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			header, _, _ := strings.Cut(line, "#")
-			if strings.TrimSpace(header) != "["+section+"]" || seenSection {
-				return "", false, fmt.Errorf("parse config %q: unsupported or duplicate section", path)
-			}
-			seenSection = true
-			continue
-		}
-		name, raw, ok := splitAssignment(line)
-		if !ok || !seenSection || name != key || seenKey {
-			return "", false, fmt.Errorf("parse config %q: unsupported, duplicate or invalid key %q", path, name)
-		}
-		value, err = parseTOMLString(raw)
-		if err != nil {
-			return "", false, fmt.Errorf("parse config %q %s.%s: %w", path, section, key, err)
-		}
-		seenKey = true
-	}
-	if err := scanner.Err(); err != nil {
-		return "", false, fmt.Errorf("read config %q: %w", path, err)
-	}
-	return value, seenKey, nil
-}
 
 func parseTOMLString(raw string) (string, error) {
 	if len(raw) < 2 || (raw[0] != '"' && raw[0] != '\'') || !utf8.ValidString(raw) {

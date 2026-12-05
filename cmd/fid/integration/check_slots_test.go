@@ -25,8 +25,12 @@ type slotJourney struct {
 
 func newSlotJourney(t *testing.T, setting string) *slotJourney {
 	t.Helper()
+	return newSlotJourneyAt(t, setting, gittest.NewWorkspace(t))
+}
+
+func newSlotJourneyAt(t *testing.T, setting, root string) *slotJourney {
+	t.Helper()
 	j := &slotJourney{t: t, binary: integrationFIDBinary(t), state: t.TempDir(), config: t.TempDir()}
-	root := gittest.NewWorkspace(t)
 	j.call(root, "init", "--prefix", "FID")
 	script := filepath.Join(j.state, "check.sh")
 	p22Write(t, j.state, "check.sh", fmt.Sprintf("#!/bin/sh\nstate='%s'\nname=$(basename \"$PWD\")\ndate -u +%%Y-%%m-%%dT%%H:%%M:%%S.%%NZ > \"$state/$name.start.tmp\"\nmv \"$state/$name.start.tmp\" \"$state/$name.start\"\nwhile [ ! -e \"$state/$name.release\" ]; do sleep 0.01; done\ndate -u +%%Y-%%m-%%dT%%H:%%M:%%S.%%NZ > \"$state/$name.end\"\n", j.state))
@@ -58,6 +62,22 @@ func newSlotJourney(t *testing.T, setting string) *slotJourney {
 		j.setConfig(setting)
 	}
 	return j
+}
+
+func TestCheckSlotsLiteralWorkspace(t *testing.T) {
+	t.Parallel()
+	j := newSlotJourneyAt(t, "", gittest.NewNamedWorkspace(t, "work[slots]"))
+	first := j.start(0, "first")
+	j.stamp(0, "start")
+	second := j.start(1, "second")
+	if waiting := j.waiting(); waiting["task_id"] != j.tasks[1] {
+		t.Fatalf("waiter in literal directory: %v", waiting)
+	}
+	j.release(0)
+	j.wait(first)
+	j.stamp(1, "start")
+	j.release(1)
+	j.wait(second)
 }
 func (j *slotJourney) setConfig(contents string) {
 	j.t.Helper()
