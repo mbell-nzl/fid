@@ -30,6 +30,7 @@ func TestLoopContextContract(t *testing.T) {
 	taken := w.wantNext("", true, "rework", task)
 	hold := p21PathString(t, taken, "result", "hold", "id")
 	loopCommit(t, root, "Fix context finding")
+	c.observe("show-stale-check", w.call("show", task), 0)
 	w.call("check", "--hold", hold, "--actor", w.actor, "--idempotency-key", "fixed-context-check")
 	w.call("handoff", "--hold", hold, "--actor", w.actor, "--pr", "https://github.com/mbell-nzl/fid/pull/63", "--idempotency-key", "fixed-context-handoff")
 	reviewer.wantNext("", true, "review", task)

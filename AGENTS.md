@@ -25,6 +25,8 @@ list. Read RESET.md before starting work.
    Run the checks one at a time: `make test` takes about three minutes and
    the integration suite about five, and two suites at once slow each other
    enough to have pushed `cmd/fid` past Go's ten-minute test timeout.
+   When you hold a fid task, use targeted tests while working and run the full
+   checks once through `fid check` after your last commit.
 6. **Open the PR.** Its description is the completion report:
    - what changed and why;
    - the lane;

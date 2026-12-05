@@ -82,7 +82,13 @@ A run proceeds as follows:
    responses already include this builder, even after a partial recording
    and restart. fid posts the comments; print pending delivery warnings and
    continue. Deferrals create tasks awaiting Mark's `fid accept`.
-   Run `fid check`, push to origin, open
+   The builder uses targeted tests while working and runs the required checks
+   once through `fid check` with its own hold after its last commit. Read
+   `show` before the loop's check: if every check with `required: true` has
+   `satisfied: true`, print the reuse line and skip the second run; otherwise
+   run `fid check`. The same flow covers rework and resume. Hand-off still
+   refuses without the required receipts on the current tree.
+   Push to origin, open
    a draft PR with the report as its body (or reuse the branch's open PR),
    and hand off. A new PR's title uses the oldest `feat` commit subject in
    `origin/<default>..HEAD`, or the oldest commit subject when there is no
@@ -180,6 +186,7 @@ variables name the exact session and output files:
 
 | Exported to agents | Meaning |
 |---|---|
+| `LOOP_FID` | The loop's fid executable, defaulting to `fid` |
 | `LOOP_ACTOR`, `LOOP_MODEL` | Actual actor and full model attribution |
 | `LOOP_HOLD`, `LOOP_SESSION` | Opaque fid hold and fresh session UUID |
 | `LOOP_CONTEXT` | JSON containing `work`, `task`, `reviews` |
@@ -196,7 +203,9 @@ For tests or probes, isolate `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`, provide
 stub agents and gh on PATH, and use only temporary git and backup remotes.
 Never run the installed fid, a built fid, or this loop against fid's own
 checkout during builder tests: every worktree shares its live ledger in the
-git common directory. `selftest.sh` and the integration journeys create their
+git common directory. A builder may use that live ledger only for a waiting
+park and `fid check` with its own hold, as the builder prompt describes.
+`selftest.sh` and the integration journeys create their
 own repositories; no real agent, gh or network service is invoked.
 
 To use Claude Opus as the judge while keeping the builder and reviewer:

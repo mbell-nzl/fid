@@ -4,6 +4,15 @@
   "ok": true,
   "operation": "issue.show",
   "result": {
+    "checks[].name": [
+      "test"
+    ],
+    "checks[].required": [
+      true
+    ],
+    "checks[].satisfied": [
+      false
+    ],
     "handoff.pr": null,
     "issue.acceptance_criteria[].id": [],
     "issue.acceptance_criteria[].ordinal": [],

@@ -27,6 +27,7 @@ def stub(name):
                 sys.exit(2)
             print("codex-cli 0.172.0")
             return
+        assert os.environ["LOOP_FID"], "agent needs the loop's fid executable"
         print(json.dumps({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0}}), flush=True)
         print("stderr diagnostic", file=sys.stderr)
         if scenario == "judge":
@@ -102,7 +103,8 @@ def stub(name):
         if scenario == "unknown-done":
             result["outcomes"][0]["status"] = "future-outcome"
     if command == "show":
-        result = {"issue": {"id": "FID-123abc", "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None}
+        result = {"issue": {"id": "FID-123abc", "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
+                  "checks": [{"name": "test", "required": True, "satisfied": False}]}
     if command == "status":
         result = {"needs_you": []}
         if scenario == "epic-verify":
@@ -253,7 +255,37 @@ class Selftest(unittest.TestCase):
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
 
-    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False):
+    def test_builder_check_guidance(self):
+        prompt = " ".join((SOURCE / "prompts/builder.md").read_text().split())
+        for instruction in ('targeted tests only', 'go test -run', 'internal/journal', 'cmd/fid', 'internal/export',
+                            'Never run full suites', 'after the last commit',
+                            '"$LOOP_FID" --json check --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR"',
+                            '--idempotency-key "$LOOP_SESSION-check-<n>"', 'attempts from 1',
+                            'fix, commit and run it again', "each check's name, outcome and last output line",
+                            'outside the task', 'exit nonzero', 'live ledger', 'own hold', 'waiting park'):
+            with self.subTest(instruction=instruction):
+                self.assertIn(instruction, prompt)
+        self.assertNotIn("Run the repository's required checks", prompt)
+
+    def test_builder_fid_default(self):
+        result, calls = self.run_loop("answer-before-check", usage="none", default_fid=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("check-probe-stopped", result.stderr)
+        self.assertTrue(any(c[0] == "fid" and c[2][1] == "check" for c in calls))
+
+    def test_show_check_contract_guards(self):
+        check = {"name": "test", "required": True, "satisfied": False}
+        for missing in ("checks", "name", "required", "satisfied"):
+            with self.subTest(missing=missing):
+                result = {"issue": None, "handoff": None, "checks": [dict(check)]}
+                if missing == "checks": del result[missing]
+                else: del result["checks"][0][missing]
+                reply = {"contract_version": "fid-cli.v2", "operation": "issue.show", "ok": True, "result": result}
+                with mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(reply), "")):
+                    with self.assertRaisesRegex(RuntimeError, missing):
+                        loop.fid(".", "show", "FID-123abc")
+
+    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
@@ -278,6 +310,8 @@ class Selftest(unittest.TestCase):
                    "LOOP_BUILDER_COMMAND": str(bin_dir / "agent"), "LOOP_REVIEWER_COMMAND": str(bin_dir / "agent"), "LOOP_JUDGE_COMMAND": str(bin_dir / "agent"),
                    "LOOP_GH_REPO": "test/project", "XDG_CONFIG_HOME": str(root / "config")}
             env["LOOP_EPIC"] = ""
+            if default_fid:
+                del env["LOOP_FID"]
             if scenario == "same-actors":
                 env["LOOP_REVIEWER_ACTOR"] = env["LOOP_BUILDER_ACTOR"] = "agent:same"
             if scenario == "epic":
