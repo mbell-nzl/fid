@@ -7,6 +7,10 @@ because the limit lives in `internal/checkrun/**`, an Assured path. fid's
 loop builds and reviews it. Where this brief and the repo disagree, park
 with the question instead of guessing.
 
+Resume decision `PDN-cbbd52`, answered by the orchestrator (Claude) under
+Mark's delegation, clarifies the wait output below: suppress wait lines in
+`--json` mode to preserve the existing `fid-cli.v2` transport.
+
 ## Why
 
 Mark wants two worktrees working at once at times: one loop working through
@@ -47,9 +51,11 @@ target in the Makefile and `.fid.toml`.
     timeout of its own, since each running check is bounded by its own.
   - Ctrl-C while waiting ends the wait and records nothing.
 - **Seeing the wait.**
-  - A waiting check prints one line to standard error, naming what holds
-    each slot: the task, the check, its worktree and since when. JSON
-    output goes on standard output, so the two don't mix.
+  - In text mode, a waiting check prints one line to standard error, naming
+    what holds each slot: the task, the check, its worktree and since when.
+    In `--json` mode it prints no wait line: success is one JSON envelope on
+    standard output, and failure is one JSON envelope on standard error,
+    preserving `fid-cli.v2`. JSON callers can see the wait through `fid status`.
   - `fid status` shows every check that's waiting and what holds the
     slots. JSON adds this as an optional field, an additive change.
   - Each slot file records its holder, so another process can read it.

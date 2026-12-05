@@ -2475,10 +2475,13 @@ controlled by user config `[checks] max_parallel` (default 1; config spec
 section 2.2). Task checks and `epic validation verify` share these slots.
 Waiting holds no journal write lock and has no timeout of its own; the check's
 `started_at` and timeout begin after acquiring a slot. Ctrl-C while waiting
-ends the wait without recording a start. Each wait prints one line to stderr,
-naming the waiting task/check/worktree and every slot holder's task, check,
-worktree and since time. JSON remains on stdout. A slot is released when the
-process ends, including process death. Targeted tests outside fid take no slot.
+ends the wait without recording a start. In text mode each wait prints one
+line to stderr, naming the waiting task/check/worktree and every slot holder's
+task, check, worktree and since time. In `--json` mode no wait line is emitted:
+success remains one envelope on stdout and failure one envelope on stderr,
+preserving `fid-cli.v2`. JSON callers see waits through `fid status`'s optional
+`result.waiting_checks` field. A slot is released when the process ends,
+including process death. Targeted tests outside fid take no slot.
 
 The start is durable before spawning. The write lock is released while the
 child executes; process identity is recorded as soon as known. Every five

@@ -135,6 +135,9 @@ func (j *slotJourney) wait(p *slotProcess) {
 	if err := json.Unmarshal(p.out.Bytes(), &v); err != nil {
 		j.t.Fatal(err)
 	}
+	if p.stderr.Len() != 0 {
+		j.t.Fatalf("successful JSON check wrote stderr: %q", p.stderr.String())
+	}
 }
 func (j *slotJourney) waiting() map[string]any {
 	j.t.Helper()
@@ -217,9 +220,6 @@ func TestCheckSlotsAcrossWorktrees(t *testing.T) {
 			if n == 2 && (!j.stamp(0, "start").Before(j.stamp(1, "end")) || !j.stamp(1, "start").Before(j.stamp(0, "end"))) {
 				t.Fatal("checks did not overlap with two slots")
 			}
-			if n == 1 && (!strings.Contains(second.stderr.String(), j.tasks[0]) || !strings.Contains(second.stderr.String(), j.roots[0]) || strings.Count(second.stderr.String(), "\n") != 1) {
-				t.Fatalf("wait stderr: %q", second.stderr.String())
-			}
 			j.call(j.roots[0], "check", "--hold", j.holds[0], "--actor", "human:test", "--idempotency-key", "released")
 		})
 	}
@@ -296,9 +296,6 @@ func TestCheckSlotsEpicValidation(t *testing.T) {
 	worktree := waiting["worktree"].(string)
 	p22Write(t, j.state, filepath.Base(worktree)+".release", "")
 	j.wait(p)
-	if !strings.Contains(p.stderr.String(), j.tasks[0]) {
-		t.Fatalf("verify wait stderr: %s", p.stderr.String())
-	}
 }
 
 func TestCheckSlotsEmptySelectionRejectsInvalidConfig(t *testing.T) {

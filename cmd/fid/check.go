@@ -41,11 +41,11 @@ func newCheckCommand() *cobra.Command {
 			return err
 		}
 		options := checkrun.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, HoldID: hold, Actor: actor, IdempotencyKey: key, Names: args, Clock: commandDisplayEnvironment(cmd).now, Version: checkrun.Version()}
-		options.Waiting = func(message string) error {
-			_, err := fmt.Fprintln(cmd.ErrOrStderr(), cli.EscapeControlText(message))
-			return err
-		}
 		if !jsonMode {
+			options.Waiting = func(message string) error {
+				_, err := fmt.Fprintln(cmd.ErrOrStderr(), cli.EscapeControlText(message))
+				return err
+			}
 			options.Before = func(name string) error {
 				_, err := fmt.Fprintf(cmd.OutOrStdout(), "● Checking %s…\n", cli.EscapeControlText(name))
 				return err
