@@ -76,16 +76,16 @@ run = ["make", "check-loop-selftest"]
 timeout = "5m"
 defined_by = ["Makefile", ".github/scripts/named_test.py"]
 
-# RESET V11: the loop, a person and the orchestrator use fid concurrently.
-[checks.concurrency]
-run = ["make", "check-concurrency"]
-timeout = "10m"
-defined_by = ["Makefile", ".github/scripts/named_test.py"]
-
 # ADR-0015 V2: applied journal edits rebuild or refuse. No lane requires it.
 [checks.journal-edits]
 run = ["make", "check-journal-edits"]
 timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
+# RESET V11: the loop, a person and the orchestrator use fid concurrently.
+[checks.concurrency]
+run = ["make", "check-concurrency"]
+timeout = "10m"
 defined_by = ["Makefile", ".github/scripts/named_test.py"]
 
 # A change's lane floor is the highest lane any committed changed path needs.
