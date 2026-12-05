@@ -45,6 +45,7 @@ func TestP24RetainedKeyedLeavesRebuildInOneJournal(t *testing.T) {
 	input := p21Input(t, workspace, "single-verify", map[string]any{"artifact_id": artifactID})
 	call("artifact", "verify", "--input", input, "--actor", "human:mark", "--idempotency-key", "single-verify")
 	p24EpicCommands(t, workspace, binary, "pass")
+	p24MoveCommands(t, workspace, binary)
 	captured := p24EndKeyedCapture(workspace)
 	want := retainedKeyedLeaves(t)
 	got := p24CapturedNames(captured)
@@ -122,8 +123,8 @@ func retainedKeyedLeaves(t *testing.T) []string {
 		want = append(want, operation)
 	}
 	sort.Strings(want)
-	if len(want) != 29 {
-		t.Fatalf("retained keyed leaves=%v, want all 29 retained keyed leaves", want)
+	if len(want) != 30 {
+		t.Fatalf("retained keyed leaves=%v, want all 30 retained keyed leaves", want)
 	}
 	return want
 }

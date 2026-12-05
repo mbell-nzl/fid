@@ -31,7 +31,7 @@ type IssueMoveState struct {
 	IssueMove
 	Revision      int
 	PriorSequence *int
-	UpdatedAt     string
+	UpdatedAt     any
 }
 
 type IssueMoveQuery interface{ QueryRow(string, ...any) *sql.Row }
@@ -63,9 +63,12 @@ func ResolveIssueMove(q IssueMoveQuery, task, target, actor, reason string, sequ
 	var kind, status string
 	var parent sql.NullString
 	var prior sql.NullInt64
-	if err := q.QueryRow(`SELECT kind,status,parent_id,sequence,revision,coalesce(updated_at,'') FROM issues WHERE id=?`, task).Scan(&kind, &status, &parent, &prior, &s.Revision, &s.UpdatedAt); err != nil {
+	if err := q.QueryRow(`SELECT kind,status,parent_id,sequence,revision,updated_at FROM issues WHERE id=?`, task).Scan(&kind, &status, &parent, &prior, &s.Revision, &s.UpdatedAt); err != nil {
 		return s, fmt.Errorf("read move task %s: %w", task, err)
 	}
+	// Guards use the same timestamp representation as the projector, including
+	// its date form at midnight and nullable historical values.
+	s.UpdatedAt = normalizeValue(s.UpdatedAt)
 	if kind != "task" {
 		return s, moveRefusal("only a task can move; subtasks move with their parent")
 	}
