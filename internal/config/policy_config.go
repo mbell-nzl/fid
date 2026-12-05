@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -16,6 +17,7 @@ type ProjectFile struct {
 	Lanes           map[string]Lane
 	TestAdequacy    []string
 	TestAdequacySet bool
+	Orchestrators   []string
 }
 
 type Check struct {
@@ -36,6 +38,9 @@ type Lane struct {
 }
 
 type projectDocument struct {
+	Actors struct {
+		Orchestrators []string `toml:"orchestrators"`
+	} `toml:"actors"`
 	Project struct {
 		ID string `toml:"id"`
 	} `toml:"project"`
@@ -81,6 +86,10 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 		return ProjectFile{}, fmt.Errorf("project.id must be project- followed by 32 lowercase hexadecimal digits")
 	}
 	result := ProjectFile{ProjectID: document.Project.ID, Checks: map[string]Check{}, Lanes: map[string]Lane{}, TestAdequacy: document.Review.TestAdequacy, TestAdequacySet: metadata.IsDefined("review", "test_adequacy")}
+	result.Orchestrators = document.Actors.Orchestrators
+	if err := ValidateOrchestrators(result.Orchestrators); err != nil {
+		return ProjectFile{}, err
+	}
 	if err := decodeChecks(document, &result); err != nil {
 		return ProjectFile{}, err
 	}
@@ -95,6 +104,8 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 
 func projectKeyKnown(key toml.Key) bool {
 	switch key[0] {
+	case "actors":
+		return len(key) == 1 || len(key) == 2 && key[1] == "orchestrators"
 	case "project":
 		return len(key) == 1 || len(key) == 2 && key[1] == "id"
 	case "checks":
@@ -127,6 +138,18 @@ func projectKeyKnown(key toml.Key) bool {
 		return len(key) == 1 || len(key) == 2 && key[1] == "test_adequacy"
 	}
 	return false
+}
+
+var orchestratorPattern = regexp.MustCompile(`^agent:[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// ValidateOrchestrators also validates actor lists in historical policy snapshots.
+func ValidateOrchestrators(actors []string) error {
+	for _, actor := range actors {
+		if !orchestratorPattern.MatchString(actor) {
+			return fmt.Errorf("actors.orchestrators requires well-formed agent: actors, got %q", actor)
+		}
+	}
+	return nil
 }
 
 func decodeChecks(document projectDocument, result *ProjectFile) error {

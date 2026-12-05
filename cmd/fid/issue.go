@@ -17,6 +17,7 @@ func newIssueCommand() *cobra.Command {
 	cmd.AddCommand(newIssueCreateCommand())
 	cmd.AddCommand(newIssueLabelCommand())
 	cmd.AddCommand(newIssueUpdateCommand())
+	cmd.AddCommand(newIssueMoveCommand())
 	cmd.AddCommand(newIssueTransitionCommand())
 	cmd.AddCommand(newIssueGetCommand())
 	cmd.AddCommand(newIssueListCommand())

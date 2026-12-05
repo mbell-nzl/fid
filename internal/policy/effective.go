@@ -12,7 +12,7 @@ import (
 )
 
 // BuiltInRulesVersion changes whenever built-in policy semantics change.
-const BuiltInRulesVersion = 3
+const BuiltInRulesVersion = 4
 
 type ActionSet string
 
@@ -46,6 +46,7 @@ type Effective struct {
 	Lanes           map[string]config.Lane  `json:"lanes"`
 	TestAdequacy    []string                `json:"test_adequacy"`
 	TestAdequacySet bool                    `json:"test_adequacy_set"`
+	Orchestrators   []string                `json:"orchestrators,omitempty"`
 }
 
 // Resolve combines the validated file with the rules a project cannot waive.
@@ -62,6 +63,7 @@ func Resolve(file config.ProjectFile) Effective {
 		check.Artifacts = canonicalSet(check.Artifacts)
 		result.Checks[name] = check
 	}
+	result.Orchestrators = canonicalSet(file.Orchestrators)
 	for name, lane := range file.Lanes {
 		lane.Paths, lane.Checks = canonicalSet(lane.Paths), canonicalSet(lane.Checks)
 		result.Lanes[name] = lane

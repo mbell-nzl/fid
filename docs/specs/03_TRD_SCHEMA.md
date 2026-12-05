@@ -1163,3 +1163,33 @@ SELECT id, json_extract(record_json, '$.models') AS models FROM usage_sessions;
 No budget is enforced by this data. `token_budget` is still parsed and
 validated; enforcement is Later FID-fb8271, and cross-task reporting is
 Later FID-ca9367. Capture begins with tasks run after 2.6 merges; no backfill.
+
+
+### FID-195870 — moving a task between epics (2026-12-05)
+
+`issue.moved` is an Event-v2 family on the task's `issue` aggregate, command
+`issue.move`, admitting people and policy-listed orchestrators. Its ordered
+Effects are exactly one scalar `issues` update (`parent_id`, `sequence`,
+`updated_at`, each guarded by its prior), one guarded revision increment,
+one `activity_log/activity` row and an optional bound idempotency insert.
+Only this family may update an Issue's parent or sequence; the other
+identity and creation columns remain immutable in every family, including
+Event-v1. The task's revision increases once; neither epic's sequence
+positions nor its approval binding changes. No new SQL table is needed.
+
+The `issue-moved` activity belongs to the Event and task, and records the
+full typed actor and timestamp. Its details are `{task_id, from_epic,
+to_epic, sequence, actor, reason}`. The optional retry result carries these
+same facts and `replayed: false`; admission binds it to the Event. The
+sequence is null in a prioritised target. Subtask and dependency references
+continue naming the original task, preserving their identity.
+
+Live append, catch-up, rebuild and import share the rules for open tasks,
+open distinct epics, valid free sequences and actor authority. For agents,
+authority is read from the latest canonical policy snapshot's
+`orchestrators` list and the acceptance, creator, hold and epic approval
+records. Historical snapshots without that optional list grant no agent
+move authority and retain their original canonical bytes and digests.
+Policy rules version 4 adds this authority; the configured list is sorted
+and deduplicated in effective policy. Moving neither accepts work nor
+stales approval of the validation list.

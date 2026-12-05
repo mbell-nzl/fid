@@ -2,6 +2,7 @@ package journal
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -106,7 +107,7 @@ func TestPolicyPayloadStructAliases(t *testing.T) {
 	t.Parallel()
 	e := snapshotEvent(t, 1)
 	raw := e.Effects[0].Values["effective_json"].(string)
-	malformed := strings.Replace(raw, `"rules_version":3`, `"rules_version":1,"ruleſ_version":3`, 1)
+	malformed := strings.Replace(raw, fmt.Sprintf(`"rules_version":%d`, policy.BuiltInRulesVersion), fmt.Sprintf(`"rules_version":1,"ruleſ_version":%d`, policy.BuiltInRulesVersion), 1)
 	if malformed == raw {
 		t.Fatal("probe did not change policy JSON")
 	}

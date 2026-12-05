@@ -3,6 +3,7 @@ package policy
 import (
 	"fmt"
 
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/pathglob"
 )
 
@@ -10,6 +11,9 @@ import (
 // resolve defaults or compare built-in rule values with the running binary:
 // historical snapshots must retain the rules that were actually in force.
 func (effective Effective) ValidateRecorded() error {
+	if err := config.ValidateOrchestrators(effective.Orchestrators); err != nil {
+		return err
+	}
 	if effective.RulesVersion < 1 || effective.HardAssured == nil || effective.ActorRules == nil || effective.ActionSets == nil || effective.Checks == nil || len(effective.Lanes) != 3 || effective.TestAdequacy == nil {
 		return fmt.Errorf("policy snapshot effective policy is incomplete")
 	}

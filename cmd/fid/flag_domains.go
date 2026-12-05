@@ -73,10 +73,11 @@ var declaredStringDomains = map[string]map[string]flagDomain{
 	"link list": {"type": enumDomain("P21 §4.1 link.list", "issue", "requirement")},
 
 	"activity list": {"event": enumDomain("P21 §3 ActivityEvent amended by P23 §2 ActivityEvent",
-		"ac-added", "comment-added", "issue-created", "issue-label-added", "issue-label-removed", "issue-updated", "link-added", "link-removed", "status-changed")},
+		"ac-added", "comment-added", "issue-created", "issue-label-added", "issue-label-removed", "issue-updated", "issue-moved", "link-added", "link-removed", "status-changed")},
 }
 
 var declaredIntegerDomains = map[string]map[string]flagDomain{
+	"issue move":   {"sequence": integerDomain("FID-195870 move sequence", 1, 9223372036854775807)},
 	"rework allow": {"rounds": integerDomain("RESET 2.1b rework allowance", 1, 9223372036854775807)},
 	"issue create": {
 		"priority": integerDomain("P21 §4.1; P20 §3.2.1", 0, 5),

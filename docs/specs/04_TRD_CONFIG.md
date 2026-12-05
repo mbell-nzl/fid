@@ -108,6 +108,9 @@ default refuses writing commands needing policy with `policy-unavailable`
 and points at `git remote set-head origin <branch>`. No origin uses built-in defaults.
 
 ```toml
+[actors]
+orchestrators = ["agent:orchestrator"]
+
 [checks.test]
 run = ["go", "test", "./..."]
 timeout = "15m"
@@ -135,6 +138,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 
 | Table/key | Meaning and validation |
 |---|---|
+| `actors.orchestrators` | Optional list of well-formed `agent:` actors; default `[]`. Grants only the limited `issue move` authority described in the CLI spec, never person decisions. Canonically sorted and deduplicated in effective policy and snapshots; changing membership changes the digest. Read only from `origin/<default>` |
 | `checks.<name>.run` | Required non-empty string argv list with a non-empty executable; no shell |
 | `checks.<name>.timeout` | Required positive Go-duration string, e.g. `"15m"` |
 | `checks.<name>.defined_by` | Optional glob list; changes to any check-defining path require Assured |

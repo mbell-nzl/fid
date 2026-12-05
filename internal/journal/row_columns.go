@@ -60,7 +60,7 @@ func validateIssueColumns(event Event, effect Effect) error {
 	return nil
 }
 
-// No command renames, deletes or reparents an Issue, or changes its kind,
+// Only issue.moved reparents a task; no command renames or deletes an Issue, or changes its kind,
 // workflow or creation facts. This also covers Event-v1 history, whose
 // families and keys otherwise retain their historical grammar.
 func validateIssueIdentity(event Event) error {
@@ -75,6 +75,9 @@ func validateIssueIdentity(event Event) error {
 			continue
 		}
 		for _, col := range strings.Fields("id kind parent_id workflow_id created_at sequence owner_role owner_actor") {
+			if event.IsV2() && event.EventType == "issue.moved" && (col == "parent_id" || col == "sequence") {
+				continue
+			}
 			if _, sets := effect.Values[col]; sets {
 				return rowFailure(event, "issues", col+" is immutable")
 			}
