@@ -5,6 +5,13 @@ date: 2026-11-10
 
 # Build the golden path on a lean core and remove the kernel
 
+> **Amended on 2026-12-05 by Mark's decision for FID-195870.** `.fid.toml`
+> may list orchestrator actors (`[actors] orchestrators`), the actor list
+> "Trust by actor type" anticipated. Among agents, only those actors may
+> move a task between epics, and only an unaccepted, unstarted task between
+> epics without a plan approval (`docs/briefs/FID-195870.md`). Every other
+> right is still granted by actor type.
+
 The reset's golden path (`next --claim`, `start`, `check`, `park`, `done`,
 reviews and approvals) is built on a lean core: Issues, the journal and the
 check runner, plus a few small records. It doesn't compose the kernel chain.
