@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/backup"
+	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
@@ -36,20 +37,21 @@ type Options struct {
 
 // Result is everything fid status shows, uncapped.
 type Result struct {
-	GeneratedAt  time.Time
-	MergedSince  time.Time
-	Merged       []MergedTask
-	mergedWindow string
-	Backup       Backup
-	NeedsYou     []NeedsYouItem
-	Warnings     []Warning
-	InProgress   issues.OverviewSection
-	Ready        issues.OverviewSection
-	Next         *string
-	entries      map[string]next.Entry
-	merges       map[string]*mergerecord.ReviewState
-	approvals    map[string]decisionview.Approval
-	judges       map[string][]reviewrecord.RoundView
+	WaitingChecks []checkslots.Waiting
+	GeneratedAt   time.Time
+	MergedSince   time.Time
+	Merged        []MergedTask
+	mergedWindow  string
+	Backup        Backup
+	NeedsYou      []NeedsYouItem
+	Warnings      []Warning
+	InProgress    issues.OverviewSection
+	Ready         issues.OverviewSection
+	Next          *string
+	entries       map[string]next.Entry
+	merges        map[string]*mergerecord.ReviewState
+	approvals     map[string]decisionview.Approval
+	judges        map[string][]reviewrecord.RoundView
 	// Hint is set only when the project has no epics or tasks at all.
 	Hint *Hint
 }
@@ -87,6 +89,10 @@ func build(options Options, afterOverview func()) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("read status: %w", err)
 	}
+	result.WaitingChecks, err = checkslots.Read(options.WorkspaceRoot)
+	if err != nil {
+		return Result{}, fmt.Errorf("read waiting checks: %w", err)
+	}
 	result.GeneratedAt, result.Backup = options.Now, describeBackup(health, options.Now)
 	result.Warnings = append(readPolicyWarnings(options.WorkspaceRoot), result.Warnings...)
 	result.InProgress, result.Ready, result.entries = overview.InProgress, overview.ToDo, map[string]next.Entry{}
@@ -120,6 +126,9 @@ func (result Result) Fields() map[string]any {
 		}),
 		"ready": result.readyFields(),
 		"hint":  result.Hint,
+	}
+	if len(result.WaitingChecks) > 0 {
+		fields["waiting_checks"] = result.WaitingChecks
 	}
 	if !result.MergedSince.IsZero() {
 		fields["merged_since"] = result.MergedSince.UTC().Format(time.RFC3339)

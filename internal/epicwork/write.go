@@ -26,6 +26,7 @@ type Options struct {
 	Validation                                          epicplan.Validation
 	Clock                                               func() time.Time
 	Confirm                                             func(epicplan.Plan) (bool, error)
+	Waiting                                             func(string) error
 }
 
 type Result = epicplan.Result

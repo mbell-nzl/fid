@@ -25,7 +25,7 @@ func TestResetValidationChecksLoadFromDefaultBranchWithoutChangingLaneChecks(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"two-worktree", "interrupt-scenario", "done-refusals", "approval-binding", "policy-from-main", "restore", "loop-selftest", "concurrency"} {
+	for _, name := range []string{"two-worktree", "interrupt-scenario", "done-refusals", "approval-binding", "policy-from-main", "restore", "loop-selftest", "concurrency", "check-slots"} {
 		check, exists := loaded.Effective.Checks[name]
 		if !exists || !reflect.DeepEqual(check.Run, []string{"make", "check-" + name}) {
 			t.Errorf("check %s = %+v, exists=%v", name, check, exists)

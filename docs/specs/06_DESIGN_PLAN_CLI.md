@@ -425,6 +425,12 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
   as spaces. An interrupted task (a lapsed hold on a started task) shows
   `interrupted in <dir>` instead. Started tasks with no listed epic follow,
   none or a hidden one.
+- **WAITING CHECKS** shows every live check waiting for a slot, with its
+  task (or epic), check, worktree and each current slot holder's task, check,
+  worktree and since time. JSON adds optional `result.waiting_checks`, an
+  array of `{task_id, check, worktree, since, holders}`; each holder has
+  `{task_id, check, worktree, since}`. Times are UTC RFC3339 with nanoseconds.
+  The field and text section are omitted when no check is waiting.
 - **READY** shows every unstarted task: under its in-progress epic (`N to
   do`), then under its to-do epic (`N tasks`, or `no tasks`), then those
   with no listed epic. An in-progress epic with nothing to do has no line
@@ -2464,6 +2470,16 @@ response retain the comparison's `changed_path_bytes` as base64 bytes, so journa
 admission can recompute that selection even for unsupported Git names. The
 same rule admits a configured higher lane when the planned lane is not set
 up. Explicitly named checks keep the existing lane and need no comparison.
+Before recording each start, fid takes one of the ledger's check slots,
+controlled by user config `[checks] max_parallel` (default 1; config spec
+section 2.2). Task checks and `epic validation verify` share these slots.
+Waiting holds no journal write lock and has no timeout of its own; the check's
+`started_at` and timeout begin after acquiring a slot. Ctrl-C while waiting
+ends the wait without recording a start. Each wait prints one line to stderr,
+naming the waiting task/check/worktree and every slot holder's task, check,
+worktree and since time. JSON remains on stdout. A slot is released when the
+process ends, including process death. Targeted tests outside fid take no slot.
+
 The start is durable before spawning. The write lock is released while the
 child executes; process identity is recorded as soon as known. Every five
 minutes the command renews its exact hold, one Event each. A refused renewal

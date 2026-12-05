@@ -125,3 +125,46 @@ func TestUserConfigParsing(t *testing.T) {
 		})
 	}
 }
+
+func TestUserConfigCheckLimitAndBackupUpdate(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[checks]\nmax_parallel = 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetBackupTarget(path, "new-target"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadUserConfig(path)
+	if err != nil || got.BackupTarget != "new-target" {
+		t.Fatalf("read config: %+v %v", got, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "max_parallel = 3") {
+		t.Fatalf("backup update lost check limit: %s %v", data, err)
+	}
+}
+
+func TestUserConfigCheckLimits(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		value string
+		want  int64
+	}{
+		{"", 1}, {"[checks]\n", 1}, {"[checks]\nmax_parallel = 2 # faster machine\n", 2},
+		{"[checks]\nmax_parallel = 9_223_372_036_854_775_807\n", 9223372036854775807},
+	} {
+		t.Run(row.value, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			if row.value != "" {
+				if err := os.WriteFile(path, []byte(row.value), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := ReadUserConfig(path)
+			if err != nil || got.MaxParallelChecks != row.want {
+				t.Fatalf("check limit: %+v %v, want %d", got, err, row.want)
+			}
+		})
+	}
+}

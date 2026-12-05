@@ -73,10 +73,13 @@ func TestSameKeyCompetingAdmission(t *testing.T) {
 		before    int
 		interrupt bool
 	}{
+		// Admission now reads once before taking a slot and revalidates under
+		// a second lock. The third lock is still the process-record boundary,
+		// after the start has reserved the key, where this competitor belongs.
 		{"complete before first lock", 1, false},
 		{"incomplete before first lock", 1, true},
-		{"complete between locks", 2, false},
-		{"incomplete between locks", 2, true},
+		{"complete between locks", 3, false},
+		{"incomplete between locks", 3, true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()

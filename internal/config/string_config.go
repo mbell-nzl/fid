@@ -12,8 +12,8 @@ import (
 	"unicode/utf8"
 )
 
-// readStringConfig reads the single string setting in an identity or user
-// config. Like the ledger config parser, it refuses unknown and duplicate
+// readStringConfig reads a single string setting in a config file.
+// Like the ledger config parser, it refuses unknown and duplicate
 // keys. These files support single-line TOML basic and literal strings.
 func readStringConfig(path, section, key string) (string, bool, error) {
 	info, err := os.Lstat(path)

@@ -4816,3 +4816,18 @@ test timeout on a colder cache, fixed by `ff6fac1d`'s 20-minute local timeout;
 it was not a test reaching the installed fid. A warm builder cache is
 acceptable because the same check definitions run and CI still checks every
 merge on a cold cache. Serialising checks per ledger remains FID-7f7dec.
+
+
+## Decided 2026-12-05 (FID-7f7dec)
+
+Mark chose option A: enforce check concurrency in fid, using kernel `flock`
+slots shared by every worktree of a ledger, beside the ledger in
+`fid-operations`. Task checks, loop checks and epic validation checks all take
+a slot before starting; waiting holds no journal write lock, records no start,
+and appears in stderr and `fid status`. Slots are freed on process exit.
+
+The per-machine user config, `$XDG_CONFIG_HOME/fid/config.toml`, accepts
+`[checks] max_parallel`: a positive TOML integer (1..9223372036854775807),
+default 1. Faster hardware can raise it; there is no unlimited value. Targeted
+tests outside fid are unaffected. Multiple loops use separate build worktrees
+and `LOOP_EPIC` values; FID-24f136 retains the startup reconciliation scope fix.
