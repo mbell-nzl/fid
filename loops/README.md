@@ -111,7 +111,10 @@ A run proceeds as follows:
    the change, runs focused tests and probes with overlay mutations, and
    does not rerun full suites. Require a clean tree and the same head
    afterwards.
-   Record its JSON with `fid review record`; fid posts the canonical PR
+   Before recording, read `fid review list` again and drop dispositions of
+   findings already closed, printing each dropped finding ID. Keep other
+   dispositions for fid to validate, including unknown IDs. Record the
+   filtered JSON with `fid review record`; fid posts the canonical PR
    comment. The reviewer's text fields are GitHub Markdown, with backticks
    around commands, paths, test names, flags, identifiers and literal output;
    verification is a short list of commands and results.
