@@ -103,6 +103,22 @@ def record_answers(cwd, actor, task_id, path):
         response = fid(cwd, "finding", verb, finding_id, "--actor", actor, "--text" if verb == "answer" else "--title", text)
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)
+def record_review(cwd, actor, task_id, path, stream, key):
+    review_input = json.loads(path.read_text())
+    if review_input.get("stream") != stream:
+        raise RuntimeError("review output stream differs from requested work")
+    if review_input.get("dispositions"):
+        closed = {f["id"] for r in fid(cwd, "review", "list", task_id)["rounds"] for f in r["findings"] if not f["open"]}
+        pending = []
+        for disposition in review_input["dispositions"]:
+            if disposition["finding_id"] in closed:
+                print(f"dropped disposition of closed finding: {disposition['finding_id']}", flush=True)
+            else:
+                pending.append(disposition)
+        if len(pending) != len(review_input["dispositions"]):
+            review_input["dispositions"] = pending
+            path.write_text(json.dumps(review_input))
+    return fid(cwd, "review", "record", task_id, "--input", str(path), "--actor", actor, "--idempotency-key", key)
 def verify_epics(cwd, actor, status):
     for item in status["needs_you"]:
         if item["kind"] != "epic-validation-verify": continue
@@ -241,10 +257,7 @@ def main():
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
                 raise RuntimeError("review agent changed the head or left uncommitted changes")
-            review_input = json.loads((output / "review.json").read_text())
-            if review_input.get("stream") != work["review"]["stream"]:
-                raise RuntimeError("review output stream differs from requested work")
-            fid(cwd, "review", "record", work["task"]["id"], "--input", str(output / "review.json"), "--actor", actor, "--idempotency-key", output.name)
+            record_review(cwd, actor, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
         elif next_work(cwd, actor, model)["kind"] != "none":
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError(f"agent left uncommitted changes; see {output}")
             if work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):

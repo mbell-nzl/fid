@@ -14,6 +14,7 @@ import loop
 
 SOURCE = Path(__file__).resolve().parent
 ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "answer-wrong-operation", "answer-missing-field", "answer-before-check", "answer-other-actor")
+DISPOSITION_SCENARIOS = ("review-mixed", "review-closed", "review-open", "review-empty", "review-omitted", "review-unknown")
 JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid")
 JUDGE_PR = {
     "url": "https://github.com/test/project/pull/17", "title": "Judge PR fixture",
@@ -23,6 +24,27 @@ JUDGE_PR = {
     "headRefName": "reset-test-task", "headRefOid": "a" * 40,
     "baseRefName": "main", "baseRefOid": "b" * 40,
 }
+
+
+def reviewer_input(scenario):
+    dispositions = [{"finding_id": finding_id, "disposition": disposition, "reason": "Verified `" + finding_id + "`."}
+                    for finding_id, disposition in (("RND-123abc-1", "resolved"),
+                                                    ("RND-123abc-2", "not-applicable"),
+                                                    ("RND-123abc-3", "open"),
+                                                    ("RND-123abc-4", "resolved"),
+                                                    ("RND-123abc-5", "not-applicable"),
+                                                    ("RND-123abc-6", "open"))]
+    selected = {"review-mixed": dispositions, "review-closed": dispositions[:3],
+                "review-open": dispositions[3:], "review-empty": [], "review-omitted": [],
+                "review-unknown": [{"finding_id": "RND-ffffff-1", "disposition": "resolved", "reason": "Unknown finding."}]}
+    result = {"reviewer": {"actor": "agent:sol-reviewer", "model": "openai/gpt-6.1-sol", "session_id": "test"},
+              "stream": "primary", "profiles": ["code"], "verdict": "APPROVE", "purpose": "Test dispositions",
+              "verification": "Focused tests passed.", "findings": [
+                  {"profile": "code", "severity": "minor", "summary": "New finding", "location": None,
+                   "evidence": "New evidence", "fix": "New fix"}]}
+    if scenario != "review-omitted":
+        result["dispositions"] = selected[scenario]
+    return result
 
 
 def stub(name):
@@ -48,6 +70,10 @@ def stub(name):
             assert json.dumps(context) in sys.stdin.read(), "judge needs the PR snapshot in its prompt too"
             assert "judge sentinel" not in Path(os.environ["LOOP_CONTEXT"]).read_text()
             Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps({"stream":"judge","verdict":"HOLD"}))
+            return
+        if scenario in DISPOSITION_SCENARIOS:
+            Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(reviewer_input(scenario)))
+            (root / "review-output").touch()
             return
         import time
         if scenario == "slow-heartbeat":
@@ -91,6 +117,8 @@ def stub(name):
             kind = "rework"
         if scenario in JUDGE_SCENARIOS and Path.cwd().name != "build" and not (root / "judged").exists():
             kind="judge"
+        if scenario in DISPOSITION_SCENARIOS and Path.cwd().name != "build" and not (root / "reviewed").exists():
+            kind = "review"
         if scenario == "role-change":
             kind = "new" if "--claim" in args or Path.cwd().name == "build" else "review"
         result = {"kind": kind, "task": {"id": "FID-123abc"} if kind in ("new", "rework") else None,
@@ -100,7 +128,7 @@ def stub(name):
             result["task"] = {"id": "FID-123abc"}
             result["review"] = {"handoff": {"id": "HOF-123abc", "head": "unused", "base": "unused", "pr": "unused"},
                                 "stream": "judge" if kind=="judge" else "primary", "required_profiles": ["merge"] if kind=="judge" else ["code"]}
-            if kind=="judge":
+            if kind=="judge" or scenario in DISPOSITION_SCENARIOS:
                 result["review"]["handoff"]["head"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
                 result["review"]["handoff"]["pr"]=JUDGE_PR["url"]
                 if "--claim" in args:result["hold"]={"id":"RCL-123abc"}
@@ -138,6 +166,13 @@ def stub(name):
         result = {"epic_id":args[3],"checks":[{"id":"EVR-123abc","validation_id":"V1","outcome":"failed","commit":"a"*40}]}
     if command == "review":
         result = {"task_id": "FID-123abc", "rounds": []}
+        if scenario in DISPOSITION_SCENARIOS:
+            # These findings close after context is read, while the reviewer runs.
+            findings = [{"id": f"RND-123abc-{i}", "profile": "code", "severity": "minor", "summary": "Earlier finding",
+                         "location": None, "evidence": "Evidence", "fix": "Fix", "open": i > 3 or not (root / "review-output").exists()}
+                        for i in range(1, 7)]
+            result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
+                                 "verdict": "APPROVE", "current": False, "findings": findings}]
         if scenario in ANSWER_SCENARIOS:
             finding = {"id": "RND-123abc-1", "profile": "code", "severity": "major", "summary": "Retry", "location": None,
                        "evidence": "Missing retry", "fix": "Cover retry", "open": True}
@@ -146,9 +181,18 @@ def stub(name):
             result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
                                  "verdict": "CHANGES", "current": True, "findings": [finding]}]
         if args[1]=="record":
-            assert scenario=="judge"
-            (root / "judged").touch()
-            result={"round":{"id":"RND-123abc","task_id":"FID-123abc","handoff_id":"HOF-123abc","stream":"judge","profiles":["merge"],"verdict":"","findings":[],"sealed":True}}
+            assert scenario == "judge" or scenario in DISPOSITION_SCENARIOS
+            review_input = json.loads(Path(args[args.index("--input") + 1]).read_text())
+            with (root / "calls").open("a") as log:
+                log.write(json.dumps(["review-input", str(Path.cwd()), review_input]) + "\n")
+            if scenario in DISPOSITION_SCENARIOS:
+                known = {f["id"]: f for f in findings}
+                if any(d["finding_id"] not in known or not known[d["finding_id"]]["open"] for d in review_input.get("dispositions", [])):
+                    print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                                      "error": {"code": "invalid-argument", "retryable": False}}), file=sys.stderr)
+                    sys.exit(2)
+            (root / ("judged" if scenario == "judge" else "reviewed")).touch()
+            result={"round":{"id":"RND-456def","task_id":"FID-123abc","handoff_id":"HOF-123abc","stream":review_input["stream"],"profiles":["merge"] if scenario=="judge" else ["code"],"verdict":"","findings":[],"sealed":True}}
     if command == "finding":
         result = {"response": {"id": "FRS-123abc", "finding_id": "RND-123abc-1", "task_id": "FID-123abc", "handoff_id": "HOF-123abc",
                                "actor": "agent:sol-builder", "text": "Fixed in `abc123`.", "at": "2026-11-28T00:00:00Z"}}
@@ -196,7 +240,7 @@ def stub(name):
             sys.exit(4)
         count.touch()
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "last_heartbeat_at": "2026-11-25T00:00:00Z",
-                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in JUDGE_SCENARIOS else 0.01}
+                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS else 0.01}
     if command == "next" and scenario in ("empty", "malformed"):
         print("" if scenario == "empty" else "{bad-json")
         return
@@ -218,6 +262,26 @@ def stub(name):
 
 
 class Selftest(unittest.TestCase):
+    def test_review_dispositions(self):
+        for scenario in DISPOSITION_SCENARIOS:
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                expected = reviewer_input(scenario)
+                dropped = [d["finding_id"] for d in expected.get("dispositions", [])
+                           if d["finding_id"] in ("RND-123abc-1", "RND-123abc-2", "RND-123abc-3")]
+                if dropped:
+                    expected["dispositions"] = [d for d in expected["dispositions"] if d["finding_id"] not in dropped]
+                recorded = [c[2] for c in calls if c[0] == "review-input"]
+                self.assertEqual(recorded, [expected], result.stderr)
+                if scenario == "review-unknown":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("invalid-argument", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("none:", result.stdout)
+                self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("dropped disposition")],
+                                 [f"dropped disposition of closed finding: {finding_id}" for finding_id in dropped])
+
     def test_review_context_findings(self):
         findings = []
         for finding_id, severity, opened in (("RND-123abc-1", "major", False),
