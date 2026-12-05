@@ -137,7 +137,9 @@ def done(cwd, actor):
     verify_epics(cwd, actor, status)
     for item in status["needs_you"]:
         if item["kind"] in ("merge", "approval"):
-            pr = fid(cwd, "show", item["subject"]["id"])["handoff"]["pr"]
+            shown = fid(cwd, "show", item["subject"]["id"])
+            if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
+            pr = shown["handoff"]["pr"]
             if json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]:
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
 def agent(cwd, role, actor, model, work, output):

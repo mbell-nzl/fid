@@ -18,6 +18,7 @@
     "issue.acceptance_criteria[].ordinal": [],
     "issue.acceptance_criteria[].text": [],
     "issue.id": "\u003cFID\u003e",
+    "issue.parent_id": null,
     "issue.spec_md_path": null,
     "issue.title": "Task with no brief or criteria",
     "judge_rounds?[].agrees?": null,
