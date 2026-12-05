@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
 )
 
 type Definition = checkrecord.Definition
@@ -45,6 +46,7 @@ type ProcessOptions struct {
 	Started       func(checkrecord.Process) error
 	Renew         func() error
 	RenewInterval time.Duration
+	Slot          *checkslots.Slot
 }
 
 type ProcessResult struct {
@@ -92,6 +94,13 @@ func ExecuteProcess(ctx context.Context, options ProcessOptions) (ProcessResult,
 	}
 	launch.closeChildEnds()
 	stop := func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
+	guardian, err := guardProcess(command.Process.Pid, options.Slot, env)
+	if err != nil {
+		stop()
+		_ = command.Wait()
+		return result, err
+	}
+	defer func() { _ = guardian.close() }()
 	cancelStop := context.AfterFunc(processContext, stop)
 	defer cancelStop()
 	process, processErr := processIdentity(command.Process.Pid)
@@ -151,6 +160,9 @@ func ExecuteProcess(ctx context.Context, options ProcessOptions) (ProcessResult,
 		}
 	}
 	stop() // A descendant must not outlive its check or retain its pipes.
+	if err := guardian.close(); err != nil {
+		return result, err
+	}
 	select {
 	case outputErr := <-output.failures:
 		processErr = outputErr

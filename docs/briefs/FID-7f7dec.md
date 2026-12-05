@@ -43,7 +43,9 @@ target in the Makefile and `.fid.toml`.
   `fid epic validation verify`. N comes from user config (below).
   - Slots are `flock`s beside the ledger, like `operationlock`'s
     (`<common dir>/fid-operations`), one file per slot. The kernel frees
-    a slot if its process dies.
+    a slot when its owners exit. A guardian retains the slot if the invoking
+    fid dies, kills the check's process group and waits for it to stop before
+    releasing the slot.
   - Waiting holds no journal write lock, so other fid commands, writes
     included, carry on meanwhile.
   - Take the slot before the `check.started` record, so `started_at` and

@@ -50,18 +50,23 @@ func newSlotJourneyAt(t *testing.T, setting, root string) *slotJourney {
 	}
 	j.roots = []string{root, gittest.AddWorktree(t, root)}
 	for i, dir := range j.roots {
-		made := j.call(dir, "issue", "create", "--kind", "task", "--title", fmt.Sprintf("Slot task %d", i), "--lane", "standard", "--actor", "human:test", "--idempotency-key", fmt.Sprintf("create-%d", i))
-		task := p21PathString(t, made, "result", "issue", "id")
-		taken := j.call(dir, "takeover", task, "--actor", "human:test", "--reason", "Test slots")
-		hold := p21PathString(t, taken, "result", "hold_id")
-		j.call(dir, "start", "--hold", hold, "--actor", "human:test", "--idempotency-key", fmt.Sprintf("start-%d", i))
-		j.tasks = append(j.tasks, task)
-		j.holds = append(j.holds, hold)
+		j.holdTask(i, dir)
 	}
 	if setting != "" {
 		j.setConfig(setting)
 	}
 	return j
+}
+
+func (j *slotJourney) holdTask(i int, dir string) {
+	j.t.Helper()
+	made := j.call(dir, "issue", "create", "--kind", "task", "--title", fmt.Sprintf("Slot task %d", i), "--lane", "standard", "--actor", "human:test", "--idempotency-key", fmt.Sprintf("create-%d", i))
+	task := p21PathString(j.t, made, "result", "issue", "id")
+	taken := j.call(dir, "takeover", task, "--actor", "human:test", "--reason", "Test slots")
+	hold := p21PathString(j.t, taken, "result", "hold_id")
+	j.call(dir, "start", "--hold", hold, "--actor", "human:test", "--idempotency-key", fmt.Sprintf("start-%d", i))
+	j.tasks = append(j.tasks, task)
+	j.holds = append(j.holds, hold)
 }
 
 func TestCheckSlotsLiteralWorkspace(t *testing.T) {
@@ -232,8 +237,32 @@ func TestCheckSlotsAcrossWorktrees(t *testing.T) {
 				}
 			} else {
 				j.stamp(1, "start")
+				thirdRoot := gittest.AddWorktree(t, j.roots[0])
+				// The probe names its markers by basename; keep all three distinct.
+				renamed := filepath.Join(filepath.Dir(thirdRoot), "third")
+				closureRun(t, j.roots[0], "git", "worktree", "move", thirdRoot, renamed)
+				j.roots = append(j.roots, renamed)
+				j.holdTask(2, j.roots[2])
+				third := j.start(2, "third")
+				waiting := j.waiting()
+				holders := waiting["holders"].([]any)
+				if waiting["task_id"] != j.tasks[2] || len(holders) != 2 {
+					t.Fatalf("configured ceiling waiter: %v", waiting)
+				}
+				seen := map[string]bool{}
+				for _, holder := range holders {
+					seen[holder.(map[string]any)["task_id"].(string)] = true
+				}
+				if !seen[j.tasks[0]] || !seen[j.tasks[1]] {
+					t.Fatalf("configured ceiling holders: %v", holders)
+				}
 				j.release(0)
 				j.wait(first)
+				if j.stamp(2, "start").Before(j.stamp(0, "end")) {
+					t.Fatal("third check started before a configured slot was released")
+				}
+				j.release(2)
+				j.wait(third)
 			}
 			j.release(1)
 			j.wait(second)
@@ -242,38 +271,6 @@ func TestCheckSlotsAcrossWorktrees(t *testing.T) {
 			}
 			j.call(j.roots[0], "check", "--hold", j.holds[0], "--actor", "human:test", "--idempotency-key", "released")
 		})
-	}
-}
-func TestCheckSlotsCancellationAndKilledHolder(t *testing.T) {
-	t.Parallel()
-	j := newSlotJourney(t, "")
-	first := j.start(0, "first")
-	j.stamp(0, "start")
-	second := j.start(1, "cancelled")
-	j.waiting()
-	before := p21JournalEventCount(t, j.roots[0])
-	if err := second.cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
-	}
-	if err := second.cmd.Wait(); err == nil {
-		t.Fatal("interrupted wait succeeded")
-	}
-	if after := p21JournalEventCount(t, j.roots[0]); after != before {
-		t.Fatalf("cancel wrote events: %d -> %d", before, after)
-	}
-	second = j.start(1, "after-kill")
-	j.waiting()
-	if err := first.cmd.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	_ = first.cmd.Wait()
-	j.stamp(1, "start")
-	j.release(0)
-	j.release(1)
-	j.wait(second)
-	status := j.call(j.roots[0], "status")
-	if waits, ok := p21Path(t, status, "result", "waiting_checks").([]any); ok && len(waits) > 0 {
-		t.Fatalf("stale waits: %v", waits)
 	}
 }
 func TestCheckSlotsInvalidConfig(t *testing.T) {

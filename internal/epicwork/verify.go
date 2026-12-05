@@ -274,5 +274,5 @@ func (o Options) executeCheck(ctx context.Context, root, name string, definition
 		return checkrun.ProcessResult{}, err
 	}
 	defer slot.Release()
-	return checkrun.ExecuteProcess(ctx, checkrun.ProcessOptions{Root: root, Definition: definition, Version: checkrun.Version()})
+	return checkrun.ExecuteProcess(ctx, checkrun.ProcessOptions{Root: root, Definition: definition, Version: checkrun.Version(), Slot: slot})
 }

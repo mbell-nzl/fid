@@ -70,6 +70,9 @@ func (pipes *launchPipes) release() (spawnFailed bool, err error) {
 // configured command cannot execute. Exec preserves the recorded PID and start
 // identity and closes every private descriptor before entering the command.
 func LaunchChild() (handled bool, err error) {
+	if len(os.Args) == 3 && os.Args[1] == guardMarker {
+		return runGuardian()
+	}
 	if len(os.Args) < 4 || os.Args[1] != launchMarker {
 		return false, nil
 	}

@@ -34,6 +34,10 @@ type Slot struct {
 
 func (slot *Slot) Release() { _ = slot.file.Close() }
 
+// File is inherited by the check's guardian so the slot stays held until the
+// process group has stopped, even if the invoking fid process is killed.
+func (slot *Slot) File() *os.File { return slot.file }
+
 // SetCheck follows a policy refresh during admission without changing the
 // slot's acquisition time or releasing its lock.
 func (slot *Slot) SetCheck(name string) error {

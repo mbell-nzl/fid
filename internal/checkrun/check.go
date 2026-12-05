@@ -223,7 +223,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 				return ex.response, err
 			}
 		}
-		process, err := ExecuteProcess(ctx, ProcessOptions{Root: options.WorkspaceRoot, Definition: record.Start.Definition, Environment: ex.env, Version: options.Version, Output: options.Output, RenewInterval: options.RenewInterval,
+		process, err := ExecuteProcess(ctx, ProcessOptions{Root: options.WorkspaceRoot, Definition: record.Start.Definition, Environment: ex.env, Version: options.Version, Output: options.Output, RenewInterval: options.RenewInterval, Slot: slot,
 			Started: func(process checkrecord.Process) error {
 				return options.write(func(db store) error {
 					event, err := db.event("check.process-started", record.Start.ID, []journal.Effect{{Op: "insert", Table: "check_processes", PK: map[string]any{"check_id": record.Start.ID}, Values: map[string]any{"process_json": encoded(process)}}})

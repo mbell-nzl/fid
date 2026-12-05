@@ -318,6 +318,8 @@ publish locked waiter files there as well. Unlocked metadata is ignored, so
 process death cannot leave a live holder or waiter. These files are outside
 the canonical ledger and its backups; slot files are never unlinked, preserving
 their lock inodes. Waiting holds no journal write lock.
+The invoking fid and a guardian share the holder's lock. If fid dies, the
+guardian kills the check process group and retains the slot until it stops.
 
 ### 2.3. Ledger-local `config.toml`
 
