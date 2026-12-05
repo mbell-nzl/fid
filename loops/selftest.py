@@ -15,6 +15,15 @@ import loop
 SOURCE = Path(__file__).resolve().parent
 ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "answer-wrong-operation", "answer-missing-field", "answer-before-check", "answer-other-actor")
 DISPOSITION_SCENARIOS = ("review-mixed", "review-closed", "review-open", "review-empty", "review-omitted", "review-unknown")
+JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid")
+JUDGE_PR = {
+    "url": "https://github.com/test/project/pull/17", "title": "Judge PR fixture",
+    "body": "PR body with `evidence`\nSecond line.",
+    "comments": [{"author": {"login": "mark"}, "body": "PR comment: check the evidence."}],
+    "reviews": [{"author": {"login": "reviewer"}, "body": "PR review: verified.", "state": "APPROVED"}],
+    "headRefName": "reset-test-task", "headRefOid": "a" * 40,
+    "baseRefName": "main", "baseRefOid": "b" * 40,
+}
 
 
 def reviewer_input(scenario):
@@ -57,6 +66,8 @@ def stub(name):
             context=json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
             assert os.environ["LOOP_ACTOR"]=="agent:sol-judge"
             assert context["receipts"]["issue"]["id"]=="FID-123abc"
+            assert context["pr"] == {**JUDGE_PR, "headRefOid": context["work"]["review"]["handoff"]["head"]}
+            assert json.dumps(context) in sys.stdin.read(), "judge needs the PR snapshot in its prompt too"
             assert "judge sentinel" not in Path(os.environ["LOOP_CONTEXT"]).read_text()
             Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps({"stream":"judge","verdict":"HOLD"}))
             return
@@ -78,6 +89,18 @@ def stub(name):
                 json.dumps([{"finding_id": "RND-123abc-1", "answer": "Fixed in `abc123`."}]))
         return
     if name == "gh":
+        if scenario in JUDGE_SCENARIOS:
+            assert args[:6] == ["pr", "view", JUDGE_PR["url"], "--repo", "test/project", "--json"], args
+            assert set(args[6].split(",")) == set(JUDGE_PR), args
+            if scenario == "judge-pr-failure":
+                print("PR snapshot unavailable", file=sys.stderr)
+                sys.exit(1)
+            if scenario == "judge-pr-invalid":
+                print("{bad-json")
+                return
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            print(json.dumps({**JUDGE_PR, "headRefOid": head}))
+            return
         print("https://github.com/test/project/pull/1")
         return
     assert args.pop(0) == "--json", args
@@ -92,7 +115,7 @@ def stub(name):
         kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat") else "none"
         if scenario in ANSWER_SCENARIOS and Path.cwd().name == "build":
             kind = "rework"
-        if scenario == "judge" and Path.cwd().name != "build" and not (root / "judged").exists():
+        if scenario in JUDGE_SCENARIOS and Path.cwd().name != "build" and not (root / "judged").exists():
             kind="judge"
         if scenario in DISPOSITION_SCENARIOS and Path.cwd().name != "build" and not (root / "reviewed").exists():
             kind = "review"
@@ -107,6 +130,7 @@ def stub(name):
                                 "stream": "judge" if kind=="judge" else "primary", "required_profiles": ["merge"] if kind=="judge" else ["code"]}
             if kind=="judge" or scenario in DISPOSITION_SCENARIOS:
                 result["review"]["handoff"]["head"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+                result["review"]["handoff"]["pr"]=JUDGE_PR["url"]
                 if "--claim" in args:result["hold"]={"id":"RCL-123abc"}
         if scenario == "none-task":
             result["task"] = {"id": "FID-123abc"}
@@ -216,7 +240,7 @@ def stub(name):
             sys.exit(4)
         count.touch()
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "last_heartbeat_at": "2026-11-25T00:00:00Z",
-                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario=="judge" else 0.01}
+                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS else 0.01}
     if command == "next" and scenario in ("empty", "malformed"):
         print("" if scenario == "empty" else "{bad-json")
         return
@@ -283,6 +307,14 @@ class Selftest(unittest.TestCase):
         def fid_reply(cwd, command, *args):
             return json.loads(json.dumps({"show": shown, "review": reviews,
                                           "heartbeat": {"heartbeat_interval_seconds": 300}}[command]))
+        real_run = loop.run
+        def run_reply(cwd, *args):
+            if args[0] == "gh":
+                self.assertEqual(role, "judge")
+                self.assertEqual(args[:3], ("gh", "pr", "view"))
+                self.assertEqual(args[3], work["review"]["handoff"]["pr"])
+                return json.dumps(JUDGE_PR)
+            return real_run(cwd, *args)
 
         with tempfile.TemporaryDirectory(prefix="fid-loop-context-") as tmp:
             root = Path(tmp)
@@ -304,7 +336,7 @@ class Selftest(unittest.TestCase):
                     env = {"LOOP_" + role.upper() + "_COMMAND": shlex.join([sys.executable, str(child)]),
                            "LOOP_" + role.upper() + "_USAGE": "none", **isolated}
                     original_work = json.dumps(work)
-                    with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.dict(os.environ, env):
+                    with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.dict(os.environ, env):
                         context = loop.agent(root, role, "agent:test", "openai/test", work, output)
                     saved = json.loads((output / "context.json").read_text())
                     prompt = (output / "prompt.md").read_text()
@@ -328,6 +360,9 @@ class Selftest(unittest.TestCase):
                         self.assertEqual(saved["work"], work)
                     if role == "judge":
                         self.assertEqual(saved["receipts"], shown)
+                        self.assertEqual(saved["pr"], JUDGE_PR)
+                    else:
+                        self.assertNotIn("pr", saved)
 
     def test_retryable_refusals(self):
         failure = {"contract_version":"fid-cli.v2", "operation":"task.start", "ok":False,
@@ -375,12 +410,27 @@ class Selftest(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         claims=[c[2] for c in calls if c[0]=="fid" and "--claim" in c[2]]
         self.assertIn("agent:sol-judge",claims[0])
+        pr_read = next(i for i, call in enumerate(calls) if call[0] == "gh")
+        agent_launch = next(i for i, call in enumerate(calls) if call[0] == "agent")
+        self.assertLess(pr_read, agent_launch)
         self.assertTrue(any(c[0]=="fid" and c[2][1:3]==["review","record"] for c in calls))
         self.assertFalse(any(c[0]=="fid" and c[2][1] in ("check","handoff","start","park") for c in calls))
 
+    def test_judge_pr_failure(self):
+        for scenario, diagnostic in (("judge-pr-failure", "PR snapshot unavailable"),
+                                     ("judge-pr-invalid", "Expecting property name")):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertTrue(any(c[0] == "gh" for c in calls))
+                self.assertFalse(any(c[0] == "agent" for c in calls))
+                self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["review", "record"] for c in calls))
+
     def test_judge_markdown_guidance(self):
         prompt = " ".join((SOURCE / "prompts/judge.md").read_text().split())
-        for instruction in ("GitHub Markdown", "in every text field", "`backticks`", "whole diff", "MERGE", "HOLD", "shadow", "LOOP_REVIEW"):
+        for instruction in ("GitHub Markdown", "in every text field", "`backticks`", "whole diff", "MERGE", "HOLD", "shadow", "LOOP_REVIEW",
+                            "context.pr", "GitHub is not reachable from your sandbox"):
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
 

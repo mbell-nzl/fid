@@ -144,7 +144,10 @@ def agent(cwd, role, actor, model, work, output):
     hold, session = work["hold"]["id"], output.name
     shown = fid(cwd, "show", work["task"]["id"])
     context = {"work": work, "task": shown["issue"], "reviews": fid(cwd, "review", "list", work["task"]["id"])}
-    if role == "judge": context["receipts"] = shown
+    if role == "judge":
+        context["receipts"] = shown
+        context["pr"] = json.loads(run(cwd, "gh", "pr", "view", work["review"]["handoff"]["pr"], "--repo", REPO,
+                                       "--json", "url,title,body,comments,reviews,headRefName,headRefOid,baseRefName,baseRefOid"))
     if work.get("review", {}).get("stream") == "separate":
         rounds = [r for r in context["reviews"]["rounds"] if r["stream"] == "separate"]
         own_rounds = {r["id"] for r in rounds}
