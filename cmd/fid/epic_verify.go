@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/epicwork"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -40,6 +42,10 @@ func newEpicEvidenceCommand(action string) *cobra.Command {
 		if err != nil {
 			return renderHoldFailure(cmd, op, err)
 		}
+		jsonMode, err := readJSONMode(cmd)
+		if err != nil {
+			return err
+		}
 		o.WorkspaceRoot, o.MigrationsFS, o.EpicID, o.Clock = root, fidmigrations.FS, args[0], commandDisplayEnvironment(cmd).now
 		var r epicwork.Result
 		if action == "pass" {
@@ -48,6 +54,12 @@ func newEpicEvidenceCommand(action string) *cobra.Command {
 		} else {
 			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
+			if !jsonMode {
+				o.Waiting = func(message string) error {
+					_, err := fmt.Fprintln(cmd.ErrOrStderr(), cli.EscapeControlText(message))
+					return err
+				}
+			}
 			r, err = epicwork.Verify(ctx, o)
 		}
 		if err != nil {

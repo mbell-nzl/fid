@@ -10,7 +10,8 @@ import (
 )
 
 type UserConfig struct {
-	BackupTarget string
+	BackupTarget      string
+	MaxParallelChecks int64
 }
 
 func UserConfigPath() (string, error) {
@@ -56,14 +57,14 @@ func userDirectory(getenv func(string) string, variable, fallback string) (strin
 }
 
 func ReadUserConfig(path string) (UserConfig, error) {
-	target, _, err := readStringConfig(path, "backup", "target")
+	result, err := readUserSettings(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return UserConfig{}, nil
+		return UserConfig{MaxParallelChecks: 1}, nil
 	}
 	if err != nil {
 		return UserConfig{}, &InvalidConfigError{Path: path, Err: err}
 	}
-	return UserConfig{BackupTarget: target}, nil
+	return result, nil
 }
 
 // SetBackupTarget stores the remote verbatim: it can be any git URL or local
@@ -78,5 +79,13 @@ func SetBackupTarget(path, target string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create user config directory: %w", err)
 	}
-	return writeStringConfig(path, stringConfigContents("backup", "target", target), 0o600, true)
+	current, err := ReadUserConfig(path)
+	if err != nil {
+		return err
+	}
+	contents := stringConfigContents("backup", "target", target)
+	if current.MaxParallelChecks != 1 {
+		contents += fmt.Sprintf("\n[checks]\nmax_parallel = %d\n", current.MaxParallelChecks)
+	}
+	return writeStringConfig(path, contents, 0o600, true)
 }

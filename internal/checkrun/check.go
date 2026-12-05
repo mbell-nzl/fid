@@ -13,6 +13,8 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -31,6 +33,7 @@ type Options struct {
 	Before                                 func(string) error
 	After                                  func(checkrecord.Record) error
 	Warning                                func(string) error
+	Waiting                                func(string) error
 	RenewInterval                          time.Duration
 	// beforeWrite lets package tests schedule a competitor between lock acquisitions.
 	beforeWrite func()
@@ -62,7 +65,13 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 	replayed := false
 	replayRecords := []checkrecord.Record{}
 	var first checkrecord.Record
-	err := options.writeObserved(true, func(db store, observe func() (project.Observation, error)) error {
+	var slot *checkslots.Slot
+	defer func() {
+		if slot != nil {
+			slot.Release()
+		}
+	}()
+	admit := func(db store, observe func() (project.Observation, error)) error {
 		var err error
 		ex.request, err = db.request()
 		if err != nil {
@@ -93,6 +102,13 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			}
 			return nil
 		}
+		configPath, err := config.UserConfigPath()
+		if err != nil {
+			return err
+		}
+		if _, err := config.ReadUserConfig(configPath); err != nil {
+			return err
+		}
 		if err := db.current(); err != nil {
 			return err
 		}
@@ -112,6 +128,8 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		if err != nil {
 			return err
 		}
+		ex.options.Names = options.Names
+		ex.response.ChangedPathBytes = nil
 		if err := ex.validateTask(db, comparison.Paths); err != nil {
 			return err
 		}
@@ -128,14 +146,31 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			}
 			return ex.empty(db)
 		}
-		if err := ex.previous(db); err != nil {
+		if err := ex.previous(db, slot != nil); err != nil {
+			return err
+		}
+		if slot == nil {
+			_, err := observe()
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := slot.SetCheck(ex.options.Names[0]); err != nil {
 			return err
 		}
 		// Reserve the key before releasing the lock used for retry lookup.
 		// A competing invocation can only replay or observe an incomplete request.
 		first.Start, err = ex.start(db, ex.options.Names[0], observe)
 		return err
-	})
+	}
+	err := options.writeObserved(true, admit)
+	if err == nil && !replayed && len(ex.options.Names) > 0 {
+		slot, err = checkslots.Acquire(ctx, options.WorkspaceRoot, checkslots.Info{TaskID: ex.response.TaskID, Check: ex.options.Names[0], Worktree: options.WorkspaceRoot}, options.Waiting)
+		if err == nil {
+			err = options.writeObserved(true, admit)
+		}
+	}
 	if err != nil {
 		return ex.response, err
 	}
@@ -157,11 +192,15 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 	for index, name := range ex.options.Names {
 		record := first
 		if index > 0 {
+			slot, err = checkslots.Acquire(ctx, options.WorkspaceRoot, checkslots.Info{TaskID: ex.response.TaskID, Check: name, Worktree: options.WorkspaceRoot}, options.Waiting)
+			if err != nil {
+				return ex.response, err
+			}
 			stopped := false
 			err := options.writeObserved(false, func(db store, observe func() (project.Observation, error)) error {
 				admission := db.current()
 				if admission == nil {
-					admission = ex.previous(db)
+					admission = ex.previous(db, true)
 				}
 				if admission != nil {
 					stopped = true
@@ -184,7 +223,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 				return ex.response, err
 			}
 		}
-		process, err := ExecuteProcess(ctx, ProcessOptions{Root: options.WorkspaceRoot, Definition: record.Start.Definition, Environment: ex.env, Version: options.Version, Output: options.Output, RenewInterval: options.RenewInterval,
+		process, err := ExecuteProcess(ctx, ProcessOptions{Root: options.WorkspaceRoot, Definition: record.Start.Definition, Environment: ex.env, Version: options.Version, Output: options.Output, RenewInterval: options.RenewInterval, Slot: slot,
 			Started: func(process checkrecord.Process) error {
 				return options.write(func(db store) error {
 					event, err := db.event("check.process-started", record.Start.ID, []journal.Effect{{Op: "insert", Table: "check_processes", PK: map[string]any{"check_id": record.Start.ID}, Values: map[string]any{"process_json": encoded(process)}}})
@@ -195,6 +234,8 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 					return err
 				})
 			}, Renew: func() error { return ex.renew(record.Start.ID) }})
+		slot.Release()
+		slot = nil
 		if err != nil {
 			return ex.response, err
 		}
@@ -292,7 +333,7 @@ func (ex *execution) validateTask(db store, paths []string) error {
 	return nil
 }
 
-func (ex *execution) previous(db store) error {
+func (ex *execution) previous(db store, warn bool) error {
 	records, err := checkread.Read(db.conn, ex.response.TaskID)
 	if err != nil {
 		return err
@@ -312,7 +353,7 @@ func (ex *execution) previous(db store) error {
 		if alive {
 			return &checkrecord.Refusal{Code: "check-still-running", TaskID: ex.response.TaskID, Message: fmt.Sprintf("%s is still running from an earlier check (%s, pid %d)", record.Start.Name, record.Start.ID, process.PID), Details: map[string]any{"check_id": record.Start.ID, "pid": process.PID}, Next: fmt.Sprintf("wait for it to finish, or stop pid %d, then check again", process.PID)}
 		}
-		if ex.options.Warning != nil {
+		if warn && ex.options.Warning != nil {
 			if err := ex.options.Warning("⚠ " + record.Start.ID + " never finished; its process has stopped"); err != nil {
 				return err
 			}

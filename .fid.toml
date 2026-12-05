@@ -82,6 +82,12 @@ run = ["make", "check-concurrency"]
 timeout = "10m"
 defined_by = ["Makefile", ".github/scripts/named_test.py"]
 
+# Parallel worktrees: full checks take configurable slots per ledger.
+[checks.check-slots]
+run = ["make", "check-check-slots"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
 # A change's lane floor is the highest lane any committed changed path needs.
 # A path in no list is Standard. .fid.toml and .github/workflows/** are
 # always Assured; that's built into fid and can't be waived.

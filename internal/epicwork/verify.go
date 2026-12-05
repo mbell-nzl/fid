@@ -15,6 +15,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/checkrun"
+	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -201,7 +202,7 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 		if err != nil {
 			return Result{}, err
 		}
-		process, err := checkrun.ExecuteProcess(ctx, checkrun.ProcessOptions{Root: root, Definition: definition, Version: checkrun.Version()})
+		process, err := o.executeCheck(ctx, root, name, definition)
 		if err != nil {
 			return Result{}, err
 		}
@@ -263,4 +264,15 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 		}
 		return effects, Result{EpicID: o.EpicID, Checks: results, At: o.now().Format(time.RFC3339)}, nil
 	})
+}
+
+// Epic validation shares the same ledger slots as task checks, including
+// checks run from its temporary verification worktree.
+func (o Options) executeCheck(ctx context.Context, root, name string, definition checkrecord.Definition) (checkrun.ProcessResult, error) {
+	slot, err := checkslots.Acquire(ctx, root, checkslots.Info{TaskID: o.EpicID, Check: name, Worktree: root}, o.Waiting)
+	if err != nil {
+		return checkrun.ProcessResult{}, err
+	}
+	defer slot.Release()
+	return checkrun.ExecuteProcess(ctx, checkrun.ProcessOptions{Root: root, Definition: definition, Version: checkrun.Version(), Slot: slot})
 }

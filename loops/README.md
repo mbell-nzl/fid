@@ -13,9 +13,14 @@ branch. Briefs must already be on that branch, as described in
 [docs/briefs/README.md](../docs/briefs/README.md). Start with a clean build
 worktree for new work; interrupted work may have changes to resume.
 
-Run one loop per machine. The loop does not serialise test suites; two full
-suites at once slow each other, as described in AGENTS.md. People and an
-orchestrator may use fid at the same time as the loop: reads, issue writes,
+Several loops may run, each in its own build worktree. Give each its own
+`LOOP_EPIC`: until FID-24f136, startup reconciliation also marks ready draft
+PRs belonging to other epics. fid's check slots keep full suites from
+overlapping by default. User config `[checks] max_parallel` can raise the
+number of concurrent checks per ledger for faster hardware (default 1).
+Builders run targeted tests while working, and full suites only through
+`fid check` after their last commit, as `prompts/builder.md` requires.
+People and an orchestrator may use fid at the same time as the loops: reads, issue writes,
 acceptance and interactive approvals share the ledger across worktrees.
 Prompts and network calls hold no journal write lock. Writes and reads that
 need catch-up wait up to 30 seconds; fresh reads do not wait.

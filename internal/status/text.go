@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/backup"
+	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/issues"
@@ -53,6 +54,13 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool) 
 	}
 	if len(result.InProgress.Epics)+len(result.InProgress.Tasks) > 0 {
 		blocks = append(blocks, text.inProgress(result))
+	}
+	if len(result.WaitingChecks) > 0 {
+		block := []string{text.header("WAITING CHECKS")}
+		for _, wait := range result.WaitingChecks {
+			block = append(block, text.item(display.RoleMuted, display.SymbolUnstarted, checkslots.Describe(wait), nil)...)
+		}
+		blocks = append(blocks, block)
 	}
 	if len(result.Ready.Epics)+len(result.Ready.Tasks) > 0 {
 		blocks = append(blocks, text.ready(result, all))

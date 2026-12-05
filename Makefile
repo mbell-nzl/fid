@@ -1,4 +1,4 @@
-.PHONY: fmt-check lint test coverage build check-restore check-two-worktree check-policy-from-main check-leak-test check-approval-binding check-done-refusals check-loop-selftest check-interrupt-scenario check-concurrency
+.PHONY: fmt-check lint test coverage build check-restore check-two-worktree check-policy-from-main check-leak-test check-approval-binding check-done-refusals check-loop-selftest check-interrupt-scenario check-concurrency check-check-slots
 
 FMT_DIRS = cmd internal loops .github/scripts
 
@@ -80,3 +80,7 @@ check-done-refusals:
 # The runner uses -count=1: this integration test builds fid in a subprocess.
 check-concurrency:
 	$(NAMED_TEST) --tags integration ./cmd/fid/integration TestConcurrentLoopPersonAndOrchestrator
+
+# Parallel worktrees: task checks share configurable ledger slots.
+check-check-slots:
+	$(NAMED_TEST) --tags integration ./cmd/fid/integration TestCheckSlotsAcrossWorktrees

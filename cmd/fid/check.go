@@ -13,6 +13,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/checkrun"
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	"github.com/mbell-nzl/fid/internal/persondecision"
@@ -41,6 +42,10 @@ func newCheckCommand() *cobra.Command {
 		}
 		options := checkrun.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, HoldID: hold, Actor: actor, IdempotencyKey: key, Names: args, Clock: commandDisplayEnvironment(cmd).now, Version: checkrun.Version()}
 		if !jsonMode {
+			options.Waiting = func(message string) error {
+				_, err := fmt.Fprintln(cmd.ErrOrStderr(), cli.EscapeControlText(message))
+				return err
+			}
 			options.Before = func(name string) error {
 				_, err := fmt.Fprintf(cmd.OutOrStdout(), "● Checking %s…\n", cli.EscapeControlText(name))
 				return err
@@ -80,6 +85,10 @@ func renderCheckFailure(cmd *cobra.Command, cause error) error {
 }
 
 func renderCheckOperationFailure(cmd *cobra.Command, operation string, cause error) error {
+	var invalid *config.InvalidConfigError
+	if errors.As(cause, &invalid) {
+		cause = &checkrecord.Refusal{Code: "invalid-argument", Message: invalid.Error(), Details: map[string]any{"argument": invalid.Path, "value": nil, "allowed": []string{"valid user configuration"}}}
+	}
 	var refused *checkrecord.Refusal
 	var failure cli.Failure
 	var err error

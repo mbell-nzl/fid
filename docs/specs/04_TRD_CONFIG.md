@@ -269,13 +269,16 @@ produce three snapshots, because the latest effective digest changes at
 each step. The Event is attributed to fid's internal writer, independent
 of the user action sets.
 
-### 2.2. User config: backup target
+### 2.2. User config: backup target and check concurrency
 
 `$XDG_CONFIG_HOME/fid/config.toml`, default `~/.config/fid/config.toml`:
 
 ```toml
 [backup]
 target = "git@example.com:mark/fid-ledgers.git"
+
+[checks]
+max_parallel = 3
 ```
 
 The target accepts any git remote URL or local path, stored verbatim without
@@ -294,10 +297,29 @@ hide them; it reports that the ledger exists and target setup failed.
 `fid status` warns until a target is set (CLI spec section 3). `fid backup`
 and `fid restore` read the target (section 2.4).
 
-The user config uses a strict single-setting TOML subset: the named table
-and key, single-line basic (double-quoted, with TOML escapes) or literal
-(single-quoted) strings, blank lines and comments. Duplicate or unknown
-tables/keys and unquoted values are refused.
+`checks.max_parallel` limits the number of check processes running at once
+per ledger on this machine. It is a positive TOML integer in the range
+1..9223372036854775807, default 1 when absent. There is no unlimited value;
+set it above the worktree count to lift the practical restriction. It applies
+to task checks, loop checks and epic validation checks, without affecting
+targeted tests run outside fid. A malformed value or an unknown key makes
+`fid check` refuse with `invalid-argument`, naming the file and key.
+
+The user config uses a strict TOML subset: `[backup] target` takes a
+single-line basic (double-quoted, with TOML escapes) or literal (single-quoted)
+string, and `[checks] max_parallel` takes an integer. Blank lines and comments
+are allowed; duplicate or unknown tables and keys are refused. Saving a backup
+target preserves the configured check limit.
+
+Check slots are transient `flock` files in
+`<git-common-dir>/fid-operations/check-slots/`, one per slot, with holder
+metadata (task or epic, check, worktree and acquisition time). Waiting processes
+publish locked waiter files there as well. Unlocked metadata is ignored, so
+process death cannot leave a live holder or waiter. These files are outside
+the canonical ledger and its backups; slot files are never unlinked, preserving
+their lock inodes. Waiting holds no journal write lock.
+The invoking fid and a guardian share the holder's lock. If fid dies, the
+guardian kills the check process group and retains the slot until it stops.
 
 ### 2.3. Ledger-local `config.toml`
 
