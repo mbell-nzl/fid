@@ -74,7 +74,11 @@ func CommitEvent(lock *WriteLock, conn *sql.DB, event Event) (Event, error) {
 	if err != nil {
 		return Event{}, fmt.Errorf("commit Event: stat journal %q: %w", journalPath, err)
 	}
-	if err := ProjectEvent(conn, ProjectionInput{Event: appended, EventHash: eventHash, File: journalFile, Offset: info.Size()}); err != nil {
+	record, err := hashAppliedFile(journalPath, info.Size())
+	if err != nil {
+		return Event{}, err
+	}
+	if err := ProjectEvent(conn, ProjectionInput{Event: appended, EventHash: eventHash, File: journalFile, Offset: info.Size(), AppliedFile: &record}); err != nil {
 		return Event{}, err
 	}
 	return appended, nil
@@ -154,7 +158,11 @@ func CommitIdempotent(lock *WriteLock, conn *sql.DB, request IdempotencyRequest,
 	if err != nil {
 		return IdempotencyOutcome{}, fmt.Errorf("commit idempotent: stat journal %q: %w", journalPath, err)
 	}
-	if err := ProjectEvent(conn, ProjectionInput{Event: appended, EventHash: eventHash, File: journalFile, Offset: info.Size()}); err != nil {
+	record, err := hashAppliedFile(journalPath, info.Size())
+	if err != nil {
+		return IdempotencyOutcome{}, err
+	}
+	if err := ProjectEvent(conn, ProjectionInput{Event: appended, EventHash: eventHash, File: journalFile, Offset: info.Size(), AppliedFile: &record}); err != nil {
 		return IdempotencyOutcome{}, err
 	}
 	return IdempotencyOutcome{mutation.EntityID, appended.EventID, appended.Aggregate.Sequence, resultJSON, false}, nil

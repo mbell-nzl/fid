@@ -2,6 +2,7 @@ package journal
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -54,9 +55,13 @@ func ReplayJournal(conn *sql.DB, journalDir string, options *ReplayOptions) (Rep
 		return ReplayStats{}, fmt.Errorf("replay journal: connection is nil")
 	}
 
-	return replayJournal(journalDir, options, func(input ProjectionInput) error {
+	stats, err := replayJournal(journalDir, options, func(input ProjectionInput) error {
 		return ProjectEvent(conn, input)
 	})
+	if err == nil && (options == nil || options.StartFile == "") {
+		err = recordJournalValidation(conn, currentValidationBuild())
+	}
+	return stats, err
 }
 
 func replayJournal(journalDir string, options *ReplayOptions, project func(ProjectionInput) error) (ReplayStats, error) {
@@ -93,6 +98,12 @@ func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName
 	}
 	defer closeReplayFile(file)
 
+	info, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("stat replay journal %q: %w", path, err)
+	}
+	recorded := time.Now().UnixNano()
+	digest := sha256.New()
 	reader := bufio.NewReader(file)
 	var (
 		lineNumber   int
@@ -117,6 +128,7 @@ func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName
 
 		lineNumber++
 		offset += int64(len(lineBytes))
+		_, _ = digest.Write(lineBytes)
 
 		trimmed := bytesTrimSpace(lineBytes)
 		if len(trimmed) == 0 {
@@ -154,13 +166,15 @@ func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName
 			stats.UpgradedEvents++
 		}
 
+		record := fiddb.ProjectionFile{File: fileName, Size: info.Size(), MtimeNS: info.ModTime().UnixNano(), AppliedBytes: offset, Digest: fmt.Sprintf("sha256:%x", digest.Sum(nil)), RecordedAtNS: recorded}
 		if err := project(ProjectionInput{
-			Event:      upgraded,
-			EventHash:  eventHash,
-			File:       fileName,
-			Line:       lineNumber,
-			Offset:     offset,
-			ReplayMode: fiddb.ReplayStatusClean,
+			AppliedFile: &record,
+			Event:       upgraded,
+			EventHash:   eventHash,
+			File:        fileName,
+			Line:        lineNumber,
+			Offset:      offset,
+			ReplayMode:  fiddb.ReplayStatusClean,
 		}); err != nil {
 			var conflictErr *PreconditionConflictError
 			if errors.As(err, &conflictErr) {

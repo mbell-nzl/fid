@@ -10,8 +10,9 @@ import (
 )
 
 type EnsureProjectionResult struct {
-	Decision    fiddb.ProjectionFreshness
-	ReplayStats ReplayStats
+	Decision     fiddb.ProjectionFreshness
+	ReplayStats  ReplayStats
+	ChangedFiles []string
 }
 
 func EnsureProjectionFresh(workspaceRoot string, migrationsFS fs.FS) (EnsureProjectionResult, error) {
@@ -26,11 +27,55 @@ func EnsureProjectionFreshWithLock(lock *WriteLock, migrationsFS fs.FS) (EnsureP
 }
 
 func ensureProjectionFresh(ledgerDir string, migrationsFS fs.FS, heldLock *WriteLock) (EnsureProjectionResult, error) {
+	return ensureProjectionFreshForBuild(ledgerDir, migrationsFS, heldLock, currentValidationBuild())
+}
+
+func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLock *WriteLock, build validationBuild) (EnsureProjectionResult, error) {
 	decision, meta, err := readProjectionFreshness(ledgerDir)
 	if err != nil {
 		return EnsureProjectionResult{}, err
 	}
-	return refreshProjection(ledgerDir, migrationsFS, decision, meta, heldLock)
+	files, validation, err := readAppliedHistory(ledgerDir, meta, decision, build)
+	if err != nil {
+		return EnsureProjectionResult{}, err
+	}
+	if len(files.changed) > 0 {
+		decision = fiddb.ProjectionRebuild
+	}
+	if decision != fiddb.ProjectionFresh || len(files.refreshed) > 0 || validation {
+		if heldLock == nil {
+			var result EnsureProjectionResult
+			err := WithLedgerLock(ledgerDir, LockOwner{Command: "fid catch-up"}, func(lock *WriteLock) error {
+				var err error
+				result, err = ensureProjectionFreshForBuild(ledgerDir, migrationsFS, lock, build)
+				return err
+			})
+			return result, err
+		}
+		if decision != fiddb.ProjectionRebuild {
+			if validation {
+				if _, err := inspectJournalTracked(filepath.Join(ledgerDir, "journal"), "", 0, newReplayTracker()); err != nil {
+					return EnsureProjectionResult{}, err
+				}
+			}
+			conn, err := fiddb.Open(filepath.Join(ledgerDir, "fid.sqlite"))
+			if err != nil {
+				return EnsureProjectionResult{}, err
+			}
+			defer closeReplayDB(conn)
+			if err := refreshAppliedFileStats(conn, files.refreshed); err != nil {
+				return EnsureProjectionResult{}, err
+			}
+			if validation {
+				if err := recordJournalValidation(conn, build); err != nil {
+					return EnsureProjectionResult{}, err
+				}
+			}
+		}
+	}
+	result, err := refreshProjection(ledgerDir, migrationsFS, decision, meta, heldLock)
+	result.ChangedFiles = files.changed
+	return result, err
 }
 
 func readProjectionFreshness(ledgerDir string) (fiddb.ProjectionFreshness, fiddb.ProjectionMeta, error) {
@@ -53,6 +98,17 @@ func readProjectionFreshness(ledgerDir string) (fiddb.ProjectionFreshness, fiddb
 	meta, metaExists, err := fiddb.ReadProjectionMeta(conn)
 	if err != nil {
 		return "", fiddb.ProjectionMeta{}, err
+	}
+
+	if !metaExists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion {
+		return fiddb.ProjectionRebuild, meta, nil
+	}
+	files, err := checkAppliedFiles(conn, journalDir)
+	if err != nil {
+		return "", meta, err
+	}
+	if len(files.changed) > 0 {
+		return fiddb.ProjectionRebuild, meta, nil
 	}
 
 	inspection, err := inspectJournal(journalDir, meta.JournalFile, meta.JournalOffset)
@@ -163,6 +219,9 @@ func rebuildWorkspaceLocked(lock *WriteLock, migrationsFS fs.FS) (ReplayStats, e
 	}
 
 	replayed, err := replayRebuild(conn, filepath.Join(lock.ledgerDir, "journal"))
+	if err == nil {
+		err = recordJournalValidation(conn, currentValidationBuild())
+	}
 	closeReplayDB(conn)
 	if err != nil {
 		return ReplayStats{}, err
@@ -195,4 +254,42 @@ func catchUpWorkspaceLocked(lock *WriteLock, migrationsFS fs.FS, meta fiddb.Proj
 	}
 
 	return replayed, nil
+}
+
+func readAppliedHistory(ledgerDir string, meta fiddb.ProjectionMeta, decision fiddb.ProjectionFreshness, build validationBuild) (appliedFilesCheck, bool, error) {
+	if meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion {
+		return appliedFilesCheck{}, false, nil
+	}
+	conn, err := fiddb.Open(filepath.Join(ledgerDir, "fid.sqlite"))
+	if err != nil {
+		return appliedFilesCheck{}, false, err
+	}
+	defer closeReplayDB(conn)
+	files, err := checkAppliedFiles(conn, filepath.Join(ledgerDir, "journal"))
+	if err != nil || decision == fiddb.ProjectionRebuild {
+		return files, false, err
+	}
+	validation, err := needsJournalValidation(conn, build)
+	return files, validation, err
+}
+
+// AppliedHistoryChanges is a read-only warning preview for command adapters.
+// EnsureProjectionFresh rechecks under the ledger lock before rebuilding.
+func AppliedHistoryChanges(root string) ([]string, error) {
+	ledger := workspaceLedgerDir(root)
+	path := filepath.Join(ledger, "fid.sqlite")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil, nil
+	}
+	conn, err := fiddb.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer closeReplayDB(conn)
+	meta, exists, err := fiddb.ReadProjectionMeta(conn)
+	if err != nil || !exists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion {
+		return nil, err
+	}
+	files, err := checkAppliedFiles(conn, filepath.Join(ledger, "journal"))
+	return files.changed, err
 }
