@@ -13,6 +13,9 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
+// Shared by issue readers so tests can count freshness checks at the read boundary.
+var ensureIssueProjectionFresh = journal.EnsureProjectionFresh
+
 func Get(options GetOptions) (Issue, error) {
 	conn, registry, err := openIssueRead(options, "get issue")
 	if err != nil {
@@ -34,7 +37,7 @@ func openIssueRead(options GetOptions, operation string) (*sql.DB, *issuestate.R
 	case strings.TrimSpace(options.ID) == "":
 		return nil, nil, fmt.Errorf("%s: issue id is required", operation)
 	}
-	if _, err := journal.EnsureProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
+	if _, err := ensureIssueProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
 		return nil, nil, err
 	}
 	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(options.WorkspaceRoot), config.DatabaseFileName))
