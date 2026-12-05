@@ -85,6 +85,7 @@ check-journal-edits:
 	$(NAMED_TEST) ./cmd/fid TestJournalEditsCommandWarning TestJournalEditsExportRebuildsProjection TestJournalEditsBackupRebuildsProjection
 	$(NAMED_TEST) ./internal/export TestJournalEditsExportImportRecords
 	$(NAMED_TEST) ./internal/bootstrap TestInitComparesWholeProjection TestInitComparesFutureTableRowsByPrimaryKey
+	$(NAMED_TEST) ./internal/projectioncmp TestSnapshotsPreserveSQLiteValues
 
 # V11 (RESET.md): loop, person and orchestrator share the ledger concurrently.
 # The runner uses -count=1: this integration test builds fid in a subprocess.

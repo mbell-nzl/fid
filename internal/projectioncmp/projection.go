@@ -3,11 +3,14 @@ package projectioncmp
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -129,7 +132,13 @@ func readRows(conn *sql.DB, table string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := conn.Query("SELECT " + strings.Join(columns, ",") + " FROM " + quoteIdentifier(table) + " ORDER BY " + strings.Join(order, ","))
+	// Unary + preserves SQLite's value and storage class while removing the
+	// declared column type, so the driver cannot normalize DATETIME text.
+	expressions := make([]string, len(columns))
+	for index, column := range columns {
+		expressions[index] = "+" + column
+	}
+	rows, err := conn.Query("SELECT " + strings.Join(expressions, ",") + " FROM " + quoteIdentifier(table) + " ORDER BY " + strings.Join(order, ","))
 	if err != nil {
 		return nil, fmt.Errorf("query projection table %q: %w", table, err)
 	}
@@ -143,6 +152,12 @@ func readRows(conn *sql.DB, table string) ([]string, error) {
 		if err := rows.Scan(pointers...); err != nil {
 			return nil, fmt.Errorf("read projection table %q: %w", table, err)
 		}
+		for index, value := range values {
+			values[index], err = encodeSQLiteValue(value)
+			if err != nil {
+				return nil, fmt.Errorf("encode projection table %q column %s: %w", table, columns[index], err)
+			}
+		}
 		encoded, err := json.Marshal(values)
 		if err != nil {
 			return nil, fmt.Errorf("encode projection row: %w", err)
@@ -153,6 +168,30 @@ func readRows(conn *sql.DB, table string) ([]string, error) {
 		return nil, fmt.Errorf("read projection table %q: %w", table, err)
 	}
 	return result, nil
+}
+
+type sqliteValue struct {
+	Type  string
+	Value string
+}
+
+// Keep all five storage classes distinct. Base64 preserves arbitrary text and
+// BLOB bytes; integer decimals and float bits preserve the full numeric values.
+func encodeSQLiteValue(value any) (sqliteValue, error) {
+	switch value := value.(type) {
+	case nil:
+		return sqliteValue{Type: "null"}, nil
+	case int64:
+		return sqliteValue{Type: "integer", Value: strconv.FormatInt(value, 10)}, nil
+	case float64:
+		return sqliteValue{Type: "real", Value: strconv.FormatUint(math.Float64bits(value), 16)}, nil
+	case string:
+		return sqliteValue{Type: "text", Value: base64.StdEncoding.EncodeToString([]byte(value))}, nil
+	case []byte:
+		return sqliteValue{Type: "blob", Value: base64.StdEncoding.EncodeToString(value)}, nil
+	default:
+		return sqliteValue{}, fmt.Errorf("unexpected SQLite value type %T", value)
+	}
 }
 
 func tableColumns(conn *sql.DB, table string) ([]string, []string, error) {

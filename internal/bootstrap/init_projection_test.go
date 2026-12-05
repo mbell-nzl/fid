@@ -16,6 +16,7 @@ func TestInitComparesWholeProjection(t *testing.T) {
 	for _, tc := range []struct{ name, sql, want string }{
 		{"unchanged", "", ""},
 		{"canonical row", `UPDATE workflows SET name='changed' WHERE id='task-default'`, "workflows"},
+		{"canonical storage class", `UPDATE workflows SET applies_to=x'b5ab24' WHERE id='task-default'`, "workflows"},
 		{"deleted row", `DELETE FROM workflow_states WHERE workflow_id='task-default' AND state='todo'`, "workflow_states"},
 		{"digest", `UPDATE projection_files SET digest='sha256:changed'`, "projection_files"},
 		{"size", `UPDATE projection_files SET size=size+1`, "projection_files"},
@@ -67,7 +68,7 @@ func TestInitComparesWholeProjection(t *testing.T) {
 
 func TestInitComparesFutureTableRowsByPrimaryKey(t *testing.T) {
 	t.Parallel()
-	for _, field := range []string{"unchanged", "recorded_at_ns", "vcs_revision", "schema"} {
+	for _, field := range []string{"unchanged", "recorded_at_ns", "vcs_revision", "storage class", "schema"} {
 		t.Run(field, func(t *testing.T) {
 			t.Parallel()
 			root := gittest.NewWorkspace(t)
@@ -102,6 +103,8 @@ func TestInitComparesFutureTableRowsByPrimaryKey(t *testing.T) {
 					_, err = conn.Exec(`UPDATE "future table" SET recorded_at_ns=999 WHERE part=2`)
 				case "vcs_revision":
 					_, err = conn.Exec(`UPDATE "future table" SET vcs_revision=x'0304' WHERE part=1`)
+				case "storage class":
+					_, err = conn.Exec(`UPDATE "future table" SET vcs_revision='AQI=' WHERE part=1`)
 				case "schema":
 					_, err = conn.Exec(`ALTER TABLE "future table" ADD COLUMN extra TEXT`)
 				}
@@ -115,6 +118,9 @@ func TestInitComparesFutureTableRowsByPrimaryKey(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), "future table") {
 				t.Fatalf("changed future %s accepted: %v", field, err)
+			}
+			if _, err := os.Stat(config.LedgerDir(root)); !os.IsNotExist(err) {
+				t.Fatalf("refused init activated ledger: %v", err)
 			}
 		})
 	}

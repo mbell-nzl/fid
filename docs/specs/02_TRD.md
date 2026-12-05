@@ -340,6 +340,11 @@ counts, digests and file stats remain subject to equality (PDN-18667b).
 The verifier and parity/refusal test snapshots use the same comparison
 helper. Tests validate the three local columns separately and continue
 comparing journal files byte for byte (PDN-3ec458).
+Each compared value retains its SQLite storage class and lossless contents:
+NULL, integer, real, text and BLOB remain distinct. Text and BLOB bytes are
+preserved exactly, including invalid UTF-8, and real values retain all binary
+precision. Declared timestamp types do not normalize the stored text before
+comparison.
 
 ## 7. Concurrency And Idempotency
 
