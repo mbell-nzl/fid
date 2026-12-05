@@ -120,8 +120,9 @@ A run proceeds as follows:
    Mark those draft PRs ready so CI runs. This includes tasks requiring no
    review and retries a failed ready action on restart, after required
    reviews have been recorded. Already-ready PRs stay ready. Review streams are selected
-   by fid. Separate review context excludes primary rounds. Mark reads `fid status`, approves when needed and
-   merges; this loop never merges.
+   by fid. Separate review context excludes primary rounds and findings,
+   except open majors with their evidence, fix and responses. Mark reads
+   `fid status`, approves when needed and merges; this loop never merges.
 8. For `judge`, check out the hand-off head in the review worktree and run
    a fresh judge with the whole diff, brief, PR and fid receipts. Record its
    `merge` profile round with MERGE or HOLD and reasons. fid seals the call

@@ -129,7 +129,14 @@ def agent(cwd, role, actor, model, work, output):
     shown = fid(cwd, "show", work["task"]["id"])
     context = {"work": work, "task": shown["issue"], "reviews": fid(cwd, "review", "list", work["task"]["id"])}
     if role == "judge": context["receipts"] = shown
-    if work.get("review", {}).get("stream") == "separate": context["reviews"]["rounds"] = [r for r in context["reviews"]["rounds"] if r["stream"] == "separate"]
+    if work.get("review", {}).get("stream") == "separate":
+        rounds = [r for r in context["reviews"]["rounds"] if r["stream"] == "separate"]
+        own_rounds = {r["id"] for r in rounds}
+        # Decision 18: a later round must still be able to resolve any open major.
+        findings = [f for f in work["review"].get("findings", [])
+                    if f["id"].rsplit("-", 1)[0] in own_rounds or f["open"] and f["severity"] == "major"]
+        context["work"] = {**work, "review": {**work["review"], "findings": findings}}
+        context["reviews"]["rounds"] = rounds
     (output / "context.json").write_text(json.dumps(context))
     spec = context["task"]["spec_md_path"]
     prompt = (HERE / "prompts" / (role + ".md")).read_text() + "\n" + json.dumps(context) + "\n" + ((Path(cwd) / spec).read_text() if spec else "")
