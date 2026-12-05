@@ -7,6 +7,7 @@ issue label add	label
 issue label remove	label
 issue transition	--to
 issue update	--title
+issue move	--reason
 label add	--colour
 link add	relation
 link remove	relation

@@ -91,6 +91,7 @@
     "issue label add",
     "issue label remove",
     "issue list",
+    "issue move",
     "issue transition",
     "issue update",
     "journal",

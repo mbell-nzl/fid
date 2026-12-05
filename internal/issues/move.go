@@ -103,7 +103,10 @@ func moveRequest(o MoveOptions) (journal.IdempotencyRequest, error) {
 	if err != nil {
 		return journal.IdempotencyRequest{}, err
 	}
-	request := map[string]any{"task": o.TaskID, "epic": o.EpicID, "reason": o.Reason, "sequence": o.Sequence}
+	request := map[string]any{"task": o.TaskID, "epic": o.EpicID, "reason": o.Reason}
+	if o.Sequence != nil {
+		request["sequence"] = *o.Sequence
+	}
 	digest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": o.Actor, "operation": "issue.move", "project_id": cfg.ProjectID, "request": request}, o.Actor, map[string]string{"task": "task", "epic": "--epic", "reason": "--reason", "sequence": "--sequence"})
 	return journal.IdempotencyRequest{OperationScope: "issue.move:" + cfg.ProjectID, IdempotencyKey: o.IdempotencyKey, RequestDigest: digest, RequestFieldDigests: fields}, err
 }
