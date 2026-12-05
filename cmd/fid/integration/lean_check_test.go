@@ -42,7 +42,7 @@ func p24InstallLeanPolicy(t *testing.T, root string, configured bool) {
 	closureRun(t, root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 }
 
-func p24LeanPair(t *testing.T, code string) p24CodePair {
+func p24LeanPair(t *testing.T, code string) (p24CodePair, func()) {
 	t.Helper()
 	root, binary := gittest.NewWorkspace(t), integrationFIDBinary(t)
 	p21Run(t, binary, root, "init", "--prefix", "FID", "--json")
@@ -56,6 +56,7 @@ func p24LeanPair(t *testing.T, code string) p24CodePair {
 	hold := p21PathString(t, taken, "result", "hold_id")
 	call("start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "start")
 	args := []string{"check", "pass", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "check"}
+	stopOwner := func() {}
 	switch code {
 	case "comparison-unavailable":
 		closureRun(t, root, "git", "remote", "remove", "origin")
@@ -76,6 +77,8 @@ func p24LeanPair(t *testing.T, code string) p24CodePair {
 		if err := command.Start(); err != nil {
 			t.Fatal(err)
 		}
+		stopOwner = func() { _ = command.Process.Kill(); _ = command.Wait() }
+		t.Cleanup(stopOwner)
 		var pid int
 		conn := p22FaultDB(t, root)
 		deadline := time.Now().Add(10 * time.Second)
@@ -98,26 +101,29 @@ func p24LeanPair(t *testing.T, code string) p24CodePair {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		if err := command.Process.Kill(); err != nil {
-			t.Fatal(err)
-		}
-		_ = command.Wait()
 		if pid == 0 {
+			stopOwner()
 			t.Fatalf("no child identity: %s %s", stdout.String(), stderr.String())
 		}
 		t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
 		if code == "check-incomplete" {
+			stopOwner()
 			args[1] = "slow"
 		} else {
+			// A killed owner now stops its check group. Suspend it instead to
+			// retain an unfinished start with a live check process.
+			if err := command.Process.Signal(syscall.SIGSTOP); err != nil {
+				t.Fatal(err)
+			}
 			args[len(args)-1] = "new-key"
 		}
 	}
-	return p24CodePair{root, "check.execute", args}
+	return p24CodePair{root, "check.execute", args}, stopOwner
 }
 
 func p24LeanCodePair(t *testing.T, code string) {
 	t.Helper()
-	pair := p24LeanPair(t, code)
+	pair, stopOwner := p24LeanPair(t, code)
 	binary := integrationFIDBinary(t)
 	stdout, stderr, err := closureRunCommand(pair.root, binary, append([]string{"--json"}, pair.args...)...)
 	if err == nil || stdout != "" {
@@ -149,9 +155,20 @@ func p24LeanCodePair(t *testing.T, code string) {
 	if code == "check-still-running" {
 		details := failure["details"].(map[string]any)
 		pid := int(details["pid"].(float64))
+		stopOwner()
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 		// A zombie has stopped too; the next check must warn and execute.
-		time.Sleep(20 * time.Millisecond)
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			state, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "stat=").Output()
+			if err != nil || strings.HasPrefix(strings.TrimSpace(string(state)), "Z") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("check process did not stop: pid=%d, state=%s", pid, state)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 		args := append([]string{}, pair.args...)
 		args[len(args)-1] = "after-stop"
 		out, errs, err := closureRunCommand(pair.root, binary, args...)
