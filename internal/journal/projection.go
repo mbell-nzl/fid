@@ -42,7 +42,7 @@ func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLoc
 	if len(files.changed) > 0 {
 		decision = fiddb.ProjectionRebuild
 	}
-	if decision != fiddb.ProjectionFresh || len(files.refreshed) > 0 || validation {
+	if decision != fiddb.ProjectionFresh || validation {
 		if heldLock == nil {
 			var result EnsureProjectionResult
 			err := WithLedgerLock(ledgerDir, LockOwner{Command: "fid catch-up"}, func(lock *WriteLock) error {
@@ -54,7 +54,7 @@ func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLoc
 		}
 		if decision != fiddb.ProjectionRebuild {
 			if validation {
-				if _, err := inspectJournalTracked(filepath.Join(ledgerDir, "journal"), "", 0, newReplayTracker()); err != nil {
+				if err := validateJournalForBuild(ledgerDir, migrationsFS); err != nil {
 					return EnsureProjectionResult{}, err
 				}
 			}
@@ -63,14 +63,21 @@ func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLoc
 				return EnsureProjectionResult{}, err
 			}
 			defer closeReplayDB(conn)
-			if err := refreshAppliedFileStats(conn, files.refreshed); err != nil {
-				return EnsureProjectionResult{}, err
-			}
 			if validation {
 				if err := recordJournalValidation(conn, build); err != nil {
 					return EnsureProjectionResult{}, err
 				}
 			}
+		}
+	}
+	if decision == fiddb.ProjectionFresh && len(files.refreshed) > 0 {
+		conn, err := fiddb.Open(filepath.Join(ledgerDir, "fid.sqlite"))
+		if err != nil {
+			return EnsureProjectionResult{}, err
+		}
+		defer closeReplayDB(conn)
+		if err := refreshAppliedFileStats(conn, files.refreshed); err != nil {
+			return EnsureProjectionResult{}, err
 		}
 	}
 	result, err := refreshProjection(ledgerDir, migrationsFS, decision, meta, heldLock)
@@ -197,40 +204,71 @@ func rebuildWorkspaceWithOwner(ledgerDir string, migrationsFS fs.FS, owner LockO
 
 func rebuildWorkspaceLocked(lock *WriteLock, migrationsFS fs.FS) (ReplayStats, error) {
 	dbPath := filepath.Join(lock.ledgerDir, "fid.sqlite")
+	temporaryPath, replayed, err := buildProjection(lock.ledgerDir, migrationsFS)
+	if err != nil {
+		return ReplayStats{}, err
+	}
+	defer func() { _ = os.Remove(temporaryPath) }()
+	if err := os.Rename(temporaryPath, dbPath); err != nil {
+		return ReplayStats{}, fmt.Errorf("install rebuilt projection: %w", err)
+	}
+	if currentValidationBuild().Revision == "" {
+		rememberUnversionedValidation(dbPath)
+	}
+	return replayed, nil
+}
+
+// Full build validation uses replay's stateful admission rules in a disposable
+// database. The installed projection remains intact when only the build differs.
+func validateJournalForBuild(ledgerDir string, migrationsFS fs.FS) error {
+	path, _, err := buildProjection(ledgerDir, migrationsFS)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove validation projection: %w", err)
+	}
+	return nil
+}
+
+func buildProjection(ledgerDir string, migrationsFS fs.FS) (string, ReplayStats, error) {
+	dbPath := filepath.Join(ledgerDir, "fid.sqlite")
 	temporary, err := os.CreateTemp(filepath.Dir(dbPath), ".fid-rebuild-*.sqlite")
 	if err != nil {
-		return ReplayStats{}, fmt.Errorf("create rebuild projection: %w", err)
+		return "", ReplayStats{}, fmt.Errorf("create rebuild projection: %w", err)
 	}
 	temporaryPath := temporary.Name()
 	if err := temporary.Close(); err != nil {
-		return ReplayStats{}, fmt.Errorf("close rebuild projection: %w", err)
+		return "", ReplayStats{}, fmt.Errorf("close rebuild projection: %w", err)
 	}
 	if err := os.Remove(temporaryPath); err != nil {
-		return ReplayStats{}, fmt.Errorf("prepare rebuild projection: %w", err)
+		return "", ReplayStats{}, fmt.Errorf("prepare rebuild projection: %w", err)
 	}
-	defer func() { _ = os.Remove(temporaryPath) }()
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(temporaryPath)
+		}
+	}()
 	if err := fiddb.MigrateUp(temporaryPath, migrationsFS); err != nil {
-		return ReplayStats{}, err
+		return "", ReplayStats{}, err
 	}
 
 	conn, err := fiddb.OpenForRebuild(temporaryPath)
 	if err != nil {
-		return ReplayStats{}, err
+		return "", ReplayStats{}, err
 	}
 
-	replayed, err := replayRebuild(conn, filepath.Join(lock.ledgerDir, "journal"))
+	replayed, err := replayRebuild(conn, filepath.Join(ledgerDir, "journal"))
 	if err == nil {
 		err = recordJournalValidation(conn, currentValidationBuild())
 	}
 	closeReplayDB(conn)
 	if err != nil {
-		return ReplayStats{}, err
+		return "", ReplayStats{}, err
 	}
-	if err := os.Rename(temporaryPath, dbPath); err != nil {
-		return ReplayStats{}, fmt.Errorf("install rebuilt projection: %w", err)
-	}
-
-	return replayed, nil
+	keep = true
+	return temporaryPath, replayed, nil
 }
 
 func catchUpWorkspaceLocked(lock *WriteLock, migrationsFS fs.FS, meta fiddb.ProjectionMeta) (ReplayStats, error) {
@@ -270,6 +308,9 @@ func readAppliedHistory(ledgerDir string, meta fiddb.ProjectionMeta, decision fi
 		return files, false, err
 	}
 	validation, err := needsJournalValidation(conn, build)
+	if validation && build.Revision == "" && unversionedValidationKnown(filepath.Join(ledgerDir, "fid.sqlite")) {
+		validation = false
+	}
 	return files, validation, err
 }
 

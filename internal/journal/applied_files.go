@@ -87,8 +87,10 @@ func refreshAppliedFileStats(conn *sql.DB, files []fiddb.ProjectionFile) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, file := range files {
-		if err := fiddb.WriteProjectionFile(tx, file); err != nil {
-			return err
+		// A fresh reader need not wait for the journal lock just to refresh a
+		// stat. Never overwrite a prefix advanced by a concurrent writer.
+		if _, err := tx.Exec(`UPDATE projection_files SET size=?,mtime_ns=?,recorded_at_ns=? WHERE file=? AND applied_bytes=? AND digest=?`, file.Size, file.MtimeNS, file.RecordedAtNS, file.File, file.AppliedBytes, file.Digest); err != nil {
+			return fmt.Errorf("refresh applied journal stat: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

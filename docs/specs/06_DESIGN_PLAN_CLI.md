@@ -97,6 +97,17 @@ Success:
 }
 ```
 
+When a command detects changed bytes in an applied journal file, it warns
+`applied journal file <absolute-path> changed; rebuilding projection`.
+Text mode writes `warning: ` plus that message to stderr. JSON mode adds a
+top-level `warnings` array of messages to the success or failure envelope;
+it emits no separate text warning. The member is absent when no applied-file
+change was detected. It is separate from command-specific `result.warnings`.
+A valid edit rebuilds before projected reads return; malformed edited history
+still warns and then refuses with the existing replay error. Touching a file
+without changing its applied bytes, or appending an unchanged checkpoint
+prefix, produces no changed-history warning (ADR-0015, FID-db5e83).
+
 Failure is written to stderr with non-zero process status:
 
 ```json

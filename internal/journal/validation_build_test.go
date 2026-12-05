@@ -1,8 +1,12 @@
 package journal
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
@@ -38,5 +42,105 @@ func TestJournalEditsValidationBuild(t *testing.T) {
 	}
 	if _, err := conn.Exec(`INSERT INTO preserve_projection VALUES (1)`); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestJournalEditsBuildValidatesStatefulRules(t *testing.T) {
+	t.Parallel()
+	root, path := journalEditsWorkspace(t, true)
+	ledger := config.LedgerDir(root)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model history accepted by an older build, which does not satisfy this
+	// build's relational rules. Its trusted stats match, while the checkpoint
+	// is in a later file. Shape inspection alone cannot refuse it.
+	if err := os.WriteFile(path, bytes.ReplaceAll(raw, []byte("task-default"), []byte("lost-default")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := openReplayDB(t, filepath.Join(ledger, "fid.sqlite"))
+	defer closeProjectDB(t, conn)
+	if _, err := conn.Exec(`UPDATE projection_files SET mtime_ns=?, recorded_at_ns=? WHERE file=?`, info.ModTime().UnixNano(), info.ModTime().Add(3*time.Second).UnixNano(), filepath.Base(path)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(ledger, "fid.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ensureProjectionFreshForBuild(ledger, testProjectMigrationsFS(t), nil, validationBuild{Revision: "stricter-build"})
+	if err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Fatalf("new build accepted invalid history: %v", err)
+	}
+	after, err := os.ReadFile(filepath.Join(ledger, "fid.sqlite"))
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("refusal changed installed projection: %v", err)
+	}
+}
+
+func TestJournalEditsUnknownBuildValidatesOncePerProcess(t *testing.T) {
+	t.Parallel()
+	root, _ := journalEditsWorkspace(t, false)
+	ledger := config.LedgerDir(root)
+	conn := openReplayDB(t, filepath.Join(ledger, "fid.sqlite"))
+	defer closeProjectDB(t, conn)
+	if _, err := conn.Exec(`CREATE TRIGGER refuse_repeat_validation BEFORE UPDATE ON projection_validation BEGIN SELECT RAISE(FAIL, 'repeat validation'); END`); err != nil {
+		t.Fatal(err)
+	}
+	// Rebuild above already fully validated this installed file in this
+	// process. Missing VCS metadata must not force another validation on each
+	// domain read within the same command.
+	if _, err := ensureProjectionFreshForBuild(ledger, testProjectMigrationsFS(t), nil, validationBuild{}); err != nil {
+		t.Fatalf("same process repeated unknown-build validation: %v", err)
+	}
+}
+
+func TestJournalEditsUnknownBuildRecordNotTrusted(t *testing.T) {
+	t.Parallel()
+	root, _ := journalEditsWorkspace(t, false)
+	ledger := config.LedgerDir(root)
+	path := filepath.Join(ledger, "fid.sqlite")
+	// Model a new process: an empty on-disk revision is not evidence of which
+	// admission rules validated this file.
+	unversionedValidations.Delete(path)
+	conn := openReplayDB(t, path)
+	if _, err := conn.Exec(`CREATE TABLE validations (n INTEGER); INSERT INTO validations VALUES (0); CREATE TRIGGER count_validation AFTER UPDATE ON projection_validation BEGIN UPDATE validations SET n=n+1; END`); err != nil {
+		t.Fatal(err)
+	}
+	closeProjectDB(t, conn)
+	for i := 0; i < 2; i++ {
+		if _, err := ensureProjectionFreshForBuild(ledger, testProjectMigrationsFS(t), nil, validationBuild{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conn = openReplayDB(t, path)
+	var count int
+	if err := conn.QueryRow(`SELECT n FROM validations`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("validations=%d/%v, want one", count, err)
+	}
+	closeProjectDB(t, conn)
+	// Installing a different inode must discard the process's remembered pass.
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := path + ".replacement"
+	if err := os.WriteFile(replacement, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ensureProjectionFreshForBuild(ledger, testProjectMigrationsFS(t), nil, validationBuild{}); err != nil {
+		t.Fatal(err)
+	}
+	conn = openReplayDB(t, path)
+	defer closeProjectDB(t, conn)
+	if err := conn.QueryRow(`SELECT n FROM validations`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("replacement validations=%d/%v, want two", count, err)
 	}
 }

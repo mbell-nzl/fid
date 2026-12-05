@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"bytes"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -76,6 +75,7 @@ func InitializeWorkspace(options InitOptions) (InitResult, error) {
 }
 
 func initializeWorkspaceWithHooks(options InitOptions, hooks initHooks) (InitResult, error) {
+	recordingStarted := time.Now()
 	plan, err := prepareInitialization(options)
 	if err != nil {
 		return InitResult{}, err
@@ -103,7 +103,7 @@ func initializeWorkspaceWithHooks(options InitOptions, hooks initHooks) (InitRes
 	if err != nil {
 		return InitResult{}, err
 	}
-	if err := verifyStagedRebuild(stagedLedger, stagePaths.DatabasePath, plan.migrationsFS, hooks); err != nil {
+	if err := verifyStagedRebuild(stagedLedger, stagePaths.DatabasePath, plan.migrationsFS, hooks, recordingStarted); err != nil {
 		return InitResult{}, err
 	}
 	if err := syncStagedWorkspace(stagePaths.WorkspaceDir); err != nil {
@@ -202,8 +202,8 @@ func initializeStagedWorkspace(stagedLedger, databasePath string, plan initPlan,
 	return result, nil
 }
 
-func verifyStagedRebuild(stagedLedger, databasePath string, migrationsFS fs.FS, hooks initHooks) error {
-	beforeRebuild, err := os.ReadFile(databasePath)
+func verifyStagedRebuild(stagedLedger, databasePath string, migrationsFS fs.FS, hooks initHooks, recordingStarted time.Time) error {
+	beforeRebuild, err := readStagedProjection(databasePath, recordingStarted)
 	if err != nil {
 		return fmt.Errorf("read staged projection before rebuild: %w", err)
 	}
@@ -213,12 +213,12 @@ func verifyStagedRebuild(stagedLedger, databasePath string, migrationsFS fs.FS, 
 	if err := runInitHook(hooks, initStageRebuilt); err != nil {
 		return err
 	}
-	afterRebuild, err := os.ReadFile(databasePath)
+	afterRebuild, err := readStagedProjection(databasePath, recordingStarted)
 	if err != nil {
 		return fmt.Errorf("read staged projection after rebuild: %w", err)
 	}
-	if !bytes.Equal(beforeRebuild, afterRebuild) {
-		return fmt.Errorf("verify staged rebuild: projection bytes differ")
+	if err := compareStagedProjections(beforeRebuild, afterRebuild); err != nil {
+		return fmt.Errorf("verify staged rebuild: %w", err)
 	}
 	return runInitHook(hooks, initStageCompared)
 }
@@ -312,17 +312,7 @@ func initializeJournaledState(stagedLedger, dbPath, targetJournalDir, projectID,
 			return err
 		}
 
-		eventHash, err := journal.HashEvent(appended)
-		if err != nil {
-			return fmt.Errorf("hash bootstrap event %q: %w", appended.EventID, err)
-		}
-
 		journalFile := appended.OccurredAt.UTC().Format("2006-01-02") + ".jsonl"
-		journalPath := filepath.Join(stagedLedger, config.JournalDirName, journalFile)
-		info, err := os.Stat(journalPath)
-		if err != nil {
-			return fmt.Errorf("stat bootstrap journal %q: %w", journalPath, err)
-		}
 
 		conn, err := fiddb.Open(dbPath)
 		if err != nil {
@@ -330,13 +320,7 @@ func initializeJournaledState(stagedLedger, dbPath, targetJournalDir, projectID,
 		}
 		defer closeBootstrapDB(conn)
 
-		if err := journal.ProjectEvent(conn, journal.ProjectionInput{
-			Event:     appended,
-			EventHash: eventHash,
-			File:      journalFile,
-			Line:      1,
-			Offset:    info.Size(),
-		}); err != nil {
+		if _, err := journal.ReplayJournal(conn, filepath.Join(stagedLedger, config.JournalDirName), nil); err != nil {
 			return err
 		}
 

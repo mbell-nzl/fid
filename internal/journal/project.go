@@ -11,13 +11,14 @@ import (
 var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 type ProjectionInput struct {
-	Event       Event
-	EventHash   string
-	File        string
-	Line        int
-	Offset      int64
-	ReplayMode  string
-	AppliedFile *fiddb.ProjectionFile
+	Event          Event
+	EventHash      string
+	File           string
+	Line           int
+	Offset         int64
+	ReplayMode     string
+	AppliedFile    *fiddb.ProjectionFile
+	CompletedFiles []fiddb.ProjectionFile
 }
 
 type PreconditionConflictError struct {
@@ -117,6 +118,12 @@ func projectEventTransaction(tx *sql.Tx, input ProjectionInput, executor fiddb.P
 		return fmt.Errorf("project event %q: %w", input.Event.EventID, err)
 	}
 
+	for _, file := range input.CompletedFiles {
+		if err := fiddb.WriteProjectionFile(executor, file); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
 	if input.AppliedFile != nil {
 		if err := fiddb.WriteProjectionFile(executor, *input.AppliedFile); err != nil {
 			_ = tx.Rollback()

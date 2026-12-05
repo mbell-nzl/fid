@@ -110,11 +110,11 @@ func assertBaselineJourneyRows(t *testing.T, path string, want map[string][]stri
 		}
 	}
 	var version int
-	if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != 46 {
+	if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != fiddb.ActiveMigrationVersion {
 		t.Fatalf("migration = %d/%v", version, err)
 	}
 	meta, exists, err := fiddb.ReadProjectionMeta(conn)
-	if err != nil || !exists || meta.ProjectionSchemaVersion != 27 || meta.ReplayStatus != fiddb.ReplayStatusClean {
+	if err != nil || !exists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion || meta.ReplayStatus != fiddb.ReplayStatusClean {
 		t.Fatalf("projection meta = %+v/%v/%v", meta, exists, err)
 	}
 }

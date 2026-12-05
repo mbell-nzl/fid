@@ -253,7 +253,7 @@ func TestRestorePreBaseline45BackupRebuildsAtBaseline(t *testing.T) {
 	}
 	defer closeCommandDB(t, conn)
 	var version int
-	if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != 46 {
+	if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != fiddb.ActiveMigrationVersion {
 		t.Fatalf("restored migration = %d/%v", version, err)
 	}
 }

@@ -72,25 +72,39 @@ func replayJournal(journalDir string, options *ReplayOptions, project func(Proje
 
 	// The pre-scan reads the whole journal before replay projects any Event,
 	// so a refusal changes nothing, even after valid pending Events.
-	if _, err := inspectJournalTracked(journalDir, "", 0, newReplayTracker()); err != nil {
+	inspection, err := inspectJournalTracked(journalDir, "", 0, newReplayTracker())
+	if err != nil {
 		return ReplayStats{}, err
 	}
 
 	var stats ReplayStats
+	var completed []fiddb.ProjectionFile
+	projectWithCompleted := func(input ProjectionInput) error {
+		input.CompletedFiles = completed
+		if err := project(input); err != nil {
+			return err
+		}
+		completed = nil
+		return nil
+	}
 	for _, fileName := range files {
-		fileReplayed, err := replayJournalFile(project, journalDir, fileName, options, &stats)
+		var record fiddb.ProjectionFile
+		fileReplayed, err := replayJournalFile(projectWithCompleted, journalDir, fileName, options, &stats, &record)
 		if err != nil {
 			return ReplayStats{}, err
 		}
 		if fileReplayed {
 			stats.FilesReplayed++
 		}
+		if fileName < inspection.tail.File {
+			completed = append(completed, record)
+		}
 	}
 
 	return stats, nil
 }
 
-func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName string, options *ReplayOptions, stats *ReplayStats) (bool, error) {
+func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName string, options *ReplayOptions, stats *ReplayStats, completed *fiddb.ProjectionFile) (bool, error) {
 	path := filepath.Join(journalDir, fileName)
 	file, err := os.Open(path)
 	if err != nil {
@@ -196,6 +210,7 @@ func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName
 		}
 	}
 
+	*completed = fiddb.ProjectionFile{File: fileName, Size: info.Size(), MtimeNS: info.ModTime().UnixNano(), AppliedBytes: offset, Digest: fmt.Sprintf("sha256:%x", digest.Sum(nil)), RecordedAtNS: recorded}
 	return fileReplayed, nil
 }
 
