@@ -124,8 +124,12 @@ A run proceeds as follows:
    except open majors with their evidence, fix and responses. Mark reads
    `fid status`, approves when needed and merges; this loop never merges.
 8. For `judge`, check out the hand-off head in the review worktree and run
-   a fresh judge with the whole diff, brief, PR and fid receipts. Record its
-   `merge` profile round with MERGE or HOLD and reasons. fid seals the call
+   a fresh judge with the whole diff, brief, PR and fid receipts. Before
+   launching it, read the hand-off PR through `gh pr view --repo` into
+   `context.pr`, including its body, comments, reviews and head/base branch
+   names and commit IDs. A failed PR read stops the loop before launch.
+   The judge uses this snapshot because its sandbox cannot reach GitHub.
+   Record its `merge` profile round with MERGE or HOLD and reasons. fid seals the call
    until Mark approves, merges (when observed), or records `fid hold`; then
    it reveals the comparison and delivers the comment. The shadow judge
    never creates rework, changes a lane, waits for CI or merges. Readiness
@@ -195,7 +199,7 @@ variables name the exact session and output files:
 | `LOOP_FID` | The loop's fid executable, defaulting to `fid` |
 | `LOOP_ACTOR`, `LOOP_MODEL` | Actual actor and full model attribution |
 | `LOOP_HOLD`, `LOOP_SESSION` | Opaque fid hold and fresh session UUID |
-| `LOOP_CONTEXT` | JSON containing `work`, `task`, `reviews` |
+| `LOOP_CONTEXT` | JSON containing `work`, `task`, `reviews`; judges also receive `receipts` and `pr` |
 | `LOOP_REPORT` | Builder/fixer's completion report path |
 | `LOOP_ANSWERS` | Fixer's JSON list: `{"finding_id":"...","answer":"..."}` or `{"finding_id":"...","defer":"<task title>"}` per addressed finding; `[]` when none |
 | `LOOP_REVIEW` | Reviewer's `fid review record --input` JSON path |
@@ -223,6 +227,9 @@ export LOOP_JUDGE_ACTOR='agent:opus-judge'
 export LOOP_JUDGE_USAGE='claude'
 ```
 
-The judge context adds `receipts` (the full `fid show` result) to `work`,
-`task` and `reviews`. Only redacted review reads enter agent context. The
-judge uses `LOOP_REVIEW` for its JSON and records usage with role `judge`.
+The judge context adds `receipts` (the full `fid show` result) and `pr` (the
+loop's `gh pr view` snapshot) to `work`, `task` and `reviews`. `pr` contains
+`url`, `title`, `body`, `comments`, `reviews`, `headRefName`, `headRefOid`,
+`baseRefName` and `baseRefOid`. Only redacted fid review reads enter agent
+context. The judge uses `LOOP_REVIEW` for its JSON and records usage with role
+`judge`.
