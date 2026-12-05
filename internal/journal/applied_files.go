@@ -21,6 +21,61 @@ type appliedFilesCheck struct {
 	refreshed []fiddb.ProjectionFile
 }
 
+// Both live append paths advance file records with the Event and checkpoint.
+// On rollover, the old checkpoint and intervening blank files become complete.
+func projectAppendedEvent(lock *WriteLock, conn *sql.DB, event Event) error {
+	eventHash, err := HashEvent(event)
+	if err != nil {
+		return fmt.Errorf("project appended Event %q: hash: %w", event.EventID, err)
+	}
+	journalDir := filepath.Join(lock.ledgerDir, "journal")
+	name := event.OccurredAt.UTC().Format("2006-01-02") + ".jsonl"
+	info, err := os.Stat(filepath.Join(journalDir, name))
+	if err != nil {
+		return fmt.Errorf("stat appended journal file %q: %w", name, err)
+	}
+	record, err := hashAppliedFile(filepath.Join(journalDir, name), info.Size())
+	if err != nil {
+		return err
+	}
+	meta, _, err := fiddb.ReadProjectionMeta(conn)
+	if err != nil {
+		return err
+	}
+	completed, err := completedAppliedFiles(journalDir, meta.JournalFile, name)
+	if err != nil {
+		return err
+	}
+	return ProjectEvent(conn, ProjectionInput{Event: event, EventHash: eventHash, File: name, Offset: record.AppliedBytes, AppliedFile: &record, CompletedFiles: completed})
+}
+
+func completedAppliedFiles(journalDir, previous, next string) ([]fiddb.ProjectionFile, error) {
+	if previous == next {
+		return nil, nil
+	}
+	files, err := orderedJournalFiles(journalDir)
+	if err != nil {
+		return nil, err
+	}
+	var completed []fiddb.ProjectionFile
+	for _, name := range files {
+		if name < previous || name >= next {
+			continue
+		}
+		path := filepath.Join(journalDir, name)
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, fmt.Errorf("stat completed journal file %q: %w", path, err)
+		}
+		record, err := hashAppliedFile(path, info.Size())
+		if err != nil {
+			return nil, err
+		}
+		completed = append(completed, record)
+	}
+	return completed, nil
+}
+
 func checkAppliedFiles(conn *sql.DB, journalDir string) (appliedFilesCheck, error) {
 	files, err := fiddb.ReadProjectionFiles(conn)
 	if err != nil {

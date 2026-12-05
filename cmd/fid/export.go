@@ -6,6 +6,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/export"
+	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/project"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -66,6 +67,9 @@ func newExportCreateCommand() *cobra.Command {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
 		_ = repository
+		if _, err := journal.EnsureProjectionFresh(workspace, fidmigrations.FS); err != nil {
+			return renderExportError(cmd, "export.create", args[0], err)
+		}
 		result, err := export.Create(export.CreateOptions{WorkspaceRoot: workspace, ArchivePath: args[0]})
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
