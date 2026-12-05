@@ -126,7 +126,7 @@ func readProjectionFreshness(ledgerDir string) (fiddb.ProjectionFreshness, fiddb
 	if !metaExists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion {
 		return fiddb.ProjectionRebuild, meta, nil
 	}
-	files, err := checkAppliedFiles(conn, journalDir)
+	files, err := checkAppliedFiles(conn, journalDir, meta.JournalFile)
 	if err != nil {
 		return "", meta, err
 	}
@@ -319,7 +319,7 @@ func readAppliedHistory(ledgerDir string, meta fiddb.ProjectionMeta, decision fi
 		return appliedFilesCheck{}, false, err
 	}
 	defer closeReplayDB(conn)
-	files, err := checkAppliedFiles(conn, filepath.Join(ledgerDir, "journal"))
+	files, err := checkAppliedFiles(conn, filepath.Join(ledgerDir, "journal"), meta.JournalFile)
 	if err != nil || decision == fiddb.ProjectionRebuild {
 		return files, false, err
 	}
@@ -347,6 +347,6 @@ func AppliedHistoryChanges(root string) ([]string, error) {
 	if err != nil || !exists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion {
 		return nil, err
 	}
-	files, err := checkAppliedFiles(conn, filepath.Join(ledger, "journal"))
+	files, err := checkAppliedFiles(conn, filepath.Join(ledger, "journal"), meta.JournalFile)
 	return files.changed, err
 }

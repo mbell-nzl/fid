@@ -306,6 +306,8 @@ only if the modification time precedes the recording time by more than two
 seconds, conservatively covering coarse filesystem timestamps. Otherwise fid
 hashes the applied prefix again. An equal digest refreshes the stat record
 without rebuilding; a grown checkpoint with an equal prefix catches up.
+Completed files are hashed in full, so added bytes there trigger a fully
+validated rebuild even when the previously applied prefix still matches.
 Stat refreshes use the journal write lock. A fresh reader tries it without
 waiting; if another command holds it, the reader defers only the stat write
 until an uncontended invocation. Hash verification still runs, and a changed
@@ -314,6 +316,10 @@ A different digest, a missing file or a file shorter than its applied prefix
 causes a fully validated rebuild. Command output warns with each changed
 file's absolute path: text on stderr, JSON in the envelope's `warnings[]`.
 Malformed edited history refuses and leaves the installed projection intact.
+Backup refreshes the projection before creating its export, just as
+`export create` does. The journal lock covers only that refresh; backup's
+transport commands run outside it. A failed refresh follows backup's existing
+export-failure path and publishes no archive.
 An intentional same-size edit with a restored, older trusted modification
 time remains outside stat detection, as ADR-0015 specifies.
 

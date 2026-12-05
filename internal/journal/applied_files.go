@@ -76,7 +76,7 @@ func completedAppliedFiles(journalDir, previous, next string) ([]fiddb.Projectio
 	return completed, nil
 }
 
-func checkAppliedFiles(conn *sql.DB, journalDir string) (appliedFilesCheck, error) {
+func checkAppliedFiles(conn *sql.DB, journalDir, checkpointFile string) (appliedFilesCheck, error) {
 	files, err := fiddb.ReadProjectionFiles(conn)
 	if err != nil {
 		return appliedFilesCheck{}, err
@@ -96,10 +96,16 @@ func checkAppliedFiles(conn *sql.DB, journalDir string) (appliedFilesCheck, erro
 			result.changed = append(result.changed, path)
 			continue
 		}
-		if info.Size() == stored.Size && info.ModTime().UnixNano() == stored.MtimeNS && stored.RecordedAtNS-stored.MtimeNS > int64(journalStatGranularity) {
+		applied := stored.AppliedBytes
+		if stored.File != checkpointFile {
+			// Only the checkpoint may grow by ordinary append. Completed files
+			// cover every byte, including any history inserted after projection.
+			applied = info.Size()
+		}
+		if applied == stored.AppliedBytes && info.Size() == stored.Size && info.ModTime().UnixNano() == stored.MtimeNS && stored.RecordedAtNS-stored.MtimeNS > int64(journalStatGranularity) {
 			continue
 		}
-		current, err := hashAppliedFile(path, stored.AppliedBytes)
+		current, err := hashAppliedFile(path, applied)
 		if err != nil {
 			return result, err
 		}
