@@ -52,7 +52,12 @@ func ReadIssueDetail(options GetOptions) (IssueDetail, error) {
 }
 
 func ListIssueSummaries(options ListOptions) ([]IssueSummary, error) {
-	items, err := List(options)
+	conn, registry, err := openIssueList(options)
+	if err != nil {
+		return nil, err
+	}
+	defer closeIssueDB(conn)
+	items, err := readIssueList(conn, registry, options)
 	if err != nil {
 		return nil, err
 	}
@@ -61,15 +66,11 @@ func ListIssueSummaries(options ListOptions) ([]IssueSummary, error) {
 	}
 	summaries := make([]IssueSummary, 0, len(items))
 	for _, item := range items {
-		detail, err := ReadIssueDetail(GetOptions{
-			WorkspaceRoot: options.WorkspaceRoot,
-			MigrationsFS:  options.MigrationsFS,
-			ID:            item.ID,
-		})
+		issue, err := readIssue(conn, registry, item.ID)
 		if err != nil {
 			return nil, err
 		}
-		summaries = append(summaries, detail.IssueSummary)
+		summaries = append(summaries, issueDetailFromIssue(issue).IssueSummary)
 	}
 	return summaries, nil
 }

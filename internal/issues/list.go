@@ -11,7 +11,6 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/issuestate"
-	"github.com/mbell-nzl/fid/internal/journal"
 )
 
 type ListOptions struct {
@@ -51,30 +50,44 @@ func (err *UnsupportedListOrderError) Error() string {
 var supportedListOrders = []string{"sequence", "priority", "created", "updated"}
 
 func List(options ListOptions) ([]ListItem, error) {
-	if strings.TrimSpace(options.WorkspaceRoot) == "" {
-		return nil, fmt.Errorf("list issues: workspace root is required")
-	}
-	if options.MigrationsFS == nil {
-		return nil, fmt.Errorf("list issues: migrations dir is required")
-	}
-	if err := validateListOptions(options); err != nil {
-		return nil, err
-	}
-
-	if _, err := journal.EnsureProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
-		return nil, err
-	}
-
-	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(options.WorkspaceRoot), config.DatabaseFileName))
+	conn, registry, err := openIssueList(options)
 	if err != nil {
 		return nil, err
 	}
 	defer closeIssueDB(conn)
-	registry, err := issuestate.Load(conn)
-	if err != nil {
-		return nil, fmt.Errorf("list issues: load workflow registry: %w", err)
+	return readIssueList(conn, registry, options)
+}
+
+// openIssueList checks freshness once and opens the projection and workflow
+// registry for all rows in a list. The caller closes conn.
+func openIssueList(options ListOptions) (*sql.DB, *issuestate.Registry, error) {
+	if strings.TrimSpace(options.WorkspaceRoot) == "" {
+		return nil, nil, fmt.Errorf("list issues: workspace root is required")
+	}
+	if options.MigrationsFS == nil {
+		return nil, nil, fmt.Errorf("list issues: migrations dir is required")
+	}
+	if err := validateListOptions(options); err != nil {
+		return nil, nil, err
 	}
 
+	if _, err := ensureIssueProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
+		return nil, nil, err
+	}
+
+	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(options.WorkspaceRoot), config.DatabaseFileName))
+	if err != nil {
+		return nil, nil, err
+	}
+	registry, err := issuestate.Load(conn)
+	if err != nil {
+		closeIssueDB(conn)
+		return nil, nil, fmt.Errorf("list issues: load workflow registry: %w", err)
+	}
+	return conn, registry, nil
+}
+
+func readIssueList(conn *sql.DB, registry *issuestate.Registry, options ListOptions) ([]ListItem, error) {
 	query, args, err := issueListQuery(options)
 	if err != nil {
 		return nil, err
