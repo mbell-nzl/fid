@@ -23,7 +23,6 @@ func TestRebuildWorkspacePreservesFullRetainedProjectionWithRefTriggersActive(t 
 	}
 	before := currentProjectionSnapshot(t, conn)
 	beforeFiles := assertJournalFileRecords(t, conn, config.LedgerDir(root))
-	delete(before, "projection_files")
 	assertRetainedProjectionRows(t, conn)
 	closeProjectDB(t, conn)
 	if err := os.Remove(path); err != nil {
@@ -41,7 +40,6 @@ func TestRebuildWorkspacePreservesFullRetainedProjectionWithRefTriggersActive(t 
 		t.Fatalf("rebuild file records differ: %v/%v", beforeFiles, afterFiles)
 	}
 	after := currentProjectionSnapshot(t, conn)
-	delete(after, "projection_files")
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("full retained projection differs: before=%v after=%v", before, after)
 	}

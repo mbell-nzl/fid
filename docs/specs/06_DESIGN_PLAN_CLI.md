@@ -2403,7 +2403,9 @@ Every mutation:
 The journal lock waits up to 30 seconds for an ordinary writer, including
 reads that need projection catch-up. After that bound, `lock-unavailable`
 remains retryable and retains its lock path and existing holder diagnostics.
-A read with a fresh projection takes no write lock and never waits for it.
+A read with a fresh projection never waits for the write lock. If suspicious
+file stats need refreshing after a matching hash, it tries the lock once and
+defers the stat write when the lock is busy.
 No terminal prompt or network operation may run under this lock; prompt
 confirmation and external observations precede it, followed by a refreshed
 state check before appending. Local git reads needed to recheck evidence

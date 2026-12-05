@@ -306,6 +306,10 @@ only if the modification time precedes the recording time by more than two
 seconds, conservatively covering coarse filesystem timestamps. Otherwise fid
 hashes the applied prefix again. An equal digest refreshes the stat record
 without rebuilding; a grown checkpoint with an equal prefix catches up.
+Stat refreshes use the journal write lock. A fresh reader tries it without
+waiting; if another command holds it, the reader defers only the stat write
+until an uncontended invocation. Hash verification still runs, and a changed
+history takes the ordinary locked rebuild path.
 A different digest, a missing file or a file shorter than its applied prefix
 causes a fully validated rebuild. Command output warns with each changed
 file's absolute path: text on stderr, JSON in the envelope's `warnings[]`.
@@ -327,6 +331,9 @@ only `projection_files.recorded_at_ns` and the two build-identity columns
 from equality. Recording times must fall within initialization and the build
 record must exist and match this fid. All canonical fields, applied-byte
 counts, digests and file stats remain subject to equality (PDN-18667b).
+The verifier and parity/refusal test snapshots use the same comparison
+helper. Tests validate the three local columns separately and continue
+comparing journal files byte for byte (PDN-3ec458).
 
 ## 7. Concurrency And Idempotency
 

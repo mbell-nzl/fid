@@ -4,14 +4,13 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"runtime/debug"
 	"sync"
+	"time"
+
+	"github.com/mbell-nzl/fid/internal/projectioncmp"
 )
 
-type validationBuild struct {
-	Revision string
-	Modified bool
-}
+type validationBuild = projectioncmp.Build
 
 // An unversioned binary cannot trust a previous process's empty build record.
 // Remember full validation only for this process and this installed DB inode;
@@ -33,20 +32,7 @@ func unversionedValidationKnown(path string) bool {
 	return err == nil && os.SameFile(info, stored.(os.FileInfo))
 }
 
-func currentValidationBuild() validationBuild {
-	var build validationBuild
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, setting := range info.Settings {
-			switch setting.Key {
-			case "vcs.revision":
-				build.Revision = setting.Value
-			case "vcs.modified":
-				build.Modified = setting.Value == "true"
-			}
-		}
-	}
-	return build
-}
+func currentValidationBuild() validationBuild { return projectioncmp.CurrentBuild() }
 
 func needsJournalValidation(conn *sql.DB, build validationBuild) (bool, error) {
 	var stored validationBuild
@@ -64,15 +50,7 @@ func needsJournalValidation(conn *sql.DB, build validationBuild) (bool, error) {
 // canonical row equality. Missing VCS information is allowed, but the row must
 // still exactly describe this build and must exist.
 func ValidateProjectionBuild(conn *sql.DB) error {
-	var stored validationBuild
-	err := conn.QueryRow(`SELECT vcs_revision,vcs_modified FROM projection_validation WHERE key='default'`).Scan(&stored.Revision, &stored.Modified)
-	if err != nil {
-		return fmt.Errorf("validate projection validation build: %w", err)
-	}
-	if stored != currentValidationBuild() {
-		return fmt.Errorf("projection validation build differs from this fid")
-	}
-	return nil
+	return projectioncmp.ValidateLocal(conn, time.Unix(0, 1), currentValidationBuild(), true)
 }
 
 func recordJournalValidation(executor fiddbExecutor, build validationBuild) error {

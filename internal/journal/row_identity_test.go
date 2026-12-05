@@ -46,11 +46,10 @@ func TestRowIdentityOnEveryJournalPath(t *testing.T) {
 				for _, mode := range modes {
 					t.Run(mode, func(t *testing.T) {
 						w := newAdmissionWorkspace(t, prefix, mode)
-						reference := w
+						before := stateProjection(t, w.root)
 						if mode == "replay" && group.refused {
-							reference = newAdmissionWorkspace(t, prefix, "project")
+							before = projectedAdmissionPrefix(t, w, probe.Event)
 						}
-						before := stateProjection(t, reference.root)
 						err := w.admit(t, mode, probe.Event)
 						if !group.refused {
 							if err != nil {
@@ -137,11 +136,10 @@ func TestMalformedCancellationHoldEnd(t *testing.T) {
 				} else {
 					malformed.Effects = append(malformed.Effects[:3:3], append([]Effect{malformed.Effects[2]}, malformed.Effects[3:]...)...)
 				}
-				reference := w
+				before := stateProjection(t, w.root)
 				if mode == "replay" && variant != "task-completed" {
-					reference = newAdmissionWorkspace(t, prefix, "project")
+					before = projectedAdmissionPrefix(t, w, malformed)
 				}
-				before := stateProjection(t, reference.root)
 				err = w.admit(t, mode, malformed)
 				var refused *RowIdentityError
 				reason := "invalid task hold end"

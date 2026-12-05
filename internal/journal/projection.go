@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -71,6 +72,21 @@ func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLoc
 		}
 	}
 	if decision == fiddb.ProjectionFresh && len(files.refreshed) > 0 {
+		if heldLock == nil {
+			var result EnsureProjectionResult
+			err := tryWithLedgerLock(ledgerDir, LockOwner{Command: "fid refresh journal stats"}, func(lock *WriteLock) error {
+				var err error
+				result, err = ensureProjectionFreshForBuild(ledgerDir, migrationsFS, lock, build)
+				return err
+			})
+			var unavailable *LockUnavailableError
+			if errors.As(err, &unavailable) {
+				// Hashing established freshness already. A busy writer owns stat
+				// updates; the next uncontended command can refresh them safely.
+				return EnsureProjectionResult{Decision: fiddb.ProjectionFresh}, nil
+			}
+			return result, err
+		}
 		conn, err := fiddb.Open(filepath.Join(ledgerDir, "fid.sqlite"))
 		if err != nil {
 			return EnsureProjectionResult{}, err

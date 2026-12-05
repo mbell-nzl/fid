@@ -21,6 +21,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/projectioncmp"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
@@ -321,7 +322,14 @@ func copyWorkspaceFile(source, destination string, mode fs.FileMode) error {
 		_ = output.Close()
 		return err
 	}
-	return output.Close()
+	if err := output.Close(); err != nil {
+		return err
+	}
+	info, err := input.Stat()
+	if err != nil {
+		return err
+	}
+	return os.Chtimes(destination, info.ModTime(), info.ModTime())
 }
 
 type workspaceSnapshotEntry struct {
@@ -330,7 +338,7 @@ type workspaceSnapshotEntry struct {
 }
 
 type workspacePersistenceSnapshot struct {
-	database []byte
+	database projectioncmp.Snapshot
 	journal  map[string][]byte
 }
 
@@ -341,13 +349,13 @@ func snapshotWorkspacePersistence(t *testing.T, workspace string) workspacePersi
 		files[filepath.Base(path)] = mustReadCommandFile(t, path)
 	}
 	return workspacePersistenceSnapshot{
-		database: mustReadCommandFile(t, config.WorkspacePathsForRoot(workspace).DatabasePath),
+		database: snapshotCommandProjection(t, config.WorkspacePathsForRoot(workspace).DatabasePath),
 		journal:  files,
 	}
 }
 
 func (snapshot workspacePersistenceSnapshot) equal(other workspacePersistenceSnapshot) bool {
-	return bytes.Equal(snapshot.database, other.database) && reflect.DeepEqual(snapshot.journal, other.journal)
+	return projectioncmp.Compare(snapshot.database, other.database) == nil && reflect.DeepEqual(snapshot.journal, other.journal)
 }
 
 func (snapshot workspacePersistenceSnapshot) eventCount() int {
@@ -501,13 +509,13 @@ func TestPristineWorkspaceClonePreservesRebuildParityAndIsolation(t *testing.T) 
 	}
 
 	databasePath := config.WorkspacePathsForRoot(cloneA).DatabasePath
-	beforeRebuild := readWorkspaceFixtureFile(t, databasePath)
+	beforeRebuild := snapshotCommandProjection(t, databasePath)
 	if _, err := journal.RebuildWorkspace(cloneA, fidmigrations.FS); err != nil {
 		t.Fatalf("rebuild cloned workspace: %v", err)
 	}
-	afterRebuild := readWorkspaceFixtureFile(t, databasePath)
-	if !bytes.Equal(afterRebuild, beforeRebuild) {
-		t.Fatal("cloned workspace projection bytes differ after rebuild")
+	afterRebuild := snapshotCommandProjection(t, databasePath)
+	if err := projectioncmp.Compare(beforeRebuild, afterRebuild); err != nil {
+		t.Fatalf("cloned workspace projection differs after rebuild: %v", err)
 	}
 }
 
@@ -647,4 +655,13 @@ func pinGoBuildCache() error {
 		return err
 	}
 	return os.Setenv("GOCACHE", filepath.Join(userCache, "go-build"))
+}
+
+func snapshotCommandProjection(t *testing.T, path string) projectioncmp.Snapshot {
+	t.Helper()
+	snapshot, err := projectioncmp.ReadFile(path, projectioncmp.CurrentBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
 }

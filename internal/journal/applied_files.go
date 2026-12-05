@@ -87,8 +87,8 @@ func refreshAppliedFileStats(conn *sql.DB, files []fiddb.ProjectionFile) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, file := range files {
-		// A fresh reader need not wait for the journal lock just to refresh a
-		// stat. Never overwrite a prefix advanced by a concurrent writer.
+		// The caller holds the journal lock. Keep the prefix guard so a
+		// stale stat can never overwrite a checkpoint that has advanced.
 		if _, err := tx.Exec(`UPDATE projection_files SET size=?,mtime_ns=?,recorded_at_ns=? WHERE file=? AND applied_bytes=? AND digest=?`, file.Size, file.MtimeNS, file.RecordedAtNS, file.File, file.AppliedBytes, file.Digest); err != nil {
 			return fmt.Errorf("refresh applied journal stat: %w", err)
 		}

@@ -3,7 +3,8 @@
 package integration
 
 import (
-	"database/sql"
+	"debug/buildinfo"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,8 +15,8 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
-	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/projectioncmp"
 )
 
 func TestV01ParityGoldenOutputs(t *testing.T) {
@@ -80,71 +81,24 @@ func migrateParityFixture(t *testing.T, workspace string) {
 func parityProjectionDump(t *testing.T, dbPath string) string {
 	t.Helper()
 
-	conn, err := fiddb.Open(dbPath)
+	snapshot, err := projectioncmp.ReadFile(dbPath, integrationProjectionBuild(t))
 	if err != nil {
-		t.Fatalf("open fixture projection: %v", err)
+		t.Fatal(err)
 	}
-	defer func() { _ = conn.Close() }()
-
-	tables, err := conn.Query(`
-		SELECT name FROM sqlite_schema
-		WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'
-		ORDER BY name
-	`)
+	raw, err := json.Marshal(snapshot)
 	if err != nil {
-		t.Fatalf("list projection tables: %v", err)
+		t.Fatal(err)
 	}
-	defer func() { _ = tables.Close() }()
-
-	var dump strings.Builder
-	for tables.Next() {
-		var table string
-		if err := tables.Scan(&table); err != nil {
-			t.Fatalf("scan projection table: %v", err)
-		}
-		fmt.Fprintf(&dump, "[%s]\n", table)
-		appendParityTableRows(t, &dump, conn, table)
-	}
-	if err := tables.Err(); err != nil {
-		t.Fatalf("iterate projection tables: %v", err)
-	}
-
-	return dump.String()
+	return string(raw)
 }
 
-func appendParityTableRows(t *testing.T, dump *strings.Builder, conn *sql.DB, table string) {
+func integrationProjectionBuild(t *testing.T) projectioncmp.Build {
 	t.Helper()
-	query := `SELECT * FROM "` + strings.ReplaceAll(table, `"`, `""`) + `" ORDER BY 1`
-	rows, err := conn.Query(query)
+	info, err := buildinfo.ReadFile(integrationFIDBinary(t))
 	if err != nil {
-		t.Fatalf("read projection table %q: %v", table, err)
+		t.Fatal(err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	columns, err := rows.Columns()
-	if err != nil {
-		t.Fatalf("read projection table %q columns: %v", table, err)
-	}
-	for rows.Next() {
-		values := make([]any, len(columns))
-		destinations := make([]any, len(columns))
-		for index := range values {
-			destinations[index] = &values[index]
-		}
-		if err := rows.Scan(destinations...); err != nil {
-			t.Fatalf("scan projection table %q: %v", table, err)
-		}
-		for index, value := range values {
-			if index > 0 {
-				dump.WriteByte('|')
-			}
-			fmt.Fprint(dump, value)
-		}
-		dump.WriteByte('\n')
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate projection table %q: %v", table, err)
-	}
+	return projectioncmp.BuildFromInfo(info)
 }
 
 func copyParityFixture(t *testing.T, source, destination string) {

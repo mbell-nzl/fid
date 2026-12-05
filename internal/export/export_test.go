@@ -3,6 +3,7 @@ package export
 import (
 	"archive/zip"
 	"bytes"
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/projectioncmp"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
@@ -155,6 +157,11 @@ func TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI(t *te
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build fid: %v\n%s", err, output)
 	}
+	info, err := buildinfo.ReadFile(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validatedBuild := projectioncmp.CurrentBuild()
 	cases := []struct {
 		name, eventType string
 		mutate          func(*journal.Effect)
@@ -180,7 +187,7 @@ func TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI(t *te
 			if tc.mutate != nil {
 				journalFile, line = mutateIdempotencyEffect(t, original, tc.eventType, tc.mutate)
 			}
-			before := workspaceTreeDigest(t, workspace)
+			before := workspaceTreeDigestForBuild(t, workspace, validatedBuild)
 			cmd := exec.Command(binary, "--project", workspace, "--json", "rebuild")
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -189,6 +196,8 @@ func TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI(t *te
 				if err != nil || stderr.Len() != 0 {
 					t.Fatalf("valid check result rebuild = %v, stderr %q", err, stderr.String())
 				}
+				validatedBuild = projectioncmp.BuildFromInfo(info)
+				_ = workspaceTreeDigestForBuild(t, workspace, validatedBuild)
 				assertIdempotencyArchiveAdmission(t, binary, archiveMembers, journalFiles, true)
 				return
 			}
@@ -213,7 +222,7 @@ func TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI(t *te
 			if failure.Operation != "project.rebuild" || failure.Error.Code != "journal-replay-stopped" || failure.Error.Category != "integrity" || failure.Error.Details.JournalFile != journalFile || failure.Error.Details.Line != line {
 				t.Fatalf("rebuild failure = %+v, want journal-replay-stopped at %s:%d", failure, journalFile, line)
 			}
-			if after := workspaceTreeDigest(t, workspace); after != before {
+			if after := workspaceTreeDigestForBuild(t, workspace, validatedBuild); after != before {
 				t.Fatalf("rejected rebuild changed target tree: %s to %s", before, after)
 			}
 			assertIdempotencyArchiveAdmission(t, binary, archiveMembers, journalFiles, false)
@@ -568,6 +577,11 @@ func archivePathWithPrefix(t *testing.T, entries map[string][]byte, prefix strin
 
 func workspaceTreeDigest(t *testing.T, root string) string {
 	t.Helper()
+	return workspaceTreeDigestForBuild(t, root, projectioncmp.CurrentBuild())
+}
+
+func workspaceTreeDigestForBuild(t *testing.T, root string, build projectioncmp.Build) string {
+	t.Helper()
 	paths := make([]string, 0)
 	if err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -591,6 +605,16 @@ func workspaceTreeDigest(t *testing.T, root string) string {
 		data, err := os.ReadFile(filepath.Join(root, relative))
 		if err != nil {
 			t.Fatalf("read workspace file %q: %v", relative, err)
+		}
+		if filepath.Base(relative) == config.DatabaseFileName {
+			state, err := projectioncmp.ReadFile(filepath.Join(root, relative), build)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err = json.Marshal(state)
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		snapshot.WriteString(relative)
 		snapshot.WriteByte(0)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
@@ -103,7 +104,14 @@ func mutatePersistenceFixture(t *testing.T, workspace, mutation string) {
 		write(first, append(mustReadCommandFile(t, first), mustReadCommandFile(t, last)...))
 		write(last, nil)
 	case "database":
-		write(paths.DatabasePath, append(mustReadCommandFile(t, paths.DatabasePath), 0))
+		conn, err := fiddb.Open(paths.DatabasePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		if _, err := conn.Exec(`UPDATE labels SET description='changed canonical value'`); err != nil {
+			t.Fatal(err)
+		}
 	default:
 		t.Fatalf("unknown persistence mutation %q", mutation)
 	}

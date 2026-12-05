@@ -17,8 +17,10 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/projectioncmp"
 )
 
 func p22FaultDB(t *testing.T, root string) *sql.DB {
@@ -37,38 +39,12 @@ func p22FaultProjection(t *testing.T, root string) map[string][]string {
 
 func p22FaultProjectionFromDB(t *testing.T, conn *sql.DB) map[string][]string {
 	t.Helper()
-	names, err := conn.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err := projectioncmp.ValidateLocal(conn, time.Unix(0, 1), integrationProjectionBuild(t), false); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := projectioncmp.Read(conn)
 	p22FaultOK(t, err)
-	var tables []string
-	for names.Next() {
-		var name string
-		p22FaultOK(t, names.Scan(&name))
-		tables = append(tables, name)
-	}
-	p22FaultOK(t, names.Err())
-	p22FaultOK(t, names.Close())
-	result := map[string][]string{}
-	for _, table := range tables {
-		rows, err := conn.Query(`SELECT * FROM "` + table + `"`)
-		p22FaultOK(t, err)
-		columns, err := rows.Columns()
-		p22FaultOK(t, err)
-		result[table] = []string{}
-		for rows.Next() {
-			values, pointers := make([]any, len(columns)), make([]any, len(columns))
-			for i := range values {
-				pointers[i] = &values[i]
-			}
-			p22FaultOK(t, rows.Scan(pointers...))
-			encoded, err := json.Marshal(values)
-			p22FaultOK(t, err)
-			result[table] = append(result[table], string(encoded))
-		}
-		p22FaultOK(t, rows.Err())
-		p22FaultOK(t, rows.Close())
-		sort.Strings(result[table])
-	}
-	return result
+	return snapshot
 }
 
 func p22FaultOK(t *testing.T, err error) {
@@ -105,45 +81,7 @@ func p22ArchiveEntries(t *testing.T, path string) map[string][]byte {
 
 func p23PortableAllRows(t *testing.T, conn *sql.DB) map[string][]string {
 	t.Helper()
-	names, err := conn.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-	p22FaultOK(t, err)
-	var tables []string
-	for names.Next() {
-		var table string
-		p22FaultOK(t, names.Scan(&table))
-		tables = append(tables, table)
-	}
-	p22FaultOK(t, names.Err())
-	p22FaultOK(t, names.Close())
-	result := make(map[string][]string, len(tables))
-	for _, table := range tables {
-		result[table] = p23PortableTableRows(t, conn, table)
-	}
-	return result
-}
-
-func p23PortableTableRows(t *testing.T, conn *sql.DB, table string) []string {
-	t.Helper()
-	rows, err := conn.Query(`SELECT * FROM "` + table + `"`)
-	p22FaultOK(t, err)
-	defer func() { p22FaultOK(t, rows.Close()) }()
-	columns, err := rows.Columns()
-	p22FaultOK(t, err)
-	result := []string{}
-	for rows.Next() {
-		values := make([]any, len(columns))
-		pointers := make([]any, len(columns))
-		for i := range values {
-			pointers[i] = &values[i]
-		}
-		p22FaultOK(t, rows.Scan(pointers...))
-		encoded, err := json.Marshal(values)
-		p22FaultOK(t, err)
-		result = append(result, string(encoded))
-	}
-	p22FaultOK(t, rows.Err())
-	sort.Strings(result)
-	return result
+	return p22FaultProjectionFromDB(t, conn)
 }
 
 func p23PortableTreeDigest(t *testing.T, root string) string {
@@ -159,6 +97,16 @@ func p23PortableTreeDigest(t *testing.T, root string) string {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		if filepath.Base(path) == config.DatabaseFileName {
+			snapshot, err := projectioncmp.ReadFile(path, integrationProjectionBuild(t))
+			if err != nil {
+				return err
+			}
+			data, err = json.Marshal(snapshot)
+			if err != nil {
+				return err
+			}
 		}
 		_, _ = hash.Write([]byte(strings.TrimPrefix(path, root)))
 		_, _ = hash.Write(data)

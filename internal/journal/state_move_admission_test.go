@@ -2,7 +2,6 @@ package journal
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -313,11 +312,10 @@ func assertStateWriteRefused(t *testing.T, forged Event, want string, refusal fu
 			// A full replay starts from an empty projection and projects the
 			// prefix before it reaches the forged Event; the prefix alone,
 			// projected, is what it must leave.
-			reference := w
+			before := stateProjection(t, w.root)
 			if mode == "replay" {
-				reference = newAdmissionWorkspace(t, stateMovePrefix(), "project")
+				before = projectedAdmissionPrefix(t, w, forged)
 			}
-			before := stateProjection(t, reference.root)
 			if err := w.admit(t, mode, forged); !refusal(err) {
 				t.Fatalf("%s = %v (%T), want %s", mode, err, err, want)
 			}
@@ -351,20 +349,10 @@ func assertStateWriteRefused(t *testing.T, forged Event, want string, refusal fu
 	}
 }
 
-// stateProjection snapshots every projected table. The checkpoint row keeps
-// its position but not its clock, so two workspaces that projected the same
-// lines compare equal.
+// stateProjection retains all canonical timestamps, stats, digests and offsets.
 func stateProjection(t *testing.T, root string) map[string][]string {
 	t.Helper()
 	conn := openReplayDB(t, filepath.Join(config.LedgerDir(root), "fid.sqlite"))
 	defer closeProjectDB(t, conn)
-	snapshot := currentProjectionSnapshot(t, conn)
-	var file, event, hash, status sql.NullString
-	var offset int64
-	err := conn.QueryRow(`SELECT journal_file, journal_offset, last_event_id, last_event_hash, replay_status FROM projection_meta`).Scan(&file, &offset, &event, &hash, &status)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		t.Fatal(err)
-	}
-	snapshot["projection_meta"] = []string{fmt.Sprint(file, offset, event, hash, status)}
-	return snapshot
+	return currentProjectionSnapshot(t, conn)
 }
