@@ -287,6 +287,65 @@ Statements and the connection are released on success or failure before the
 staged projection can replace the installed database. Live writes and catch-up
 retain their existing transaction path (Phase 23 DEC-238).
 
+### Applied journal files and replay validation (ADR-0015, FID-db5e83)
+
+`projection_meta` retains its checkpoint shape. Migration 47 adds local,
+derived bookkeeping: `projection_files` stores each applied file's name,
+size, nanosecond modification time, applied-byte count, SHA-256 digest of
+those bytes, and nanosecond recording time. Completed files cover the whole
+file, including blank bytes; the checkpoint file covers the prefix ending
+at its checkpoint offset. Rebuild, replay and catch-up derive these records
+from the bytes they read. Each projected append updates the file record in
+the same transaction as the Event and checkpoint; advancing into a later file
+also records the preceding files' completed bytes. Export carries journal
+bytes rather than this local metadata, and import derives new records.
+
+Alongside the existing full freshness scan (retained until FID-627185),
+fid stats every recorded file. Equal size and modification time are trusted
+only if the modification time precedes the recording time by more than two
+seconds, conservatively covering coarse filesystem timestamps. Otherwise fid
+hashes the applied prefix again. An equal digest refreshes the stat record
+without rebuilding; a grown checkpoint with an equal prefix catches up.
+Completed files are hashed in full, so added bytes there trigger a fully
+validated rebuild even when the previously applied prefix still matches.
+Stat refreshes use the journal write lock. A fresh reader tries it without
+waiting; if another command holds it, the reader defers only the stat write
+until an uncontended invocation. Hash verification still runs, and a changed
+history takes the ordinary locked rebuild path.
+A different digest, a missing file or a file shorter than its applied prefix
+causes a fully validated rebuild. Command output warns with each changed
+file's absolute path: text on stderr, JSON in the envelope's `warnings[]`.
+Malformed edited history refuses and leaves the installed projection intact.
+Backup refreshes the projection before creating its export, just as
+`export create` does. The journal lock covers only that refresh; backup's
+transport commands run outside it. A failed refresh follows backup's existing
+export-failure path and publishes no archive.
+An intentional same-size edit with a restored, older trusted modification
+time remains outside stat detection, as ADR-0015 specifies.
+
+`projection_validation` records the VCS revision and modified flag of the fid
+build that last validated the whole journal. A different build replays into
+a disposable projection to check all admission rules, including stateful
+rules, then records itself without replacing an otherwise fresh projection.
+A build with no VCS revision validates once per process and installed
+projection file; it cannot trust an empty build record from another process.
+
+Initialization verifies staged rebuilds logically: it discovers all tables
+from `sqlite_master`, compares schemas and every row in primary-key order
+(with all-column ordering for legacy tables without a key), and excludes
+only `projection_files.recorded_at_ns` and the two build-identity columns
+from equality. Recording times must fall within initialization and the build
+record must exist and match this fid. All canonical fields, applied-byte
+counts, digests and file stats remain subject to equality (PDN-18667b).
+The verifier and parity/refusal test snapshots use the same comparison
+helper. Tests validate the three local columns separately and continue
+comparing journal files byte for byte (PDN-3ec458).
+Each compared value retains its SQLite storage class and lossless contents:
+NULL, integer, real, text and BLOB remain distinct. Text and BLOB bytes are
+preserved exactly, including invalid UTF-8, and real values retain all binary
+precision. Declared timestamp types do not normalize the stored text before
+comparison.
+
 ## 7. Concurrency And Idempotency
 
 - Aggregate sequence and expected revision detect stale writers.

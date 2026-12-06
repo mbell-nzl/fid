@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 type baselineState struct {
@@ -28,7 +29,14 @@ func TestBaselineMatchesMigration45Golden(t *testing.T) {
 	if err := json.Unmarshal(data, &want); err != nil {
 		t.Fatal(err)
 	}
-	conn := migratedWorkflowTablesDB(t)
+	path := filepath.Join(t.TempDir(), "baseline.sqlite")
+	if err := MigrateUp(path, baselineMigrationsFS(t)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer closeDB(t, conn)
 	got := snapshotBaseline(t, conn)
 	if !reflect.DeepEqual(got, want) {
@@ -38,16 +46,16 @@ func TestBaselineMatchesMigration45Golden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(entries, []string{"0046_baseline.down.sql", "0046_baseline.up.sql"}) {
-		t.Errorf("migrations = %v, want one baseline pair at 46", entries)
+	if !reflect.DeepEqual(entries, []string{"0046_baseline.down.sql", "0046_baseline.up.sql", "0047_applied_journal_files.down.sql", "0047_applied_journal_files.up.sql"}) {
+		t.Errorf("migrations = %v, want baseline 46 and applied-file migration 47", entries)
 	}
 	var version int
 	var dirty bool
 	if err := conn.QueryRow(`SELECT version,dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 46 || dirty || ActiveMigrationVersion != 46 || ProjectionSchemaVersion != 27 {
-		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want 46/27", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
+	if version != 46 || dirty || ActiveMigrationVersion != 47 || ProjectionSchemaVersion != 28 {
+		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want baseline 46, active/cache 47/28", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
 	}
 	assertForeignKeyCheckClean(t, conn)
 	assertIntegrityCheckClean(t, conn)
@@ -141,7 +149,7 @@ func TestBaselineDownDropsEveryObjectAndRecreatesGolden(t *testing.T) {
 	if len(empty.Schema) != 0 || len(empty.Rows) != 0 {
 		t.Fatalf("down retained objects: %v", empty.Schema)
 	}
-	if err := MigrateUp(path, testMigrationsFS(t)); err != nil {
+	if err := MigrateUp(path, baselineMigrationsFS(t)); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile("testdata/migration45.golden.json")
@@ -155,4 +163,18 @@ func TestBaselineDownDropsEveryObjectAndRecreatesGolden(t *testing.T) {
 	if !reflect.DeepEqual(snapshotBaseline(t, conn), want) {
 		t.Fatal("up after down differs from old chain golden")
 	}
+}
+
+// Keep the pre-squash golden pinned to the baseline, even after later migrations.
+func baselineMigrationsFS(t *testing.T) fs.FS {
+	t.Helper()
+	files := fstest.MapFS{}
+	for _, name := range []string{"0046_baseline.up.sql", "0046_baseline.down.sql"} {
+		data, err := fs.ReadFile(testMigrationsFS(t), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: data}
+	}
+	return files
 }

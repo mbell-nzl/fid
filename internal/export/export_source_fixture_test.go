@@ -63,7 +63,10 @@ func (fixture exportSourceFixture) clone(t *testing.T) (string, string) {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, data, info.Mode().Perm())
+		if err := os.WriteFile(target, data, info.Mode().Perm()); err != nil {
+			return err
+		}
+		return os.Chtimes(target, info.ModTime(), info.ModTime())
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +119,7 @@ func TestExportSourceFixtureCopiesKeepDatabaseAndArchiveMutationsIsolated(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, writeErr := conn.Exec("PRAGMA user_version = 77")
+	_, writeErr := conn.Exec(`UPDATE workflows SET name='mutated clone' WHERE id='task-default'`)
 	closeErr := conn.Close()
 	if writeErr != nil || closeErr != nil {
 		t.Fatalf("mutate clone database: %v / %v", writeErr, closeErr)

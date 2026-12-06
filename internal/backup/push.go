@@ -153,6 +153,9 @@ func (run *attempt) export(scratch string) (export.Summary, string, error) {
 		return export.Summary{}, "", failure(KindInternal, err, "create the export directory")
 	}
 	archive := filepath.Join(scratch, ArchiveName)
+	if _, err := journal.EnsureProjectionFresh(run.options.WorkspaceRoot, run.options.MigrationsFS); err != nil {
+		return export.Summary{}, "", failure(KindExportFailed, err, "export the ledger")
+	}
 	summary, err := export.Create(export.CreateOptions{WorkspaceRoot: run.options.WorkspaceRoot, ArchivePath: archive})
 	if err != nil {
 		return export.Summary{}, "", failure(KindExportFailed, err, "export the ledger")

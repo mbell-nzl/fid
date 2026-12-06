@@ -4,6 +4,7 @@ package integration
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/projectioncmp"
 )
 
 func TestP24RetainedReadFailurePairs(t *testing.T) {
@@ -84,6 +86,16 @@ func p24FailureFilesystem(t *testing.T, root string) map[string]string {
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err
+			}
+			if filepath.Base(path) == "fid.sqlite" {
+				snapshot, err := projectioncmp.ReadFile(path, integrationProjectionBuild(t))
+				if err != nil {
+					return err
+				}
+				data, err = json.Marshal(snapshot)
+				if err != nil {
+					return err
+				}
 			}
 			value += fmt.Sprintf(":%x", sha256.Sum256(data))
 		}

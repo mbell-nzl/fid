@@ -22,6 +22,7 @@ func TestRebuildWorkspacePreservesFullRetainedProjectionWithRefTriggersActive(t 
 		t.Fatalf("initial replay = %#v/%v", stats, err)
 	}
 	before := currentProjectionSnapshot(t, conn)
+	beforeFiles := assertJournalFileRecords(t, conn, config.LedgerDir(root))
 	assertRetainedProjectionRows(t, conn)
 	closeProjectDB(t, conn)
 	if err := os.Remove(path); err != nil {
@@ -34,7 +35,12 @@ func TestRebuildWorkspacePreservesFullRetainedProjectionWithRefTriggersActive(t 
 	conn = openReplayDB(t, path)
 	defer closeProjectDB(t, conn)
 	assertRetainedProjectionRows(t, conn)
-	if after := currentProjectionSnapshot(t, conn); !reflect.DeepEqual(before, after) {
+	afterFiles := assertJournalFileRecords(t, conn, config.LedgerDir(root))
+	if !reflect.DeepEqual(beforeFiles, afterFiles) {
+		t.Fatalf("rebuild file records differ: %v/%v", beforeFiles, afterFiles)
+	}
+	after := currentProjectionSnapshot(t, conn)
+	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("full retained projection differs: before=%v after=%v", before, after)
 	}
 }

@@ -35,7 +35,11 @@ defined_by = ["Makefile"]
 [checks.integration]
 run = ["go", "test", "-count=1", "-tags", "integration", "./cmd/fid/integration/..."]
 timeout = "20m"
-when_changed = ["cmd/**", "internal/**", "migrations/**", "go.mod", "go.sum"]
+# Inputs outside Go include the loop and prompts, its contract, and the V1 recipe.
+when_changed = [
+  "cmd/**", "internal/**", "migrations/**", "go.mod", "go.sum",
+  "loops/**", "docs/specs/LOOP_CONTRACT.md", "docs/recipes/**",
+]
 
 # RESET V3: worktrees sharing a ledger never hold the same task.
 # Validation checks are deliberately absent from every lane's check list.
@@ -80,6 +84,12 @@ run = ["make", "check-loop-selftest"]
 timeout = "5m"
 defined_by = ["Makefile", ".github/scripts/named_test.py"]
 
+# ADR-0015 V2: applied journal edits rebuild or refuse. No lane requires it.
+[checks.journal-edits]
+run = ["make", "check-journal-edits"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
 # RESET V11: the loop, a person and the orchestrator use fid concurrently.
 [checks.concurrency]
 run = ["make", "check-concurrency"]
@@ -99,7 +109,8 @@ defined_by = ["Makefile", ".github/scripts/named_test.py"]
 # person (`fid rework allow`). fid's default is 3; Mark set 5 (2026-11-23).
 [lanes.routine]
 paths = ["docs/**", "**/*.md"]
-checks = ["fmt", "lint", "test", "build"]
+# Prompts, the loop contract and fixture recipes are executable suite inputs.
+checks = ["fmt", "lint", "test", "build", "integration"]
 rework_cap = 5
 
 [lanes.standard]

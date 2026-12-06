@@ -67,16 +67,16 @@ func TestWorkDecisionsAcrossJournalPaths(t *testing.T) {
 // but the refused Event itself must change no domain row or checkpoint.
 func assertWorkDecisionRefused(t *testing.T, e Event, reason string) {
 	t.Helper()
-	reference := newAdmissionWorkspace(t, admissionPrefix(), "commit")
-	conn := openReplayDB(t, filepath.Join(config.LedgerDir(reference.root), "fid.sqlite"))
-	prefix := currentProjectionSnapshot(t, conn)
-	closeProjectDB(t, conn)
 	for _, mode := range admissionModes(e) {
 		t.Run(mode, func(t *testing.T) {
 			w := newAdmissionWorkspace(t, admissionPrefix(), mode)
 			beforeConn := openReplayDB(t, filepath.Join(config.LedgerDir(w.root), "fid.sqlite"))
 			before := currentProjectionSnapshot(t, beforeConn)
 			closeProjectDB(t, beforeConn)
+			expected := before
+			if mode == "replay" && reason != "actor" {
+				expected = projectedAdmissionPrefix(t, w, e)
+			}
 			err := w.admit(t, mode, e)
 			if err == nil || !strings.Contains(err.Error(), reason) {
 				t.Fatalf("refusal=%v, want %s", err, reason)
@@ -84,10 +84,6 @@ func assertWorkDecisionRefused(t *testing.T, e Event, reason string) {
 			conn := openReplayDB(t, filepath.Join(config.LedgerDir(w.root), "fid.sqlite"))
 			after := currentProjectionSnapshot(t, conn)
 			closeProjectDB(t, conn)
-			expected := prefix
-			if mode == "replay" && reason == "actor" {
-				expected = before // shape refusal happens in the pre-scan
-			}
 			if !reflect.DeepEqual(expected, after) {
 				t.Fatal("rejected Event changed the valid prefix")
 			}
@@ -132,11 +128,10 @@ func TestCreatorIndexPreservesRefusedLegacyIdentity(t *testing.T) {
 			for _, mode := range admissionModes(e) {
 				t.Run(mode, func(t *testing.T) {
 					w := newAdmissionWorkspace(t, admissionPrefix(), mode)
-					reference := w
+					before := stateProjection(t, w.root)
 					if mode == "replay" {
-						reference = newAdmissionWorkspace(t, admissionPrefix(), "commit")
+						before = projectedAdmissionPrefix(t, w, e)
 					}
-					before := stateProjection(t, reference.root)
 					err := w.admit(t, mode, e)
 					var refusal *RowIdentityError
 					if !errors.As(err, &refusal) || refusal.Table != "issues" || refusal.Reason != reason {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 )
 
 // The admission probes forge one Event after a writer-shaped prefix: a
@@ -301,8 +302,15 @@ func (w admissionWorkspace) admit(t *testing.T, mode string, event Event) error 
 		}
 		return ProjectEvent(conn, ProjectionInput{Event: event, EventHash: hash, File: filepath.Base(w.file), Line: 4, Offset: int64(len(w.prefix)) + 1})
 	}
-	if err := os.WriteFile(w.file, w.journalWith(t, event), 0o644); err != nil {
+	// A reference may have staged the identical bytes. Preserve its stat.
+	raw, err := os.ReadFile(w.file)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := w.journalWith(t, event); !bytes.Equal(raw, want) {
+		if err := os.WriteFile(w.file, want, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return w.replayStored(t, mode)
 }
@@ -522,4 +530,43 @@ func TestReplayRefusesRepeatedEventID(t *testing.T) {
 			})
 		}
 	}
+}
+
+// projectedAdmissionPrefix snapshots the valid prefix using the bytes and
+// stat full replay sees, including the refused suffix's contribution to size.
+// A partial replay does not claim a completed build validation.
+func projectedAdmissionPrefix(t *testing.T, w admissionWorkspace, event Event) map[string][]string {
+	t.Helper()
+	raw := w.journalWith(t, event)
+	if err := os.WriteFile(w.file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(w.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := newReplayWorkspace(t)
+	dir := filepath.Join(config.LedgerDir(root), "journal")
+	path := filepath.Join(dir, filepath.Base(w.file))
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	conn := openReplayDB(t, filepath.Join(config.LedgerDir(root), "fid.sqlite"))
+	defer closeProjectDB(t, conn)
+	stop := errors.New("end of expected prefix")
+	var stats ReplayStats
+	var completed fiddb.ProjectionFile
+	_, err = replayJournalFile(func(input ProjectionInput) error {
+		if input.Offset > int64(len(w.prefix)) {
+			return stop
+		}
+		return ProjectEvent(conn, input)
+	}, dir, filepath.Base(path), nil, &stats, &completed)
+	if !errors.Is(err, stop) {
+		t.Fatalf("reference prefix replay = %v", err)
+	}
+	return currentProjectionSnapshot(t, conn)
 }

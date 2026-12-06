@@ -34,8 +34,9 @@ func TestResetValidationChecksLoadFromDefaultBranchWithoutChangingLaneChecks(t *
 			t.Errorf("check %s timeout/defined_by = %+v", name, check)
 		}
 	}
+	// Routine includes conditional integration for Markdown inputs the suite runs.
 	for lane, want := range map[string][]string{
-		"routine":  {"build", "fmt", "lint", "test"},
+		"routine":  {"build", "fmt", "integration", "lint", "test"},
 		"standard": {"build", "fmt", "integration", "lint", "test"},
 		"assured":  {"build", "fmt", "integration", "lint", "test"},
 	} {
