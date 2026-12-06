@@ -40,6 +40,7 @@ func TestLoopShadowJudge(t *testing.T) {
 					if context["receipts"] == nil || !strings.Contains(call["prompt"].(string), "whole diff") {
 						t.Fatalf("missing judge evidence: %v", call)
 					}
+					assertJudgePRContext(t, j, context, call["prompt"].(string))
 				}
 				if call["kind"] == "comment" {
 					comments++
@@ -87,6 +88,35 @@ func TestLoopShadowJudge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func assertJudgePRContext(t *testing.T, j firstLoop, context map[string]any, prompt string) {
+	t.Helper()
+	base, _ := closureRun(t, j.root, "git", "rev-parse", "refs/remotes/origin/trunk")
+	head := p21PathString(t, context, "work", "review", "handoff", "head")
+	want := map[string]any{
+		"url":         "https://github.com/mbell-nzl/fid/pull/63",
+		"title":       "First-loop PR fixture",
+		"body":        "Fixture completion report: `change_test.go`\n\n## Rollback\nRevert the change.\n",
+		"headRefName": "reset-first-loop-task", "headRefOid": head,
+		"baseRefName": "trunk", "baseRefOid": strings.TrimSpace(base),
+		"comments": []any{map[string]any{
+			"author": map[string]any{"login": "mark"}, "body": "PR comment: inspect the retry.",
+		}},
+		"reviews": []any{map[string]any{
+			"author": map[string]any{"login": "reviewer"}, "body": "PR review: retry verified.", "state": "APPROVED",
+		}},
+	}
+	if !reflect.DeepEqual(context["pr"], want) {
+		t.Fatalf("judge PR context = %#v, want %#v", context["pr"], want)
+	}
+	for _, line := range strings.Split(prompt, "\n") {
+		var got map[string]any
+		if json.Unmarshal([]byte(line), &got) == nil && reflect.DeepEqual(got, context) {
+			return
+		}
+	}
+	t.Fatal("judge prompt omitted its context and PR snapshot")
 }
 
 func assertJudgeArchive(t *testing.T, j firstLoop, want map[string]any, phase string) {
