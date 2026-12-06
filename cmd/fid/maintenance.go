@@ -113,7 +113,11 @@ func maintenanceCheckWorkspaceRoot(cmd *cobra.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return project.Resolve(projectPath)
+	root, err := project.Resolve(projectPath)
+	if err != nil {
+		return "", err
+	}
+	return withJournalWarnings(cmd, root)
 }
 
 func maintenanceCheckResponse(result maintenance.Result, warnAsError bool) maintenanceCheckResult {

@@ -76,6 +76,17 @@ check-approval-binding:
 check-done-refusals:
 	$(NAMED_TEST) ./cmd/fid TestV5DoneRefusesWithoutReceiptsAndAcceptsMergedGreenWork
 
+# ADR-0015 V2: edits to applied history rebuild or refuse, with file warnings.
+# Exact test names make a missing/renamed verifier fail this check.
+.PHONY: check-journal-edits
+check-journal-edits:
+	$(NAMED_TEST) ./internal/journal TestJournalEditsRebuildAppliedHistory TestJournalEditsRefuseMalformedHistory TestJournalEditsTouchAndAppend TestJournalEditsMissingAndTruncated TestJournalEditsRacyTimestamp TestJournalEditsChangedStableStat TestJournalEditsValidationBuild TestJournalEditsBuildValidatesStatefulRules TestJournalEditsUnknownBuildValidatesOncePerProcess TestJournalEditsUnknownBuildRecordNotTrusted TestJournalEditsRecordsMatchReplayAndCatchUp TestJournalEditsCompletedFileIncludesAllBytes TestJournalEditsRecordsAdvanceAtomically TestJournalEditsStatRefreshDoesNotWriteDuringWriter
+	$(NAMED_TEST) ./internal/journal TestJournalEditsLiveAppendRecords TestJournalEditsLiveRolloverRecordsAtomic TestJournalEditsCompletedFileGrowthRebuilds
+	$(NAMED_TEST) ./cmd/fid TestJournalEditsCommandWarning TestJournalEditsExportRebuildsProjection TestJournalEditsBackupRebuildsProjection
+	$(NAMED_TEST) ./internal/export TestJournalEditsExportImportRecords
+	$(NAMED_TEST) ./internal/bootstrap TestInitComparesWholeProjection TestInitComparesFutureTableRowsByPrimaryKey
+	$(NAMED_TEST) ./internal/projectioncmp TestSnapshotsPreserveSQLiteValues
+
 # V11 (RESET.md): loop, person and orchestrator share the ledger concurrently.
 # The runner uses -count=1: this integration test builds fid in a subprocess.
 check-concurrency:

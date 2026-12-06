@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
@@ -23,6 +24,11 @@ func TestReviewDeliveryJournalPaths(t *testing.T) {
 				v, e := responseArchiveFixture(t, family == "defer")
 				if family == "post" {
 					v, e = postArchiveFixture(t)
+				}
+				// These cases exercise today's append/replay APIs rather than
+				// historical archive semantics, so they need today's local tables.
+				if err := migrateSemanticProjection(v.conn, testMigrationsFS(t), fiddb.ActiveMigrationVersion); err != nil {
+					t.Fatal(err)
 				}
 				e.EventID = "EVT-review-delivery"
 				goodRaw, err := journal.MarshalCanonicalJSON(e)

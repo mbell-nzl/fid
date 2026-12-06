@@ -9,6 +9,20 @@ import (
 
 const ContractVersion = "fid-cli.v2"
 
+// WarningWriter carries command warnings alongside either response stream.
+// The optional warnings member is present only when a command found changed
+// applied journal bytes; ordinary responses retain their existing shape.
+type WarningWriter struct {
+	io.Writer
+	Warnings []string
+}
+
+func addWriterWarnings(writer io.Writer, envelope map[string]any) {
+	if warnings, ok := writer.(*WarningWriter); ok && len(warnings.Warnings) > 0 {
+		envelope["warnings"] = warnings.Warnings
+	}
+}
+
 type Event struct {
 	ID         string `json:"id"`
 	OccurredAt string `json:"occurred_at"`
@@ -23,6 +37,7 @@ func WriteSuccess(writer io.Writer, operation string, result map[string]any, eve
 	}
 
 	envelope := map[string]any{"contract_version": ContractVersion, "event": event, "ok": true, "operation": operation, "result": result}
+	addWriterWarnings(writer, envelope)
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(envelope); err != nil {
@@ -55,6 +70,7 @@ func WriteFailure(writer io.Writer, operation string, failure Failure) error {
 		},
 		"ok": false, "operation": operation,
 	}
+	addWriterWarnings(writer, envelope)
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(envelope); err != nil {

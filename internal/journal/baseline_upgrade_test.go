@@ -47,11 +47,6 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 				t.Fatalf("fixture checkpoint does not match journal: %+v/%v", inspection, err)
 			}
 			before := currentProjectionSnapshot(t, conn)
-			if version == 44 {
-				for _, table := range []string{"epic_validation_changes", "epic_validation_results", "epic_plan_acceptances"} {
-					before[table] = []string{}
-				}
-			}
 			if _, err := conn.Exec(`CREATE TABLE pre_baseline_only (n INTEGER)`); err != nil {
 				t.Fatal(err)
 			}
@@ -65,15 +60,32 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 				t.Fatal(err)
 			}
 			after := currentProjectionSnapshot(t, conn)
+			if version == 44 {
+				for _, table := range []string{"epic_validation_changes", "epic_validation_results", "epic_plan_acceptances"} {
+					// Added in migration 45: expect the current schema and no rows.
+					before[table] = []string{after[table][0]}
+				}
+				// Migration 45 expanded these CHECK constraints; retain every row.
+				before["person_decisions"][0] = after["person_decisions"][0]
+			}
+			assertJournalFileRecords(t, conn, ledger)
+			if err := ValidateProjectionBuild(conn); err != nil {
+				t.Fatal(err)
+			}
 			closeProjectDB(t, conn)
 			if _, exists := after["pre_baseline_only"]; exists {
 				t.Fatal("projection migrated in place instead of being replaced")
 			}
-			for _, table := range []string{"schema_migrations", "projection_meta"} {
+			for _, table := range []string{"schema_migrations", "projection_meta", "projection_files", "projection_validation"} {
 				delete(before, table)
 				delete(after, table)
 			}
 			if !reflect.DeepEqual(before, after) {
+				for table := range before {
+					if !reflect.DeepEqual(before[table], after[table]) {
+						t.Errorf("historical table %s: before=%v after=%v", table, before[table], after[table])
+					}
+				}
 				t.Fatal("historical rows changed during baseline rebuild")
 			}
 			if _, err := RebuildWorkspace(root, testProjectMigrationsFS(t)); err != nil {
@@ -85,17 +97,21 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 			}
 			defer closeProjectDB(t, conn)
 			fresh := currentProjectionSnapshot(t, conn)
-			for _, table := range []string{"schema_migrations", "projection_meta"} {
+			assertJournalFileRecords(t, conn, ledger)
+			if err := ValidateProjectionBuild(conn); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range []string{"schema_migrations", "projection_meta", "projection_files", "projection_validation"} {
 				delete(fresh, table)
 			}
 			if !reflect.DeepEqual(after, fresh) {
 				t.Fatal("automatic rebuild differs from fresh rebuild")
 			}
 			meta, exists, err = fiddb.ReadProjectionMeta(conn)
-			if err != nil || !exists || meta.ProjectionSchemaVersion != 27 {
+			if err != nil || !exists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion {
 				t.Fatalf("rebuilt meta = %+v/%v/%v", meta, exists, err)
 			}
-			if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&stored); err != nil || stored != 46 {
+			if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&stored); err != nil || stored != fiddb.ActiveMigrationVersion {
 				t.Fatalf("rebuilt migration=%d/%v", stored, err)
 			}
 			again, err := EnsureProjectionFresh(root, testProjectMigrationsFS(t))

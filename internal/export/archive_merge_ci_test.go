@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 )
@@ -207,6 +208,11 @@ func TestMergeAndCIArchiveAndReplayBindings(t *testing.T) {
 						event.Effects[0].Table = strings.ToUpper(event.Effects[0].Table)
 					case "duplicate effect":
 						event.Effects = append(event.Effects, event.Effects[0])
+					}
+					if mode == "replay" {
+						if err := migrateSemanticProjection(v.conn, testMigrationsFS(t), fiddb.ActiveMigrationVersion); err != nil {
+							t.Fatal(err)
+						}
 					}
 					before := observationSnapshot(t, v)
 					var err error

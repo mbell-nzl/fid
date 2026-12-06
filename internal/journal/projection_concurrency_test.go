@@ -120,3 +120,41 @@ func TestFreshProjectionReadDoesNotWaitForWriter(t *testing.T) {
 		t.Fatalf("fresh read while write lock held: %v", err)
 	}
 }
+
+// A fresh read still hashes suspicious files, but must leave their stat writes
+// to the holder of the journal lock, so a writer's read transaction can upgrade.
+func TestJournalEditsStatRefreshDoesNotWriteDuringWriter(t *testing.T) {
+	t.Parallel()
+	root, path := journalEditsWorkspace(t, false)
+	ledger := config.LedgerDir(root)
+	conn := openReplayDB(t, filepath.Join(ledger, "fid.sqlite"))
+	defer closeProjectDB(t, conn)
+	var before, after int64
+	if err := conn.QueryRow(`SELECT recorded_at_ns FROM projection_files WHERE file=?`, filepath.Base(path)).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if err := WithLock(root, LockOwner{Command: "test writer"}, func(_ *WriteLock) error {
+		result, err := EnsureProjectionFresh(root, testProjectMigrationsFS(t))
+		if err != nil {
+			return err
+		}
+		if result.Decision != fiddb.ProjectionFresh {
+			t.Fatalf("read = %+v, want fresh", result)
+		}
+		return conn.QueryRow(`SELECT recorded_at_ns FROM projection_files WHERE file=?`, filepath.Base(path)).Scan(&after)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("fresh read wrote stats during writer: %d -> %d", before, after)
+	}
+	if _, err := EnsureProjectionFresh(root, testProjectMigrationsFS(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(`SELECT recorded_at_ns FROM projection_files WHERE file=?`, filepath.Base(path)).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after <= before {
+		t.Fatal("uncontended read did not refresh suspicious stat")
+	}
+}

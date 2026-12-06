@@ -107,6 +107,8 @@ indexes, checks, and migration numbers are accepted with the owning slice.
 
 | Table | Minimum identity and content | Rules |
 |---|---|---|
+| `projection_files` | local applied-file size, nanosecond mtime, applied-byte count, SHA-256 digest, recording time | Migration 47; updated with checkpoint transactions, rebuilt from journal bytes. |
+| `projection_validation` | local singleton VCS revision and modified flag | Migration 47; identifies the fid build that fully validated history. |
 | `projection_meta` | singleton schema version, last Event ID/hash, applied count | Updated only after the projection transaction commits. |
 | `idempotency_results` | operation scope, key, request digest, request field digests JSON, result entity/Event, created time | Same key/digest returns original result; different digest conflicts. Field digests are immutable after insertion. |
 | `system_capabilities` | capability ID/version, schema range, availability, limits, trust sources | Derived from running binary and active migration state. |

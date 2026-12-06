@@ -23,7 +23,11 @@ func issueMutationWorkspaceRoot(cmd *cobra.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return project.Resolve(projectPath)
+	root, err := project.Resolve(projectPath)
+	if err != nil {
+		return "", err
+	}
+	return withJournalWarnings(cmd, root)
 }
 
 func issueExpectedRevision(cmd *cobra.Command, raw string) (*int, error) {

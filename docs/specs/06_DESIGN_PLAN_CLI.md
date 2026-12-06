@@ -97,6 +97,17 @@ Success:
 }
 ```
 
+When a command detects changed bytes in an applied journal file, it warns
+`applied journal file <absolute-path> changed; rebuilding projection`.
+Text mode writes `warning: ` plus that message to stderr. JSON mode adds a
+top-level `warnings` array of messages to the success or failure envelope;
+it emits no separate text warning. The member is absent when no applied-file
+change was detected. It is separate from command-specific `result.warnings`.
+A valid edit rebuilds before projected reads return; malformed edited history
+still warns and then refuses with the existing replay error. Touching a file
+without changing its applied bytes, or appending an unchanged checkpoint
+prefix, produces no changed-history warning (ADR-0015, FID-db5e83).
+
 Failure is written to stderr with non-zero process status:
 
 ```json
@@ -2439,7 +2450,9 @@ Every mutation:
 The journal lock waits up to 30 seconds for an ordinary writer, including
 reads that need projection catch-up. After that bound, `lock-unavailable`
 remains retryable and retains its lock path and existing holder diagnostics.
-A read with a fresh projection takes no write lock and never waits for it.
+A read with a fresh projection never waits for the write lock. If suspicious
+file stats need refreshing after a matching hash, it tries the lock once and
+defers the stat write when the lock is busy.
 No terminal prompt or network operation may run under this lock; prompt
 confirmation and external observations precede it, followed by a refreshed
 state check before appending. Local git reads needed to recheck evidence

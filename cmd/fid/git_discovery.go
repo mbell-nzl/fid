@@ -19,7 +19,11 @@ func discoverWorkspaceRoot(cmd *cobra.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return project.Discover(start)
+	root, err := project.Discover(start)
+	if err != nil {
+		return "", err
+	}
+	return withJournalWarnings(cmd, root)
 }
 
 // renderRepositoryRefusal writes the refusal for a project command whose
