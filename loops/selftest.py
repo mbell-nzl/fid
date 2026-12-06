@@ -509,7 +509,33 @@ class Selftest(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, missing):
                         loop.fid(".", "show", "FID-123abc")
 
-    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False):
+    def test_codex_usage_requires_json_at_startup(self):
+        for role in ("BUILDER", "REVIEWER", "JUDGE"):
+            for usage in ("codex", None):
+                for command in ("agent", "agent --json=false", "agent --json-output", 'agent "text --json"'):
+                    with self.subTest(role=role, usage=usage, command=command):
+                        result, calls = self.run_loop("none", settings={
+                            "LOOP_" + role + "_COMMAND": command,
+                            "LOOP_" + role + "_USAGE": usage})
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertIn("loop stopped:", result.stderr)
+                        self.assertIn("LOOP_" + role + "_COMMAND", result.stderr)
+                        self.assertIn("LOOP_" + role + "_USAGE=codex", result.stderr)
+                        self.assertIn("--json", result.stderr)
+                        self.assertEqual(calls, [], "invalid settings must fail before fid, gh or agents run")
+
+    def test_agent_usage_configuration_accepts_valid_commands(self):
+        for role in ("BUILDER", "REVIEWER", "JUDGE"):
+            for usage, command in (("codex", None), (None, None), ("codex", 'agent "--json"'),
+                                   ("none", "agent"), ("claude", "agent --output-format json")):
+                with self.subTest(role=role, usage=usage, command=command):
+                    result, calls = self.run_loop("none", settings={
+                        "LOOP_" + role + "_COMMAND": command,
+                        "LOOP_" + role + "_USAGE": usage})
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(any(c[0] == "fid" and c[2][1] == "next" for c in calls))
+
+    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
@@ -531,7 +557,7 @@ class Selftest(unittest.TestCase):
                    "LOOP_JUDGE_ACTOR": "agent:sol-judge", "LOOP_JUDGE_MODEL": "openai/gpt-6.1-sol",
                    "LOOP_BUILDER_USAGE": usage, "LOOP_REVIEWER_USAGE": usage, "LOOP_JUDGE_USAGE": "none",
                    "STUB_VERSION_FAILURE": str(int(version_failure)), "STUB_USAGE_FAILURE": str(int(usage_failure)), "STUB_SCENARIO": scenario, "LOOP_FID": str(bin_dir / "fid"),
-                   "LOOP_BUILDER_COMMAND": str(bin_dir / "agent"), "LOOP_REVIEWER_COMMAND": str(bin_dir / "agent"), "LOOP_JUDGE_COMMAND": str(bin_dir / "agent"),
+                   "LOOP_BUILDER_COMMAND": shlex.join([str(bin_dir / "agent"), "--json"]), "LOOP_REVIEWER_COMMAND": shlex.join([str(bin_dir / "agent"), "--json"]), "LOOP_JUDGE_COMMAND": shlex.join([str(bin_dir / "agent"), "--json"]),
                    "LOOP_GH_REPO": "test/project", "XDG_CONFIG_HOME": str(root / "config")}
             env["LOOP_EPIC"] = ""
             if default_fid:
@@ -542,6 +568,11 @@ class Selftest(unittest.TestCase):
                 env["LOOP_EPIC"] = "FID-abcdef"
             if scenario in ("epic-verify", "ready-scoped"):
                 env["LOOP_EPIC"] = "FID-epic"
+            for key, value in (settings or {}).items():
+                if value is None:
+                    env.pop(key, None)
+                else:
+                    env[key] = value
             result = subprocess.run(["python3", str(SOURCE / "loop.py")], cwd=root, env=env,
                                     capture_output=True, text=True, timeout=15)
             calls_path = root / ".git" / "calls"
