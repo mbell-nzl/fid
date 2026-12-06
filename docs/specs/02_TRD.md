@@ -295,8 +295,12 @@ raw SHA-256 line receipt bound to that Event's ID and canonical hash, so this
 comparison neither decodes nor validates an applied Event (including older,
 noncanonical JSON). A changed or missing checkpoint rebuilds with full
 validation. A newly inserted file before the checkpoint also rebuilds.
+An unterminated EOF checkpoint matches only while it remains at EOF;
+growth of that physical line, including a newly appended newline, rebuilds
+so validation, line receipts and physical line numbers match full replay.
 When the checkpoint matches, only subsequent lines are decoded, validated
-and projected. Freshness applies no Event when there are no pending lines.
+and projected. Pending whitespace-only lines must also fit replay's stored
+line budget before freshness reports clean. Valid blank tails apply no Event.
 
 Migration 48 also adds local admission indexes: `projection_event_ids`
 records every applied ID, its canonical Event hash, raw line receipt,

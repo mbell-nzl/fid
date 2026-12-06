@@ -47,6 +47,17 @@ func checkpointBytes(path string, offset int64) ([]byte, error) {
 		return nil, err
 	}
 	defer closeReplayFile(file)
+	// An EOF checkpoint without a newline ceases to end a physical line
+	// when bytes are appended, even if those bytes begin with a newline.
+	// Rebuild to validate the extended line and refresh its receipt/offset.
+	var boundary [2]byte
+	n, err := file.ReadAt(boundary[:], offset-1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if n == len(boundary) && boundary[0] != '\n' {
+		return nil, nil
+	}
 	const block int64 = 4096
 	var tail []byte
 	for end := offset; end > 0 && len(tail) < journalLineBudget; {
@@ -91,9 +102,10 @@ func journalHasPendingBytes(journalDir string, meta fiddb.ProjectionMeta) (bool,
 		var found bool
 		if err == nil {
 			var chunk [4096]byte
+			var lineLength int
 			for {
 				n, readErr := file.Read(chunk[:])
-				if len(bytes.TrimSpace(chunk[:n])) > 0 {
+				if pendingChunkNeedsValidation(chunk[:n], &lineLength) {
 					found = true
 					break
 				}
@@ -114,4 +126,24 @@ func journalHasPendingBytes(journalDir string, meta fiddb.ProjectionMeta) (bool,
 		}
 	}
 	return false, nil
+}
+
+// Blank lines can remain on the clean path only within the stored-line
+// budget. Carry their byte length across chunks and reset at each newline;
+// an oversized line takes catch-up's preflight for replay's exact refusal.
+func pendingChunkNeedsValidation(chunk []byte, lineLength *int) bool {
+	if len(bytes.TrimSpace(chunk)) > 0 {
+		return true
+	}
+	for _, value := range chunk {
+		if value == '\n' {
+			*lineLength = 0
+			continue
+		}
+		*lineLength += 1
+		if !withinLineBudget(*lineLength) {
+			return true
+		}
+	}
+	return false
 }
