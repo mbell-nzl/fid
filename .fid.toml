@@ -90,6 +90,12 @@ run = ["make", "check-journal-edits"]
 timeout = "5m"
 defined_by = ["Makefile", ".github/scripts/named_test.py"]
 
+# ADR-0015 V3: full journal validation on request. No lane requires it.
+[checks.journal-verify]
+run = ["make", "check-journal-verify"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
 # RESET V11: the loop, a person and the orchestrator use fid concurrently.
 [checks.concurrency]
 run = ["make", "check-concurrency"]

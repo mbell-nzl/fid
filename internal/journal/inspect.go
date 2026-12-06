@@ -131,6 +131,25 @@ func findEventInFile(journalDir, fileName, eventID string) (FoundEvent, bool, er
 
 func inspectJournalFile(journalDir, fileName, checkpointFile string, checkpointOffset int64, inspection *journalInspection, tracker *aggregateSequenceTracker) error {
 	path := filepath.Join(journalDir, fileName)
+	return walkJournalFile(path, func(lineNumber int, offset int64, lineBytes []byte) error {
+		checkpoint, hasEvent, err := inspectCheckpointLine(path, lineNumber, offset, lineBytes, tracker)
+		if err != nil {
+			return err
+		}
+		if hasEvent {
+			inspection.tail = journalTail{HasEvents: true, File: fileName, Offset: offset}
+		}
+		if checkpoint.FileMatches(fileName, checkpointFile, offset, checkpointOffset) {
+			inspection.checkpointSeen = true
+			inspection.checkpoint = journalCheckpoint(checkpoint)
+		}
+		return nil
+	})
+}
+
+// walkJournalFile keeps physical line numbers and offsets, including blanks
+// and a final line without a newline, identical for replay and verification.
+func walkJournalFile(path string, visit func(int, int64, []byte) error) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open journal file %q: %w", path, err)
@@ -147,20 +166,10 @@ func inspectJournalFile(journalDir, fileName, checkpointFile string, checkpointO
 		if len(lineBytes) == 0 && errors.Is(readErr, io.EOF) {
 			return nil
 		}
-
 		offset += int64(len(lineBytes))
-		checkpoint, hasEvent, err := inspectCheckpointLine(path, lineNumber, offset, lineBytes, tracker)
-		if err != nil {
+		if err := visit(lineNumber, offset, lineBytes); err != nil {
 			return err
 		}
-		if hasEvent {
-			inspection.tail = journalTail{HasEvents: true, File: fileName, Offset: offset}
-		}
-		if checkpoint.FileMatches(fileName, checkpointFile, offset, checkpointOffset) {
-			inspection.checkpointSeen = true
-			inspection.checkpoint = journalCheckpoint(checkpoint)
-		}
-
 		if errors.Is(readErr, io.EOF) {
 			return nil
 		}
@@ -180,19 +189,33 @@ func (line checkpointLine) FileMatches(fileName, checkpointFile string, offset, 
 // rules and, given a tracker, the rules that span lines, so replay refuses
 // before it applies any Event.
 func inspectCheckpointLine(path string, lineNumber int, offset int64, lineBytes []byte, tracker *aggregateSequenceTracker) (checkpointLine, bool, error) {
+	stored, checkpoint, hasEvent, err := inspectEventLine(path, lineNumber, lineBytes)
+	if err != nil || !hasEvent {
+		return checkpoint, hasEvent, err
+	}
+	if tracker != nil {
+		if err := tracker.add(stored); err != nil {
+			return checkpointLine{}, false, &CorruptJournalError{File: filepath.ToSlash(path), Line: lineNumber, Err: err}
+		}
+	}
+	_ = offset
+	return checkpoint, true, nil
+}
+
+func inspectEventLine(path string, lineNumber int, lineBytes []byte) (Event, checkpointLine, bool, error) {
 	// The writers' scanners hold every stored byte before the newline,
 	// padding and carriage returns included.
 	if !withinLineBudget(len(bytes.TrimSuffix(lineBytes, []byte("\n")))) {
-		return checkpointLine{}, false, &CorruptJournalError{File: filepath.ToSlash(path), Line: lineNumber, Err: fmt.Errorf("line exceeds the journal's 1 MiB line budget")}
+		return Event{}, checkpointLine{}, false, &CorruptJournalError{File: filepath.ToSlash(path), Line: lineNumber, Err: fmt.Errorf("line exceeds the journal's 1 MiB line budget")}
 	}
 	trimmed := bytesTrimSpace(lineBytes)
 	if len(trimmed) == 0 {
-		return checkpointLine{}, false, nil
+		return Event{}, checkpointLine{}, false, nil
 	}
 
 	var stored Event
 	if err := json.Unmarshal(trimmed, &stored); err != nil {
-		return checkpointLine{}, false, &CorruptJournalError{
+		return Event{}, checkpointLine{}, false, &CorruptJournalError{
 			File: filepath.ToSlash(path),
 			Line: lineNumber,
 			Err:  err,
@@ -201,19 +224,13 @@ func inspectCheckpointLine(path string, lineNumber int, offset int64, lineBytes 
 
 	canonical, err := MarshalCanonicalJSON(stored)
 	if err != nil {
-		return checkpointLine{}, false, fmt.Errorf("hash event %q from %s:%d: %w", stored.EventID, filepath.Base(path), lineNumber, err)
+		return Event{}, checkpointLine{}, false, fmt.Errorf("hash event %q from %s:%d: %w", stored.EventID, filepath.Base(path), lineNumber, err)
 	}
 	if err := validateEventShape(stored, len(canonical)); err != nil {
-		return checkpointLine{}, false, &CorruptJournalError{File: filepath.ToSlash(path), Line: lineNumber, Err: err}
-	}
-	if tracker != nil {
-		if err := tracker.add(stored); err != nil {
-			return checkpointLine{}, false, &CorruptJournalError{File: filepath.ToSlash(path), Line: lineNumber, Err: err}
-		}
+		return Event{}, checkpointLine{}, false, &CorruptJournalError{File: filepath.ToSlash(path), Line: lineNumber, Err: err}
 	}
 	sum := sha256.Sum256(canonical)
-	_ = offset
-	return checkpointLine{EventID: stored.EventID, EventHash: "sha256:" + hex.EncodeToString(sum[:])}, true, nil
+	return stored, checkpointLine{EventID: stored.EventID, EventHash: "sha256:" + hex.EncodeToString(sum[:])}, true, nil
 }
 
 func inspectJournalLine(path string, lineNumber int, lineBytes []byte, eventID string) (FoundEvent, bool, error) {

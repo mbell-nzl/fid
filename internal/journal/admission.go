@@ -113,15 +113,22 @@ func NewDatedEventIDs() *DatedEventIDs { return &DatedEventIDs{highest: map[stri
 
 // Admit takes the next Event ID in journal order.
 func (ids *DatedEventIDs) Admit(id string) error {
+	date, sequence, err := ids.check(id)
+	if err == nil && date != "" {
+		ids.highest[date] = sequence
+	}
+	return err
+}
+
+func (ids *DatedEventIDs) check(id string) (string, int, error) {
 	date, sequence, dated, err := datedEventSequence(id)
 	if err != nil || !dated {
-		return err
+		return "", 0, err
 	}
 	if next := ids.highest[date] + 1; sequence != next {
-		return outOfOrderEventIDError(id, next)
+		return "", 0, outOfOrderEventIDError(id, next)
 	}
-	ids.highest[date] = sequence
-	return nil
+	return date, sequence, nil
 }
 
 func outOfOrderEventIDError(id string, next int) error {

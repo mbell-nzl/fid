@@ -287,6 +287,30 @@ Statements and the connection are released on success or failure before the
 staged projection can replace the installed database. Live writes and catch-up
 retain their existing transaction path (Phase 23 DEC-238).
 
+### Explicit journal integrity verification (ADR-0015, FID-f402cc)
+
+`fid maintenance check` validates the entire journal before touching its
+installed SQLite projection. It shares replay's physical line reader,
+stored-line budget, Event decoding, canonicalization and hashing, admission
+validators, Event ID tracking, dated-ID ordering and aggregate sequence
+checks. Accepted Events are applied with replay's projector to a private
+in-memory database initialized with the shipped migrations, so rules that
+read prior state and Effect preconditions are checked too. A rejected Event
+rolls back in that database and advances no identity or sequence tracker.
+Neither canonical history nor the installed projection is written during
+validation; unchanged size and modification time never bypass the scan.
+
+Validation continues after each rejected line and reports its absolute file
+and physical line as a `journal` error finding. Later findings explain that
+they follow an earlier failure and that rejected Events are absent. At 100
+journal findings validation stops, with the hundredth finding including the
+stop notice. An invalid journal skips projection refresh and all structural
+checks, leaves `info` counts at zero, and reports a warning that those checks
+were skipped. A valid journal proceeds through ordinary projection catch-up
+and the existing maintenance checks. The CLI's result shape, severity limits
+and warning promotion remain unchanged. `check:journal-verify` is a named
+validation check, required by no lane, for this behavior.
+
 ### Applied journal files and replay validation (ADR-0015, FID-db5e83)
 
 `projection_meta` retains its checkpoint shape. Migration 47 adds local,

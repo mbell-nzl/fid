@@ -58,7 +58,7 @@ func newMaintenanceCheckCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Audit projected workspace integrity without changing the journal.",
+		Short: "Validate the journal and audit projected workspace integrity.",
 		Args:  canonicalNoArgs("maintenance.check"),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			jsonMode, err := readJSONMode(cmd)
@@ -69,23 +69,16 @@ func newMaintenanceCheckCommand() *cobra.Command {
 			if err != nil {
 				return renderMaintenanceCheckError(cmd, err)
 			}
-			if _, err := journal.EnsureProjectionFresh(workspaceRoot, fidmigrations.FS); err != nil {
-				return renderMaintenanceCheckError(cmd, err)
-			}
-
 			paths := config.WorkspacePathsForRoot(workspaceRoot)
-			conn, err := fiddb.Open(paths.DatabasePath)
+			result, err := maintenance.CheckJournal(paths.JournalDir, fidmigrations.FS)
 			if err != nil {
 				return renderMaintenanceCheckError(cmd, err)
 			}
-			defer func() { _ = conn.Close() }()
-
-			result, err := maintenance.Check(maintenance.CheckOptions{
-				DB:         conn,
-				JournalDir: paths.JournalDir,
-			})
-			if err != nil {
-				return renderMaintenanceCheckError(cmd, err)
+			if len(result.Errors) == 0 {
+				result, err = maintenanceCheckProjection(cmd, workspaceRoot)
+				if err != nil {
+					return renderMaintenanceCheckError(cmd, err)
+				}
 			}
 
 			response := maintenanceCheckResponse(result, warnAsError)
@@ -104,6 +97,22 @@ func newMaintenanceCheckCommand() *cobra.Command {
 	return cmd
 }
 
+func maintenanceCheckProjection(cmd *cobra.Command, root string) (maintenance.Result, error) {
+	if _, err := withJournalWarnings(cmd, root); err != nil {
+		return maintenance.Result{}, err
+	}
+	if _, err := journal.EnsureProjectionFresh(root, fidmigrations.FS); err != nil {
+		return maintenance.Result{}, err
+	}
+	paths := config.WorkspacePathsForRoot(root)
+	conn, err := fiddb.Open(paths.DatabasePath)
+	if err != nil {
+		return maintenance.Result{}, err
+	}
+	defer func() { _ = conn.Close() }()
+	return maintenance.Check(maintenance.CheckOptions{DB: conn, JournalDir: paths.JournalDir})
+}
+
 func maintenanceCheckWorkspaceRoot(cmd *cobra.Command) (string, error) {
 	workingDirectory, err := commandWorkingDirectory(cmd)
 	if err != nil {
@@ -117,7 +126,7 @@ func maintenanceCheckWorkspaceRoot(cmd *cobra.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return withJournalWarnings(cmd, root)
+	return root, nil
 }
 
 func maintenanceCheckResponse(result maintenance.Result, warnAsError bool) maintenanceCheckResult {

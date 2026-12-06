@@ -170,8 +170,34 @@ maintenance. `warnings` remains an array and `--warn-as-error` retains its
 generic promotion behavior. Structural, journal/retry-binding and Artifact
 integrity checks still report divergence without repairing data.
 
-Maintenance reports journal/projection divergence, structural integrity and
-Artifact state. RESET 1.5d2 removes its kernel checks.
+Under ADR-0015, `maintenance check` is the explicit full journal verify.
+Before opening or catching up the installed projection, it validates every
+Event using replay's line budget, JSON shape, canonicalization and hash,
+admission, repeated Event ID, dated-ID order and aggregate sequence rules.
+Admission also runs against disposable in-memory state, using the same
+projector as replay. Validation writes neither journal nor installed
+projection, and always reads history even if its file size and modification
+time have not changed.
+
+Each rejected line becomes an `errors` finding with `check: "journal"`,
+`entity_id: "<absolute-journal-file>:<line>"` (physical line, starting at 1),
+and the rule's message. Rejected Events are treated as absent; validation
+continues, and subsequent findings say they follow an earlier failure so
+sequence gaps caused by a dropped Event have context. Journal findings are
+kept in file/line order and capped at 100. The hundredth includes the rule's
+message and says validation stopped there; later lines are not validated.
+This cap is separate from the 1,000 findings per severity collection limit.
+
+An invalid journal returns `status: "fail"` through the existing
+`projection-divergence` integrity response, with a warning finding saying
+projection checks were skipped. It does not refresh, rebuild, create or
+otherwise open the installed projection, and `info` retains its shape with
+zero counts. Journal validation failures are findings rather than a
+`journal-replay-stopped` refusal. When the journal validates, the command
+catches up or rebuilds the projection as needed, then runs the existing
+structural, retry-binding and Artifact checks and computes `info` as before.
+`--warn-as-error` keeps its existing promotion behavior. RESET 1.5d2 removes
+the kernel checks.
 
 `fid init [--prefix <prefix>]` creates the ledger and a committed project
 identity file at `<root>/.fid.toml`. It uses an existing valid identity

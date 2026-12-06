@@ -25,24 +25,38 @@ func newReplayTracker() *aggregateSequenceTracker {
 }
 
 func (tracker *aggregateSequenceTracker) add(event Event) error {
+	if err := tracker.check(event); err != nil {
+		return err
+	}
+	if tracker.eventIDs != nil {
+		if err := tracker.dated.Admit(event.EventID); err != nil {
+			return err
+		}
+		tracker.eventIDs[event.EventID] = struct{}{}
+	}
+	if event.IsV2() {
+		tracker.sequences[event.Aggregate.Type+"/"+event.Aggregate.ID] = event.Aggregate.Sequence
+	}
+	return nil
+}
+
+// check leaves the tracker intact. Verification records an Event only after
+// its projection transaction succeeds in the disposable validation database.
+func (tracker *aggregateSequenceTracker) check(event Event) error {
 	if tracker.eventIDs != nil {
 		if _, repeated := tracker.eventIDs[event.EventID]; repeated {
 			return fmt.Errorf("journal repeats Event ID %q", event.EventID)
 		}
-		tracker.eventIDs[event.EventID] = struct{}{}
-		if err := tracker.dated.Admit(event.EventID); err != nil {
+		if _, _, err := tracker.dated.check(event.EventID); err != nil {
 			return err
 		}
 	}
-	if !event.IsV2() {
-		return nil
+	if event.IsV2() {
+		key := event.Aggregate.Type + "/" + event.Aggregate.ID
+		if want := tracker.sequences[key] + 1; event.Aggregate.Sequence != want {
+			return fmt.Errorf("aggregate %s sequence %d, want %d", key, event.Aggregate.Sequence, want)
+		}
 	}
-	key := event.Aggregate.Type + "/" + event.Aggregate.ID
-	want := tracker.sequences[key] + 1
-	if event.Aggregate.Sequence != want {
-		return fmt.Errorf("aggregate %s sequence %d, want %d", key, event.Aggregate.Sequence, want)
-	}
-	tracker.sequences[key] = event.Aggregate.Sequence
 	return nil
 }
 

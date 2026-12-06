@@ -95,3 +95,10 @@ check-concurrency:
 # Parallel worktrees: task checks share configurable ledger slots.
 check-check-slots:
 	$(NAMED_TEST) --tags integration ./cmd/fid/integration TestCheckSlotsAcrossWorktrees
+
+# ADR-0015 V3: explicit journal verification reports every bad line and
+# leaves the journal and installed projection untouched on failure.
+.PHONY: check-journal-verify
+check-journal-verify:
+	$(NAMED_TEST) ./internal/journal TestJournalVerifyReplayRules TestJournalVerifyDropsRejectedEvents TestJournalVerifyExplainsFollowOnFailures TestJournalVerifyPreservesReplayWhitespaceAndEOF TestJournalVerifyReturnsSetupAndIOErrors
+	$(NAMED_TEST) ./cmd/fid TestJournalVerifyReportsEveryInvalidLineWithoutWriting TestJournalVerifyCapsFindings TestJournalVerifyFindsEditWithRestoredStat TestMaintenanceCheckJSONMatchesContract TestMaintenanceCheckRefreshesProjectionWithoutChangingJournal TestMaintenanceCheckStartedTaskNeedsNoKernelWarnings
