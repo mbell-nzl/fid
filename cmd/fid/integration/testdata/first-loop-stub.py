@@ -46,6 +46,18 @@ if Path(sys.argv[0]).name == "gh":
         (state / "ready").touch()
     elif args[:2] == ["pr", "view"] and args[-1] == "isDraft":
         print(json.dumps({"isDraft": not (state / "ready").exists()}))
+    elif args[:2] == ["pr", "view"] and args[-1] == "url,title,body,comments,reviews,headRefName,headRefOid,baseRefName,baseRefOid":
+        assert args[2:6] == ["https://github.com/mbell-nzl/fid/pull/63", "--repo", "mbell-nzl/fid", "--json"], args
+        print(json.dumps({
+            "url": "https://github.com/mbell-nzl/fid/pull/63", "title": "First-loop PR fixture",
+            "body": "Fixture completion report: `change_test.go`\n\n## Rollback\nRevert the change.\n",
+            "comments": [{"author": {"login": "mark"}, "body": "PR comment: inspect the retry."}],
+            "reviews": [{"author": {"login": "reviewer"}, "body": "PR review: retry verified.", "state": "APPROVED"}],
+            "headRefName": "reset-first-loop-task",
+            "headRefOid": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+            "baseRefName": "trunk",
+            "baseRefOid": subprocess.check_output(["git", "rev-parse", "refs/remotes/origin/trunk"], text=True).strip(),
+        }))
     elif args[:2] == ["pr", "comment"]:
         log(kind="comment", body=Path(args[args.index("--body-file") + 1]).read_text(), usage=fid("show", os.environ["FIRST_LOOP_TASK"]).get("usage"))
         number = sum(json.loads(line)["kind"] == "comment" for line in (state / "calls.jsonl").read_text().splitlines())
