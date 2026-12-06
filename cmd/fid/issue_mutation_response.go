@@ -196,6 +196,12 @@ func issueMutationFailure(cmd *cobra.Command, operation, issueID string, mutatio
 	if errors.As(mutationErr, &labelNotFound) {
 		return cli.NewFailure(cli.CodeLabelNotFound, "label was not found", &cli.Subject{Type: cli.SubjectLabel, ID: labelNotFound.Label}, map[string]any{"id": labelNotFound.Label})
 	}
+	var sequenceTaken *issues.SequenceTakenError
+	if errors.As(mutationErr, &sequenceTaken) {
+		failure, err := cli.NewFailure(cli.CodeDuplicateEntity, sequenceTaken.Error(), &cli.Subject{Type: cli.SubjectIssue, ID: sequenceTaken.IssueID}, map[string]any{"entity_type": "issue", "identity": map[string]any{"fields": []string{"parent_id", "sequence"}, "values": []string{sequenceTaken.EpicID, strconv.Itoa(sequenceTaken.Sequence)}}})
+		failure.NextAction = fmt.Sprintf("retry with --sequence %d", sequenceTaken.NextSequence)
+		return failure, err
+	}
 	var duplicateLabel *issues.DuplicateIssueLabelError
 	if errors.As(mutationErr, &duplicateLabel) {
 		return cli.NewFailure(cli.CodeDuplicateEntity, "entity already exists", &cli.Subject{Type: cli.SubjectIssue, ID: duplicateLabel.IssueID}, map[string]any{"entity_type": "issue_label", "identity": map[string]any{"fields": []string{"issue_id", "label"}, "values": []string{duplicateLabel.IssueID, duplicateLabel.Label}}})
