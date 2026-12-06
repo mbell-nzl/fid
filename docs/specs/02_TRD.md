@@ -315,7 +315,8 @@ Writers retain the exclusive lock across freshness, command validation,
 append/fsync and projection, but none of these steps scans applied Events.
 Aggregate and dated Event ID allocation use the same admission indexes;
 numbered imported pieces' last applied dates come from their receipts.
-Raw journal APIs used before a projection exists retain their scan fallback.
+Raw journal APIs without a usable projection checkpoint retain their scan
+fallback.
 Changed-file digest verification (including racy timestamps), validation by
 a different fid build, and full validation on rebuild, import, restore,
 export and explicit maintenance remain unchanged. File digests may still

@@ -17,7 +17,10 @@ import (
 const journalStatGranularity = 2 * time.Second
 
 type appliedFilesCheck struct {
-	changed   []string
+	changed []string
+	// An unrecorded earlier file requires rebuild, but is not an edit to
+	// an applied file and must not add that warning to command output.
+	inserted  bool
 	refreshed []fiddb.ProjectionFile
 }
 
@@ -103,7 +106,7 @@ func checkAppliedFiles(conn *sql.DB, journalDir, checkpointFile string) (applied
 	}
 	for _, name := range names {
 		if name < checkpointFile && !recorded[name] {
-			result.changed = append(result.changed, filepath.Join(journalDir, name))
+			result.inserted = true
 		}
 	}
 	for _, stored := range files {

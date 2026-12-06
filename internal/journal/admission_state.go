@@ -109,9 +109,20 @@ func projectionTracker(journalDir string) (*aggregateSequenceTracker, *sql.DB, e
 		closeReplayDB(conn)
 		return nil, nil, err
 	}
-	if !exists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion {
+	if !exists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion || !journalFileName(meta.JournalFile) || meta.JournalOffset <= 0 {
 		closeReplayDB(conn)
 		return nil, nil, nil
+	}
+	info, err := os.Stat(filepath.Join(journalDir, meta.JournalFile))
+	if os.IsNotExist(err) || err == nil && info.Size() < meta.JournalOffset {
+		// Raw API callers can relocate a journal without refreshing the
+		// projection first. There is no usable applied prefix in that case.
+		closeReplayDB(conn)
+		return nil, nil, nil
+	}
+	if err != nil {
+		closeReplayDB(conn)
+		return nil, nil, fmt.Errorf("stat allocation checkpoint: %w", err)
 	}
 	tracker := newReplayTracker()
 	tracker.projection = conn

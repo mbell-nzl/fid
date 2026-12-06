@@ -270,6 +270,11 @@ func TestFreshReadsUnrecordedEarlierFileRebuilds(t *testing.T) {
 	t.Parallel()
 	w := newAdmissionWorkspace(t, admissionPrefix(), "freshen")
 	writeReplayEvents(t, filepath.Join(w.journal, "2026-11-09.jsonl"), writerRoleEvent("EVT-20261109-000001"))
+	changes, err := AppliedHistoryChanges(w.root)
+	if err != nil || len(changes) != 0 {
+		t.Fatalf("new file was reported as an edit to applied history: %v/%v", changes, err)
+	}
+
 	result, err := EnsureProjectionFresh(w.root, testProjectMigrationsFS(t))
 	if err != nil || result.Decision != fiddb.ProjectionRebuild || result.ReplayStats.EventsReplayed != 4 {
 		t.Fatalf("inserted history = %+v/%v", result, err)

@@ -40,7 +40,7 @@ func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLoc
 	if err != nil {
 		return EnsureProjectionResult{}, err
 	}
-	if len(files.changed) > 0 {
+	if len(files.changed) > 0 || files.inserted {
 		decision = fiddb.ProjectionRebuild
 	}
 	if decision != fiddb.ProjectionFresh || validation {
@@ -130,7 +130,7 @@ func readProjectionFreshness(ledgerDir string) (fiddb.ProjectionFreshness, fiddb
 	if err != nil {
 		return "", meta, err
 	}
-	if len(files.changed) > 0 {
+	if len(files.changed) > 0 || files.inserted {
 		return fiddb.ProjectionRebuild, meta, nil
 	}
 

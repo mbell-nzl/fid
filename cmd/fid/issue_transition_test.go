@@ -417,6 +417,17 @@ func TestIssueMutationCanonicalAttributionAvoidsProtectedEffects(t *testing.T) {
 
 			afterCounts := commandProjectionTableCounts(t, workspace)
 			for table, before := range beforeCounts {
+				if table == "projection_event_ids" || table == "projection_aggregates" || table == "projection_dates" {
+					want := before
+					if table == "projection_event_ids" || table == "projection_aggregates" && tt.name == "create" {
+						want++
+					}
+					if afterCounts[table] != want {
+						t.Fatalf("derived admission table %s count = %d, want %d", table, afterCounts[table], want)
+					}
+					continue
+				}
+
 				if table == "issue_creators" && tt.name == "create" {
 					if afterCounts[table] != before+1 {
 						t.Fatalf("create must derive exactly one creator: before %d after %d", before, afterCounts[table])
