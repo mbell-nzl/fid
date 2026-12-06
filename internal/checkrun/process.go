@@ -121,8 +121,8 @@ func ExecuteProcess(ctx context.Context, options ProcessOptions) (ProcessResult,
 	if interval <= 0 {
 		interval = 5 * time.Minute
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	renewal := time.NewTimer(interval)
+	defer renewal.Stop()
 	waitErr := error(nil)
 	result.Outcome = "passed"
 	waiting := true
@@ -147,7 +147,7 @@ func ExecuteProcess(ctx context.Context, options ProcessOptions) (ProcessResult,
 			stop()
 			waitErr = <-finished
 			waiting = false
-		case <-ticker.C:
+		case <-renewal.C:
 			if options.Renew != nil {
 				if err := options.Renew(); err != nil {
 					result.StopError = err
@@ -157,6 +157,9 @@ func ExecuteProcess(ctx context.Context, options ProcessOptions) (ProcessResult,
 					waiting = false
 				}
 			}
+			// A slow renewal must not queue the next write while holding the
+			// journal lock: leave an interval for a waiting takeover to acquire it.
+			renewal.Reset(interval)
 		}
 	}
 	stop() // A descendant must not outlive its check or retain its pipes.
