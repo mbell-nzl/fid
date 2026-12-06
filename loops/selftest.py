@@ -16,6 +16,15 @@ SOURCE = Path(__file__).resolve().parent
 ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "answer-wrong-operation", "answer-missing-field", "answer-before-check", "answer-other-actor")
 DISPOSITION_SCENARIOS = ("review-mixed", "review-closed", "review-open", "review-empty", "review-omitted", "review-unknown")
 JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid")
+READY_TASKS = {
+    "FID-in-merge": ("merge", "FID-epic", True),
+    "FID-in-approval": ("approval", "FID-epic", True),
+    "FID-out-merge": ("merge", "FID-other", True),
+    "FID-out-approval": ("approval", "FID-other", True),
+    "FID-no-epic": ("merge", None, True),
+    "FID-reviewed": ("review", "FID-epic", True),
+    "FID-already-ready": ("merge", "FID-epic", False),
+}
 JUDGE_PR = {
     "url": "https://github.com/test/project/pull/17", "title": "Judge PR fixture",
     "body": "PR body with `evidence`\nSecond line.",
@@ -89,6 +98,17 @@ def stub(name):
                 json.dumps([{"finding_id": "RND-123abc-1", "answer": "Fixed in `abc123`."}]))
         return
     if name == "gh":
+        if scenario.startswith("ready-"):
+            task = args[2].rsplit("/", 1)[1]
+            marker = root / ("ready-" + task)
+            if args[:2] == ["pr", "view"]:
+                print(json.dumps({"isDraft": READY_TASKS[task][2] and not marker.exists()}))
+            elif args[:2] == ["pr", "ready"]:
+                assert READY_TASKS[task][2] and not marker.exists(), "PR is already ready"
+                marker.touch()
+            else:
+                raise AssertionError(args)
+            return
         if scenario in JUDGE_SCENARIOS:
             assert args[:6] == ["pr", "view", JUDGE_PR["url"], "--repo", "test/project", "--json"], args
             assert set(args[6].split(",")) == set(JUDGE_PR), args
@@ -156,12 +176,19 @@ def stub(name):
         if scenario == "unknown-done":
             result["outcomes"][0]["status"] = "future-outcome"
     if command == "show":
-        result = {"issue": {"id": "FID-123abc", "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
+        result = {"issue": {"id": "FID-123abc", "parent_id": None, "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
+        if scenario.startswith("ready-"):
+            task = args[1]
+            result["issue"].update(id=task, parent_id=READY_TASKS[task][1])
+            result["handoff"] = {"pr": "https://github.com/test/project/pull/" + task}
     if command == "status":
         result = {"needs_you": []}
         if scenario == "epic-verify":
             result["needs_you"] = [{"kind":"epic-validation-verify","subject":{"type":"epic","id":epic}} for epic in ("FID-epic","FID-epic","FID-other")]
+        if scenario.startswith("ready-"):
+            result["needs_you"] = [{"kind": kind, "subject": {"type": "task", "id": task}}
+                                   for task, (kind, _, _) in READY_TASKS.items()]
     if command == "epic":
         result = {"epic_id":args[3],"checks":[{"id":"EVR-123abc","validation_id":"V1","outcome":"failed","commit":"a"*40}]}
     if command == "review":
@@ -502,7 +529,7 @@ class Selftest(unittest.TestCase):
                 env["LOOP_REVIEWER_ACTOR"] = env["LOOP_BUILDER_ACTOR"] = "agent:same"
             if scenario == "epic":
                 env["LOOP_EPIC"] = "FID-abcdef"
-            if scenario == "epic-verify":
+            if scenario in ("epic-verify", "ready-scoped"):
                 env["LOOP_EPIC"] = "FID-epic"
             result = subprocess.run(["python3", str(SOURCE / "loop.py")], cwd=root, env=env,
                                     capture_output=True, text=True, timeout=15)
@@ -615,6 +642,28 @@ class Selftest(unittest.TestCase):
         for _, _, args in selections:
             self.assertIn("--epic", args)
             self.assertEqual(args[args.index("--epic") + 1], "FID-abcdef")
+
+    def test_draft_readiness_scope_at_startup_and_idle(self):
+        for scenario in ("ready-scoped", "ready-unscoped"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                batches = [[]]
+                for name, _, args in calls:
+                    if name == "fid" and args[1] == "status":
+                        batches.append([])
+                    elif name == "gh":
+                        batches[-1].append(args)
+                expected = {task for task, (kind, epic, _) in READY_TASKS.items()
+                            if kind in ("merge", "approval") and (scenario == "ready-unscoped" or epic == "FID-epic")}
+                self.assertEqual(len(batches), 3, "startup and idle must both reconcile")
+                for batch in batches[1:]:
+                    viewed = {args[2].rsplit("/", 1)[1] for args in batch if args[:2] == ["pr", "view"]}
+                    self.assertEqual(viewed, expected)
+                    self.assertTrue(all(args[3:5] == ["--repo", "test/project"] for args in batch))
+                readied = [args[2].rsplit("/", 1)[1] for args in batches[1] if args[:2] == ["pr", "ready"]]
+                self.assertCountEqual(readied, expected - {"FID-already-ready"})
+                self.assertFalse(any(args[:2] == ["pr", "ready"] for args in batches[2]), "idle must leave ready PRs alone")
 
     def test_heartbeat_finishes_before_parking(self):
         result, calls = self.run_loop("slow-heartbeat")

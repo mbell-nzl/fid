@@ -173,7 +173,8 @@ is restored. Unscoped selection is unchanged.
 ## Session commands and completion
 
 - `show`: `issue.id`, `issue.title`, `issue.spec_md_path` (a repo-relative
-  path or null), and `issue.acceptance_criteria[]` with `id`, `ordinal`,
+  path or null), `issue.parent_id` (the epic ID for a task, or null without
+  an epic), and `issue.acceptance_criteria[]` with `id`, `ordinal`,
   `text`. The loop passes these to the agent and reads the brief at the spec
   path. Briefs use `docs/briefs/<RESET row ID, else fid ID>.md`.
   `handoff` is null before hand-off; otherwise `handoff.pr` is the latest
@@ -193,7 +194,10 @@ is restored. Unscoped selection is unchanged.
   major findings, including when no review is required. The loop may mark
   that hand-off's draft PR ready for CI; it never approves or merges it.
   Reconcile this durable state at startup and when idle so a failed ready
-  action can be retried on restart. Other `needs_you` kinds are informational
+  action can be retried on restart. With `LOOP_EPIC` set, mark ready only
+  tasks whose `show.issue.parent_id` matches it; other epics' tasks and tasks
+  without an epic stay draft. With no scope, reconcile all eligible tasks.
+  Other `needs_you` kinds are informational
   to the loop and may grow without a version bump. These existing status
   and show fields are additive in `fid-cli.v2`. Its optional `warnings[]`
   includes `kind`, `summary` and `next_action`. Print `review-post-pending`
@@ -351,6 +355,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
   "fields": {
     "issue.show": [
       "issue.id",
+      "issue.parent_id",
       "issue.title",
       "issue.spec_md_path",
       "issue.acceptance_criteria[].id",

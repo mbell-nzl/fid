@@ -14,10 +14,10 @@ branch. Briefs must already be on that branch, as described in
 worktree for new work; interrupted work may have changes to resume.
 
 Several loops may run, each in its own build worktree. Give each its own
-`LOOP_EPIC`: until FID-24f136, startup reconciliation also marks ready draft
-PRs belonging to other epics. fid's check slots keep full suites from
-overlapping by default. User config `[checks] max_parallel` can raise the
-number of concurrent checks per ledger for faster hardware (default 1).
+`LOOP_EPIC` to scope work selection and draft PR readiness to that epic.
+fid's check slots keep full suites from overlapping by default. User config
+`[checks] max_parallel` can raise the number of concurrent checks per ledger
+for faster hardware (default 1).
 Builders run targeted tests while working, and full suites only through
 `fid check` after their last commit, as `prompts/builder.md` requires.
 People and an orchestrator may use fid at the same time as the loops: reads, issue writes,
@@ -120,6 +120,8 @@ A run proceeds as follows:
    verification is a short list of commands and results.
    At startup and when idle, read `status` for tasks awaiting a
    person's approval or merge, then read their latest hand-off PR from `show`.
+   With `LOOP_EPIC` set, use `show.issue.parent_id` to include only that epic's
+   tasks; tasks in other epics and tasks without an epic stay draft.
    Mark those draft PRs ready so CI runs. This includes tasks requiring no
    review and retries a failed ready action on restart, after required
    reviews have been recorded. Already-ready PRs stay ready. Review streams are selected
@@ -154,7 +156,7 @@ and retained outputs before restarting. It does not blindly retry commands.
 |---|---|
 | `LOOP_FID` | `fid`; a single executable path |
 | `LOOP_GH_REPO` | `mbell-nzl/fid`; the explicit owner/repository passed to gh |
-| `LOOP_EPIC` | Unset; scope both worktrees' `next` calls to this epic when set |
+| `LOOP_EPIC` | Unset; scope both worktrees' `next` calls, draft PR readiness and epic validation checks to this epic when set |
 | `LOOP_BUILDER_ACTOR` | `agent:sol-builder` |
 | `LOOP_JUDGE_ACTOR` | `agent:sol-judge`; all three role actors must differ |
 | `LOOP_JUDGE_MODEL` | `openai/gpt-6.1-sol` |
