@@ -27,6 +27,7 @@ type ReplayStats struct {
 type ReplayOptions struct {
 	StartFile   string
 	StartOffset int64
+	startLine   int
 }
 
 type CorruptJournalError struct {
@@ -55,6 +56,15 @@ func ReplayJournal(conn *sql.DB, journalDir string, options *ReplayOptions) (Rep
 		return ReplayStats{}, fmt.Errorf("replay journal: connection is nil")
 	}
 
+	if options != nil && options.StartFile != "" {
+		meta, exists, err := fiddb.ReadProjectionMeta(conn)
+		if err != nil {
+			return ReplayStats{}, err
+		}
+		if exists && meta.JournalFile == options.StartFile && meta.JournalOffset == options.StartOffset {
+			return catchUpJournal(conn, journalDir, meta)
+		}
+	}
 	stats, err := replayJournal(journalDir, options, func(input ProjectionInput) error {
 		return ProjectEvent(conn, input)
 	})
@@ -65,11 +75,6 @@ func ReplayJournal(conn *sql.DB, journalDir string, options *ReplayOptions) (Rep
 }
 
 func replayJournal(journalDir string, options *ReplayOptions, project func(ProjectionInput) error) (ReplayStats, error) {
-	files, err := orderedJournalFiles(journalDir)
-	if err != nil {
-		return ReplayStats{}, err
-	}
-
 	// The pre-scan reads the whole journal before replay projects any Event,
 	// so a refusal changes nothing, even after valid pending Events.
 	inspection, err := inspectJournalTracked(journalDir, "", 0, newReplayTracker())
@@ -77,6 +82,14 @@ func replayJournal(journalDir string, options *ReplayOptions, project func(Proje
 		return ReplayStats{}, err
 	}
 
+	return projectJournalFiles(journalDir, options, inspection.tail, project)
+}
+
+func projectJournalFiles(journalDir string, options *ReplayOptions, tail journalTail, project func(ProjectionInput) error) (ReplayStats, error) {
+	files, err := orderedJournalFiles(journalDir)
+	if err != nil {
+		return ReplayStats{}, err
+	}
 	var stats ReplayStats
 	var completed []fiddb.ProjectionFile
 	projectWithCompleted := func(input ProjectionInput) error {
@@ -88,6 +101,9 @@ func replayJournal(journalDir string, options *ReplayOptions, project func(Proje
 		return nil
 	}
 	for _, fileName := range files {
+		if options != nil && options.startLine > 0 && fileName < options.StartFile {
+			continue
+		}
 		var record fiddb.ProjectionFile
 		fileReplayed, err := replayJournalFile(projectWithCompleted, journalDir, fileName, options, &stats, &record)
 		if err != nil {
@@ -96,7 +112,7 @@ func replayJournal(journalDir string, options *ReplayOptions, project func(Proje
 		if fileReplayed {
 			stats.FilesReplayed++
 		}
-		if fileName < inspection.tail.File {
+		if fileName < tail.File {
 			completed = append(completed, record)
 		}
 	}
@@ -129,6 +145,14 @@ func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName
 	if options != nil {
 		startFile = options.StartFile
 		startOffset = options.StartOffset
+	}
+
+	if options != nil && options.startLine > 0 && fileName == startFile {
+		if _, err := io.CopyN(digest, file, startOffset); err != nil {
+			return false, fmt.Errorf("hash applied prefix %q: %w", path, err)
+		}
+		reader.Reset(file)
+		offset, lineNumber = startOffset, options.startLine
 	}
 
 	for {
@@ -185,6 +209,7 @@ func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName
 			AppliedFile: &record,
 			Event:       upgraded,
 			EventHash:   eventHash,
+			LineHash:    rawLineHash(lineBytes),
 			File:        fileName,
 			Line:        lineNumber,
 			Offset:      offset,

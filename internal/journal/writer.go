@@ -169,10 +169,15 @@ func greatestJournalDate(journalDir string) (string, bool, error) {
 	return latest, latest != "", nil
 }
 
-// lastEventDate returns the UTC date of the last Event in a journal file,
-// reading backwards from its end in blocks, so a large piece costs only its
-// tail. It reports false for a file that holds no Event.
+// lastEventDate returns the UTC date of the last Event in a journal file.
+// Applied dates come from the projection; standalone journals without one
+// read backwards in blocks. A file holding no Event reports false.
 func lastEventDate(path string) (string, bool, error) {
+	date, found, projected, err := projectedLastEventDate(path)
+	if err != nil || projected {
+		return date, found, err
+	}
+
 	file, err := os.Open(path)
 	if err != nil {
 		return "", false, fmt.Errorf("open journal file %q for its latest date: %w", path, err)
@@ -233,6 +238,18 @@ func nextSequence(journalPath string) (int, error) {
 // nextDatedSequence returns one past the highest sequence of the Event IDs
 // dated date (YYYYMMDD), across the whole journal.
 func nextDatedSequence(journalDir, date string) (int, error) {
+	tracker, conn, err := projectionTracker(journalDir)
+	if err != nil {
+		return 0, err
+	}
+	if tracker != nil {
+		defer closeReplayDB(conn)
+		if err := tracker.seed(Event{EventID: "EVT-" + date + "-000001"}); err != nil {
+			return 0, err
+		}
+		return tracker.dated.highest[date] + 1, nil
+	}
+
 	files, err := orderedJournalFiles(journalDir)
 	if err != nil {
 		return 0, err

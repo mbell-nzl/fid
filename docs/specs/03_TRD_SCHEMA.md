@@ -108,8 +108,11 @@ indexes, checks, and migration numbers are accepted with the owning slice.
 | Table | Minimum identity and content | Rules |
 |---|---|---|
 | `projection_files` | local applied-file size, nanosecond mtime, applied-byte count, SHA-256 digest, recording time | Migration 47; updated with checkpoint transactions, rebuilt from journal bytes. |
+| `projection_event_ids` | applied Event ID, canonical hash, raw line hash, physical line, file, occurred date | Migration 48; indexed file tail; identity and checkpoint receipts. |
+| `projection_aggregates` | aggregate type/ID and last sequence | Migration 48; next sequence is last + 1, or 1 for a new aggregate. |
+| `projection_dates` | dated Event ID date and last sequence | Migration 48; next dated ID is last + 1, or 1 for a new date. |
 | `projection_validation` | local singleton VCS revision and modified flag | Migration 47; identifies the fid build that fully validated history. |
-| `projection_meta` | singleton schema version, last Event ID/hash, applied count | Updated only after the projection transaction commits. |
+| `projection_meta` | singleton schema version, last Event ID/hash, applied count | Updated in the same transaction as Effects and admission state. |
 | `idempotency_results` | operation scope, key, request digest, request field digests JSON, result entity/Event, created time | Same key/digest returns original result; different digest conflicts. Field digests are immutable after insertion. |
 | `system_capabilities` | capability ID/version, schema range, availability, limits, trust sources | Derived from running binary and active migration state. |
 
@@ -896,8 +899,9 @@ Effects on their tables are unsupported even when relabeled as a retained
 family. Their physical tables were dropped by 1.5d2; fixed seeded Issue states
 remain readable and their authoring Events are unsupported.
 
-Journal replay and freshness inspection refuse this history before changing
-any projection state. The failure is `journal-replay-stopped` (integrity,
+Journal replay and catch-up refuse newly admitted unsupported history before
+changing projection state. Applied history is trusted under ADR-0015 until
+changed-file detection, a checkpoint mismatch or full validation. The failure is `journal-replay-stopped` (integrity,
 exit 6), with `journal_file`, `line`, `event_id`, `reason: "schema-unsupported"`
 and `event_type`. Other replay failures retain their existing three fields.
 Generic version-1 Issue history is not rejected solely for its wire version.

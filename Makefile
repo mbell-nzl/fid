@@ -102,3 +102,8 @@ check-check-slots:
 check-journal-verify:
 	$(NAMED_TEST) ./internal/journal TestJournalVerifyReplayRules TestJournalVerifyDropsRejectedEvents TestJournalVerifyExplainsFollowOnFailures TestJournalVerifyPreservesReplayWhitespaceAndEOF TestJournalVerifyReturnsSetupAndIOErrors
 	$(NAMED_TEST) ./cmd/fid TestJournalVerifyReportsEveryInvalidLineWithoutWriting TestJournalVerifyCapsFindings TestJournalVerifyFindsEditWithRestoredStat TestMaintenanceCheckJSONMatchesContract TestMaintenanceCheckRefreshesProjectionWithoutChangingJournal TestMaintenanceCheckStartedTaskNeedsNoKernelWarnings
+
+# ADR-0015 V1: trust applied history until stat detection or explicit verify.
+.PHONY: check-fresh-reads
+check-fresh-reads:
+	$(NAMED_TEST) ./cmd/fid TestFreshReadsParseNoAppliedLine

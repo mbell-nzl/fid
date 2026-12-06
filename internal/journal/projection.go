@@ -134,25 +134,22 @@ func readProjectionFreshness(ledgerDir string) (fiddb.ProjectionFreshness, fiddb
 		return fiddb.ProjectionRebuild, meta, nil
 	}
 
-	inspection, err := inspectJournal(journalDir, meta.JournalFile, meta.JournalOffset)
+	matches, err := checkpointMatches(conn, journalDir, meta)
 	if err != nil {
-		return "", fiddb.ProjectionMeta{}, err
+		return "", meta, err
 	}
-
+	if !matches {
+		return fiddb.ProjectionRebuild, meta, nil
+	}
+	newer, err := journalHasPendingBytes(journalDir, meta)
+	if err != nil {
+		return "", meta, err
+	}
 	decision := fiddb.DecideProjectionFreshness(fiddb.ProjectionFreshnessInput{
-		MetaExists:                    metaExists,
-		ReplayStatus:                  meta.ReplayStatus,
+		MetaExists: metaExists, ReplayStatus: meta.ReplayStatus,
 		StoredProjectionSchemaVersion: meta.ProjectionSchemaVersion,
 		CurrentProjectionSchema:       fiddb.ProjectionSchemaVersion,
-		CheckpointExists:              inspection.checkpointSeen,
-		CheckpointMatches: metaExists &&
-			inspection.checkpointSeen &&
-			meta.LastEventID == inspection.checkpoint.EventID &&
-			meta.LastEventHash == inspection.checkpoint.EventHash,
-		JournalHasNewerEvents: inspection.tail.HasEvents &&
-			(!metaExists ||
-				meta.JournalFile != inspection.tail.File ||
-				meta.JournalOffset != inspection.tail.Offset),
+		CheckpointExists:              matches, CheckpointMatches: matches, JournalHasNewerEvents: newer,
 	})
 	return decision, meta, nil
 }

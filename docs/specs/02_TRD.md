@@ -287,6 +287,43 @@ Statements and the connection are released on success or failure before the
 staged projection can replace the installed database. Live writes and catch-up
 retain their existing transaction path (Phase 23 DEC-238).
 
+### Checkpoint freshness and admission state (ADR-0015, FID-627185)
+
+After the applied-file check below, a command reads only the line ending at
+`projection_meta.journal_file` and `journal_offset`. Migration 48 records a
+raw SHA-256 line receipt bound to that Event's ID and canonical hash, so this
+comparison neither decodes nor validates an applied Event (including older,
+noncanonical JSON). A changed or missing checkpoint rebuilds with full
+validation. A newly inserted file before the checkpoint also rebuilds.
+When the checkpoint matches, only subsequent lines are decoded, validated
+and projected. Freshness applies no Event when there are no pending lines.
+
+Migration 48 also adds local admission indexes: `projection_event_ids`
+records every applied ID, its canonical Event hash, raw line receipt,
+physical line, file and occurred date; `projection_aggregates` records each
+Event-v2 aggregate's last sequence; `projection_dates` records each dated
+Event ID date's last sequence. Catch-up looks up only the keys used by new
+Events, with an overlay for earlier pending Events. It shares replay's
+shape validation, repeated-ID, dated-ID order and aggregate sequence rules,
+messages and physical line numbers. It preflights pending lines before
+applying any, as full replay does. These indexes advance in the same
+transaction as Effects, file records and the checkpoint. Rebuild recreates
+them from journal bytes. Projection cache version 29 requires older
+installed projections to rebuild rather than trust incomplete indexes.
+
+Writers retain the exclusive lock across freshness, command validation,
+append/fsync and projection, but none of these steps scans applied Events.
+Aggregate and dated Event ID allocation use the same admission indexes;
+numbered imported pieces' last applied dates come from their receipts.
+Raw journal APIs used before a projection exists retain their scan fallback.
+Changed-file digest verification (including racy timestamps), validation by
+a different fid build, and full validation on rebuild, import, restore,
+export and explicit maintenance remain unchanged. File digests may still
+read applied bytes; they do not decode or admit applied Events.
+`check:fresh-reads`, required by no lane, verifies a normal `status` and a
+write after a same-size applied edit with restored mtime, followed by
+`maintenance check` reporting the damaged line.
+
 ### Explicit journal integrity verification (ADR-0015, FID-f402cc)
 
 `fid maintenance check` validates the entire journal before touching its
@@ -324,9 +361,8 @@ the same transaction as the Event and checkpoint; advancing into a later file
 also records the preceding files' completed bytes. Export carries journal
 bytes rather than this local metadata, and import derives new records.
 
-Alongside the existing full freshness scan (retained until FID-627185),
-fid stats every recorded file. Equal size and modification time are trusted
-only if the modification time precedes the recording time by more than two
+Before inspecting its checkpoint, fid stats every recorded file. Equal size
+and modification time are trusted only if the modification time precedes the recording time by more than two
 seconds, conservatively covering coarse filesystem timestamps. Otherwise fid
 hashes the applied prefix again. An equal digest refreshes the stat record
 without rebuilding; a grown checkpoint with an equal prefix catches up.
