@@ -175,17 +175,21 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 	if err != nil {
 		return Result{}, err
 	}
-	defer func() { _ = os.RemoveAll(base) }()
-	root := filepath.Join(base, "checkout")
-	if _, err := git(o.WorkspaceRoot, "-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", root, commit); err != nil {
-		return Result{}, err
-	}
 	defer func() {
-		_, err := git(o.WorkspaceRoot, "worktree", "remove", "--force", root)
-		if err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("remove verification worktree: %w", err))
+		if err := os.RemoveAll(base); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("remove verification checkout: %w", err))
 		}
 	}()
+	root := filepath.Join(base, "checkout")
+	// Go's VCS stamping searches for a .git directory, skipping a linked
+	// worktree's .git file. A local shared clone stops that search here and
+	// borrows the workspace's objects without fetching or copying its ledger.
+	if _, err := git(o.WorkspaceRoot, "clone", "--local", "--shared", "--no-checkout", "--", o.WorkspaceRoot, root); err != nil {
+		return Result{}, err
+	}
+	if _, err := git(root, "-c", "core.hooksPath=/dev/null", "checkout", "--detach", commit); err != nil {
+		return Result{}, err
+	}
 	results := []epicplan.Pass{}
 	artifactEffects := []journal.Effect{}
 	for _, v := range p.Validations {
@@ -267,9 +271,9 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 }
 
 // Epic validation shares the same ledger slots as task checks, including
-// checks run from its temporary verification worktree.
+// checks run from its separate temporary verification checkout.
 func (o Options) executeCheck(ctx context.Context, root, name string, definition checkrecord.Definition) (checkrun.ProcessResult, error) {
-	slot, err := checkslots.Acquire(ctx, root, checkslots.Info{TaskID: o.EpicID, Check: name, Worktree: root}, o.Waiting)
+	slot, err := checkslots.Acquire(ctx, o.WorkspaceRoot, checkslots.Info{TaskID: o.EpicID, Check: name, Worktree: root}, o.Waiting)
 	if err != nil {
 		return checkrun.ProcessResult{}, err
 	}

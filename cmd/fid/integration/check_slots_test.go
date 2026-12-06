@@ -296,6 +296,7 @@ func TestCheckSlotsEpicValidation(t *testing.T) {
 	epic := p21PathString(t, made, "result", "issue", "id")
 	j.call(j.roots[0], "epic", "validation", "add", epic, "--claim", "Slot validation", "--verifier", "check:sleep", "--actor", "human:test", "--idempotency-key", "validation")
 	p := &slotProcess{cmd: j.command(j.roots[1], "epic", "validation", "verify", epic, "--actor", "human:test", "--idempotency-key", "verify")}
+	p.cmd.Env = append(p.cmd.Env, "TMPDIR="+t.TempDir())
 	p.cmd.Stdout = &p.out
 	p.cmd.Stderr = &p.stderr
 	if err := p.cmd.Start(); err != nil {
