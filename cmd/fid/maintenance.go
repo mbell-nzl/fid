@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
@@ -58,7 +59,7 @@ func newMaintenanceCheckCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Audit projected workspace integrity without changing the journal.",
+		Short: "Validate the journal and audit projected workspace integrity.",
 		Args:  canonicalNoArgs("maintenance.check"),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			jsonMode, err := readJSONMode(cmd)
@@ -69,23 +70,16 @@ func newMaintenanceCheckCommand() *cobra.Command {
 			if err != nil {
 				return renderMaintenanceCheckError(cmd, err)
 			}
-			if _, err := journal.EnsureProjectionFresh(workspaceRoot, fidmigrations.FS); err != nil {
-				return renderMaintenanceCheckError(cmd, err)
-			}
-
 			paths := config.WorkspacePathsForRoot(workspaceRoot)
-			conn, err := fiddb.Open(paths.DatabasePath)
+			result, err := maintenance.CheckJournal(paths.JournalDir, fidmigrations.FS)
 			if err != nil {
 				return renderMaintenanceCheckError(cmd, err)
 			}
-			defer func() { _ = conn.Close() }()
-
-			result, err := maintenance.Check(maintenance.CheckOptions{
-				DB:         conn,
-				JournalDir: paths.JournalDir,
-			})
-			if err != nil {
-				return renderMaintenanceCheckError(cmd, err)
+			if len(result.Errors) == 0 {
+				result, err = maintenanceCheckProjection(cmd, workspaceRoot)
+				if err != nil {
+					return renderMaintenanceCheckError(cmd, err)
+				}
 			}
 
 			response := maintenanceCheckResponse(result, warnAsError)
@@ -104,6 +98,22 @@ func newMaintenanceCheckCommand() *cobra.Command {
 	return cmd
 }
 
+func maintenanceCheckProjection(cmd *cobra.Command, root string) (maintenance.Result, error) {
+	if _, err := withJournalWarnings(cmd, root); err != nil {
+		return maintenance.Result{}, err
+	}
+	if _, err := journal.EnsureProjectionFresh(root, fidmigrations.FS); err != nil {
+		return maintenance.Result{}, err
+	}
+	paths := config.WorkspacePathsForRoot(root)
+	conn, err := fiddb.Open(paths.DatabasePath)
+	if err != nil {
+		return maintenance.Result{}, err
+	}
+	defer func() { _ = conn.Close() }()
+	return maintenance.Check(maintenance.CheckOptions{DB: conn, JournalDir: paths.JournalDir})
+}
+
 func maintenanceCheckWorkspaceRoot(cmd *cobra.Command) (string, error) {
 	workingDirectory, err := commandWorkingDirectory(cmd)
 	if err != nil {
@@ -117,7 +127,7 @@ func maintenanceCheckWorkspaceRoot(cmd *cobra.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return withJournalWarnings(cmd, root)
+	return root, nil
 }
 
 func maintenanceCheckResponse(result maintenance.Result, warnAsError bool) maintenanceCheckResult {
@@ -159,9 +169,30 @@ func renderMaintenanceDivergence(cmd *cobra.Command, result maintenanceCheckResu
 		return err
 	}
 	if !jsonMode {
-		return writeHumanFailure(cmd, "maintenance.check", failure, errMaintenanceCheckFailed)
+		if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), "maintenance.check", cmd.CommandPath(), failure, false); err != nil {
+			return err
+		}
+		if err := writeMaintenanceFindings(cmd.ErrOrStderr(), "error", result.Errors); err != nil {
+			return err
+		}
+		if err := writeMaintenanceFindings(cmd.ErrOrStderr(), "warning", result.Warnings); err != nil {
+			return err
+		}
+		return cli.NewFailureError(failure, errMaintenanceCheckFailed)
 	}
 	return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), "maintenance.check", failure, errMaintenanceCheckFailed)
+}
+
+func writeMaintenanceFindings(writer io.Writer, severity string, findings []maintenance.Finding) error {
+	for _, finding := range findings {
+		if finding.Check != "journal" {
+			continue
+		}
+		if err := writeIssueLine(writer, "%s: %s: %s\n", severity, cli.EscapeControlText(finding.EntityID), cli.EscapeControlText(finding.Message)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func renderMaintenanceCheckError(cmd *cobra.Command, cause error) error {
