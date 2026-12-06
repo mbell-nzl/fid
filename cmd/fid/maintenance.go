@@ -185,6 +185,9 @@ func renderMaintenanceDivergence(cmd *cobra.Command, result maintenanceCheckResu
 
 func writeMaintenanceFindings(writer io.Writer, severity string, findings []maintenance.Finding) error {
 	for _, finding := range findings {
+		if finding.Check != "journal" {
+			continue
+		}
 		if err := writeIssueLine(writer, "%s: %s: %s\n", severity, cli.EscapeControlText(finding.EntityID), cli.EscapeControlText(finding.Message)); err != nil {
 			return err
 		}

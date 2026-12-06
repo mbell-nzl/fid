@@ -67,6 +67,12 @@ func TestMaintenanceCheckJSONMatchesContract(t *testing.T) {
 		t.Fatalf("maintenance.check failure details = %#v, want status fail", details)
 	}
 	assertMaintenanceFindings(t, details, "errors")
+
+	human := executeCommandForTest(workspace, "maintenance", "check")
+	want := "error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n"
+	if human.err == nil || human.stdout != "" || human.stderr != want {
+		t.Fatalf("human structural divergence = %+v, want summary-only failure %q", human, want)
+	}
 }
 
 func TestMaintenanceCheckStartedTaskNeedsNoKernelWarnings(t *testing.T) {
