@@ -84,6 +84,12 @@ run = ["make", "check-loop-selftest"]
 timeout = "5m"
 defined_by = ["Makefile", ".github/scripts/named_test.py"]
 
+# ADR-0015 V1: freshness and writes parse no applied history. No lane requires it.
+[checks.fresh-reads]
+run = ["make", "check-fresh-reads"]
+timeout = "5m"
+defined_by = ["Makefile", ".github/scripts/named_test.py"]
+
 # ADR-0015 V2: applied journal edits rebuild or refuse. No lane requires it.
 [checks.journal-edits]
 run = ["make", "check-journal-edits"]

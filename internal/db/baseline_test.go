@@ -46,16 +46,16 @@ func TestBaselineMatchesMigration45Golden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(entries, []string{"0046_baseline.down.sql", "0046_baseline.up.sql", "0047_applied_journal_files.down.sql", "0047_applied_journal_files.up.sql"}) {
-		t.Errorf("migrations = %v, want baseline 46 and applied-file migration 47", entries)
+	if !reflect.DeepEqual(entries, []string{"0046_baseline.down.sql", "0046_baseline.up.sql", "0047_applied_journal_files.down.sql", "0047_applied_journal_files.up.sql", "0048_projection_admission.down.sql", "0048_projection_admission.up.sql"}) {
+		t.Errorf("migrations = %v, want baseline 46 and derived-state migrations 47 and 48", entries)
 	}
 	var version int
 	var dirty bool
 	if err := conn.QueryRow(`SELECT version,dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 46 || dirty || ActiveMigrationVersion != 47 || ProjectionSchemaVersion != 28 {
-		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want baseline 46, active/cache 47/28", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
+	if version != 46 || dirty || ActiveMigrationVersion != 48 || ProjectionSchemaVersion != 29 {
+		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want baseline 46, active/cache 48/29", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
 	}
 	assertForeignKeyCheckClean(t, conn)
 	assertIntegrityCheckClean(t, conn)

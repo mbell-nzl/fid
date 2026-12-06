@@ -125,7 +125,7 @@ func migrateSemanticProjection(conn *sql.DB, migrationsFS fs.FS, projectionSchem
 }
 
 func loadSemanticTables(conn *sql.DB) (map[string]semanticTable, error) {
-	rows, err := conn.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_migrations', 'projection_meta', 'projection_files', 'projection_validation') ORDER BY name`)
+	rows, err := conn.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_migrations', 'projection_meta', 'projection_files', 'projection_validation', 'projection_event_ids', 'projection_aggregates', 'projection_dates') ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("semantic archive validation: list trusted tables: %w", err)
 	}
