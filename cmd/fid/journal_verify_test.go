@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -20,7 +21,11 @@ func TestJournalVerifyReportsEveryInvalidLineWithoutWriting(t *testing.T) {
 	for _, missingDB := range []bool{false, true} {
 		t.Run(fmt.Sprintf("missing projection %t", missingDB), func(t *testing.T) {
 			t.Parallel()
-			root := clonePristineWorkspace(t)
+			root := filepath.Join(t.TempDir(), "workspace\tname")
+			if err := os.Mkdir(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			clonePristineWorkspaceInto(t, root)
 			paths := config.WorkspacePathsForRoot(root)
 			if missingDB {
 				if err := os.Remove(paths.DatabasePath); err != nil {
@@ -65,6 +70,7 @@ func TestJournalVerifyReportsEveryInvalidLineWithoutWriting(t *testing.T) {
 			if len(warnings) != 1 || !strings.Contains(warnings[0].(map[string]any)["message"].(string), "projection checks were skipped") {
 				t.Fatalf("warnings = %#v, want skipped projection warning", warnings)
 			}
+			assertHumanJournalVerifyFailure(t, root, response)
 			if !reflect.DeepEqual(before, journalVerifyDigests(t, config.LedgerDir(root))) {
 				t.Fatal("invalid journal validation changed ledger files or projection digests")
 			}
@@ -91,6 +97,13 @@ func TestJournalVerifyCapsFindings(t *testing.T) {
 			stopped := strings.Contains(last["message"].(string), "validation stopped at 100")
 			if stopped != (count >= 100) || last["entity_id"] != fmt.Sprintf("%s:%d", filepath.ToSlash(path), min(count, 100)) {
 				t.Fatalf("last finding = %#v", last)
+			}
+			human := assertHumanJournalVerifyFailure(t, root, response)
+			if strings.Count(human, filepath.ToSlash(path)+":") != min(count, 100) {
+				t.Fatalf("human output does not contain exactly %d journal locations: %s", min(count, 100), human)
+			}
+			if strings.Contains(human, "validation stopped at 100") != stopped {
+				t.Fatalf("human stop notice differs from JSON: %s", human)
 			}
 		})
 	}
@@ -134,6 +147,34 @@ func TestJournalVerifyFindsEditWithRestoredStat(t *testing.T) {
 	if !reflect.DeepEqual(before, journalVerifyDigests(t, config.LedgerDir(root))) {
 		t.Fatal("verification changed the ledger")
 	}
+}
+
+func assertHumanJournalVerifyFailure(t *testing.T, root string, response map[string]any) string {
+	t.Helper()
+	got := executeCommandForTest(root, "maintenance", "check")
+	if got.err == nil || got.stdout != "" {
+		t.Fatalf("human check = %+v, want stderr-only failure", got)
+	}
+	if !strings.HasPrefix(got.stderr, "error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n") {
+		t.Fatalf("human failure lost its summary: %s", got.stderr)
+	}
+	if strings.ContainsAny(got.stderr, "\t\r\x1b") {
+		t.Fatalf("human findings contain unescaped control characters: %q", got.stderr)
+	}
+	for _, collection := range []string{"errors", "warnings"} {
+		severity := "error"
+		if collection == "warnings" {
+			severity = "warning"
+		}
+		for _, raw := range response[collection].([]any) {
+			finding := raw.(map[string]any)
+			want := fmt.Sprintf("%s: %s: %s\n", severity, cli.EscapeControlText(finding["entity_id"].(string)), cli.EscapeControlText(finding["message"].(string)))
+			if !strings.Contains(got.stderr, want) {
+				t.Fatalf("human output omits %s finding %q: %s", collection, want, got.stderr)
+			}
+		}
+	}
+	return got.stderr
 }
 
 func journalVerifyFailure(t *testing.T, root string) map[string]any {

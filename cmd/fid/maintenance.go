@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
@@ -168,9 +169,27 @@ func renderMaintenanceDivergence(cmd *cobra.Command, result maintenanceCheckResu
 		return err
 	}
 	if !jsonMode {
-		return writeHumanFailure(cmd, "maintenance.check", failure, errMaintenanceCheckFailed)
+		if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), "maintenance.check", cmd.CommandPath(), failure, false); err != nil {
+			return err
+		}
+		if err := writeMaintenanceFindings(cmd.ErrOrStderr(), "error", result.Errors); err != nil {
+			return err
+		}
+		if err := writeMaintenanceFindings(cmd.ErrOrStderr(), "warning", result.Warnings); err != nil {
+			return err
+		}
+		return cli.NewFailureError(failure, errMaintenanceCheckFailed)
 	}
 	return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), "maintenance.check", failure, errMaintenanceCheckFailed)
+}
+
+func writeMaintenanceFindings(writer io.Writer, severity string, findings []maintenance.Finding) error {
+	for _, finding := range findings {
+		if err := writeIssueLine(writer, "%s: %s: %s\n", severity, cli.EscapeControlText(finding.EntityID), cli.EscapeControlText(finding.Message)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func renderMaintenanceCheckError(cmd *cobra.Command, cause error) error {

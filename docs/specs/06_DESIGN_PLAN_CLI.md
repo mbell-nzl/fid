@@ -192,7 +192,11 @@ An invalid journal returns `status: "fail"` through the existing
 `projection-divergence` integrity response, with a warning finding saying
 projection checks were skipped. It does not refresh, rebuild, create or
 otherwise open the installed projection, and `info` retains its shape with
-zero counts. Journal validation failures are findings rather than a
+zero counts. Human stderr keeps the failure summary, then prints every error
+and warning finding as `<severity>: <entity_id>: <message>`, including the
+skipped-projection warning and any journal validation stop notice. Control
+characters in locations and messages are escaped. JSON retains the result
+shape above. Journal validation failures are findings rather than a
 `journal-replay-stopped` refusal. When the journal validates, the command
 catches up or rebuilds the projection as needed, then runs the existing
 structural, retry-binding and Artifact checks and computes `info` as before.

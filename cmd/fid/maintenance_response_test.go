@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"reflect"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/maintenance"
 )
 
@@ -22,5 +25,33 @@ func TestMaintenanceCheckWarningPromotionPreservesFindingsAndInfo(t *testing.T) 
 	warn.Status = promoted.Status
 	if !reflect.DeepEqual(warn, promoted) {
 		t.Fatalf("promotion changed findings or info: %#v, %#v", warn, promoted)
+	}
+}
+
+func TestMaintenanceCheckHumanFindingsEscapeControls(t *testing.T) {
+	t.Parallel()
+	cmd := newRootCommandAt(t.TempDir())
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	result := maintenanceCheckResult{
+		Status: "fail",
+		Errors: []maintenance.Finding{{
+			Check: "journal", EntityID: "/journal\tname.jsonl:7", Message: "invalid field\nwith\rcontrols\x1b",
+		}},
+		Warnings: []maintenance.Finding{{
+			Check: "journal", EntityID: "/journal\tdir", Message: "projection checks were skipped\nreason",
+		}},
+	}
+	err := renderMaintenanceDivergence(cmd, result)
+	var failure *cli.FailureError
+	if !errors.As(err, &failure) || failure.Code != cli.CodeProjectionDivergence || cli.ExitCode(err) != 6 || stdout.Len() != 0 {
+		t.Fatalf("human failure = (%v, %q), want stderr-only divergence", err, stdout.String())
+	}
+	want := "error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n" +
+		"error: /journal\\tname.jsonl:7: invalid field\\nwith\\rcontrols\\u001b\n" +
+		"warning: /journal\\tdir: projection checks were skipped\\nreason\n"
+	if stderr.String() != want {
+		t.Fatalf("human output = %q, want %q", stderr.String(), want)
 	}
 }
