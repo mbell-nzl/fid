@@ -2236,10 +2236,15 @@ Verification requires a work actor (`agent:*` or `human:*`); `service:*`
 actors have no permissions, as ADR-0014 requires (Mark's answer `PDN-112703`).
 Verification refuses open tasks and resolves the locally known default-branch
 commit without fetching. It checks that this commit contains every completed
-task's recorded merge, creates a clean detached worktree, executes each
+task's recorded merge, creates a clean detached checkout, executes each
 `check:` definition with the check executor's timeout, environment, output
 capture and Artifact retention, records both passing and failing outcomes,
-and removes the worktree. It never modifies the caller's tree or index.
+and removes the checkout, including after a failed or cancelled check. The
+checkout is a local shared clone with its own `.git` directory, so Go VCS
+stamping observes the verified commit even when a stray `.git` directory
+exists above the temporary directory. It borrows local git objects without
+fetching and acquires check slots against the caller's shared ledger.
+It never modifies the caller's tree or index.
 Checks need not appear in a lane. An identical keyed retry returns stored
 results without executing again. The reply is the batch result: `epic_id`
 and `checks[]`, each with `id`, `validation_id`, `generation`, `commit`,

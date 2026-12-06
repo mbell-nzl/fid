@@ -91,8 +91,10 @@ func TestEpicVerificationSignalCleansUp(t *testing.T) {
 	before := closureRunOutput(t, root, "git", "worktree", "list", "--porcelain")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	tmp := t.TempDir()
 	cmd := exec.CommandContext(ctx, binary, "--json", "epic", "validation", "verify", epic, "--actor", "agent:builder", "--idempotency-key", "verify")
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
 	var out, errout bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errout
 	if err := cmd.Start(); err != nil {
@@ -135,6 +137,9 @@ func TestEpicVerificationSignalCleansUp(t *testing.T) {
 	}
 	if after := closureRunOutput(t, root, "git", "worktree", "list", "--porcelain"); after != before {
 		t.Fatalf("verification worktree leaked: %s", after)
+	}
+	if entries, err := filepath.Glob(filepath.Join(tmp, "fid-epic-verify-*")); err != nil || len(entries) != 0 {
+		t.Fatalf("verification checkout leaked after cancellation: %v: %v", entries, err)
 	}
 }
 
