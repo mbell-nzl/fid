@@ -960,6 +960,19 @@ attribution. No execution-chain authority is required for an Issue transition.
 points at `fid done`; subtasks retain their plain transitions. Cancelling
 tasks and epics is a person's decision, with the contract below.
 
+Creating a task with `issue create --epic <epic> --sequence <n>` refuses
+an occupied sequence, including one held by a cancelled task, with
+`duplicate-entity` (conflict, exit 4, non-retryable). Its message names the
+holding task and the next free sequence after the epic's largest occupied
+sequence (or the lowest free positive gap if appending would exceed
+`issue create`'s public maximum of 2147483647); human output suggests
+retrying with that `--sequence`. The issue subject names the holder.
+Details use `entity_type: "issue"` and
+`identity: {fields: ["parent_id", "sequence"], values: [<epic>, "<n>"]}`.
+A refusal changes neither journal nor projection and does not bind the
+idempotency key. Retrying a successful create with its original key still
+returns that success, even though its sequence is now occupied.
+
 **`fid issue move`** (FID-195870, approved 2026-12-05):
 
 ```text

@@ -188,6 +188,10 @@ func commitCreateEvent(conn *sql.DB, lock *journal.WriteLock, projectID string, 
 		return CreateResult{}, err
 	}
 	outcome, err := journal.CommitIdempotent(lock, conn, journal.IdempotencyRequest{OperationScope: "issue.create:" + projectID, IdempotencyKey: options.IdempotencyKey, RequestDigest: digest, RequestFieldDigests: fields}, event, func(journal.Event) (journal.IdempotencyMutation, error) {
+		// CommitIdempotent replays a prior success before checking occupancy.
+		if err := validateCreateSequence(conn, options, request); err != nil {
+			return journal.IdempotencyMutation{}, err
+		}
 		return journal.IdempotencyMutation{EntityID: result.ID, ResultJSON: resultJSON}, nil
 	})
 	if err != nil {
