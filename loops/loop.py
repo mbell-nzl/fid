@@ -28,13 +28,17 @@ def fid(cwd, *args):
             reply = json.loads(raw)
             expected = "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
             if reply["operation"] != expected: raise ValueError("unexpected operation")
-            if reply["contract_version"] == "fid-cli.v2" and p.returncode != 0 and reply["ok"] is False and reply.get("error", {}).get("retryable") is True:
+            if p.returncode != 0 and reply["ok"] is False:
+                error = reply["error"]
+                if not isinstance(error, dict) or not isinstance(error.get("code"), str) or not isinstance(error.get("retryable"), bool):
+                    raise ValueError("error must contain a string code and boolean retryable")
+            if reply["contract_version"] == "fid-cli.v2" and p.returncode != 0 and reply["ok"] is False and reply["error"]["retryable"]:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     print("fid retry budget exhausted after 180 seconds", file=sys.stderr, flush=True)
                     raise ValueError("retry budget exhausted")
                 delay = min(backoff, remaining)
-                print(f"fid {args}: {reply['error'].get('code')}; retrying in {delay:g}s", file=sys.stderr, flush=True)
+                print(f"fid {args}: {reply['error']['code']}; retrying in {delay:g}s", file=sys.stderr, flush=True)
                 time.sleep(delay)
                 if time.monotonic() >= deadline:
                     print("fid retry budget exhausted after 180 seconds", file=sys.stderr, flush=True)

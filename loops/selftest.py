@@ -397,17 +397,28 @@ class Selftest(unittest.TestCase):
         success = {"contract_version":"fid-cli.v2", "operation":"task.start", "ok":True,
                    "result":{"task_id":"FID-123abc", "hold_id":"HLD-123abc", "status":"in_progress"}}
         args = ("start", "--hold", "HLD-123abc", "--idempotency-key", "same-key")
-        for scenario in ("success", "persistent", "nonretryable", "wrong-contract", "wrong-operation"):
+        malformed_errors = {"missing-code": {"retryable": True},
+                            "missing-retryable": {"code": "lock-unavailable"},
+                            "null-error": None, "string-error": "lock-unavailable",
+                            "list-error": [], "boolean-error": True, "number-error": 4}
+        for field, values in (("code", (None, 4, True, [], {})),
+                              ("retryable", (None, 0, 1, "true", [], {}))):
+            for value in values:
+                malformed_errors[f"{field}={value!r}"] = {**failure["error"], field: value}
+        for scenario in ("success", "persistent", "nonretryable", "wrong-contract", "wrong-operation",
+                         "missing-error", *malformed_errors):
             with self.subTest(scenario=scenario):
                 envelope = json.loads(json.dumps(failure))
                 if scenario == "nonretryable": envelope["error"]["retryable"] = False
                 if scenario == "wrong-contract": envelope["contract_version"] = "fid-cli.future"
                 if scenario == "wrong-operation": envelope["operation"] = "task.done"
+                if scenario == "missing-error": del envelope["error"]
+                if scenario in malformed_errors: envelope["error"] = malformed_errors[scenario]
                 now, delays, calls = [0], [], []
                 def execute(argv, **kwargs):
                     calls.append(argv)
                     self.assertLessEqual(len(calls), 16, "retry stop bound")
-                    ok = scenario == "success" and len(calls) == 4
+                    ok = scenario != "persistent" and len(calls) == (4 if scenario == "success" else 2)
                     return subprocess.CompletedProcess(argv, 0 if ok else 4,
                         json.dumps(success) if ok else "", "" if ok else json.dumps(envelope))
                 def sleep(delay):
