@@ -146,7 +146,18 @@ def done(cwd, actor):
             pr = shown["handoff"]["pr"]
             if json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]:
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
+def agent_settings(role):
+    prefix = "LOOP_" + role.upper()
+    command = shlex.split(os.getenv(prefix + "_COMMAND", "codex exec --json -m {model} --add-dir {git_dir} --add-dir {common_dir} --add-dir {output_dir} -"))
+    usage_format = os.getenv(prefix + "_USAGE", "codex")
+    if usage_format not in ("codex", "claude", "none"):
+        raise ValueError(f"invalid {role} usage format: {usage_format}")
+    if usage_format == "codex" and "--json" not in command:
+        raise ValueError(f"{prefix}_COMMAND must include --json when {prefix}_USAGE=codex")
+    return command, usage_format
+
 def agent(cwd, role, actor, model, work, output):
+    command, usage_format = agent_settings(role)
     hold, session = work["hold"]["id"], output.name
     shown = fid(cwd, "show", work["task"]["id"])
     context = {"work": work, "task": shown["issue"], "reviews": fid(cwd, "review", "list", work["task"]["id"])}
@@ -176,11 +187,7 @@ def agent(cwd, role, actor, model, work, output):
             except Exception as e:
                 errors.append(e)
     thread = threading.Thread(target=renew, daemon=True)
-    command = os.getenv("LOOP_" + role.upper() + "_COMMAND", "codex exec --json -m {model} --add-dir {git_dir} --add-dir {common_dir} --add-dir {output_dir} -")
-    command = [s.format(model=model.split("/", 1)[1], git_dir=run(cwd, "git", "rev-parse", "--absolute-git-dir"), common_dir=run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"), output_dir=str(output)) for s in shlex.split(command)]
-    usage_format = os.getenv("LOOP_" + role.upper() + "_USAGE", "codex")
-    if usage_format not in ("codex", "claude", "none"):
-        raise ValueError(f"invalid {role} usage format: {usage_format}")
+    command = [s.format(model=model.split("/", 1)[1], git_dir=run(cwd, "git", "rev-parse", "--absolute-git-dir"), common_dir=run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"), output_dir=str(output)) for s in command]
     version = ""
     try:
         probe = sp.run([command[0], "--version"], cwd=cwd, env=env, capture_output=True, text=True, timeout=5)
@@ -217,6 +224,7 @@ def agent(cwd, role, actor, model, work, output):
 
 def main():
     global ACTIVE
+    for role in ("builder", "reviewer", "judge"): agent_settings(role)
     build = run(Path.cwd(), "git", "rev-parse", "--show-toplevel")
     actors = [os.getenv("LOOP_" + r + "_ACTOR", "agent:sol-" + r.lower()) for r in ("BUILDER", "REVIEWER", "JUDGE")]
     models = [os.getenv("LOOP_" + r + "_MODEL", "openai/gpt-6.1-sol") for r in ("BUILDER", "REVIEWER", "JUDGE")]

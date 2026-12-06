@@ -105,8 +105,8 @@ func newFirstLoop(t *testing.T, scenario string) firstLoop {
 	env := append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"XDG_CONFIG_HOME="+configHome, "XDG_CACHE_HOME="+filepath.Join(state, "cache"),
-		"LOOP_FID="+binary, "LOOP_GH_REPO=mbell-nzl/fid", "LOOP_BUILDER_COMMAND="+filepath.Join(bin, "agent"),
-		"LOOP_REVIEWER_COMMAND="+filepath.Join(bin, "agent"), "LOOP_JUDGE_COMMAND="+filepath.Join(bin, "agent"), "LOOP_JUDGE_ACTOR=agent:sol-judge", "LOOP_JUDGE_MODEL=openai/gpt-6.1-sol", "LOOP_JUDGE_USAGE=codex", "LOOP_EPIC=", "FIRST_LOOP_STATE="+state, "FIRST_LOOP_SCENARIO="+scenario, "FIRST_LOOP_TASK="+task)
+		"LOOP_FID="+binary, "LOOP_GH_REPO=mbell-nzl/fid", "LOOP_BUILDER_COMMAND="+filepath.Join(bin, "agent")+" --json",
+		"LOOP_REVIEWER_COMMAND="+filepath.Join(bin, "agent")+" --json", "LOOP_JUDGE_COMMAND="+filepath.Join(bin, "agent")+" --json", "LOOP_JUDGE_ACTOR=agent:sol-judge", "LOOP_JUDGE_MODEL=openai/gpt-6.1-sol", "LOOP_JUDGE_USAGE=codex", "LOOP_EPIC=", "FIRST_LOOP_STATE="+state, "FIRST_LOOP_SCENARIO="+scenario, "FIRST_LOOP_TASK="+task)
 	return firstLoop{root, binary, task, state, env}
 }
 

@@ -171,6 +171,13 @@ and retained outputs before restarting. It does not blindly retry commands.
 | `LOOP_REVIEWER_USAGE` | `codex`; independent of the builder format |
 | `LOOP_REVIEW_WORKTREE` | Absolute path `<build worktree>-review`; retained between runs |
 
+Before any fid call, the loop validates the builder, reviewer and judge
+settings. When a role's `LOOP_*_USAGE` is `codex` (the default), its
+`LOOP_*_COMMAND` must include a separate `--json` argument, including commands
+that invoke wrappers. A missing flag stops startup with both setting names
+and the required flag, before any work is claimed. The `claude` and `none`
+usage formats do not require this flag.
+
 Agent command settings are split with `shlex`, then each argument is
 formatted. They are executed directly, without a shell. `{model}` is the
 model portion after the family; `{git_dir}`, `{common_dir}` and `{output_dir}`
