@@ -94,3 +94,35 @@ func TestV2HumanRefusalsNameNoKernelWords(t *testing.T) {
 		})
 	}
 }
+
+func TestV2HumanRefusalsNameNoOperations(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		name      string
+		operation string
+		args      []string
+	}{
+		{"service taking", "next.claim", []string{"next", "--claim", "--actor", "service:ci"}},
+		{"agent takeover", "task.takeover", []string{"takeover", "FID-9f13aa", "--actor", "agent:builder", "--reason", "Continue"}},
+		{"agent cancellation", "issue.transition", []string{"issue", "transition", "FID-9f13aa", "--to", "cancelled", "--actor", "agent:builder", "--reason", "No longer needed", "--idempotency-key", "cancel"}},
+		{"agent lowering lane", "issue.update", []string{"issue", "update", "FID-9f13aa", "--lane", "routine", "--actor", "agent:builder", "--idempotency-key", "lower"}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			f := plannedStartFixture(t, "todo", stringPointer("standard"))
+			assertHumanCommand(t, f.run(row.args...), 5)
+			json := f.run(append([]string{"--json"}, row.args...)...)
+			assertJSONFailureCode(t, json.stderr, row.operation, "authority-denied")
+			// The text guard must not remove evidence from the JSON response.
+			for _, detail := range []string{
+				`"operation":"` + row.operation + `"`,
+				`"required_actions":["` + row.operation + `"]`,
+				`"required_capabilities":["` + row.operation + `"]`,
+			} {
+				if !strings.Contains(json.stderr, detail) {
+					t.Fatalf("JSON lost authority details: %s", json.stderr)
+				}
+			}
+		})
+	}
+}

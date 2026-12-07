@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/mbell-nzl/fid/internal/leaktest"
 )
 
 // updateGoldens rewrites golden files from the output under test:
@@ -19,11 +17,11 @@ var updateGoldens = flag.Bool("update", false, "rewrite golden files")
 // assertGolden compares output with testdata/<name>, or rewrites the file
 // with -update. JSON output is indented first, so its golden reads well.
 // Text, written to a buffer, must have no colour codes and name no kernel
-// words.
+// words or operation identifiers.
 func assertGolden(t *testing.T, name, output string) {
 	t.Helper()
 	if filepath.Ext(name) == ".txt" {
-		leaktest.AssertNoKernelWords(t, output)
+		assertNoHumanLeaks(t, output)
 		if strings.Contains(output, "\033") {
 			t.Fatalf("golden %s to a buffer has colour codes:\n%q", name, output)
 		}

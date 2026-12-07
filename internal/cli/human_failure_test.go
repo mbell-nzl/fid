@@ -16,6 +16,8 @@ func TestHumanFailureLines(t *testing.T) {
 		operation, leaf, want string
 	}{
 		{"scalars", CodeStateConflict, map[string]any{"z": true, "a": []any{"one", 2}, "nested": map[string]any{"ignored": true}, "null": nil}, "issue.update", "fid issue update", "reason: state-conflict; a=one,2, null=null, z=true"},
+		{"authority", CodeAuthorityDenied, map[string]any{"actor_id": "agent:builder", "operation": "task.takeover", "required_actions": []string{"task.takeover"}, "required_capabilities": []string{"task.takeover"}}, "task.takeover", "fid takeover", "reason: authority-denied; actor_id=agent:builder"},
+		{"authority without actor", CodeAuthorityDenied, map[string]any{"actor_id": nil, "operation": "task.takeover", "required_actions": []string{"task.takeover"}, "required_capabilities": []string{"task.takeover"}}, "task.takeover", "fid takeover", "reason: authority-denied; actor_id=null"},
 
 		{"conflict", CodeIdempotencyConflict, map[string]any{"differing_fields": []string{"--actor", "source"}}, "artifact.verify", "fid artifact verify", "reason: idempotency-conflict; differing fields: --actor,source\nnext: resend the original input, or use a new --idempotency-key"},
 		{"transition", CodeTransitionNotPermitted, map[string]any{"unsatisfied": []string{"first", "second"}}, "issue.transition", "fid issue transition", "reason: transition-not-permitted; first,second"},

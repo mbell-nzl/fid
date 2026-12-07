@@ -46,6 +46,40 @@ func TestAssertionAcceptsPlainWordsAndWordBoundaries(t *testing.T) {
 	}
 }
 
+func TestAssertionRejectsOperationNames(t *testing.T) {
+	t.Parallel()
+	for _, operation := range []string{"task.takeover", "next.claim", "issue.label.add", "task.rework-allow"} {
+		for _, line := range []string{"error: %s refused\n", "reason: authority-denied; operation=%s\n", "next: retry `%s`\n"} {
+			output := fmt.Sprintf(line, operation)
+			t.Run(output, func(t *testing.T) {
+				t.Parallel()
+				recorder := &testRecorder{}
+				leaktest.AssertNoOperationNames(recorder, output, operation)
+				if !strings.Contains(recorder.failure, "human output names operations") || !strings.Contains(recorder.failure, operation) || !strings.Contains(recorder.failure, output) {
+					t.Fatalf("assertion failure = %q, want operation diagnostic and original output", recorder.failure)
+				}
+			})
+		}
+	}
+}
+
+func TestOperationAssertionAcceptsPlainTextAndOtherDottedTokens(t *testing.T) {
+	t.Parallel()
+	for _, output := range []string{
+		"", "fid takeover FID-123 --actor human:mark", "reason: authority-denied; actor_id=agent:builder",
+		"fix .fid.toml; see docs/README.md and github.com", "task.takeover.json task.takeovers mytask.takeover task.takeover-extra taskXtakeover",
+	} {
+		t.Run(output, func(t *testing.T) {
+			t.Parallel()
+			recorder := &testRecorder{}
+			leaktest.AssertNoOperationNames(recorder, output, "task.takeover")
+			if recorder.failure != "" {
+				t.Fatal(recorder.failure)
+			}
+		})
+	}
+}
+
 type testRecorder struct{ failure string }
 
 func (*testRecorder) Helper() {}

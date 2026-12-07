@@ -311,7 +311,7 @@ func p24ExpectedFailureText(t *testing.T, payload map[string]any, operation stri
 		}
 		detail = strings.Join(parts, ", ")
 	}
-	if code == "authority-denied" && operation == "next.claim" {
+	if code == "authority-denied" {
 		detail = "actor_id=" + fmt.Sprint(d["actor_id"])
 	}
 	reason := "reason: " + code

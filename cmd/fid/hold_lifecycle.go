@@ -171,11 +171,6 @@ func renderHoldFailure(cmd *cobra.Command, operation string, cause error) error 
 	if jsonMode {
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), operation, failure, cause)
 	}
-	// The authority envelope retains the operation; ordinary text names only
-	// the actor, just as next does.
-	if failure.Code == cli.CodeAuthorityDenied {
-		failure.Details = map[string]any{"actor_id": failure.Details["actor_id"]}
-	}
 	if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), operation, strings.TrimSpace(cmd.CommandPath()), failure, false); err != nil {
 		return err
 	}

@@ -40,6 +40,9 @@ func cutHumanReason(text string) string {
 func humanKeyDetail(failure Failure) string {
 	details := failure.Details
 	switch failure.Code {
+	case CodeAuthorityDenied:
+		actor, _ := humanScalar(details["actor_id"])
+		return "actor_id=" + actor
 
 	case CodeJournalReplayStopped:
 		if details["reason"] == "schema-unsupported" {
