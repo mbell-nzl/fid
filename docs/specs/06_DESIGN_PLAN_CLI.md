@@ -15,7 +15,7 @@ vertical slice before implementation.
 fid [--project <path>] [--json] <command> ...
 ```
 
-- fid needs a git repository, and git 2.31 or later. Discovery runs
+- fid needs a git repository, and git 2.31 or later. Discovery normally runs
   `git rev-parse` twice from the working directory: once for the worktree's
   top level (`--show-toplevel`) and once for the git common directory
   (`--path-format=absolute --git-common-dir`, which needs git 2.31). The
@@ -26,6 +26,11 @@ fid [--project <path>] [--json] <command> ...
 - `--project <path>` works like `git -C <path>`: discovery starts at `<path>`
   instead of the working directory, and the root is that path's top level.
   `export import --repository` follows the same rule.
+  A hook's relative `GIT_DIR` and Git's inferred worktree are resolved in the
+  original working directory before discovery changes directories, so
+  `GIT_DIR=.git fid --project <subdir> ...` works from the worktree root.
+  This adds one `--show-toplevel` query in the original directory.
+  The calling process's environment is unchanged.
 - Outside a git repository, every command that opens or creates a project,
   `init` included, refuses with `repository-unavailable` (precondition, exit
   4; details `reason: not-a-repository` and `detail`). In a repository with no
@@ -50,12 +55,15 @@ fid [--project <path>] [--json] <command> ...
     help, because `git add -f` still adds an ignored file. A linked
     worktree's or a submodule's common directory is outside its worktree or
     within a `.git` directory, so they work.
+  - the worktree is the ledger directory itself or below it, such as a
+    linked worktree created at `<git-common-dir>/fid`. Ledger files would
+    otherwise be ordinary files in that worktree.
 
   A newline in a path doesn't stop discovery. Each run reports one path,
   ended by a newline, and fid strips exactly that newline, because a path
   may itself end in one. An older git echoes `--path-format=absolute` back
-  in its report, which then names no ledger the worktree agrees with, so fid
-  refuses with `unsafe-path`.
+  in its report, so fid refuses with `unsafe-path`; the detail names the
+  installed Git version and the required Git 2.31 or later.
 - Output names ledger files by absolute path, in Human text and in JSON, never
   relative to the project root, because a linked worktree's ledger is outside
   that worktree. That covers `init`'s `journal_path`

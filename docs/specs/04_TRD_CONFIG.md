@@ -18,8 +18,11 @@ directory (git 2.31 or later). fid refuses, before it writes anything, where
 the two name different ledgers once symlinks are resolved (usually `GIT_DIR`
 or `GIT_COMMON_DIR` naming another repository), and where the common
 directory is inside the worktree but not within a `.git` directory, because
-git could track the ledger there. Both refusals are `repository-unavailable`
-with reason `unsafe-path` (`06_DESIGN_PLAN_CLI.md` section 1).
+git could track the ledger there. A worktree at or below the ledger itself
+is also refused, since Git could track ledger files from that worktree.
+These refusals are `repository-unavailable` with reason `unsafe-path`
+(`06_DESIGN_PLAN_CLI.md` section 1). With Git older than 2.31, the refusal's
+detail names the installed and required versions.
 
 ```text
 <git-common-dir>/fid/
