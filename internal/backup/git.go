@@ -2,10 +2,15 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/lockguard"
 )
@@ -15,6 +20,8 @@ import (
 const (
 	commitName  = "fid backup"
 	commitEmail = "backup@fid.invalid"
+	// Bound each transport operation, including credential and SSH helpers.
+	networkTimeout = 2 * time.Minute
 )
 
 // repositoryVariables name another repository or change how git reads one.
@@ -70,6 +77,9 @@ type gitError struct {
 }
 
 func (err *gitError) Error() string {
+	if errors.Is(err.err, context.DeadlineExceeded) {
+		return err.err.Error()
+	}
 	message := condense(err.stderr)
 	if message == "" {
 		message = err.err.Error()
@@ -102,18 +112,52 @@ func runGit(directory string, environment []string, stdin io.Reader, arguments .
 
 // streamGit is runGit writing git's output to stdout.
 func streamGit(directory string, environment []string, stdin io.Reader, stdout io.Writer, arguments ...string) error {
+	return streamGitWithTimeout(directory, environment, stdin, stdout, networkTimeout, arguments...)
+}
+
+func streamGitWithTimeout(directory string, environment []string, stdin io.Reader, stdout io.Writer, timeout time.Duration, arguments ...string) error {
 	if err := lockguard.Git(arguments); err != nil {
 		return err
 	}
+	ctx := context.Background()
+	for _, arg := range arguments {
+		if arg == "ls-remote" || arg == "fetch" || arg == "push" || arg == "clone" {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+			break
+		}
+	}
 	arguments = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, arguments...)
-	command := exec.Command("git", arguments...)
+	command := exec.CommandContext(ctx, "git", arguments...)
+	if ctx.Done() != nil {
+		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		command.Cancel = func() error {
+			if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); errors.Is(err, syscall.ESRCH) {
+				return os.ErrProcessDone
+			} else {
+				return err
+			}
+		}
+		command.WaitDelay = 100 * time.Millisecond
+	}
 	command.Dir = directory
 	command.Env = environment
 	command.Stdin = stdin
 	var stderr bytes.Buffer
 	command.Stdout = stdout
 	command.Stderr = &stderr
-	if err := command.Run(); err != nil {
+	err := command.Run()
+	if err != nil && command.Cancel != nil && command.Process != nil {
+		// WaitDelay closes inherited pipes without calling Cancel. A nonzero
+		// git exit can also mask ErrWaitDelay, so clean up the transport group
+		// after any failure before the caller releases its clone lock.
+		_ = command.Cancel()
+	}
+	if ctx.Err() != nil {
+		err = fmt.Errorf("git network command timed out after %s: %w", timeout, ctx.Err())
+	}
+	if err != nil {
 		return &gitError{arguments: arguments, stderr: stderr.String(), err: err}
 	}
 	return nil

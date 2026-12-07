@@ -293,10 +293,10 @@ every failure exits non-zero with a typed failure:
 | Malformed or unreadable user config | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["valid project.backup configuration"]` | `user-config` |
 | `.fid.toml` missing, invalid, or naming a project other than the ledger's | `invalid-argument` / 2 | `argument`: absolute `.fid.toml` path; `allowed`: `["[project] id matching the ledger's project ID"]` | `project-identity` |
 | Another backup holds fid's clone for longer than the 2-minute wait | `lock-unavailable` / 4 | `lock_path` | `lock-unavailable` |
-| Target unreachable, or not a repository | `repository-unavailable` / 4 | `reason: not-a-repository`; `detail`: git's message | `target-unreachable` |
+| Target unreachable, not a repository, or a network command timed out after two minutes | `repository-unavailable` / 4 | `reason: not-a-repository`; `detail`: git's message or the timeout | `target-unreachable` |
 | Target rejected the push | `repository-unavailable` / 4 | `reason: push-rejected`; `detail`: git's account of the rejection | `push-rejected` |
-| The project's folder holds another ledger's backup, or names no ledger | `repository-unavailable` / 4 | `reason: different-ledger`; `detail`: the genesis Event hash the folder's `backup.json` names, if any, and this ledger's | `different-ledger` |
-| Export or its validation failed, or the journal's first Event can't be read | `internal-error` / 7 | `{}` | `export-failed` |
+| The project's folder holds another ledger's backup, names no ledger, or names a terminal Event absent from this journal | `repository-unavailable` / 4 | `reason: different-ledger`; `detail`: the mismatched genesis hashes, missing terminal Event hash, or missing manifest evidence | `different-ledger` |
+| Export or its validation failed, or reading the journal for genesis or ancestry failed | `internal-error` / 7 | `{}` | `export-failed` |
 | Anything else, such as git missing | `internal-error` / 7 | `{}` | `internal` |
 
 The subject is null and `invalid-argument`'s `value` is null.
