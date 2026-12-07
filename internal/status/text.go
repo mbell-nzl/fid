@@ -231,6 +231,8 @@ func epicCount(epic issues.OverviewEpic) string {
 	switch {
 	case epic.State == issues.EpicInProgress:
 		return fmt.Sprintf("%d to do", count)
+	case count == 0 && epic.CancelledTasks > 0:
+		return "all tasks cancelled"
 	case count == 0:
 		return "no tasks"
 	case count == 1:

@@ -490,8 +490,9 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
   `{task_id, check, worktree, since}`. Times are UTC RFC3339 with nanoseconds.
   The field and text section are omitted when no check is waiting.
 - **READY** shows every unstarted task: under its in-progress epic (`N to
-  do`), then under its to-do epic (`N tasks`, or `no tasks`), then those
-  with no listed epic. An in-progress epic with nothing to do has no line
+  do`), then under its to-do epic (`N tasks`, `all tasks cancelled` when
+  every task is cancelled, or `no tasks` when empty), then those with no
+  listed epic. An in-progress epic with nothing to do has no line
   here. Each task's right-hand column is `fid next`'s verdict for this
   worktree, read without taking work: `next`, `blocked by <ID>` (and `+N`
   for more), `after <ID>`, `working in <dir>`, `working here`,

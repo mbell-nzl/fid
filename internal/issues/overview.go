@@ -45,6 +45,9 @@ type OverviewSection struct {
 }
 
 type OverviewEpic struct {
+	// CancelledTasks distinguishes an empty epic from one whose tasks were
+	// all cancelled, without including those tasks in progress or section rows.
+	CancelledTasks int            `json:"-"`
 	ID             string         `json:"id"`
 	Title          string         `json:"title"`
 	Status         string         `json:"status"`
@@ -164,6 +167,9 @@ func sortOverview(epics []*overviewEpic, tasks []OverviewTask) Overview {
 		}
 		if epic != nil {
 			epic.Progress.count(task.StatusCategory)
+			if task.StatusCategory == "cancelled" {
+				epic.CancelledTasks++
+			}
 		}
 		switch {
 		case task.StatusCategory == "started" && epic != nil:
