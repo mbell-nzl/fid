@@ -31,7 +31,7 @@ func TestWriteLockGuardRejectsBlockingBoundaries(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					_, err = client.PostComment(t.Context(), "https://github.com/mbell-nzl/fid/pull/63", "marker", "body")
+					_, _, err = client.PostCommentVariants(t.Context(), "https://github.com/mbell-nzl/fid/pull/63", github.CommentBody{Marker: "marker", Body: "body"})
 					return err
 				case "git-worktree":
 					_, err := project.ObserveRepository(f.workspace)

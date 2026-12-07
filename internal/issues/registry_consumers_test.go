@@ -44,16 +44,16 @@ func TestGetAndListUseProjectedWorkflowCategories(t *testing.T) {
 		t.Fatalf("Get().StatusCategory = %q, want projected category started", got.StatusCategory)
 	}
 
-	listed, err := List(ListOptions{
+	listed, err := ListIssueSummaries(ListOptions{
 		WorkspaceRoot:  workspace,
 		MigrationsFS:   testIssueMigrationsFS(t),
 		StatusCategory: "started",
 	})
 	if err != nil {
-		t.Fatalf("List() error = %v", err)
+		t.Fatalf("ListIssueSummaries() error = %v", err)
 	}
 	if len(listed) != 1 || listed[0].ID != created.ID || listed[0].StatusCategory != "started" {
-		t.Fatalf("List() = %#v, want projected-category issue %q", listed, created.ID)
+		t.Fatalf("ListIssueSummaries() = %#v, want projected-category issue %q", listed, created.ID)
 	}
 
 }

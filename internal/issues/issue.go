@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"strings"
 	"time"
 
@@ -139,18 +138,6 @@ type AcceptanceCriterion struct {
 	ID      string `json:"id"`
 	Ordinal int    `json:"ordinal"`
 	Text    string `json:"text"`
-}
-
-func countJournalLines(path string) int {
-	payload, err := os.ReadFile(path)
-	if err != nil {
-		return 1
-	}
-	trimmed := strings.TrimSpace(string(payload))
-	if trimmed == "" {
-		return 0
-	}
-	return len(strings.Split(trimmed, "\n"))
 }
 
 func issueKindForID(conn *sql.DB, issueID string) (string, bool, error) {

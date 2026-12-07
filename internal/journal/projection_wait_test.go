@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/config"
 )
 
 func TestWaitingReadAndWrite(t *testing.T) {
@@ -17,7 +19,7 @@ func TestWaitingReadAndWrite(t *testing.T) {
 			t.Parallel()
 			root, conn := newIdempotencyWorkspace(t)
 			migrations := testProjectMigrationsFS(t)
-			held, err := acquireLock(root, LockOwner{Command: "normal write"}, defaultLockOptions())
+			held, err := acquireLedgerLock(config.LedgerDir(root), LockOwner{Command: "normal write"}, defaultLockOptions())
 			if err != nil {
 				t.Fatal(err)
 			}

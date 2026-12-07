@@ -23,14 +23,6 @@ var relationNames = []string{
 	"discovered",
 }
 
-func RelationInverseMap() map[string]string {
-	cloned := make(map[string]string, len(relationInverses))
-	for relation, inverse := range relationInverses {
-		cloned[relation] = inverse
-	}
-	return cloned
-}
-
 func SupportedRelations() []string {
 	return slices.Clone(relationNames)
 }

@@ -22,9 +22,13 @@ func TestWithLockWritesOwnerMetadata(t *testing.T) {
 		Command: "fid issue create --actor agent:developer",
 	}
 	err := withLockOptions(workspace, owner, defaultLockOptions(), func(lock *WriteLock) error {
-		metadata, readErr := readLockMetadata(lock.path)
-		if readErr != nil {
-			return readErr
+		payload, err := os.ReadFile(filepath.Join(lock.path, lockMetadataFileName))
+		if err != nil {
+			return err
+		}
+		var metadata lockMetadata
+		if err := json.Unmarshal(payload, &metadata); err != nil {
+			return err
 		}
 
 		if metadata.PID <= 0 {
@@ -38,10 +42,6 @@ func TestWithLockWritesOwnerMetadata(t *testing.T) {
 		}
 		if metadata.Command != owner.Command {
 			t.Fatalf("lock command = %q, want %q", metadata.Command, owner.Command)
-		}
-		payload, marshalErr := json.Marshal(metadata)
-		if marshalErr != nil {
-			t.Fatalf("marshal lock metadata: %v", marshalErr)
 		}
 		if strings.Contains(string(payload), "actor_role") {
 			t.Fatalf("lock metadata = %s, want no actor_role", payload)
@@ -63,11 +63,11 @@ func TestWithLockTimesOutWithTypedUnavailableError(t *testing.T) {
 	workspace := gittest.NewWorkspace(t)
 	mustMkdirAll(t, config.LedgerDir(workspace))
 
-	heldLock, err := acquireLock(workspace, LockOwner{
+	heldLock, err := acquireLedgerLock(config.LedgerDir(workspace), LockOwner{
 		Command: "fid issue create --by developer",
 	}, defaultLockOptions())
 	if err != nil {
-		t.Fatalf("acquireLock() error = %v", err)
+		t.Fatalf("acquireLedgerLock() error = %v", err)
 	}
 	t.Cleanup(func() {
 		if releaseErr := heldLock.release(); releaseErr != nil {
@@ -105,9 +105,9 @@ func TestWithLockReturnsTypedUnavailableErrorForHeldLock(t *testing.T) {
 	workspace := gittest.NewWorkspace(t)
 	mustMkdirAll(t, config.LedgerDir(workspace))
 
-	heldLock, err := acquireLock(workspace, LockOwner{Command: "fid rebuild --by workflow_runner"}, defaultLockOptions())
+	heldLock, err := acquireLedgerLock(config.LedgerDir(workspace), LockOwner{Command: "fid rebuild --by workflow_runner"}, defaultLockOptions())
 	if err != nil {
-		t.Fatalf("acquireLock() error = %v", err)
+		t.Fatalf("acquireLedgerLock() error = %v", err)
 	}
 	t.Cleanup(func() {
 		if releaseErr := heldLock.release(); releaseErr != nil {
@@ -136,11 +136,11 @@ func TestWithLockDefaultWaitsForShortHeldLock(t *testing.T) {
 	workspace := gittest.NewWorkspace(t)
 	mustMkdirAll(t, config.LedgerDir(workspace))
 
-	heldLock, err := acquireLock(workspace, LockOwner{
+	heldLock, err := acquireLedgerLock(config.LedgerDir(workspace), LockOwner{
 		Command: "fid issue claim FID-123 --by developer",
 	}, defaultLockOptions())
 	if err != nil {
-		t.Fatalf("acquireLock() error = %v", err)
+		t.Fatalf("acquireLedgerLock() error = %v", err)
 	}
 
 	releaseErrs := make(chan error, 1)

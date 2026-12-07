@@ -51,23 +51,23 @@ func TestListFiltersByKind(t *testing.T) {
 		t.Fatalf("Create(subtask) error = %v", err)
 	}
 
-	got, err := List(ListOptions{
+	got, err := ListIssueSummaries(ListOptions{
 		WorkspaceRoot: workspace,
 		MigrationsFS:  testIssueMigrationsFS(t),
 		Kind:          "task",
 	})
 	if err != nil {
-		t.Fatalf("List() error = %v", err)
+		t.Fatalf("ListIssueSummaries() error = %v", err)
 	}
 
 	if len(got) != 1 {
-		t.Fatalf("List() len = %d, want 1", len(got))
+		t.Fatalf("ListIssueSummaries() len = %d, want 1", len(got))
 	}
 	if got[0].ID != task.ID {
-		t.Fatalf("List() id = %q, want %q", got[0].ID, task.ID)
+		t.Fatalf("ListIssueSummaries() id = %q, want %q", got[0].ID, task.ID)
 	}
 	if got[0].Kind != "task" {
-		t.Fatalf("List() kind = %q, want task", got[0].Kind)
+		t.Fatalf("ListIssueSummaries() kind = %q, want task", got[0].Kind)
 	}
 }
 
@@ -144,12 +144,12 @@ func TestListFiltersAndOrdering(t *testing.T) {
 
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				got, err := List(tt.options)
+				got, err := ListIssueSummaries(tt.options)
 				if err != nil {
-					t.Fatalf("List() error = %v", err)
+					t.Fatalf("ListIssueSummaries() error = %v", err)
 				}
 				if gotIDs := issueListIDs(got); !equalStrings(gotIDs, tt.wantIDs) {
-					t.Fatalf("List() ids = %#v, want %#v", gotIDs, tt.wantIDs)
+					t.Fatalf("ListIssueSummaries() ids = %#v, want %#v", gotIDs, tt.wantIDs)
 				}
 			})
 		}
@@ -185,17 +185,17 @@ func TestListFiltersAndOrdering(t *testing.T) {
 
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				got, err := List(ListOptions{
+				got, err := ListIssueSummaries(ListOptions{
 					WorkspaceRoot: workspace,
 					MigrationsFS:  testIssueMigrationsFS(t),
 					Kind:          "task",
 					Order:         tt.order,
 				})
 				if err != nil {
-					t.Fatalf("List() error = %v", err)
+					t.Fatalf("ListIssueSummaries() error = %v", err)
 				}
 				if gotIDs := issueListIDs(got); !equalStrings(gotIDs, tt.wantIDs) {
-					t.Fatalf("List() ids = %#v, want %#v", gotIDs, tt.wantIDs)
+					t.Fatalf("ListIssueSummaries() ids = %#v, want %#v", gotIDs, tt.wantIDs)
 				}
 			})
 		}
@@ -453,7 +453,7 @@ func equalInts(got, want []int) bool {
 	return true
 }
 
-func issueListIDs(items []ListItem) []string {
+func issueListIDs(items []IssueSummary) []string {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
 		ids = append(ids, item.ID)

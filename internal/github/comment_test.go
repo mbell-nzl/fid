@@ -30,7 +30,7 @@ func TestCommentReconcilesAcceptedPost(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			url, err := client.PostComment(context.Background(), "https://github.com/owner/repo/pull/63", "<!-- fid:key -->", body)
+			url, _, err := client.PostCommentVariants(context.Background(), "https://github.com/owner/repo/pull/63", CommentBody{Marker: "<!-- fid:key -->", Body: body})
 			if changed {
 				if err == nil {
 					t.Fatal("edited comment accepted")
@@ -85,7 +85,7 @@ func TestCommentListingGuards(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			url, err := client.PostComment(context.Background(), "https://github.com/owner/repo/pull/63", "<!-- key -->", "Review")
+			url, _, err := client.PostCommentVariants(context.Background(), "https://github.com/owner/repo/pull/63", CommentBody{Marker: "<!-- key -->", Body: "Review"})
 			if mode == "second page" {
 				if err != nil || calls != 2 || writes != 0 || url != "https://github.com/owner/repo/issues/63#issuecomment-1" {
 					t.Fatalf("paginated recovery=%s/%v, calls=%d writes=%d", url, err, calls, writes)

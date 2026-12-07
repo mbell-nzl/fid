@@ -42,7 +42,7 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 				t.Fatalf("historical migration=%d/%v", stored, err)
 			}
 			installBaselineArchiveJournal(t, ledger, version, meta.JournalFile)
-			inspection, err := inspectJournal(filepath.Join(ledger, "journal"), meta.JournalFile, meta.JournalOffset)
+			inspection, err := inspectJournalTracked(filepath.Join(ledger, "journal"), meta.JournalFile, meta.JournalOffset, nil)
 			if err != nil || !inspection.checkpointSeen || meta.LastEventID != inspection.checkpoint.EventID || meta.LastEventHash != inspection.checkpoint.EventHash || meta.JournalOffset != inspection.tail.Offset {
 				t.Fatalf("fixture checkpoint does not match journal: %+v/%v", inspection, err)
 			}

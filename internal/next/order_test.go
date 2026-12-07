@@ -162,7 +162,7 @@ func TestPlanWalksTheOrderAndSkipsWithTypedReasons(t *testing.T) {
 			for _, epic := range test.epics {
 				work.Epics[epic.ID] = epic
 			}
-			if got := describe(plan(work, test.holds, here, orderNow)); !slices.Equal(got, test.want) {
+			if got := describe(planInScope(work, test.holds, here, orderNow, nil, "")); !slices.Equal(got, test.want) {
 				t.Fatalf("order =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(test.want, "\n"))
 			}
 		})
@@ -174,7 +174,7 @@ func TestPlanShowsEachHoldAsWorking(t *testing.T) {
 	t.Parallel()
 	work := issues.Work{Epics: map[string]issues.WorkEpic{}, Tasks: []issues.WorkTask{task("T1", "", "unstarted", false)}}
 	taken := hold("HLD-1", "T1", "sha256:wt2", 90*time.Second+500*time.Millisecond)
-	planned := plan(work, []holds.Hold{taken}, here, orderNow)
+	planned := planInScope(work, []holds.Hold{taken}, here, orderNow, nil, "")
 	want := Working{HoldID: "HLD-1", Worktree: "/w/wt2", Here: false, Actor: "agent:builder", Since: "2026-11-10T08:58:29Z", ExpiresAt: "2026-11-10T09:58:29Z", LastHeartbeatAt: "2026-11-10T08:58:29Z", Lapsed: false}
 	if got := planned.queue[0].Working; got == nil || *got != want {
 		t.Fatalf("working = %s, want %+v", fmt.Sprint(got), want)
@@ -205,7 +205,7 @@ func TestUnacceptedWorkNeverServed(t *testing.T) {
 				candidate.claim = &reviewrecord.Claim{ID: "RCL-one", TaskID: "T1", WorktreeID: here}
 				reviews["T1"] = candidate
 			}
-			got := plan(work, open, here, orderNow, reviews)
+			got := planInScope(work, open, here, orderNow, reviews, "")
 			if got.queue[0].Reason == nil || *got.queue[0].Reason != ReasonNotAccepted {
 				t.Fatal(describe(got))
 			}

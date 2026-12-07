@@ -48,7 +48,7 @@ func TestReviewOrderFinishesOpenWorkFirst(t *testing.T) {
 				reviews["reserved"] = reviewCandidate{work: &doneeval.ReviewWork{}, claim: &reviewrecord.Claim{ID: "RCL-1", TaskID: "reserved", WorktreeID: here, ExpiresAt: holds.Timestamp(orderNow.Add(time.Hour))}}
 				want = []string{"reserved", "review", "unblock", "new"}
 			}
-			got := plan(work, open, here, orderNow, reviews)
+			got := planInScope(work, open, here, orderNow, reviews, "")
 			ids := []string{}
 			for _, entry := range got.queue {
 				ids = append(ids, entry.ID)

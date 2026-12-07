@@ -46,13 +46,18 @@ func BenchmarkList10kIssuesWithRegistry(b *testing.B) {
 	var total time.Duration
 	for iteration := 0; iteration < b.N; iteration++ {
 		startedAt := time.Now()
-		items, err := List(options)
+		readConn, registry, err := openIssueList(options)
+		if err != nil {
+			b.Fatalf("openIssueList() error = %v", err)
+		}
+		items, err := readIssueList(readConn, registry, options)
+		closeIssueDB(readConn)
 		total += time.Since(startedAt)
 		if err != nil {
-			b.Fatalf("List() error = %v", err)
+			b.Fatalf("readIssueList() error = %v", err)
 		}
 		if len(items) != 10000 {
-			b.Fatalf("List() count = %d, want 10000", len(items))
+			b.Fatalf("readIssueList() count = %d, want 10000", len(items))
 		}
 	}
 	b.StopTimer()

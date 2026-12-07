@@ -28,17 +28,10 @@ func ValidCommentURL(pr, comment string) bool {
 	return strings.EqualFold(u.Path, base+"issues/"+strconv.FormatInt(p.Number, 10)) || strings.EqualFold(u.Path, base+"pull/"+strconv.FormatInt(p.Number, 10))
 }
 
-// PostComment reconciles a stable marker before writing, including recovery
-// when GitHub accepted a post but the local receipt could not be appended.
-// The caller serializes attempts using an operation lock outside the journal.
-func (client *Client) PostComment(ctx context.Context, pr, marker, body string) (string, error) {
-	url, _, err := client.PostCommentVariants(ctx, pr, CommentBody{Marker: marker, Body: body})
-	return url, err
-}
-
 // PostCommentVariants reconciles every canonical rendering before writing the
 // primary body. The returned index identifies the matching variant (primary is
 // zero), allowing the caller to retain the recovered body's original metadata.
+// The caller serializes attempts using an operation lock outside the journal.
 func (client *Client) PostCommentVariants(ctx context.Context, pr string, primary CommentBody, alternatives ...CommentBody) (string, int, error) {
 	p, err := ParsePRURL(pr)
 	if err != nil || !p.Repository.Equal(client.repo) {

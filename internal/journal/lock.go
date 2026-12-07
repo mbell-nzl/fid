@@ -117,10 +117,6 @@ func defaultLockOptions() lockOptions {
 	}
 }
 
-func acquireLock(workspaceRoot string, owner LockOwner, options lockOptions) (*WriteLock, error) {
-	return acquireLedgerLock(workspaceLedgerDir(workspaceRoot), owner, options)
-}
-
 func acquireLedgerLock(ledgerDir string, owner LockOwner, options lockOptions) (*WriteLock, error) {
 	if ledgerDir == "" {
 		return nil, fmt.Errorf("acquire lock: workspace root is required")
@@ -189,21 +185,6 @@ func writeLockMetadata(lockPath string, metadata lockMetadata) error {
 	}
 
 	return nil
-}
-
-func readLockMetadata(lockPath string) (lockMetadata, error) {
-	metadataPath := filepath.Join(lockPath, lockMetadataFileName)
-	payload, err := os.ReadFile(metadataPath)
-	if err != nil {
-		return lockMetadata{}, fmt.Errorf("read lock metadata %q: %w", metadataPath, err)
-	}
-
-	var metadata lockMetadata
-	if err := json.Unmarshal(payload, &metadata); err != nil {
-		return lockMetadata{}, fmt.Errorf("decode lock metadata %q: %w", metadataPath, err)
-	}
-
-	return metadata, nil
 }
 
 func (lock *WriteLock) release() error {

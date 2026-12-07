@@ -54,9 +54,11 @@ func seedOverview(t *testing.T, rows []overviewRow, links [][3]string) string {
 
 func readOverview(t *testing.T, workspace string) Overview {
 	t.Helper()
-	overview, err := ReadOverview(OverviewOptions{WorkspaceRoot: workspace, MigrationsFS: testIssueMigrationsFS(t)})
+	conn := openIssueDB(t, filepath.Join(config.LedgerDir(workspace), config.DatabaseFileName))
+	defer closeIssueTestDB(t, conn)
+	overview, err := ReadOverviewFrom(conn)
 	if err != nil {
-		t.Fatalf("ReadOverview() error = %v", err)
+		t.Fatalf("ReadOverviewFrom() error = %v", err)
 	}
 	return overview
 }

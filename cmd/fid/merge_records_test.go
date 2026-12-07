@@ -12,6 +12,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/mergework"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
@@ -144,7 +145,7 @@ func TestCIObservationsAreImmutableAndDedupeAttempts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	latest, err := mergework.LatestMerge(conn, options.TaskID)
+	latest, err := mergerecord.LatestMerge(conn, options.TaskID)
 	if err != nil || !reflect.DeepEqual(latest, first) {
 		t.Fatalf("latest=%+v/%v", latest, err)
 	}
@@ -152,7 +153,7 @@ func TestCIObservationsAreImmutableAndDedupeAttempts(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(results, append(failed, passed...)) {
 		t.Fatalf("results=%+v/%v", results, err)
 	}
-	if _, err := mergework.LatestMerge(conn, "absent"); err != sql.ErrNoRows {
+	if _, err := mergerecord.LatestMerge(conn, "absent"); err != sql.ErrNoRows {
 		t.Fatalf("absent=%v", err)
 	}
 }
@@ -247,7 +248,7 @@ func TestMergeHistoryUsesJournalOrderAndScopesCIToObservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	latest, err := mergework.LatestMerge(conn, options.TaskID)
+	latest, err := mergerecord.LatestMerge(conn, options.TaskID)
 	if err != nil || !reflect.DeepEqual(latest, second) {
 		t.Fatalf("latest=%+v/%v", latest, err)
 	}

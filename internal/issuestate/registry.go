@@ -3,7 +3,6 @@ package issuestate
 import (
 	"database/sql"
 	"fmt"
-	"sort"
 	"strings"
 
 	fiddb "github.com/mbell-nzl/fid/internal/db"
@@ -13,28 +12,6 @@ import (
 type Registry struct {
 	workflows map[string]Definition
 	edges     map[transitionKey][]RuleReference
-}
-
-// NextState describes a workflow edge's target state and category.
-type NextState struct {
-	State    string `json:"state"`
-	Category string `json:"category"`
-}
-
-// NextStates lists every allowed edge target, without evaluating its rules.
-func (registry *Registry) NextStates(workflowID, fromState string) []NextState {
-	states := []NextState{}
-	definition, ok := registry.workflows[workflowID]
-	if !ok {
-		return states
-	}
-	for state, category := range definition.States {
-		if _, edge := registry.RulesForEdge(workflowID, fromState, state); edge {
-			states = append(states, NextState{State: state, Category: category})
-		}
-	}
-	sort.Slice(states, func(i, j int) bool { return states[i].State < states[j].State })
-	return states
 }
 
 type transitionKey struct {
@@ -86,15 +63,6 @@ func LoadFrom(conn fiddb.Queryer) (*Registry, error) {
 		registry.workflows[workflowID] = definition
 	}
 	return registry, nil
-}
-
-// Workflow returns an isolated definition from the loaded registry.
-func (registry *Registry) Workflow(workflowID string) (Definition, bool) {
-	definition, ok := registry.workflows[workflowID]
-	if !ok {
-		return Definition{}, false
-	}
-	return cloneDefinition(definition), true
 }
 
 // CategoryForState returns a state category from the loaded registry.

@@ -96,7 +96,7 @@ func assertProjectionIncludesWriter(t *testing.T, workspace string) {
 	if err != nil || !exists || current.LastEventID != scaleIssueCreatedEvent(3, 3, 1).EventID {
 		t.Fatalf("final checkpoint = %+v exists=%t err=%v", current, exists, err)
 	}
-	inspection, err := inspectJournal(filepath.Join(config.LedgerDir(workspace), "journal"), current.JournalFile, current.JournalOffset)
+	inspection, err := inspectJournalTracked(filepath.Join(config.LedgerDir(workspace), "journal"), current.JournalFile, current.JournalOffset, nil)
 	if err != nil || !inspection.checkpointSeen || inspection.tail.Offset != current.JournalOffset {
 		t.Fatalf("final journal inspection = %+v err=%v", inspection, err)
 	}
