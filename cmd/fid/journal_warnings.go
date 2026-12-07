@@ -25,9 +25,14 @@ func withJournalWarnings(cmd *cobra.Command, root string) (string, error) {
 	if len(files) == 0 {
 		return root, nil
 	}
+	action := "rebuilding projection"
+	if rootCommandKey(cmd) == "journal inspect" {
+		// Inspection reads the journal directly without refreshing SQLite.
+		action = "projection needs rebuilding"
+	}
 	warnings := make([]string, 0, len(files))
 	for _, file := range files {
-		warnings = append(warnings, fmt.Sprintf("applied journal file %s changed; rebuilding projection", file))
+		warnings = append(warnings, fmt.Sprintf("applied journal file %s changed; %s", file, action))
 	}
 	jsonMode, err := readJSONMode(cmd)
 	if err != nil {
