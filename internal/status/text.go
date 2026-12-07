@@ -65,7 +65,7 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool) 
 	if len(result.Ready.Epics)+len(result.Ready.Tasks) > 0 {
 		blocks = append(blocks, text.ready(result, all))
 	}
-	for _, warning := range result.Warnings {
+	for _, warning := range result.textWarnings() {
 		blocks = append(blocks, text.item(display.RoleWarning, display.SymbolWarning, warning.Summary, &warning.NextAction))
 	}
 	if result.Backup.State != string(backup.HealthNeedsYou) {
