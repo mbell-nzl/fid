@@ -25,7 +25,7 @@ type p24FallbackRow struct {
 // Each site is the final R20 mapper, not a grammar or typed invalid-argument.
 // Missing-project rows reach real project-domain failures with valid grammar.
 var p24FallbackRows = []p24FallbackRow{
-	{"artifact.go:renderArtifactError", "artifact.verify", "input", "accepted gate registration input", "accepted gate registration input", "verify Artifact: Artifact \"ART-missing\" was not found", []string{"artifact", "verify", "--actor", "agent:builder", "--idempotency-key", "fallback"}, true},
+	{"artifact.go:renderArtifactError", "artifact.verify", "input", "an existing Artifact ID", "an existing Artifact ID", "verify Artifact: Artifact \"ART-missing\" was not found", []string{"artifact", "verify", "--actor", "agent:builder", "--idempotency-key", "fallback"}, true},
 	{"issue_mutation_response.go:issueMutationFailure", "issue.create", "request", "accepted issue.create input", "accepted fid issue create input", "create issue: epic scheduling is required", []string{"issue", "create", "--kind", "epic", "--title", "test", "--actor", "agent:a", "--idempotency-key", "fallback"}, true},
 	{"link_response.go:linkFailure", "link.list", "request", "accepted link.list input", "accepted fid link list input", "link list: entity id is required", []string{"link", "list", " ", "--type", "issue"}, true},
 	{"issue_get_list.go:issueReadFailure", "activity.list", "request", "accepted issue read input", "accepted issue read input", "activity list: --since must be YYYY-MM-DD or RFC3339", []string{"activity", "list", "--since", "invalid"}, true},

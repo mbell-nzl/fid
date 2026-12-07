@@ -74,7 +74,7 @@ func TestArtifactVerifyTypedActors(t *testing.T) {
 				t.Fatalf("%s: %#v", row.actor, result)
 			}
 			if strings.HasPrefix(row.actor, "agent:") || strings.HasPrefix(row.actor, "human:") {
-				if !strings.Contains(result.stderr, "was not found") || !strings.Contains(result.stderr, `"argument":"input"`) || !strings.Contains(result.stderr, `"allowed":["accepted gate registration input"]`) {
+				if !strings.Contains(result.stderr, "was not found") || !strings.Contains(result.stderr, `"argument":"input"`) || !strings.Contains(result.stderr, `"allowed":["an existing Artifact ID"]`) {
 					t.Fatalf("valid actor refused before lookup: %s", result.stderr)
 				}
 			}
