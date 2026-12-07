@@ -13,21 +13,22 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/leaktest"
 )
 
 type p24FallbackRow struct {
-	site, operation, argument, allowed, message string
-	args                                        []string
-	project                                     bool
+	site, operation, argument, allowed, humanAllowed, message string
+	args                                                      []string
+	project                                                   bool
 }
 
 // Each site is the final R20 mapper, not a grammar or typed invalid-argument.
 // Missing-project rows reach real project-domain failures with valid grammar.
 var p24FallbackRows = []p24FallbackRow{
-	{"artifact.go:renderArtifactError", "artifact.verify", "input", "accepted gate registration input", "verify Artifact: Artifact \"ART-missing\" was not found", []string{"artifact", "verify", "--actor", "agent:builder", "--idempotency-key", "fallback"}, true},
-	{"issue_mutation_response.go:issueMutationFailure", "issue.create", "request", "accepted issue.create input", "create issue: epic scheduling is required", []string{"issue", "create", "--kind", "epic", "--title", "test", "--actor", "agent:a", "--idempotency-key", "fallback"}, true},
-	{"link_response.go:linkFailure", "link.list", "request", "accepted link.list input", "link list: entity id is required", []string{"link", "list", " ", "--type", "issue"}, true},
-	{"issue_get_list.go:issueReadFailure", "activity.list", "request", "accepted issue read input", "activity list: --since must be YYYY-MM-DD or RFC3339", []string{"activity", "list", "--since", "invalid"}, true},
+	{"artifact.go:renderArtifactError", "artifact.verify", "input", "accepted gate registration input", "accepted gate registration input", "verify Artifact: Artifact \"ART-missing\" was not found", []string{"artifact", "verify", "--actor", "agent:builder", "--idempotency-key", "fallback"}, true},
+	{"issue_mutation_response.go:issueMutationFailure", "issue.create", "request", "accepted issue.create input", "accepted fid issue create input", "create issue: epic scheduling is required", []string{"issue", "create", "--kind", "epic", "--title", "test", "--actor", "agent:a", "--idempotency-key", "fallback"}, true},
+	{"link_response.go:linkFailure", "link.list", "request", "accepted link.list input", "accepted fid link list input", "link list: entity id is required", []string{"link", "list", " ", "--type", "issue"}, true},
+	{"issue_get_list.go:issueReadFailure", "activity.list", "request", "accepted issue read input", "accepted issue read input", "activity list: --since must be YYYY-MM-DD or RFC3339", []string{"activity", "list", "--since", "invalid"}, true},
 }
 
 // Empty: all current final fallbacks have reachable process rows. An
@@ -133,7 +134,8 @@ func TestP24GenericFallbackDomainPairs(t *testing.T) {
 				t.Fatal("JSON refusal changed filesystem")
 			}
 			out, stderr, err = closureRunCommand(root, binary, args...)
-			want := "error: " + message + "\nreason: invalid-argument; argument=" + row.argument + ", allowed=" + row.allowed + "\n"
+			leaktest.AssertNoOperationNames(t, stderr, row.operation)
+			want := "error: " + message + "\nreason: invalid-argument; argument=" + row.argument + ", allowed=" + row.humanAllowed + "\n"
 			if row.operation == "artifact.verify" {
 				want += "next: see fid artifact verify --help; template: fid artifact verify --example\n"
 			}

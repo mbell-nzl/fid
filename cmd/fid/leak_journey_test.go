@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
@@ -122,6 +123,38 @@ func TestV2HumanRefusalsNameNoOperations(t *testing.T) {
 				if !strings.Contains(json.stderr, detail) {
 					t.Fatalf("JSON lost authority details: %s", json.stderr)
 				}
+			}
+		})
+	}
+}
+
+func TestV2HumanInvalidArgumentRefusalsNameNoOperations(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		name, operation, message string
+		args                     []string
+	}{
+		{"missing epic scheduling", "issue.create", "create issue: epic scheduling is required", []string{"issue", "create", "--kind", "epic", "--title", "Probe", "--actor", "human:mark", "--idempotency-key", "probe-epic"}},
+		{"update with no fields", "issue.update", "update issue: at least one field must change", []string{"issue", "update", "FID-9f13aa", "--actor", "human:mark", "--idempotency-key", "probe-update"}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			f := plannedStartFixture(t, "todo", stringPointer("standard"))
+			human := f.run(row.args...)
+			assertHumanCommand(t, human, 2)
+			want := "error: " + row.message + "\nreason: invalid-argument; argument=request, allowed=accepted fid issue " + row.args[1] + " input\n"
+			if human.stdout != "" || human.stderr != want {
+				t.Fatalf("human refusal = %#v, want stderr %q", human, want)
+			}
+			json := f.run(append([]string{"--json"}, row.args...)...)
+			if json.err == nil || cli.ExitCode(json.err) != 2 || json.stdout != "" {
+				t.Fatalf("JSON refusal = %#v, want exit 2 with stderr only", json)
+			}
+			assertJSONFailureCode(t, json.stderr, row.operation, "invalid-argument")
+			// Human command wording must not alter the established JSON hints.
+			wantDetails := `"details":{"allowed":["accepted ` + row.operation + ` input"],"argument":"request","value":null}`
+			if !strings.Contains(json.stderr, wantDetails) {
+				t.Fatalf("JSON lost invalid-argument details: %s", json.stderr)
 			}
 		})
 	}

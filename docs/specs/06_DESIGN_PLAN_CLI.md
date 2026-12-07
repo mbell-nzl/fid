@@ -2896,8 +2896,11 @@ and failures on leaves without `--input` omit it.
 Human refusals never name dotted operation identifiers such as
 `task.takeover`. For `authority-denied`, the reason line includes only
 `actor_id`; `operation`, `required_actions` and `required_capabilities`
-remain in the JSON details. The leak guard derives operation names from the
-live command tree and checks text goldens and human refusal journeys.
+remain in the JSON details. Generic `invalid-argument` hints use the CLI
+command in human text (for example, `accepted fid issue create input`),
+preserving the operation-based hint in JSON. The leak guard derives operation
+names from the live command tree and checks text goldens and human refusal
+journeys.
 
 ```text
 error: unknown flag: --bogus

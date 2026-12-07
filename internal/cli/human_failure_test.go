@@ -24,6 +24,8 @@ func TestHumanFailureLines(t *testing.T) {
 
 		{"input", CodeInvalidArgument, map[string]any{"argument": "input.a", "allowed": []string{"a", "b"}, "value": "ignored"}, "artifact.verify", "fid artifact verify", "reason: invalid-argument; argument=input.a, allowed=a|b\nnext: see fid artifact verify --help; template: fid artifact verify --example"},
 		{"no input", CodeInvalidArgument, map[string]any{"argument": "--title", "allowed": []string{"string"}}, "issue.create", "fid issue create", "reason: invalid-argument; argument=--title, allowed=string"},
+		{"generic create", CodeInvalidArgument, map[string]any{"argument": "request", "allowed": []string{"accepted issue.create input"}}, "issue.create", "fid issue create", "reason: invalid-argument; argument=request, allowed=accepted fid issue create input"},
+		{"generic update", CodeInvalidArgument, map[string]any{"argument": "request", "allowed": []any{"accepted issue.update input", "string"}}, "issue.update", "fid issue update", "reason: invalid-argument; argument=request, allowed=accepted fid issue update input|string"},
 
 		{"controls", CodeIssueNotFound, map[string]any{"id": "ISS-\n\r\t\x1b"}, "issue.get", "fid issue get", `reason: issue-not-found; id=ISS-\n\r\t\u001b`},
 		{"show not found", CodeIssueNotFound, map[string]any{"id": "FID-nope"}, "issue.show", "fid show", "reason: issue-not-found; id=FID-nope\nnext: fid issue list"},
