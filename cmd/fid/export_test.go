@@ -10,8 +10,49 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
+
+func TestExportCreateWithoutALedgerReportsProjectNotFound(t *testing.T) {
+	t.Parallel()
+	for _, jsonMode := range []bool{false, true} {
+		t.Run(fmt.Sprint(jsonMode), func(t *testing.T) {
+			t.Parallel()
+			workspace := gittest.NewWorkspace(t)
+			archive := filepath.Join(t.TempDir(), "missing-ledger.zip")
+			args := []string{"export", "create", archive}
+			if jsonMode {
+				args = append(args, "--json")
+			}
+			result := executeCommandForTest(workspace, args...)
+			if cli.ExitCode(result.err) != 3 || result.stdout != "" {
+				t.Fatalf("export = %#v, want exit 3 without stdout", result)
+			}
+			if jsonMode {
+				var envelope struct {
+					Operation string      `json:"operation"`
+					Error     cli.Failure `json:"error"`
+				}
+				if err := json.Unmarshal([]byte(result.stderr), &envelope); err != nil {
+					t.Fatal(err)
+				}
+				if envelope.Operation != "export.create" || envelope.Error.Code != cli.CodeProjectNotFound ||
+					envelope.Error.Subject == nil || envelope.Error.Subject.ID != workspace {
+					t.Fatalf("failure = %+v, want export.create project-not-found for %s", envelope, workspace)
+				}
+			} else if !strings.Contains(result.stderr, "reason: project-not-found") {
+				t.Fatalf("failure = %q, want project-not-found", result.stderr)
+			}
+			for _, path := range []string{archive, config.LedgerDir(workspace)} {
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Fatalf("refusal created %s: %v", path, err)
+				}
+			}
+		})
+	}
+}
 
 func TestExportCreateValidateAndImportUsesClosedTargetConflict(t *testing.T) {
 	t.Parallel()

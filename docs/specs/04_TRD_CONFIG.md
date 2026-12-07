@@ -439,8 +439,10 @@ with the project's ID, and so does `fid init` on a new machine, so their
 backups name the same folder. fid replaces a folder only when its
 `backup.json` names this ledger: its `genesis_event_hash` must be the hash of
 this ledger's genesis Event, the `project.initialized` Event `fid init`
-appends first. Otherwise, including when the folder has no `backup.json` or
-one that names no genesis Event, the backup refuses with
+appends first. Its `terminal_event_hash` must also match the canonical hash
+of an Event in this ledger's journal. Otherwise, including when the folder
+has no `backup.json` or one that names no genesis or terminal Event, the
+backup refuses with
 `repository-unavailable` / `different-ledger`, records the attempt and
 pushes nothing, because the folder may be another ledger's only copy. fid
 checks after reading the target's tip and before exporting. It never forces
@@ -457,9 +459,11 @@ time, to the nanosecond, even for one project. The journal never appends
 before its latest date, which after a restore is the date of the last
 restored Event, so the genesis Event stays its first line. An
 import keeps the journal byte for byte, so a restored ledger keeps its
-genesis Event and goes on backing up into its folder. Copies of one ledger,
-such as a ledger directory copied by hand, share a genesis Event, and this
-check doesn't tell them apart.
+genesis Event and goes on backing up into its folder. Copies of one ledger
+share a genesis Event. The terminal Event check prevents an older restore
+or a diverged copy from overwriting a backup whose history it lacks; equal
+Event IDs or counts do not prove ancestry.
+
 Each changed backup is one commit on the target's tip, unsigned, by
 `fid backup <backup@fid.invalid>`, with the message `fid backup
 <project-id>` followed by the event count, terminal event hash and archive
@@ -488,6 +492,13 @@ A failed or rejected push leaves only unreferenced objects, so the next backup
 starts again from the target's tip; a push that another commit beat to the
 target is rejected the same way, and the next backup builds on that commit.
 Deleting the directory is safe: the next backup makes it again.
+
+Each git network command (`ls-remote`, `fetch`, `push` or `clone`) has a
+two-minute timeout, shared by backup and restore. A timeout stops the git
+process group, including transport and credential helpers, and bounds the
+wait for inherited output pipes. It reports the existing unreachable-target
+failure with the timeout in its detail; backup records `target-unreachable`
+and releases the clone lock. Local git plumbing uses no network deadline.
 
 Plumbing commands don't trigger git's automatic packing. After fetching and
 before exporting, fid counts the clone's loose objects. At 256 or more it

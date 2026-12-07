@@ -113,6 +113,16 @@ func renderExportError(cmd *cobra.Command, operation, archivePath string, cause 
 	if err != nil {
 		return err
 	}
+	if errors.Is(cause, project.ErrNotFound) {
+		failure, err := issueMutationFailure(cmd, operation, "", cause)
+		if err != nil {
+			return err
+		}
+		if jsonMode {
+			return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), operation, failure, cause)
+		}
+		return writeHumanFailure(cmd, operation, failure, cause)
+	}
 	if failure, handled, err := journalReplayStoppedFailure(cause); err != nil {
 		return err
 	} else if handled {
