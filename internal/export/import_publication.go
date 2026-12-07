@@ -37,7 +37,7 @@ func withImportLock(target string, fn func() error) error {
 	defer func() { _ = file.Close() }()
 	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		if errors.Is(err, unix.EWOULDBLOCK) {
-			return fmt.Errorf("import: target lock unavailable")
+			return ErrImportTargetLocked
 		}
 		return fmt.Errorf("import: acquire target lock: %w", err)
 	}

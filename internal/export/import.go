@@ -30,6 +30,9 @@ const (
 
 var ErrImportFault = errors.New("import fault injected")
 
+// ErrImportTargetLocked means another import holds the target directory lock.
+var ErrImportTargetLocked = errors.New("import: target lock unavailable")
+
 type ImportTargetConflictError struct{ TargetRoot, Reason string }
 
 func (err *ImportTargetConflictError) Error() string {

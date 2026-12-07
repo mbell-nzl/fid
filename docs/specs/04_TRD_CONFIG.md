@@ -560,8 +560,8 @@ into a repository that has no ledger. It checks that first, then reads
 backup does. It fetches into a private (`0700`)
 `<git-common-dir>/fid-restore-*` directory, holding a bare repository made
 with `--template=`, and deletes it
-afterwards, whatever the outcome; it never uses fid's clone and takes no
-lock. It asks the target for `main` with `git ls-remote` and fetches only
+afterwards, whatever the outcome; it never uses fid's clone. Fetching takes
+no lock. It asks the target for `main` with `git ls-remote` and fetches only
 its tip (`git fetch --depth=1`), so a restore's time doesn't grow with the
 backup history. Git runs as it does for a backup: with the user's
 credentials and transport, `GIT_TERMINAL_PROMPT=0`, hooks off and inherited
@@ -595,8 +595,12 @@ the running fid's is refused with an `archive-from-newer-fid` check naming
 both versions and asking the user to upgrade fid. Kernel history remains
 unsupported (ADR-0014). Import uses the idempotency key
 `fid-restore:<commit>`, into `<git-common-dir>/fid`, the ledger every
-worktree shares. The event count and genesis Event aren't checked at run
-time; V8's test checks them.
+worktree shares. Import briefly holds an exclusive lock on the target
+repository directory; a concurrent restore that loses it refuses with the
+retryable `lock-unavailable`, naming that directory as `lock_path`.
+Restore reads the genesis hash from the archive before importing, so it
+needs no journal read after installation. The backup wrapper's event count
+and genesis hash aren't compared at run time; V8's test checks them.
 
 The restored journal is the export's numbered pieces (`00000001.jsonl`
 onwards, at most 64 MiB each), holding the backed-up Events byte for byte

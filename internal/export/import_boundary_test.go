@@ -134,8 +134,8 @@ func TestImportLockExcludesRepeatedContenders(t *testing.T) {
 		for attempt := 0; attempt < 2; attempt++ {
 			entered := false
 			err := withImportLock(target, func() error { entered = true; return nil })
-			if entered || err == nil {
-				t.Errorf("contender %d entered while owner still held import lock", attempt+1)
+			if entered || !errors.Is(err, ErrImportTargetLocked) {
+				t.Errorf("contender %d = %v (entered %t), want ErrImportTargetLocked", attempt+1, err, entered)
 			}
 		}
 		return nil

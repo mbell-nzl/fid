@@ -57,10 +57,14 @@ type folderHeader struct {
 // Restore imports the project's folder, from the tip of the backup
 // repository's branch, into a repository that has no ledger, and returns
 // the ledger's path. It fetches into a private temporary repository that it
-// deletes afterwards, never fid's backup clone, so it takes no lock. It
-// writes no backup record: a restored ledger starts without one. A failed
-// restore returns an *Error.
+// deletes afterwards, never fid's backup clone. Fetching takes no lock;
+// import locks the target directory while installing. Restore writes no backup
+// record: a restored ledger starts without one. A failed restore returns an *Error.
 func Restore(options RestoreOptions) (Restored, string, error) {
+	return restore(options, importArchive)
+}
+
+func restore(options RestoreOptions, install func(RestoreOptions, string, string, string, string) (export.ImportResult, error)) (Restored, string, error) {
 	root := options.WorkspaceRoot
 	ledgerPath := config.LedgerDir(root)
 	if err := noLedger(ledgerPath); err != nil {
@@ -96,13 +100,13 @@ func Restore(options RestoreOptions) (Restored, string, error) {
 	if err != nil {
 		return Restored{}, ledgerPath, err
 	}
-	imported, err := importArchive(options, archive, commit, id, ledgerPath)
+	genesis, err := archiveGenesisHash(archive, id)
 	if err != nil {
 		return Restored{}, ledgerPath, err
 	}
-	genesis, err := genesisHash(root)
+	imported, err := install(options, archive, commit, id, ledgerPath)
 	if err != nil {
-		return Restored{}, ledgerPath, failure(KindInternal, err, "restored %s/, but reading its genesis Event failed", ledgerPath)
+		return Restored{}, ledgerPath, err
 	}
 	return Restored{ProjectID: id, Commit: commit, ArchiveDigest: header.ArchiveDigest, EventCount: imported.EventCount,
 		TerminalEventHash: imported.TerminalEventHash, GenesisEventHash: genesis}, ledgerPath, nil
@@ -230,6 +234,9 @@ func importArchive(options RestoreOptions, archive, commit, id, ledgerPath strin
 	var conflict *export.ImportTargetConflictError
 	var invalid *export.InvalidArchiveError
 	switch {
+	case errors.Is(err, export.ErrImportTargetLocked):
+		return export.ImportResult{}, &Error{Kind: KindLockUnavailable, Path: options.WorkspaceRoot, Err: err,
+			Message: "another import is installing the ledger, so fid can't restore it yet"}
 	case errors.As(err, &conflict):
 		return export.ImportResult{}, ledgerExists(ledgerPath, err)
 	case errors.As(err, &invalid):

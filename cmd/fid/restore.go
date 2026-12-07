@@ -81,6 +81,8 @@ func restoreFailure(root string, cause error) (cli.Failure, error) {
 	case backup.KindLedgerExists:
 		return cli.NewFailure(cli.CodeProjectAlreadyInit, cli.BoundedMessage(failed.Message), &cli.Subject{Type: cli.SubjectProject, ID: root},
 			map[string]any{"path": root})
+	case backup.KindLockUnavailable:
+		return cli.NewFailure(cli.CodeLockUnavailable, cli.BoundedMessage(failed.Error()), nil, map[string]any{"lock_path": failed.Path})
 	case backup.KindProjectIdentity:
 		return backupInvalidArgument(failed, "[project] id naming the backup folder")
 	case backup.KindNoTarget:
