@@ -18,21 +18,6 @@
   ◆ FID-e3a1c0  Planned epic                      ░░░░░░░░░░  0/1 done
       ● FID-9f13aa  Harden login rate limiting      rework in worktree
 
-  ⚠ PR comments pending for review RND-<new>
-      → fid review post RND-<new>
-
-  ⚠ PR comments pending for review RND-<new>
-      → fid review post RND-<new>
-
-  ⚠ PR comments pending for review RND-<new>
-      → fid review post RND-<new>
-
-  ⚠ PR comments pending for review RND-<new>
-      → fid review post RND-<new>
-
-  ⚠ PR comments pending for review RND-<new>
-      → fid review post RND-<new>
-
-  ⚠ PR comments pending for review RND-<new>
+  ⚠ PR comments pending for 6 reviews
       → fid review post RND-<new>
 ╰──────────────────────────────────────────────────────────────────────╯

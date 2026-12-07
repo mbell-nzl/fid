@@ -2047,8 +2047,12 @@ records pending. The next retry refreshes the projection before posting further
 receipts, recovering a receipt appended before its projection failed.
 
 Failed delivery never rolls back a canonical recording or blocks `done`.
-Status derives `review-post-pending` warnings, naming each round, its pending
-record IDs and `fid review post <round>`. These are warnings, never NEEDS YOU.
+Status derives `review-post-pending` warnings. JSON keeps one item per round,
+naming the round, its pending record IDs and `fid review post <round>`. Text
+groups them into one warning with the number of affected rounds and the retry
+command for the oldest round in journal recording order. Pending responses
+count toward their round even when the round's own comment has been posted.
+These are warnings, never NEEDS YOU.
 Status/show/next/review-list use no network. Live append, replay and import
 validate response authority, single closure, exact deferral rows, creator
 attribution and receipts against the same canonical evidence. New records and
