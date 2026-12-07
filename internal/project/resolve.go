@@ -41,24 +41,37 @@ func Resolve(start string) (string, error) {
 // git reports it, so symlinks are resolved. Discovery starts at start, as
 // `git -C start` would.
 //
-// Discover runs `git rev-parse` twice, once for the top level and once for the
-// git common directory, so each output is one path, whatever it holds. It
+// Discover reads the top level and git common directory in separate
+// `git rev-parse` calls, so each output is one path, whatever it holds. A
+// relative GIT_DIR adds a call in the original directory to preserve the
+// hook's worktree. It
 // refuses with ErrUnsafeLedger where fid could write outside <common>/fid or
 // where git could track the ledger: where LedgerDir names a different ledger
 // from git's, or where the common directory is inside the worktree but not
-// within a .git directory.
+// within a .git directory, or the worktree is inside the ledger.
 func Discover(start string) (string, error) {
 	directory, err := absoluteDirectory(start)
 	if err != nil {
 		return "", err
 	}
-	root, err := gitPath(directory, "--show-toplevel")
+	options, err := discoveryGitOptions()
 	if err != nil {
 		return "", notARepository(directory, err)
 	}
-	common, err := gitPath(directory, "--path-format=absolute", "--git-common-dir")
+	root, err := gitPath(directory, options, "--show-toplevel")
 	if err != nil {
 		return "", notARepository(directory, err)
+	}
+	common, err := gitPath(directory, options, "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", notARepository(directory, err)
+	}
+	if strings.HasPrefix(common, "--path-format=absolute\n") || common == "--path-format=absolute" {
+		version, err := gitOutput(directory, "--version")
+		if err != nil {
+			return "", unsafeLedger("git does not support --path-format=absolute; fid needs git 2.31 or later (read git version: %v)", err)
+		}
+		return "", unsafeLedger("%s does not support --path-format=absolute; fid needs git 2.31 or later", strings.TrimSpace(string(version)))
 	}
 	if err := checkLedgerLocation(root, common); err != nil {
 		return "", err
@@ -69,12 +82,33 @@ func Discover(start string) (string, error) {
 // gitPath returns the one path `git rev-parse` reports for arguments. Git
 // ends its output with a newline, and a path may end in one too, so exactly
 // one is stripped.
-func gitPath(directory string, arguments ...string) (string, error) {
-	output, err := gitOutput(directory, append([]string{"rev-parse"}, arguments...)...)
+func gitPath(directory string, options []string, arguments ...string) (string, error) {
+	args := append(append([]string(nil), options...), "rev-parse")
+	output, err := gitOutput(directory, append(args, arguments...)...)
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSuffix(string(output), "\n"), nil
+}
+
+// A hook's relative GIT_DIR belongs to its original working directory.
+// Preserve both the repository and git's inferred worktree before -C moves
+// into --project; an explicit git directory otherwise makes git infer that
+// subdirectory as the worktree. Options leave the process environment alone.
+func discoveryGitOptions() ([]string, error) {
+	gitDir := os.Getenv("GIT_DIR")
+	if gitDir == "" || filepath.IsAbs(gitDir) {
+		return nil, nil
+	}
+	abs, err := filepath.Abs(gitDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve GIT_DIR: %w", err)
+	}
+	root, err := gitPath(".", nil, "--show-toplevel")
+	if err != nil {
+		return nil, fmt.Errorf("resolve hook worktree: %w", err)
+	}
+	return []string{"--git-dir=" + abs, "--work-tree=" + root}, nil
 }
 
 func notARepository(directory string, err error) error {
@@ -95,6 +129,9 @@ func checkLedgerLocation(root, common string) error {
 		resolvedRoot = resolved
 	}
 	resolvedCommon := filepath.Dir(resolvedGitLedger)
+	if within(resolvedGitLedger, resolvedRoot) {
+		return unsafeLedger("the worktree %s is inside the ledger %s", resolvedRoot, resolvedGitLedger)
+	}
 	if !within(resolvedRoot, resolvedCommon) {
 		return nil
 	}
