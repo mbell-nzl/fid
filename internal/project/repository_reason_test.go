@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-func TestObserveRecordedRepositoryNotARepositoryReason(t *testing.T) {
+func TestObserveRepositoryNotARepositoryReason(t *testing.T) {
 	t.Parallel()
-	_, err := ObserveRecordedRepository(t.TempDir(), "P-test")
+	_, err := ObserveRepository(t.TempDir())
 	var unavailable *RepositoryUnavailableError
 	if !errors.Is(err, ErrUnsafeRepository) || !errors.As(err, &unavailable) {
 		t.Fatalf("error = %v, want typed unsafe repository", err)
@@ -88,7 +88,7 @@ func TestRepositoryUnmergedAndSizeClassification(t *testing.T) {
 
 func assertRepositoryReason(t *testing.T, root, reason string) {
 	t.Helper()
-	_, err := ObserveRecordedRepository(root, "P-test")
+	_, err := ObserveRepository(root)
 	var unavailable *RepositoryUnavailableError
 	if !errors.As(err, &unavailable) || !errors.Is(err, ErrUnsafeRepository) || unavailable.Reason != reason {
 		t.Fatalf("repository error = %v, want %s", err, reason)
