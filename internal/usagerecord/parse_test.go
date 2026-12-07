@@ -66,8 +66,18 @@ func TestParse(t *testing.T) {
 				if got.Models[tc.model] != tc.want {
 					t.Fatalf("hold model attribution: %v", got.Models)
 				}
-			} else if _, ok := got.Models["claude-opus-5-5"]; !ok {
-				t.Fatalf("reported model attribution: %v", got.Models)
+			} else {
+				wantModels := map[string]Counts{
+					"claude-opus-5-5": {Input: 2, CacheRead: 9444, CacheWrite: 10226, Output: 4, Total: 19676},
+				}
+				if tc.name == "multi model" {
+					wantModels["second"] = Counts{Input: 10, CacheRead: 30, CacheWrite: 40, Output: 20, Reasoning: 5, Total: 100}
+				}
+				for model, want := range wantModels {
+					if got.Models[model] != want {
+						t.Fatalf("reported model %q counts: got %+v, want %+v", model, got.Models[model], want)
+					}
+				}
 			}
 			if got.Counts != tc.want || len(got.Models) != tc.models || got.ToolVersion != tc.version || got.ParserRevision != tc.format+"/1" || len(got.Reported) == 0 {
 				t.Fatalf("parsed %#v, want %#v", got, tc.want)
