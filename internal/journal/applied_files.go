@@ -17,7 +17,10 @@ import (
 const journalStatGranularity = 2 * time.Second
 
 type appliedFilesCheck struct {
-	changed   []string
+	changed []string
+	// An unrecorded earlier file requires rebuild, but is not an edit to
+	// an applied file and must not add that warning to command output.
+	inserted  bool
 	refreshed []fiddb.ProjectionFile
 }
 
@@ -46,7 +49,18 @@ func projectAppendedEvent(lock *WriteLock, conn *sql.DB, event Event) error {
 	if err != nil {
 		return err
 	}
-	return ProjectEvent(conn, ProjectionInput{Event: event, EventHash: eventHash, File: name, Offset: record.AppliedBytes, AppliedFile: &record, CompletedFiles: completed})
+	line, err := appendedLineNumber(journalDir, name, meta)
+	if err != nil {
+		return err
+	}
+	if name == meta.JournalFile {
+		previousLine, err := checkpointLineNumber(conn, meta)
+		if err != nil {
+			return err
+		}
+		line += previousLine
+	}
+	return ProjectEvent(conn, ProjectionInput{Event: event, EventHash: eventHash, File: name, Line: line, Offset: record.AppliedBytes, AppliedFile: &record, CompletedFiles: completed})
 }
 
 func completedAppliedFiles(journalDir, previous, next string) ([]fiddb.ProjectionFile, error) {
@@ -82,6 +96,19 @@ func checkAppliedFiles(conn *sql.DB, journalDir, checkpointFile string) (applied
 		return appliedFilesCheck{}, err
 	}
 	var result appliedFilesCheck
+	recorded := make(map[string]bool, len(files))
+	for _, file := range files {
+		recorded[file.File] = true
+	}
+	names, err := orderedJournalFiles(journalDir)
+	if err != nil {
+		return result, err
+	}
+	for _, name := range names {
+		if name < checkpointFile && !recorded[name] {
+			result.inserted = true
+		}
+	}
 	for _, stored := range files {
 		path := filepath.Join(journalDir, stored.File)
 		info, err := os.Stat(path)

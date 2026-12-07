@@ -13,6 +13,8 @@ var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 type ProjectionInput struct {
 	Event          Event
 	EventHash      string
+	LineHash       string
+	skipAdmission  bool
 	File           string
 	Line           int
 	Offset         int64
@@ -86,6 +88,15 @@ func ProjectEvent(conn *sql.DB, input ProjectionInput) error {
 		return err
 	}
 
+	// Historical archive semantic validators intentionally use older
+	// schemas. Their local admission indexes do not exist yet; full replay
+	// still supplies their identity/sequence validation in memory.
+	var migration int
+	if err := conn.QueryRow(`SELECT version FROM schema_migrations`).Scan(&migration); err != nil {
+		return fmt.Errorf("read projection migration: %w", err)
+	}
+	input.skipAdmission = migration < 48
+
 	tx, err := conn.Begin()
 	if err != nil {
 		return fmt.Errorf("project event %q: begin transaction: %w", input.Event.EventID, err)
@@ -96,6 +107,11 @@ func ProjectEvent(conn *sql.DB, input ProjectionInput) error {
 
 func projectEventTransaction(tx *sql.Tx, input ProjectionInput, executor fiddb.ProjectionMetaExecutor) error {
 	if err := applyEventEffects(tx, input, executor); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	if err := recordProjectionAdmission(executor, input); err != nil {
 		_ = tx.Rollback()
 		return err
 	}

@@ -68,6 +68,15 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 				// Migration 45 expanded these CHECK constraints; retain every row.
 				before["person_decisions"][0] = after["person_decisions"][0]
 			}
+			var admissionCount int
+			if err := conn.QueryRow(`SELECT count(*) FROM projection_event_ids`).Scan(&admissionCount); err != nil || admissionCount != 3 {
+				t.Fatalf("rebuilt admission records = %d/%v", admissionCount, err)
+			}
+			for _, table := range []string{"projection_event_ids", "projection_aggregates", "projection_dates"} {
+				// Historical caches predate these derived indexes. All
+				// their rows must match the independent fresh rebuild below.
+				before[table] = after[table]
+			}
 			assertJournalFileRecords(t, conn, ledger)
 			if err := ValidateProjectionBuild(conn); err != nil {
 				t.Fatal(err)

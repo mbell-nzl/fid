@@ -2,6 +2,7 @@ package journal
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,7 +10,8 @@ import (
 )
 
 type aggregateSequenceTracker struct {
-	sequences map[string]int
+	sequences  map[string]int
+	projection *sql.DB
 	// eventIDs and dated, when set, refuse a repeated Event ID and a dated
 	// ID that isn't its date's next sequence, as export does.
 	eventIDs map[string]struct{}
@@ -40,9 +42,13 @@ func (tracker *aggregateSequenceTracker) add(event Event) error {
 	return nil
 }
 
-// check leaves the tracker intact. Verification records an Event only after
-// its projection transaction succeeds in the disposable validation database.
+// check does not admit the Event; it may cache already applied state.
+// Verification records an Event only after its projection transaction
+// succeeds in the disposable validation database.
 func (tracker *aggregateSequenceTracker) check(event Event) error {
+	if err := tracker.seed(event); err != nil {
+		return err
+	}
 	if tracker.eventIDs != nil {
 		if _, repeated := tracker.eventIDs[event.EventID]; repeated {
 			return fmt.Errorf("journal repeats Event ID %q", event.EventID)
@@ -77,11 +83,23 @@ func validateNextAggregateSequence(journalDir string, event Event) error {
 // NextAggregateSequence returns the next Event-v2 sequence for one aggregate.
 // Callers hold the journal write lock while deriving and appending the Event.
 func NextAggregateSequence(journalDir string, aggregate Aggregate) (int, error) {
+	tracker, conn, err := projectionTracker(journalDir)
+	if err != nil {
+		return 0, err
+	}
+	if tracker != nil {
+		defer closeReplayDB(conn)
+		if err := tracker.seed(Event{EventSchema: EventSchemaV2, Aggregate: aggregate}); err != nil {
+			return 0, err
+		}
+		return tracker.sequences[aggregate.Type+"/"+aggregate.ID] + 1, nil
+	}
+
 	files, err := orderedJournalFiles(journalDir)
 	if err != nil {
 		return 0, err
 	}
-	tracker := newAggregateSequenceTracker()
+	tracker = newAggregateSequenceTracker()
 	for _, fileName := range files {
 		if err := addAggregateSequencesFromFile(tracker, filepath.Join(journalDir, fileName)); err != nil {
 			return 0, err
