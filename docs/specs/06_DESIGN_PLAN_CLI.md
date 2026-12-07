@@ -2510,6 +2510,17 @@ Every mutation:
 The journal lock waits up to 30 seconds for an ordinary writer, including
 reads that need projection catch-up. After that bound, `lock-unavailable`
 remains retryable and retains its lock path and existing holder diagnostics.
+If the lock's `owner.json` names this host and a positive PID whose process
+probe reports that it no longer exists, the refusal message also names that
+PID, host, command and start time. It gives a shell-quoted recovery command
+that removes only `owner.json` and the empty `write.lock` directory. Before
+using it, stop every fid process using the ledger and inspect the journal
+tail; afterward, run `fid maintenance check` from the project's worktree
+before retrying any write. If validation fails, keep writers stopped and
+repair or restore the journal. Fid never removes an abandoned lock itself.
+Live or reused PIDs, other hosts, missing or malformed metadata and process
+probe errors retain the ordinary refusal. The `lock-unavailable` code,
+retryability and closed JSON details (`lock_path`) are unchanged.
 A read with a fresh projection never waits for the write lock. If suspicious
 file stats need refreshing after a matching hash, it tries the lock once and
 defers the stat write when the lock is busy.

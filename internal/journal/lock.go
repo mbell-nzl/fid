@@ -23,14 +23,19 @@ type LockOwner struct {
 }
 
 type LockUnavailableError struct {
-	LockPath string
+	LockPath         string
+	RecoveryGuidance string
 }
 
 func (err *LockUnavailableError) Error() string {
 	if err == nil {
 		return "<nil>"
 	}
-	return fmt.Sprintf("write lock unavailable at %q", err.LockPath)
+	message := fmt.Sprintf("write lock unavailable at %q", err.LockPath)
+	if err.RecoveryGuidance != "" {
+		message += ": " + err.RecoveryGuidance
+	}
+	return message
 }
 
 type WriteLock struct {
@@ -155,7 +160,7 @@ func acquireLedgerLock(ledgerDir string, owner LockOwner, options lockOptions) (
 		}
 
 		if !options.now().Before(deadline) {
-			return nil, &LockUnavailableError{LockPath: lockPath}
+			return nil, &LockUnavailableError{LockPath: lockPath, RecoveryGuidance: deadOwnerRecovery(lockPath)}
 		}
 
 		options.sleep(options.retryDelay)
