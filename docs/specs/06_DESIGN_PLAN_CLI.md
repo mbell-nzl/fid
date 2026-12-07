@@ -2513,7 +2513,10 @@ remains retryable and retains its lock path and existing holder diagnostics.
 If the lock's `owner.json` names this host and a positive PID whose process
 probe reports that it no longer exists, the refusal message also names that
 PID, host, command and start time. It gives a shell-quoted recovery command
-that removes only `owner.json` and the empty `write.lock` directory. Before
+that removes only `owner.json` and the empty `write.lock` directory. Paths
+with control characters or invalid UTF-8 use POSIX `printf` octal escapes
+inside a quoted shell substitution, so the terminal-safe command retains
+the original path bytes in both text and JSON refusals. Before
 using it, stop every fid process using the ledger and inspect the journal
 tail; afterward, run `fid maintenance check` from the project's worktree
 before retrying any write. If validation fails, keep writers stopped and

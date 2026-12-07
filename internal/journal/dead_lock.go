@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -37,5 +39,16 @@ func deadOwnerRecovery(lockPath string) string {
 }
 
 func quoteLockPath(path string) string {
-	return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+	if utf8.ValidString(path) && !strings.ContainsFunc(path, unicode.IsControl) {
+		return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+	}
+	// Encode unsafe paths before Human/JSON rendering can change their bytes.
+	// POSIX printf decodes these octal escapes inside a quoted shell word.
+	// Both callers append owner.json or write.lock, so command substitution
+	// cannot strip trailing newlines from the resulting path.
+	var encoded strings.Builder
+	for i := range len(path) {
+		_, _ = fmt.Fprintf(&encoded, `\0%03o`, path[i])
+	}
+	return `"$(printf '%b' '` + encoded.String() + `')"`
 }
