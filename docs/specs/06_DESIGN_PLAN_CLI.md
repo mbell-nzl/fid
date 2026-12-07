@@ -2067,8 +2067,7 @@ observation or write; changed public fields produce `idempotency-conflict`.
 
 An unknown Artifact keeps its existing `invalid-argument` failure (exit 2),
 null subject and details `{argument:"input", value:null,
-allowed:["accepted gate registration input"]}`. The legacy allowed-text is
-retained with that failure contract. The message names the missing Artifact.
+allowed:["an existing Artifact ID"]}`. The message names the missing Artifact.
 Availability updates never rewrite immutable check results or emit kernel
 readiness records.
 

@@ -83,5 +83,5 @@ func renderArtifactError(cmd *cobra.Command, operation string, cause error) erro
 	if errors.As(cause, &conflict) {
 		return writeFailure(cmd, jsonMode, operation, cause, cli.CodeIdempotencyConflict, "idempotency key is bound to another request", nil, idempotencyConflictDetails(conflict))
 	}
-	return writeGenericFailure(cmd, jsonMode, operation, cause, cli.CodeInvalidArgument, "invalid gate request", nil, map[string]any{"argument": "input", "value": nil, "allowed": []string{"accepted gate registration input"}})
+	return writeGenericFailure(cmd, jsonMode, operation, cause, cli.CodeInvalidArgument, "invalid Artifact verification request", nil, map[string]any{"argument": "input", "value": nil, "allowed": []string{"an existing Artifact ID"}})
 }
