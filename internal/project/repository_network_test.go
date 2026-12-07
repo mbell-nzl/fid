@@ -13,7 +13,7 @@ import (
 
 //nolint:paralleltest // The fake remote helper owns PATH and the lazy-fetch environment.
 func TestRepositoryEvidenceNeverLazyFetchesUnderLock(t *testing.T) {
-	for _, operation := range []string{"observation", "preview", "ancestry"} {
+	for _, operation := range []string{"observation", "preview"} {
 		t.Run(operation, func(t *testing.T) {
 			root := initRepositoryFixture(t)
 			resolve := func(ref string) string {
@@ -25,12 +25,8 @@ func TestRepositoryEvidenceNeverLazyFetchesUnderLock(t *testing.T) {
 				}
 				return strings.TrimSpace(string(raw))
 			}
-			head := resolve("HEAD")
-			missing := head
-			if operation != "ancestry" {
-				missing = resolve("HEAD:tracked.txt")
-				writeFixtureFile(t, root, "tracked.txt", "edited\n")
-			}
+			missing := resolve("HEAD:tracked.txt")
+			writeFixtureFile(t, root, "tracked.txt", "edited\n")
 			for _, entry := range [][2]string{{"remote.origin.url", "fidprobe::unused"}, {"remote.origin.promisor", "true"}, {"remote.origin.partialclonefilter", "blob:none"}, {"protocol.fidprobe.allow", "always"}} {
 				runGit(t, root, "config", entry[0], entry[1])
 			}
@@ -56,11 +52,7 @@ func TestRepositoryEvidenceNeverLazyFetchesUnderLock(t *testing.T) {
 				if operation == "preview" {
 					return previewErr
 				}
-				if operation == "observation" {
-					_, err := ObserveRepository(root)
-					return err
-				}
-				_, err := IsAncestor(root, head, head)
+				_, err := ObserveRepository(root)
 				return err
 			})
 			if err == nil {

@@ -142,21 +142,6 @@ func observeRepository(root string) (Observation, error) {
 	return observation, nil
 }
 
-// IsAncestor reports whether earlier is an ancestor of later without changing refs.
-func IsAncestor(root, earlier, later string) (bool, error) {
-	command := exec.Command("git", "-C", root, "merge-base", "--is-ancestor", earlier, later)
-	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
-	err := command.Run()
-	if err == nil {
-		return true, nil
-	}
-	var exitError *exec.ExitError
-	if errors.As(err, &exitError) && exitError.ExitCode() == 1 {
-		return false, nil
-	}
-	return false, unsafeRepository("check ancestry: %v", err)
-}
-
 func changedPaths(root string) ([]string, error) {
 	staged, err := gitNUL(root, "diff", "--no-ext-diff", "--no-textconv", "--cached", "--name-only", "-z", "--no-renames", "HEAD", "--")
 	if err != nil {
