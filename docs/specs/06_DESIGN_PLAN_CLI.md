@@ -108,6 +108,11 @@ still warns and then refuses with the existing replay error. Touching a file
 without changing its applied bytes, or appending an unchanged checkpoint
 prefix, produces no changed-history warning (ADR-0015, FID-db5e83).
 
+The `journal inspect` diagnostic reads the journal directly without refreshing
+SQLite. Its stderr warning instead says
+`applied journal file <absolute-path> changed; projection needs rebuilding`,
+including when the requested event is missing.
+
 Failure is written to stderr with non-zero process status:
 
 ```json
