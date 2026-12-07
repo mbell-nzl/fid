@@ -48,9 +48,14 @@ func keepArtifacts(o Options, q *sql.DB, root string, result *checkrecord.Result
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
+		// Earlier paths or checks may already have retained this content in the batch.
 		for _, e := range *effects {
 			if e.Table == "referenced_artifacts" && e.Op == "insert" && e.Values["digest"] == file.Digest {
 				id = e.PK["id"].(string)
+				availability = e.Values["availability"].(string)
+			}
+			if e.Table == "referenced_artifacts" && e.Op == "update" && e.PK["id"] == id {
+				availability = e.Values["availability"].(string)
 			}
 		}
 		if id == "" {
