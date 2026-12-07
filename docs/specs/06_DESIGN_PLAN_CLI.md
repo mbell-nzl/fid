@@ -311,10 +311,12 @@ fetches only the tip of the target's `main`, checks the project's folder,
 and imports its archive as `export import` does, into the ledger every
 worktree of the repository shares, so it works from any worktree. It
 restores only into a repository with no ledger: it never replaces, merges
-or updates one, so a rerun once a ledger exists refuses. It takes no lock,
-appends no Event, never uses fid's backup clone, and writes no backup
-record: a restored ledger starts without one. `04_TRD_CONFIG.md` section 2.4
-has what it fetches and checks. Text success output is one line:
+or updates one, so a rerun once a ledger exists refuses. Fetching takes no
+lock; import briefly locks the target repository directory while installing
+the ledger. Restore appends no Event, never uses fid's backup clone, and
+writes no backup record: a restored ledger starts without one.
+`04_TRD_CONFIG.md` section 2.4 has what it fetches and checks. Text success
+output is one line:
 
 ```text
 restored <project-id>/ from commit <40 hex digits> into <absolute-ledger-path>/
@@ -325,7 +327,8 @@ The `project.restore` JSON result is
 the commit restored from, the original archive's recorded `sha256:` digest
 from `backup.json` (independent of the rebuilt ZIP's bytes), the restored
 journal's Event count, terminal Event hash and genesis Event hash, and the
-ledger's absolute path. `event` is null.
+ledger's absolute path. The genesis hash comes from the archive before import,
+so a successful installation needs no further journal read. `event` is null.
 
 Every failure exits non-zero with a typed failure, and a refused restore
 leaves no ledger where there was none:
@@ -333,6 +336,7 @@ leaves no ledger where there was none:
 | Failure | Code / exit | Details |
 |---|---|---|
 | A ledger already exists, checked before config or the network; or one appeared while the restore fetched | `project-already-initialized` / 4 | subject the project root; `path`: the root |
+| Another import holds the target repository directory lock | `lock-unavailable` / 4 | null subject; `lock_path`: the absolute repository root; retryable |
 | `.fid.toml` missing or invalid | `invalid-argument` / 2 | `argument`: absolute `.fid.toml` path; `allowed`: `["[project] id naming the backup folder"]` |
 | No target set | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["[backup] target: a git URL or local path"]` |
 | Malformed or unreadable user config | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["valid project.restore configuration"]` |
