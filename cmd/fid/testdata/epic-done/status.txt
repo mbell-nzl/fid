@@ -9,7 +9,7 @@
       ● FID-a00003  Task in review                           in review
 
   READY
-  ◆ FID-e00001  Finished epic                                 no tasks
+  ◆ FID-e00001  Finished epic                      all tasks cancelled
   ◆ FID-e00002  Empty epic                                    no tasks
 
   ⚠ No backup target is set; not backed up yet
