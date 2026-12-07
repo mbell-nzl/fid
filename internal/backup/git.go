@@ -148,6 +148,12 @@ func streamGitWithTimeout(directory string, environment []string, stdin io.Reade
 	command.Stdout = stdout
 	command.Stderr = &stderr
 	err := command.Run()
+	if err != nil && command.Cancel != nil && command.Process != nil {
+		// WaitDelay closes inherited pipes without calling Cancel. A nonzero
+		// git exit can also mask ErrWaitDelay, so clean up the transport group
+		// after any failure before the caller releases its clone lock.
+		_ = command.Cancel()
+	}
 	if ctx.Err() != nil {
 		err = fmt.Errorf("git network command timed out after %s: %w", timeout, ctx.Err())
 	}

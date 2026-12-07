@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -90,5 +91,54 @@ func TestGitNetworkExitStopsHelpersHoldingOutputPipes(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond)
 	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
 		t.Fatalf("git left its transport descendant running after the pipe wait: %v", err)
+	}
+}
+
+func TestGitCompletedNetworkProtocolStopsHelpersHoldingOutputPipes(t *testing.T) {
+	t.Parallel()
+	for _, exitCode := range []string{"0", "1"} {
+		t.Run("helper-exit-"+exitCode, func(t *testing.T) {
+			t.Parallel()
+			repository, _ := memberFolder(t, "project", map[string][]byte{"data": []byte("fixture")})
+			bin := t.TempDir()
+			marker := filepath.Join(bin, "helper-finished")
+			// Finish the remote-helper protocol so git exits before its network
+			// deadline, leaving only the descendant holding its stderr open.
+			helper := `#!/bin/sh
+read -r command
+[ "$command" = capabilities ] || exit 2
+printf '\n'
+read -r command
+[ "$command" = list ] || exit 3
+printf '\n'
+echo completed > "$FID_TIMEOUT_MARKER.protocol"
+(sleep 1; echo survived > "$FID_TIMEOUT_MARKER") >/dev/null &
+exit "$FID_TIMEOUT_HELPER_EXIT"
+`
+			if err := os.WriteFile(filepath.Join(bin, "git-remote-fidtimeout"), []byte(helper), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			environment := append(repository.environment, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"FID_TIMEOUT_MARKER="+marker, "FID_TIMEOUT_HELPER_EXIT="+exitCode, "GIT_ALLOW_PROTOCOL=fidtimeout")
+			err := streamGitWithTimeout(repository.workingDir, environment, nil, io.Discard, 2*time.Second,
+				"--git-dir="+repository.gitDir, "ls-remote", "fidtimeout::offline")
+			if exitCode == "0" {
+				if !errors.Is(err, exec.ErrWaitDelay) {
+					t.Fatalf("git = %v, want successful exit followed by the pipe-wait timeout", err)
+				}
+			} else {
+				var exitError *exec.ExitError
+				if !errors.As(err, &exitError) || errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("git = %v, want unsuccessful exit before the network deadline", err)
+				}
+			}
+			if _, err := os.Stat(marker + ".protocol"); err != nil {
+				t.Fatalf("helper never completed its protocol: %v", err)
+			}
+			time.Sleep(1100 * time.Millisecond)
+			if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+				t.Fatalf("transport descendant survived git's exit and created its marker: %v", err)
+			}
+		})
 	}
 }
