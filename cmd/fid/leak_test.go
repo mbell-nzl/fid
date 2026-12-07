@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/cli"
@@ -44,7 +45,7 @@ func checkTextGoldensForKernelWords(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			leaktest.AssertNoKernelWords(t, string(output))
+			assertNoHumanLeaks(t, string(output))
 		})
 		return nil
 	})
@@ -121,8 +122,8 @@ func TestHelpExemptsOnlyTheExactClaimFlag(t *testing.T) {
 
 func assertHumanCommand(t *testing.T, got commandExecutionResult, exit int) {
 	t.Helper()
-	leaktest.AssertNoKernelWords(t, got.stdout)
-	leaktest.AssertNoKernelWords(t, got.stderr)
+	assertNoHumanLeaks(t, got.stdout)
+	assertNoHumanLeaks(t, got.stderr)
 	code := 0
 	if got.err != nil {
 		code = cli.ExitCode(got.err)
@@ -134,3 +135,26 @@ func assertHumanCommand(t *testing.T, got commandExecutionResult, exit int) {
 		t.Fatalf("refusal has no human error: %#v", got)
 	}
 }
+
+func assertNoHumanLeaks(t *testing.T, output string) {
+	t.Helper()
+	leaktest.AssertNoKernelWords(t, output)
+	leaktest.AssertNoOperationNames(t, output, humanOperationNames()...)
+}
+
+// Include group refusals as well as leaves. Bare group names are ordinary
+// English; only dotted identifiers belong to this guard. next has two modes.
+var humanOperationNames = sync.OnceValue(func() []string {
+	names := []string{"next.claim"}
+	var walk func(*cobra.Command)
+	walk = func(command *cobra.Command) {
+		if operation := leafOperation(command); strings.Contains(operation, ".") {
+			names = append(names, operation)
+		}
+		for _, child := range command.Commands() {
+			walk(child)
+		}
+	}
+	walk(newRootCommandAt(""))
+	return names
+})

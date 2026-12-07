@@ -1,4 +1,4 @@
-// Package leaktest checks human output for kernel vocabulary (RESET V2).
+// Package leaktest checks human output for leaked implementation vocabulary.
 // Only test files import it; JSON and verbose diagnostics are outside its scope.
 package leaktest
 
@@ -22,3 +22,22 @@ func AssertNoKernelWords(t testingT, output string) {
 		t.Fatalf("human output names kernel words %q:\n%s", found, output)
 	}
 }
+
+// AssertNoOperationNames fails if output contains one of the supplied operation
+// identifiers. Callers supply the live command tree's names, rather than a
+// second inventory that could miss a new command.
+func AssertNoOperationNames(t testingT, output string, operations ...string) {
+	t.Helper()
+	names := make(map[string]bool, len(operations))
+	for _, operation := range operations {
+		names[operation] = true
+	}
+	for _, token := range operationTokens.FindAllString(output, -1) {
+		if names[token] {
+			t.Fatalf("human output names operations %q:\n%s", token, output)
+			return
+		}
+	}
+}
+
+var operationTokens = regexp.MustCompile(`[[:alnum:]_-]+(?:\.[[:alnum:]_-]+)+`)

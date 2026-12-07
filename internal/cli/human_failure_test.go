@@ -16,12 +16,16 @@ func TestHumanFailureLines(t *testing.T) {
 		operation, leaf, want string
 	}{
 		{"scalars", CodeStateConflict, map[string]any{"z": true, "a": []any{"one", 2}, "nested": map[string]any{"ignored": true}, "null": nil}, "issue.update", "fid issue update", "reason: state-conflict; a=one,2, null=null, z=true"},
+		{"authority", CodeAuthorityDenied, map[string]any{"actor_id": "agent:builder", "operation": "task.takeover", "required_actions": []string{"task.takeover"}, "required_capabilities": []string{"task.takeover"}}, "task.takeover", "fid takeover", "reason: authority-denied; actor_id=agent:builder"},
+		{"authority without actor", CodeAuthorityDenied, map[string]any{"actor_id": nil, "operation": "task.takeover", "required_actions": []string{"task.takeover"}, "required_capabilities": []string{"task.takeover"}}, "task.takeover", "fid takeover", "reason: authority-denied; actor_id=null"},
 
 		{"conflict", CodeIdempotencyConflict, map[string]any{"differing_fields": []string{"--actor", "source"}}, "artifact.verify", "fid artifact verify", "reason: idempotency-conflict; differing fields: --actor,source\nnext: resend the original input, or use a new --idempotency-key"},
 		{"transition", CodeTransitionNotPermitted, map[string]any{"unsatisfied": []string{"first", "second"}}, "issue.transition", "fid issue transition", "reason: transition-not-permitted; first,second"},
 
 		{"input", CodeInvalidArgument, map[string]any{"argument": "input.a", "allowed": []string{"a", "b"}, "value": "ignored"}, "artifact.verify", "fid artifact verify", "reason: invalid-argument; argument=input.a, allowed=a|b\nnext: see fid artifact verify --help; template: fid artifact verify --example"},
 		{"no input", CodeInvalidArgument, map[string]any{"argument": "--title", "allowed": []string{"string"}}, "issue.create", "fid issue create", "reason: invalid-argument; argument=--title, allowed=string"},
+		{"generic create", CodeInvalidArgument, map[string]any{"argument": "request", "allowed": []string{"accepted issue.create input"}}, "issue.create", "fid issue create", "reason: invalid-argument; argument=request, allowed=accepted fid issue create input"},
+		{"generic update", CodeInvalidArgument, map[string]any{"argument": "request", "allowed": []any{"accepted issue.update input", "string"}}, "issue.update", "fid issue update", "reason: invalid-argument; argument=request, allowed=accepted fid issue update input|string"},
 
 		{"controls", CodeIssueNotFound, map[string]any{"id": "ISS-\n\r\t\x1b"}, "issue.get", "fid issue get", `reason: issue-not-found; id=ISS-\n\r\t\u001b`},
 		{"show not found", CodeIssueNotFound, map[string]any{"id": "FID-nope"}, "issue.show", "fid show", "reason: issue-not-found; id=FID-nope\nnext: fid issue list"},

@@ -114,9 +114,7 @@ func refuseNextRequest(cmd *cobra.Command, claim bool, actor, model string) erro
 	return nil
 }
 
-// refuseNextActor refuses an actor whose type takes no tasks. JSON keeps
-// authority-denied's details; the human text names the actor alone, as the
-// operation's name holds a word fid's text never shows.
+// refuseNextActor refuses an actor whose type takes no tasks.
 func refuseNextActor(cmd *cobra.Command, actor string) error {
 	const message = "service actors can't take tasks"
 	failure, err := cli.NewFailure(cli.CodeAuthorityDenied, message, nil,
@@ -132,12 +130,7 @@ func refuseNextActor(cmd *cobra.Command, actor string) error {
 	if jsonMode {
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), leafOperation(cmd), failure, cause)
 	}
-	human := failure
-	human.Details = map[string]any{"actor_id": actor}
-	if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), leafOperation(cmd), cmd.CommandPath(), human, false); err != nil {
-		return err
-	}
-	return cli.NewFailureError(failure, cause)
+	return writeHumanFailure(cmd, leafOperation(cmd), failure, cause)
 }
 
 func renderNextFailure(cmd *cobra.Command, operation string, cause error) error {

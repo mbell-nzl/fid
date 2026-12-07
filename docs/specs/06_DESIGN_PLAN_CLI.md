@@ -2893,6 +2893,15 @@ label and escaped detail toward 200 scalars; a longer line retains 200 plus
 failures on `--input` leaves include the help/template hint; unknown commands
 and failures on leaves without `--input` omit it.
 
+Human refusals never name dotted operation identifiers such as
+`task.takeover`. For `authority-denied`, the reason line includes only
+`actor_id`; `operation`, `required_actions` and `required_capabilities`
+remain in the JSON details. Generic `invalid-argument` hints use the CLI
+command in human text (for example, `accepted fid issue create input`),
+preserving the operation-based hint in JSON. The leak guard derives operation
+names from the live command tree and checks text goldens and human refusal
+journeys.
+
 ```text
 error: unknown flag: --bogus
 reason: invalid-argument; argument=--bogus, allowed=--actor|--example|--idempotency-key|--input

@@ -124,9 +124,6 @@ func renderCheckOperationFailure(cmd *cobra.Command, operation string, cause err
 	if jsonMode {
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), operation, failure, cause)
 	}
-	if failure.Code == cli.CodeAuthorityDenied {
-		failure.Details = map[string]any{"actor_id": failure.Details["actor_id"]}
-	}
 	if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), operation, cmd.CommandPath(), failure, false); err != nil {
 		return err
 	}

@@ -16,7 +16,7 @@ func WriteHumanFailure(writer io.Writer, operation, leaf string, failure Failure
 	}
 	lines := []string{"error: " + failure.Message}
 	reason := "reason: " + string(failure.Code)
-	if detail := humanKeyDetail(failure); detail != "" {
+	if detail := humanKeyDetail(failure, operation, leaf); detail != "" {
 		reason += "; " + detail
 	}
 	lines = append(lines, cutHumanReason(EscapeControlText(reason)))
@@ -37,9 +37,12 @@ func cutHumanReason(text string) string {
 	return string(values[:escapedPrefix(values, 200)]) + "…"
 }
 
-func humanKeyDetail(failure Failure) string {
+func humanKeyDetail(failure Failure, operation, leaf string) string {
 	details := failure.Details
 	switch failure.Code {
+	case CodeAuthorityDenied:
+		actor, _ := humanScalar(details["actor_id"])
+		return "actor_id=" + actor
 
 	case CodeJournalReplayStopped:
 		if details["reason"] == "schema-unsupported" {
@@ -55,7 +58,13 @@ func humanKeyDetail(failure Failure) string {
 		return rules
 
 	case CodeInvalidArgument:
-		return "argument=" + fmt.Sprint(details["argument"]) + ", allowed=" + strings.Join(humanStrings(details["allowed"]), "|")
+		allowed := humanStrings(details["allowed"])
+		for i, hint := range allowed {
+			if hint == "accepted "+operation+" input" {
+				allowed[i] = "accepted " + leaf + " input"
+			}
+		}
+		return "argument=" + fmt.Sprint(details["argument"]) + ", allowed=" + strings.Join(allowed, "|")
 	}
 	names := make([]string, 0, len(details))
 	for name := range details {
