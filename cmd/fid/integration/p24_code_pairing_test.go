@@ -65,7 +65,8 @@ var p24CodeRows = map[string]p24CodeFactory{
 
 	"authority-denied": p24RetainedCodePair,
 
-	"duplicate-entity": p24RetainedCodePair,
+	"duplicate-entity":     p24RetainedCodePair,
+	"idempotency-conflict": p24RetainedCodePair,
 }
 
 // Only exclusions proven by a current producer/caller audit belong here.
@@ -105,11 +106,6 @@ var p24SpecialCodePairs = map[string]func(*testing.T){
 	"policy-unavailable": TestPolicyUnavailableHumanAndJSON,
 }
 
-// idempotency-conflict is a defined, reachable code that RegisteredCodes does
-// not enumerate today. Keep its next-table process coverage explicitly, without
-// changing that protected inventory or pretending it is a registry member.
-var p24SupplementalPairs = map[string]p24CodeFactory{"idempotency-conflict": p24RetainedCodePair}
-
 func TestP24RegisteredCodePairingCompleteness(t *testing.T) {
 	t.Parallel()
 	registered := map[string]bool{}
@@ -143,14 +139,7 @@ func TestP24RegisteredCodePairs(t *testing.T) {
 	for code, test := range p24SpecialCodePairs {
 		t.Run(code, test)
 	}
-	rows := map[string]p24CodeFactory{}
 	for code, prepare := range p24CodeRows {
-		rows[code] = prepare
-	}
-	for code, prepare := range p24SupplementalPairs {
-		rows[code] = prepare
-	}
-	for code, prepare := range rows {
 		t.Run(code, func(t *testing.T) {
 			t.Parallel()
 			pair := prepare(t, code)

@@ -60,7 +60,7 @@ func TestRetainedConformanceCorpusIsCompleteAndByteExact(t *testing.T) {
 		}
 		operations = append(operations, map[string]string{"operation": operation, "command": command, "kind": kind})
 	}
-	failures := []string{"idempotency-conflict"}
+	failures := []string{}
 	for _, code := range cli.RegisteredCodes() {
 		failures = append(failures, string(code))
 	}

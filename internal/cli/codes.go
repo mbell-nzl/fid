@@ -228,7 +228,7 @@ var registeredCodes = []Code{CodeTreeDirty, CodeTestPathsNotConfigured, CodeComp
 	CodeJournalReplayStopped, CodeProjectionDivergence, CodeResultLimitExceeded, CodeInternalError,
 	CodeCapabilityUnavailable, CodeArchiveInvalid,
 	CodeImportTargetConflict,
-	CodeRepositoryUnavailable}
+	CodeRepositoryUnavailable, CodeIdempotencyConflict}
 
 func findingFields() []detailField {
 	return []detailField{stringField("check"), stringField("message"), stringField("entity_id")}

@@ -111,6 +111,9 @@ func TestReasonCodeDetailSchemaIsExactForEveryCode(t *testing.T) {
 		{CodeImportTargetConflict, CategoryConflict, false, []SubjectType{SubjectExport}, []detailExpectation{stringDetail("target_root"), stringDetail("reason")}},
 
 		{CodeRepositoryUnavailable, CategoryPrecondition, true, nil, []detailExpectation{stringDetail("reason"), stringDetail("detail")}},
+		{CodeIdempotencyConflict, CategoryConflict, false, nil, []detailExpectation{
+			stringDetail("operation_scope"), stringDetail("idempotency_key"), stringDetail("stored_request_digest"), stringDetail("supplied_request_digest"), stringsDetail("differing_fields"),
+		}},
 	}
 
 	for _, code := range []Code{"done-task-not-in-review", "done-epic-not-open", "done-epic-open-tasks", "done-epic-evidence-required", "done-checks-unsatisfied", "done-kept-artifact-unavailable", "done-open-major", "done-approval-missing", "done-approval-stale", "done-rollback-missing", "done-not-merged", "done-ci-waiting", "done-ci-not-green", "done-observation-stale", "done-handoff-required", "done-review-required", "done-separate-review-required", "done-evidence-required"} {

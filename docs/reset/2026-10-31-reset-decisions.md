@@ -4120,6 +4120,10 @@ such a task waits for Mark to accept it; until then the epic's wait for
   reachable `idempotency-conflict` code. Its established supplemental process
   pair remains; decide separately whether the public enumeration should
   include it. #71 only removed codes whose producers had retired.
+  Decided by Mark, 2026-12-08 (FID-e68e0b): include `idempotency-conflict`
+  in `cli.RegisteredCodes`. Its existing failure contract is unchanged;
+  the process pair now belongs to the registered-code inventory, and the
+  conformance corpus derives it directly from that enumeration.
 
 - From #68 (1.5b1): Q3 keeps frozen V1 `agent_runs`, `triage_events`
   and `triage_status`; remove them only in separately scoped cleanup.
