@@ -519,10 +519,14 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
   leave a title fewer than 10 columns, as the longest IDs and workflow
   states can, it takes a line of its own beneath the row, still flush
   right.
-- Summaries, next steps and paths are never cut; they wrap. Prose wraps at
+- Summaries, next steps and paths are never cut. Prose wraps at
   spaces to column 70, its continuation lines indented to where it began,
-  and never breaks inside a word: a word longer than the line, such as a
-  long path, stands whole past the edge. Nor does it break between a date
+  and never breaks inside a word. Paths supplied by `status` and `show`
+  stay whole, including spaces within a path: user config and backup record
+  paths, worktree paths, `Spec`, lane-floor paths and validation recipes.
+  A word or path longer than the line stands whole past the edge. Paths
+  keep their existing spelling and control escaping; free-form prose is
+  not scanned to guess paths. Nor does wrapping break between a date
   and its time, such as `2026-11-05 14:00`. A next step that is a fid
   command (it starts with `fid `) wraps between its arguments, never
   between a flag and its value. Each broken line ends in ` \` and its

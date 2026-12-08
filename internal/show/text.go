@@ -31,7 +31,7 @@ const (
 // acceptance criteria and the children. Text fid didn't write has its
 // control characters escaped before it is fitted to a column or coloured.
 func WriteText(w io.Writer, result Result, renderer display.Renderer) error {
-	text := textWriter{renderer: renderer, idWidth: idWidth(result)}
+	text := textWriter{renderer: renderer, idWidth: idWidth(result), paths: result.wrappingPaths()}
 	blocks := [][]string{text.heading(result)}
 	if rows := text.rows(result); len(rows) > 0 {
 		blocks = append(blocks, rows)
@@ -65,6 +65,7 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer) error {
 type textWriter struct {
 	renderer display.Renderer
 	idWidth  int
+	paths    []string
 }
 
 // heading is the issue's mark, its title and its state flush right. The
@@ -76,10 +77,10 @@ func (text textWriter) heading(result Result) []string {
 	title, state := cli.EscapeControlText(result.Issue.Title), cli.EscapeControlText(headingState(result))
 	width := rowWidth - len(headingIndent)
 	first := width - 2 - display.VisibleWidth(state)
-	titles := display.Wrap(title, first, width)
+	titles := display.Wrap(title, first, width, text.paths...)
 	beside := first >= minTitle && display.VisibleWidth(titles[0]) <= first
 	if !beside {
-		titles = display.Wrap(title, width, width)
+		titles = display.Wrap(title, width, width, text.paths...)
 	}
 	lines := []string{}
 	for index, line := range titles {
@@ -196,7 +197,7 @@ func (text textWriter) label(name string) string {
 // value is a labelled row's text, wrapped under the value column.
 func (text textWriter) value(name, value string) []string {
 	lines := []string{}
-	for index, line := range display.Wrap(cli.EscapeControlText(value), rowWidth-len(valueIndent), rowWidth-len(valueIndent)) {
+	for index, line := range display.Wrap(cli.EscapeControlText(value), rowWidth-len(valueIndent), rowWidth-len(valueIndent), text.paths...) {
 		prefix := valueIndent
 		if index == 0 {
 			prefix = text.label(name)
@@ -228,7 +229,7 @@ func (text textWriter) criteria(criteria []issues.ReadAcceptanceCriterion) []str
 	}
 	start := len(indent) + width + 2
 	for _, criterion := range criteria {
-		for index, line := range display.Wrap(cli.EscapeControlText(criterion.Text), rowWidth-start, rowWidth-start) {
+		for index, line := range display.Wrap(cli.EscapeControlText(criterion.Text), rowWidth-start, rowWidth-start, text.paths...) {
 			prefix := strings.Repeat(" ", start)
 			if index == 0 {
 				prefix = fmt.Sprintf("%s%*d  ", indent, width, criterion.Ordinal)

@@ -4085,6 +4085,13 @@ such a task waits for Mark to accept it; until then the epic's wait for
   paths it prints (a workspace or config path containing spaces wraps
   mid-path). Decide in later display work whether paths should be kept whole;
   the text-golden fixtures require a whitespace-free TMPDIR meanwhile.
+  Addressed by FID-14bba5 (2026-12-08): `status` and `show` keep paths from
+  their structured fields whole, including spaces. An overlong path takes
+  a line past the normal edge, as overlong words already do. Renderers pass
+  escaped path literals to the shared wrapper; surrounding prose still
+  wraps, with no path guessing, added quoting or JSON changes. The existing
+  whitespace-free golden-fixture restriction remains; command regressions
+  exercise worktree and config paths with spaces directly.
 
 - From #89 (1.6k): status's existing READY epic row says "no tasks"
   for an epic with only cancelled tasks, because it counts only tasks in

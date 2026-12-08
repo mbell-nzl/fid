@@ -9,12 +9,14 @@ import (
 // Wrap breaks text at spaces into lines, the first at most first columns
 // wide and the rest at most rest. Text that fits is returned as it is. A
 // word wider than its line stands whole on a line of its own: fid never
-// breaks inside a word, nor between a date and its time.
-func Wrap(text string, first, rest int) []string {
+// breaks inside a word, nor between a date and its time. The optional keep
+// values name literal spans, such as paths with spaces, that also stay whole.
+// Callers supply them in the same escaped form as text.
+func Wrap(text string, first, rest int, keep ...string) []string {
 	if VisibleWidth(text) <= first {
 		return []string{text}
 	}
-	return fill(proseWords(text), first, rest, "")
+	return fill(proseWords(text, keep), first, rest, "")
 }
 
 // date and clock are a date and the time after it as fid writes them,
@@ -22,9 +24,9 @@ func Wrap(text string, first, rest int) []string {
 var date, clock = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}$`), regexp.MustCompile(`^[0-9]{2}:[0-9]{2}`)
 
 // proseWords splits text at spaces, a date and its time making one word.
-func proseWords(text string) []string {
+func proseWords(text string, keep []string) []string {
 	words := []string{}
-	for _, word := range strings.Split(text, " ") {
+	for _, word := range splitWords(text, keep) {
 		if last := len(words) - 1; last >= 0 && date.MatchString(words[last]) && clock.MatchString(word) {
 			words[last] += " " + word
 			continue
@@ -32,6 +34,31 @@ func proseWords(text string) []string {
 		words = append(words, word)
 	}
 	return words
+}
+
+// splitWords splits only at spaces outside a known literal. Matching the
+// longest literal first handles paths that share a prefix. No placeholder
+// bytes are inserted into text, so any filename can be preserved verbatim.
+func splitWords(text string, keep []string) []string {
+	words, start := []string{}, 0
+	for index := 0; index < len(text); {
+		length := 0
+		for _, literal := range keep {
+			if len(literal) > length && strings.HasPrefix(text[index:], literal) {
+				length = len(literal)
+			}
+		}
+		if length > 0 {
+			index += length
+			continue
+		}
+		if text[index] == ' ' {
+			words = append(words, text[start:index])
+			start = index + 1
+		}
+		index++
+	}
+	return append(words, text[start:])
 }
 
 // WrapCommand breaks a shell command between its arguments, never between a
@@ -62,6 +89,7 @@ func isFlag(argument string) bool {
 // suffix, which must fit too; the last line needs none.
 func fill(words []string, first, rest int, suffix string) []string {
 	lines, line, width := []string{}, "", first
+	end := 0
 	for index, word := range words {
 		room := width - VisibleWidth(suffix)
 		if index == len(words)-1 {
@@ -73,8 +101,12 @@ func fill(words []string, first, rest int, suffix string) []string {
 		case VisibleWidth(line)+1+VisibleWidth(word) <= room:
 			line += " " + word
 		default:
-			lines = append(lines, strings.TrimRight(line, " ")+suffix)
+			lines = append(lines, line[:end]+suffix)
 			line, width = word, rest
+		}
+		// Drop separator spaces at a break, preserving spaces inside a literal.
+		if word != "" {
+			end = len(line)
 		}
 	}
 	return append(lines, line)
