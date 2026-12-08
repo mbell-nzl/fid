@@ -13,7 +13,11 @@ func lockUnavailableFailure(err error) (cli.Failure, bool, error) {
 	if !errors.As(err, &unavailableErr) {
 		return cli.Failure{}, false, nil
 	}
-	failure, failureErr := cli.NewFailure(cli.CodeLockUnavailable, "project write lock is unavailable", nil, map[string]any{
+	message := "project write lock is unavailable"
+	if unavailableErr.RecoveryGuidance != "" {
+		message += ": " + cli.EscapeControlText(unavailableErr.RecoveryGuidance)
+	}
+	failure, failureErr := cli.NewFailure(cli.CodeLockUnavailable, message, nil, map[string]any{
 		"lock_path": filepath.ToSlash(unavailableErr.LockPath),
 	})
 	return failure, true, failureErr
