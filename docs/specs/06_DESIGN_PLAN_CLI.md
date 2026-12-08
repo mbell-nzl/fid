@@ -489,15 +489,18 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
   array of `{task_id, check, worktree, since, holders}`; each holder has
   `{task_id, check, worktree, since}`. Times are UTC RFC3339 with nanoseconds.
   The field and text section are omitted when no check is waiting.
-- **READY** shows every unstarted task: under its in-progress epic (`N to
-  do`), then under its to-do epic (`N tasks`, `all tasks cancelled` when
-  every task is cancelled, or `no tasks` when empty), then those with no
-  listed epic. An in-progress epic with nothing to do has no line
-  here. Each task's right-hand column is `fid next`'s verdict for this
+- **READY** shows unstarted tasks outside blocked epics: under its
+  in-progress epic (`N to do`), then under its to-do epic (`N tasks`,
+  `all tasks cancelled` when every task is cancelled, or `no tasks` when
+  empty), then those with no listed epic. Tasks whose epic has open blockers are omitted from text
+  and JSON, including with `--all`, and do not count toward the row cap or
+  `+N more`. Their epic has no READY row; started tasks remain in
+  IN PROGRESS. An in-progress epic with nothing to do has no line here.
+  Each task's right-hand column is `fid next`'s verdict for this
   worktree, read without taking work: `next`, `blocked by <ID>` (and `+N`
-  for more), `after <ID>`, `working in <dir>`, `working here`,
-  `epic blocked by <ID>` (and `+N`), or `epic closed`; otherwise it is
-  blank. `<dir>` is the worktree's directory name. The task marked `next`
+  for more), `after <ID>`, `working in <dir>`, `working here`, or
+  `epic closed`; otherwise it is blank. `<dir>` is the worktree's
+  directory name. The task marked `next`
   is what `fid next` would hand out here, which can be below the first
   row, since unblocking work comes first. While this worktree already
   holds a task, that task shows `working here` and no task says `next`.
@@ -1128,8 +1131,10 @@ on them, only on `kind`.
   requested scope returns `none`, retaining its session. An unknown ID is
   `issue-not-found` (exit 3); an existing non-epic is `unsupported-kind`
   (exit 2); an explicit empty value is `invalid-argument` (exit 2).
-- `--explain` lists the whole order with a verdict for each task, with or
-  without `--claim`. It changes only the text.
+- `--explain` lists every task with a verdict, eligible tasks first and
+  skipped tasks afterward, with or without `--claim`. It preserves the
+  planner's relative order within each group and changes only the text;
+  selection and JSON's full `queue` retain the planning order.
 
 As of RESET 1.6d, `--model <family>/<model>` is required for an `agent:*`
 actor taking work and optional for a `human:*` actor. Both components
@@ -1234,8 +1239,9 @@ included, and doesn't page:
   sequence`, `1 in a blocked epic`, `1 in a closed epic`), each count kept
   whole when the line wraps, then `→ fid next --explain`. With no tasks at
   all, `○ Nothing ready here: no tasks to do`.
-- `--explain` adds `IN ORDER`, every task in the queue with its verdict
-  (shared with task 1.4b's READY): `next`, `ready`, `blocked by <ID>` (and
+- `--explain` adds `IN ORDER`, eligible tasks (null `reason`) before
+  skipped tasks, preserving the queue order within each group, with each
+  verdict (shared with task 1.4b's READY): `next`, `ready`, `blocked by <ID>` (and
   `+N`), `after <ID>`, `working in <dir>`, `interrupted in <dir>`, `epic
   blocked by <ID>` and `epic closed`, `<dir>` being the worktree's
   directory name.

@@ -43,7 +43,7 @@ func newNextCommand() *cobra.Command {
 		Long: "Show the task fid would hand this worktree next: the one it already holds, then work others wait on, " +
 			"then unstarted tasks in fid status's order, passing over held, blocked and out-of-sequence tasks.\n\n" +
 			"--claim --actor <actor> takes the task as a hold for this worktree, in one Event; repeating it returns the " +
-			"same hold. --epic limits all work, including reviews, to that epic. --explain lists the whole order with a verdict for each task.",
+			"same hold. --epic limits all work, including reviews, to that epic. --explain lists eligible tasks first, then skipped tasks, with a verdict for each.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			operation := leafOperation(cmd)
 			if refused := refuseNextRequest(cmd, claim, actor, model); refused != nil {
@@ -81,7 +81,7 @@ func newNextCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&claim, "claim", false, "Take the task as a hold for this worktree")
 	cmd.Flags().StringVar(&actor, "actor", "", "Whose eligible work to preview or take, agent:<id> or human:<id>")
 	cmd.Flags().StringVar(&model, "model", "", "Builder model as <family>/<model>; required for agents taking work")
-	cmd.Flags().BoolVar(&explain, "explain", false, "List the whole order with a verdict for each task")
+	cmd.Flags().BoolVar(&explain, "explain", false, "List eligible tasks before skipped tasks, with a verdict for each")
 	cmd.Flags().StringVar(&epic, "epic", "", "Serve only this epic's tasks, including review work")
 	return cmd
 }

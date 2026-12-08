@@ -47,6 +47,32 @@ func mapSection[T any](source issues.OverviewSection, task func(issues.OverviewT
 	return result
 }
 
+// readySection leaves tasks in blocked epics out of READY and its row cap.
+// Use the epic blockers themselves: a hold or another reason can take
+// precedence over epic-blocked in next's verdict.
+func (result Result) readySection(source issues.OverviewSection) issues.OverviewSection {
+	ready := issues.OverviewSection{Epics: []issues.OverviewEpic{}, Tasks: []issues.OverviewTask{}}
+	filter := func(tasks []issues.OverviewTask) []issues.OverviewTask {
+		listed := []issues.OverviewTask{}
+		for _, task := range tasks {
+			if len(result.entries[task.ID].EpicBlockedBy) == 0 {
+				listed = append(listed, task)
+			}
+		}
+		return listed
+	}
+	for _, epic := range source.Epics {
+		tasks := filter(epic.Tasks)
+		if len(epic.Tasks) > 0 && len(tasks) == 0 {
+			continue
+		}
+		epic.Tasks = tasks
+		ready.Epics = append(ready.Epics, epic)
+	}
+	ready.Tasks = filter(source.Tasks)
+	return ready
+}
+
 func (result Result) readyFields() any {
 	listed := mapSection(result.Ready, func(task issues.OverviewTask) next.Entry { return result.entries[task.ID] })
 	return struct {

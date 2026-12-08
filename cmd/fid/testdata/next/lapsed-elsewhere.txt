@@ -7,6 +7,7 @@
       → fid show FID-77aa01
 
   IN ORDER
+  ○ FID-77aa01  Tidy help text                                    next
   ● FID-71a0c2  Export validation               interrupted in fid-wt5
   ○ FID-c2d4e5  Retry a rejected backup push     blocked by FID-71a0c2
   ○ FID-9f13aa  Harden login rate limiting          working in fid-wt3
@@ -14,5 +15,4 @@
   ● FID-1f2e3d  Contract fields and exit codes      working in fid-wt2
   ○ FID-2f2e3d  Golden tests for the contract         after FID-1f2e3d
   ○ FID-3f2e3d  Scenario test for rework              after FID-1f2e3d
-  ○ FID-77aa01  Tidy help text                                    next
 ╰──────────────────────────────────────────────────────────────────────╯

@@ -32,8 +32,8 @@ const (
 
 // WriteText writes the result as fid status's box, headed fid next and
 // today's date: the task handed out with its rows and next step, or what
-// is in the way when nothing is ready, and with explain the whole order
-// with a verdict for each task. Text fid didn't write has its control
+// is in the way when nothing is ready, and with explain every task,
+// eligible ones first, with its verdict. Text fid didn't write has its control
 // characters escaped before it is fitted to a column or coloured. It never
 // names the kernel's words, the flag that takes a task included.
 func WriteText(w io.Writer, result Result, renderer display.Renderer, explain bool) error {
@@ -251,16 +251,21 @@ func plural(count int, one, many string) string {
 	return fmt.Sprintf("%d %s", count, many)
 }
 
-// inOrder lists the whole order, each task with its verdict.
+// inOrder shows eligible tasks before skipped ones, preserving the planner's
+// order within each group and its served index in the original queue.
 func (text textWriter) inOrder(result Result) []string {
 	width := 0
 	for _, entry := range result.Queue {
 		width = max(width, len([]rune(cli.EscapeControlText(entry.ID))))
 	}
 	lines := []string{indent + text.renderer.Colorize(display.RoleHeader, "IN ORDER")}
-	for index, entry := range result.Queue {
-		verdict, role := Verdict(entry, index == result.Served)
-		lines = append(lines, text.row(indent, entry.OverviewTask, width, verdict, role)...)
+	for _, skipped := range []bool{false, true} {
+		for index, entry := range result.Queue {
+			if (entry.Reason != nil) == skipped {
+				verdict, role := Verdict(entry, index == result.Served)
+				lines = append(lines, text.row(indent, entry.OverviewTask, width, verdict, role)...)
+			}
+		}
 	}
 	return lines
 }
