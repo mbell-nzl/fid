@@ -28,6 +28,7 @@ import (
 type fidProcess struct {
 	stdout, paged, pagerEnviron string
 	pagerRan                    bool
+	started, finished           time.Time
 }
 
 // On a real terminal, fid measures the screen itself: status and show page
@@ -40,6 +41,17 @@ func TestStatusAndShowPageOnARealTerminal(t *testing.T) {
 	fixture.writeRecordAt(time.Now(), statusRecordLine{"pushed", 3*time.Hour + 30*time.Minute, ""})
 	colour := regexp.MustCompile("\033\\[[0-9;]*m")
 	for _, args := range [][]string{{"status"}, {"show", "FID-e3a1c0"}} {
+		comparable := func(output string, process fidProcess) string {
+			plain := colour.ReplaceAllString(output, "")
+			if args[0] == "status" {
+				var err error
+				plain, err = normalizePagerStatusDate(plain, process.started, process.finished)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			return plain
+		}
 		piped := runFIDProcess(t, fixture, record, nil, args...)
 		if piped.pagerRan || piped.stdout == "" || strings.Contains(piped.stdout, "\033") {
 			t.Fatalf("%v piped printed %q, pager ran %v; want plain text printed", args, piped.stdout, piped.pagerRan)
@@ -47,13 +59,13 @@ func TestStatusAndShowPageOnARealTerminal(t *testing.T) {
 		short, tall := display.Screen{Width: 80, Height: 8}, display.Screen{Width: 80, Height: 60}
 		paged := runFIDProcess(t, fixture, record, &short, args...)
 		environ := strings.Split(paged.pagerEnviron, "\n")
-		if !paged.pagerRan || paged.stdout != "" || colour.ReplaceAllString(paged.paged, "") != piped.stdout ||
+		if !paged.pagerRan || paged.stdout != "" || comparable(paged.paged, paged) != comparable(piped.stdout, piped) ||
 			!colour.MatchString(paged.paged) || !slices.Contains(environ, "LESS=FRX") {
 			t.Fatalf("%v on an 80x8 terminal printed %q and paged %q (pager ran %v) with environment %q; want the text in colour paged with LESS=FRX, as piped:\n%s",
 				args, paged.stdout, paged.paged, paged.pagerRan, environ, piped.stdout)
 		}
 		fits := runFIDProcess(t, fixture, record, &tall, args...)
-		if fits.pagerRan || colour.ReplaceAllString(fits.stdout, "") != piped.stdout || !colour.MatchString(fits.stdout) {
+		if fits.pagerRan || comparable(fits.stdout, fits) != comparable(piped.stdout, piped) || !colour.MatchString(fits.stdout) {
 			t.Fatalf("%v on an 80x60 terminal printed %q, pager ran %v; want the text in colour printed, as piped:\n%s",
 				args, fits.stdout, fits.pagerRan, piped.stdout)
 		}
@@ -89,6 +101,7 @@ func runFIDProcess(t *testing.T, fixture *statusFixture, record string, screen *
 	command.Env = append(command.Env, append([]string{"HOME=" + fixture.home, "XDG_CONFIG_HOME=" + fixture.configHome}, fixture.environ...)...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
+	started := time.Now()
 	if screen == nil {
 		err = command.Run()
 	} else {
@@ -112,7 +125,7 @@ func runFIDProcess(t *testing.T, fixture *statusFixture, record string, screen *
 	if err != nil || stderr.Len() != 0 {
 		t.Fatalf("fid %v = %v, stderr %q", args, err, stderr.String())
 	}
-	result := fidProcess{stdout: stdout.String()}
+	result := fidProcess{stdout: stdout.String(), started: started, finished: time.Now()}
 	if paged, err := os.ReadFile(record); err == nil {
 		environ, err := os.ReadFile(record + ".env")
 		if err != nil {
@@ -121,6 +134,56 @@ func runFIDProcess(t *testing.T, fixture *statusFixture, record string, screen *
 		result.paged, result.pagerEnviron, result.pagerRan = string(paged), string(environ), true
 	}
 	return result
+}
+
+// Check each process's local date before removing that volatile header field
+// from comparisons. Dates elsewhere in the output remain significant.
+func normalizePagerStatusDate(output string, started, finished time.Time) (string, error) {
+	header, _, _ := strings.Cut(output, "\n")
+	datePattern := regexp.MustCompile(` (\d{4}-\d{2}-\d{2}) ╮$`)
+	match := datePattern.FindStringSubmatch(header)
+	if !strings.HasPrefix(header, "╭ fid status ") || len(match) != 2 {
+		return "", fmt.Errorf("missing status header date: %q", header)
+	}
+	date := match[1]
+	if _, err := time.Parse(time.DateOnly, date); err != nil || date < started.Format(time.DateOnly) || date > finished.Format(time.DateOnly) {
+		return "", fmt.Errorf("status header date %q outside process interval %s to %s", date, started, finished)
+	}
+	return strings.Replace(header, " "+date+" ╮", " YYYY-MM-DD ╮", 1) + strings.TrimPrefix(output, header), nil
+}
+
+func TestPagerStatusComparisonAcrossLocalMidnight(t *testing.T) {
+	t.Parallel()
+	zone := time.FixedZone("test-local", 13*60*60)
+	before := time.Date(2026, 12, 8, 23, 59, 59, 0, zone)
+	after := before.Add(2 * time.Second)
+	render := func(date string) string {
+		return display.TopBorder("fid status", date, 72) + "\nbody date 2026-12-08 stays\n"
+	}
+	for _, test := range []struct {
+		name, date string
+		start, end time.Time
+		valid      bool
+	}{
+		{"before midnight", "2026-12-08", before, before, true},
+		{"after midnight", "2026-12-09", after, after, true},
+		{"crossing process", "2026-12-08", before, after, true},
+		{"stale date", "2026-12-07", before, after, false},
+		{"future date", "2026-12-10", before, after, false},
+		{"invalid date", "2026-12-32", before, after, false},
+		{"missing date", "", before, after, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := normalizePagerStatusDate(render(test.date), test.start, test.end)
+			if (err == nil) != test.valid {
+				t.Fatalf("normalize = %q, %v; valid %v", got, err, test.valid)
+			}
+			if test.valid && got != render("YYYY-MM-DD") {
+				t.Fatalf("comparison text = %q, want %q", got, render("YYYY-MM-DD"))
+			}
+		})
+	}
 }
 
 // openTerminal opens a pseudo-terminal of screen's size: a process writes

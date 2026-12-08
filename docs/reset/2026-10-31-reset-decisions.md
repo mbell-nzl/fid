@@ -4184,17 +4184,31 @@ such a task waits for Mark to accept it; until then the epic's wait for
     line's rows. Fixing it needs East Asian width tables, a new
     dependency: `go-runewidth` (MIT) or `golang.org/x/text/width` (BSD).
     Do it when a real title has wide characters.
+    Closed for FID-d8cd4a by answer PDN-badd73: retain that trigger and add
+    no dependency. FID-e48398 keeps the separate wide-character work;
+    choosing its dependency remains Mark's decision. This task stays Standard.
   - Terminal safety of human output. `fid init`'s message prints a root
     path holding control characters raw, and other commands' Human output
     that echoes a path may do the same. `cli.EscapeControlText` escapes
     control characters (Cc) only, so format characters (Cf), such as
     U+202E RIGHT-TO-LEFT OVERRIDE, pass through, in failure output as in
     `status` and `show`. Both need a deliberately odd path or title.
+    Addressed by FID-d8cd4a: escape Cc and Cf, including supplementary
+    format characters, in the shared helper and human path echoes. Status,
+    show and issue get/list escape titles; JSON result fields keep raw values.
   - `fid status` reads the whole backup record each time. It grows by one
     short line per backup, so this is fine for the trial.
+    Closed for FID-d8cd4a: retain the simple reader. Health derives the
+    latest valid success and trailing failure count across malformed lines;
+    one short local record per backup does not justify a reverse reader or
+    another index without evidence of a cost in actual use. No performance
+    improvement is claimed; the full-file read remains intentional.
   - `internal/status`'s `row` and `internal/show`'s `reference` lay out the
     same reference line, differing in how they colour the mark. Share them
     when a third renderer needs one.
+    Addressed by FID-d8cd4a: `next` is now that third renderer. All three
+    use `display.Renderer.ReferenceRow`, retaining their symbol colours,
+    ID padding, escape-aware cuts and fallback for long right-hand text.
   - `TestStatusAndShowPageOnARealTerminal` compares `status` output from
     separate processes, including the date in the box's top border, so a
     run that straddles local midnight fails (Codex, #51 round 2, minor;
@@ -4203,6 +4217,10 @@ such a task waits for Mark to accept it; until then the epic's wait for
     comparison unchanged, and repeated the follow-up. If it ever fails CI,
     fix it in test code by checking the header date separately and
     normalising it before comparing.
+    Addressed by FID-d8cd4a: validate each process's header date against its
+    local execution interval, then normalise only that header field for
+    pager comparisons. A deterministic regression crosses local midnight
+    while retaining dates in the body and rejecting invalid or stale headers.
 - Genuine cuts in product Go, from the read-only assessment of 9 November
   2026 (the line budget, in the 1.3 details above). #53 removed
   `pricing.toml` and the dead V1 leftovers, about 235 lines. Helpers that

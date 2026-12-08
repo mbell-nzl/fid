@@ -18,7 +18,6 @@ const (
 	rowWidth = boxWidth - 2
 	// readyRows caps the text's task rows in READY, unless --all.
 	readyRows   = 10
-	minTitle    = 10
 	progressBar = 10
 	topIndent   = "  "
 	taskIndent  = "      "
@@ -185,25 +184,11 @@ func (text textWriter) ready(result Result, all bool) []string {
 	return lines
 }
 
-// row is a symbol, an ID and a title, with right set flush to the row's end.
-// A title too long for its column is cut to end in an ellipsis, dropping an
-// escape that crosses the cut whole. When right
-// would leave the title fewer than minTitle columns, as the longest IDs and
-// workflow states can, right takes a line of its own beneath, still flush
-// to the row's end.
 func (text textWriter) row(indent string, symbol display.Symbol, id, title, right string, role display.Role) []string {
-	id, title, right = cli.EscapeControlText(id), cli.EscapeControlText(title), cli.EscapeControlText(right)
-	line := indent + string(symbol) + " " + text.renderer.Colorize(display.RoleID, id) + strings.Repeat(" ", text.idWidth-len([]rune(id))) + "  "
-	width := rowWidth - display.VisibleWidth(line)
-	rightWidth := display.VisibleWidth(right)
-	switch {
-	case right == "":
-		return []string{line + cli.CutEscapedText(title, width)}
-	case width-2-rightWidth >= minTitle:
-		return []string{line + display.PadRight(cli.CutEscapedText(title, width-2-rightWidth), width-2-rightWidth) + "  " + text.renderer.Colorize(role, right)}
-	}
-	return []string{line + cli.CutEscapedText(title, width),
-		strings.Repeat(" ", max(rowWidth-rightWidth, 0)) + text.renderer.Colorize(role, right)}
+	return text.renderer.ReferenceRow(display.ReferenceRow{
+		Prefix: indent, Symbol: symbol, ID: id, Title: title, Right: right,
+		IDWidth: text.idWidth, Width: rowWidth, RightRole: role,
+	})
 }
 
 // idWidth is how wide the longest ID shown is, once escaped.

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/spf13/cobra"
 )
@@ -29,7 +30,7 @@ func renderIssueError(writer io.Writer, err error) error {
 		return writeIssueLine(writer, "error: %s\n", notFoundErr.Error())
 	}
 
-	return writeIssueLine(writer, "error: %v\n", err)
+	return writeIssueLine(writer, "error: %s\n", cli.EscapeControlText(err.Error()))
 }
 
 func writeIssueLine(writer io.Writer, format string, args ...any) error {

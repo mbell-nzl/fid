@@ -50,7 +50,7 @@ func newExportImportCommand() *cobra.Command {
 		} else if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "export.import", map[string]any{"import": result}, nil)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", result.TargetRoot, result.ProjectID)
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", cli.EscapeControlText(result.TargetRoot), result.ProjectID)
 		return err
 	}}
 	cmd.Flags().StringVar(&repository, "repository", "", "Existing empty target repository directory")
@@ -79,7 +79,7 @@ func newExportCreateCommand() *cobra.Command {
 		} else if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "export.create", map[string]any{"export": result}, nil)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", result.ArchivePath, result.ArchiveDigest)
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", cli.EscapeControlText(result.ArchivePath), result.ArchiveDigest)
 		return err
 	}}
 	cmd.Flags().StringVar(&repository, "repository", "", "Repository path for the export observation")
@@ -98,7 +98,7 @@ func newExportValidateCommand() *cobra.Command {
 		} else if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "export.validate", map[string]any{"validation": result}, nil)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", result.ArchivePath, result.Status)
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", cli.EscapeControlText(result.ArchivePath), result.Status)
 		return err
 	}}
 	cmd.SetFlagErrorFunc(canonicalFlagError("export.validate"))

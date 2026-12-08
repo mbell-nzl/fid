@@ -6,7 +6,8 @@ import (
 	"unicode"
 )
 
-// EscapeControlText makes caller text safe on one Human output line. Existing
+// EscapeControlText makes caller text safe on one Human output line. It escapes
+// controls (Cc) and format characters (Cf), including bidi overrides. Existing
 // Go-quoted escapes are literal text and pass through unchanged.
 func EscapeControlText(text string) string {
 	var result strings.Builder
@@ -19,7 +20,9 @@ func EscapeControlText(text string) string {
 		case '\t':
 			result.WriteString(`\t`)
 		default:
-			if unicode.IsControl(value) {
+			if value > 0xffff && unicode.Is(unicode.Cf, value) {
+				_, _ = fmt.Fprintf(&result, `\U%08x`, value)
+			} else if unicode.IsControl(value) || unicode.Is(unicode.Cf, value) {
 				_, _ = fmt.Fprintf(&result, `\u%04x`, value)
 			} else {
 				result.WriteRune(value)

@@ -46,7 +46,7 @@ func renderRestoreSuccess(cmd *cobra.Command, restored backup.Restored, ledgerPa
 	if jsonMode {
 		return cli.WriteSuccess(cmd.OutOrStdout(), "project.restore", map[string]any{"restore": restored, "ledger_path": ledgerPath}, nil)
 	}
-	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "restored %s/ from commit %s into %s/\n", restored.ProjectID, restored.Commit, ledgerPath); err != nil {
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "restored %s/ from commit %s into %s/\n", restored.ProjectID, restored.Commit, cli.EscapeControlText(ledgerPath)); err != nil {
 		return fmt.Errorf("write restore output: %w", err)
 	}
 	return nil
