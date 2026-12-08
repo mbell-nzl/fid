@@ -95,10 +95,11 @@ func build(options Options, afterOverview func()) (Result, error) {
 	}
 	result.GeneratedAt, result.Backup = options.Now, describeBackup(health, options.Now)
 	result.Warnings = append(readPolicyWarnings(options.WorkspaceRoot), result.Warnings...)
-	result.InProgress, result.Ready, result.entries = overview.InProgress, overview.ToDo, map[string]next.Entry{}
+	result.InProgress, result.entries = overview.InProgress, map[string]next.Entry{}
 	for _, entry := range planned.Queue {
 		result.entries[entry.ID] = entry
 	}
+	result.Ready = result.readySection(overview.ToDo)
 	if planned.Kind == next.KindNew && planned.Task != nil {
 		result.Next = &planned.Task.ID
 	}

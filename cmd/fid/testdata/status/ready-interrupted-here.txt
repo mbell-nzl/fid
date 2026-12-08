@@ -24,8 +24,6 @@
   ◆ FID-8a1b2c  Loop contract                                  2 to do
       ○ FID-2f2e3d  Golden tests for the contract     after FID-1f2e3d
       ○ FID-3f2e3d  Scenario test for rework          after FID-1f2e3d
-  ◆ FID-eeeeee  Waiting epic                                    1 task
-      ○ FID-aaaaaa  Waiting on the epic  epic blocked by FID-71a0c2 +1
   ○ FID-bbbbbb  Left in a closed epic                      epic closed
 
   ○ Not backed up yet

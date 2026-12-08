@@ -150,9 +150,9 @@ func (text textWriter) inProgress(result Result) []string {
 	return lines
 }
 
-// ready lists every unstarted task under its epic. Without all, once ten task
-// rows are shown the rest are counted in one line; a hidden epic with no
-// tasks counts as one.
+// ready lists unstarted tasks outside blocked epics. Without all, once ten
+// task rows are shown the rest are counted in one line; a hidden epic with
+// no tasks counts as one.
 func (text textWriter) ready(result Result, all bool) []string {
 	section := result.Ready
 	lines := []string{text.header("READY")}

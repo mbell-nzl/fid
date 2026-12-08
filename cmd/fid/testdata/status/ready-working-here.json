@@ -272,39 +272,6 @@
               "epic_blocked_by": []
             }
           ]
-        },
-        {
-          "id": "FID-eeeeee",
-          "title": "Waiting epic",
-          "status": "todo",
-          "status_category": "unstarted",
-          "state": "to-do",
-          "sequence": 3,
-          "priority": null,
-          "progress": {
-            "done": 0,
-            "total": 1
-          },
-          "tasks": [
-            {
-              "id": "FID-aaaaaa",
-              "title": "Waiting on the epic",
-              "status": "todo",
-              "status_category": "unstarted",
-              "epic_id": "FID-eeeeee",
-              "sequence": null,
-              "priority": null,
-              "blocked_by": [],
-              "reason": "epic-blocked",
-              "after": null,
-              "working": null,
-              "kept": null,
-              "epic_blocked_by": [
-                "FID-71a0c2",
-                "FID-c2d4e5"
-              ]
-            }
-          ]
         }
       ],
       "tasks": [
