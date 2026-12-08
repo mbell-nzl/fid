@@ -55,6 +55,16 @@ func directory(root string) string {
 // Acquire takes a slot before the caller records its start. No journal lock
 // may be held here. Each open descriptor owns its flock until Close or death.
 func Acquire(ctx context.Context, root string, info Info, notify func(string) error) (*Slot, error) {
+	return acquire(ctx, root, info, notify, tryLock)
+}
+
+func tryLock(file *os.File) error {
+	return unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+}
+
+// The lock function lets tests pause acquisition while a status probe owns
+// the newly created waiter file's lock.
+func acquire(ctx context.Context, root string, info Info, notify func(string) error, lock func(*os.File) error) (*Slot, error) {
 	path, err := config.UserConfigPath()
 	if err != nil {
 		return nil, err
@@ -68,6 +78,7 @@ func Acquire(ctx context.Context, root string, info Info, notify func(string) er
 		return nil, fmt.Errorf("create check slots: %w", err)
 	}
 	var waiter *os.File
+	published := false
 	defer func() {
 		if waiter != nil {
 			_ = waiter.Close()
@@ -83,7 +94,7 @@ func Acquire(ctx context.Context, root string, info Info, notify func(string) er
 			if err != nil {
 				return nil, fmt.Errorf("open check slot: %w", err)
 			}
-			err = unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+			err = lock(file)
 			if err == nil {
 				info.Since = time.Now().UTC().Format(time.RFC3339Nano)
 				if err := writeInfo(file, info); err != nil {
@@ -103,20 +114,27 @@ func Acquire(ctx context.Context, root string, info Info, notify func(string) er
 			if err != nil {
 				return nil, err
 			}
-			if err := unix.Flock(int(waiter.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-				return nil, err
-			}
-			if err := writeInfo(waiter, info); err != nil {
-				return nil, err
-			}
-			holders, err := readInfos(dir, "slot-*.lock")
-			if err != nil {
-				return nil, err
-			}
-			if notify != nil {
-				if err := notify(Describe(Waiting{Info: info, Holders: holders})); err != nil {
+		}
+		if !published {
+			// Status may briefly own the probe lock after waiter creation.
+			// Retry contention through the same cancellable wait as slots.
+			err := lock(waiter)
+			if err == nil {
+				if err := writeInfo(waiter, info); err != nil {
 					return nil, err
 				}
+				holders, err := readInfos(dir, "slot-*.lock")
+				if err != nil {
+					return nil, err
+				}
+				if notify != nil {
+					if err := notify(Describe(Waiting{Info: info, Holders: holders})); err != nil {
+						return nil, err
+					}
+				}
+				published = true
+			} else if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
+				return nil, fmt.Errorf("take check waiter: %w", err)
 			}
 		}
 		timer := time.NewTimer(20 * time.Millisecond)
