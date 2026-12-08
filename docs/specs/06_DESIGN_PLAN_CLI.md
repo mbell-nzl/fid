@@ -2783,8 +2783,11 @@ worktree-busy
 ```
 
 Kernel-only failure codes are withdrawn with their last command producer in
-RESET 1.5c2. `idempotency-conflict` remains defined and covered by process
-pairs, including its existing supplemental inventory entry.
+RESET 1.5c2. `cli.RegisteredCodes` includes `idempotency-conflict`, covered
+by the registered-code process pairs. It retains category `conflict`, exit 4,
+`retryable: false`, a null subject and the closed details `operation_scope`,
+`idempotency_key`, `stored_request_digest`, `supplied_request_digest` and
+`differing_fields`.
 
 RESET 1.5a2 adds these closed conflict codes, exit 4, all
 `retryable: false`, with subject type `issue` naming the task:
