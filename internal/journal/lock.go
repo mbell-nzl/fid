@@ -187,6 +187,21 @@ func writeLockMetadata(lockPath string, metadata lockMetadata) error {
 	return nil
 }
 
+func readLockMetadata(lockPath string) (lockMetadata, error) {
+	metadataPath := filepath.Join(lockPath, lockMetadataFileName)
+	payload, err := os.ReadFile(metadataPath)
+	if err != nil {
+		return lockMetadata{}, fmt.Errorf("read lock metadata %q: %w", metadataPath, err)
+	}
+
+	var metadata lockMetadata
+	if err := json.Unmarshal(payload, &metadata); err != nil {
+		return lockMetadata{}, fmt.Errorf("decode lock metadata %q: %w", metadataPath, err)
+	}
+
+	return metadata, nil
+}
+
 func (lock *WriteLock) release() error {
 	if lock == nil {
 		return fmt.Errorf("release lock: lock is nil")

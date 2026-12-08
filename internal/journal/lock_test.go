@@ -1,7 +1,6 @@
 package journal
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -26,9 +25,9 @@ func TestWithLockWritesOwnerMetadata(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		var metadata lockMetadata
-		if err := json.Unmarshal(payload, &metadata); err != nil {
-			return err
+		metadata, readErr := readLockMetadata(lock.path)
+		if readErr != nil {
+			return readErr
 		}
 
 		if metadata.PID <= 0 {
