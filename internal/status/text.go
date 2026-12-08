@@ -37,7 +37,7 @@ const (
 // control characters escaped before it is fitted to a column or coloured;
 // JSON keeps it as it is.
 func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool) error {
-	text := textWriter{renderer: renderer, idWidth: idWidth(result)}
+	text := textWriter{renderer: renderer, idWidth: idWidth(result), paths: result.wrappingPaths()}
 	blocks := [][]string{}
 	if len(result.NeedsYou) > 0 {
 		block := []string{text.header("NEEDS YOU")}
@@ -96,6 +96,7 @@ func backupMark(state string) (display.Role, display.Symbol) {
 type textWriter struct {
 	renderer display.Renderer
 	idWidth  int
+	paths    []string
 }
 
 func (text textWriter) header(name string) string {
@@ -106,7 +107,7 @@ func (text textWriter) header(name string) string {
 // next step that is a fid command wraps with a shell continuation.
 func (text textWriter) item(role display.Role, symbol display.Symbol, summary string, next *string) []string {
 	lines := []string{}
-	for index, line := range display.Wrap(cli.EscapeControlText(summary), rowWidth-len(summaryIndent), rowWidth-len(summaryIndent)) {
+	for index, line := range display.Wrap(cli.EscapeControlText(summary), rowWidth-len(summaryIndent), rowWidth-len(summaryIndent), text.paths...) {
 		if index == 0 {
 			lines = append(lines, topIndent+text.renderer.Line(role, symbol, line))
 			continue
@@ -117,7 +118,7 @@ func (text textWriter) item(role display.Role, symbol display.Symbol, summary st
 		return lines
 	}
 	step, indent := cli.EscapeControlText(*next), nextIndent
-	steps := display.Wrap(step, rowWidth-len(nextIndent), rowWidth-len(nextIndent))
+	steps := display.Wrap(step, rowWidth-len(nextIndent), rowWidth-len(nextIndent), text.paths...)
 	if strings.HasPrefix(step, "fid ") {
 		steps, indent = display.WrapCommand(step, rowWidth-len(nextIndent), rowWidth-len(commandIndent)), commandIndent
 	}
