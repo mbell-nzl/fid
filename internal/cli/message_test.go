@@ -5,16 +5,37 @@ import (
 	"testing"
 )
 
+func TestEscapeControlTextIncludesFormatCharacters(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct{ name, input, want string }{
+		{"bidi override", "a\u202eb", `a\u202eb`},
+		{"direction isolate", "a\u2066b", `a\u2066b`},
+		{"zero width joiner", "a\u200db", `a\u200db`},
+		{"supplementary format", "a\U000e0001b", `a\U000e0001b`},
+		{"ordinary Unicode", "café e\u0301 界", "café e\u0301 界"},
+		{"literal escapes", `\u202e\U000e0001`, `\u202e\U000e0001`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if got := EscapeControlText(test.input); got != test.want {
+				t.Fatalf("EscapeControlText() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestBoundedMessage(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct{ name, input, want string }{
 		{"controls", "a\n\r\t\x1b\x7f\u0085b", `a\n\r\t\u001b\u007f\u0085b`},
+		{"formats", "a\u202e\U000e0001b", `a\u202e\U000e0001b`},
 		{"512", strings.Repeat("a", 512), strings.Repeat("a", 512)},
 		{"513", strings.Repeat("a", 513), strings.Repeat("a", 511) + "…"},
 		{"scalars", strings.Repeat("界", 513), strings.Repeat("界", 511) + "…"},
 		{"escaped 512", strings.Repeat("a", 506) + "\x1b", strings.Repeat("a", 506) + `\u001b`},
 		{"escaped 513", "\x1b" + strings.Repeat("a", 507), `\u001b` + strings.Repeat("a", 505) + "…"},
 		{"escape cut", strings.Repeat("a", 509) + "\x1bmore", strings.Repeat("a", 509) + "…"},
+		{"supplementary format cut", strings.Repeat("a", 507) + "\U000e0001more", strings.Repeat("a", 507) + "…"},
 		{"already escaped", `\x1b\n\t\u0085\U0001f600\\`, `\x1b\n\t\u0085\U0001f600\\`},
 		{"quoted cut", strings.Repeat("a", 509) + `\x1bmore`, strings.Repeat("a", 509) + "…"},
 		{"backslash pair cut", strings.Repeat("a", 510) + `\\tail`, strings.Repeat("a", 510) + "…"},

@@ -131,7 +131,7 @@ func renderInitSuccess(cmd *cobra.Command, workspaceRoot string, result bootstra
 		}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt.UTC().Format(time.RFC3339Nano)})
 	}
 	return writeInitLine(cmd.OutOrStdout(), "initialized fid project in %s/\nproject ID: %s\ncommit %s to keep this identity in clones\n",
-		filepath.ToSlash(config.LedgerDir(workspaceRoot)), result.ProjectID, filepath.Join(workspaceRoot, config.ProjectIdentityFileName))
+		cli.EscapeControlText(filepath.ToSlash(config.LedgerDir(workspaceRoot))), result.ProjectID, cli.EscapeControlText(filepath.Join(workspaceRoot, config.ProjectIdentityFileName)))
 }
 
 func renderInitFailure(cmd *cobra.Command, workspaceRoot string, initErr error) error {

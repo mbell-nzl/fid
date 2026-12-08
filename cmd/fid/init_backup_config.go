@@ -64,7 +64,7 @@ func promptInitBackupTarget(cmd *cobra.Command, path string) error {
 	if err := config.SetBackupTarget(path, answer); err != nil {
 		return err
 	}
-	return writeInitLine(cmd.OutOrStdout(), "Backup target saved in %s\n", path)
+	return writeInitLine(cmd.OutOrStdout(), "Backup target saved in %s\n", cli.EscapeControlText(path))
 }
 
 // Only Human init can ask for a target. The success lines have already

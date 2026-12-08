@@ -37,7 +37,7 @@ func newIssueGetCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.get", map[string]any{"issue": issue}, nil)
 			}
-			return writeIssueLine(cmd.OutOrStdout(), "%s | %s | %s\n", issue.ID, issue.Status, issue.Title)
+			return writeIssueLine(cmd.OutOrStdout(), "%s | %s | %s\n", issue.ID, issue.Status, cli.EscapeControlText(issue.Title))
 		},
 	}
 }
@@ -70,7 +70,7 @@ func newIssueListCommand() *cobra.Command {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.list", map[string]any{"issues": items, "count": len(items)}, nil)
 			}
 			for _, item := range items {
-				if err := writeIssueLine(cmd.OutOrStdout(), "%s | %s | %s\n", item.ID, item.Status, item.Title); err != nil {
+				if err := writeIssueLine(cmd.OutOrStdout(), "%s | %s | %s\n", item.ID, item.Status, cli.EscapeControlText(item.Title)); err != nil {
 					return err
 				}
 			}

@@ -28,6 +28,7 @@ func TestHumanFailureLines(t *testing.T) {
 		{"generic update", CodeInvalidArgument, map[string]any{"argument": "request", "allowed": []any{"accepted issue.update input", "string"}}, "issue.update", "fid issue update", "reason: invalid-argument; argument=request, allowed=accepted fid issue update input|string"},
 
 		{"controls", CodeIssueNotFound, map[string]any{"id": "ISS-\n\r\t\x1b"}, "issue.get", "fid issue get", `reason: issue-not-found; id=ISS-\n\r\t\u001b`},
+		{"format path", CodeProjectNotFound, map[string]any{"path": "/tmp/\u202e\U000e0001"}, "issue.get", "fid issue get", `reason: project-not-found; path=/tmp/\u202e\U000e0001`},
 		{"show not found", CodeIssueNotFound, map[string]any{"id": "FID-nope"}, "issue.show", "fid show", "reason: issue-not-found; id=FID-nope\nnext: fid issue list"},
 		{"get not found", CodeIssueNotFound, map[string]any{"id": "FID-nope"}, "issue.get", "fid issue get", "reason: issue-not-found; id=FID-nope"},
 	}

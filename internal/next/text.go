@@ -17,7 +17,6 @@ const (
 	boxWidth = 72
 	// rowWidth is how far a row runs: to two columns inside the box.
 	rowWidth = boxWidth - 2
-	minTitle = 10
 	indent   = "  "
 	// proseIndent is where an item's text begins after its symbol, and where
 	// it continues.
@@ -374,20 +373,12 @@ func (text textWriter) row(prefix string, task issues.OverviewTask, idWidth int,
 	return text.markedRow(prefix, symbol, task, idWidth, right, role)
 }
 
-// markedRow is row with its mark given. A title too long for its column is
-// cut to end in an ellipsis, dropping an escape that crosses the cut whole.
-// When right would leave the title fewer than minTitle columns, right takes
-// a line of its own beneath, still flush to the row's end.
+// markedRow is row with its mark given.
 func (text textWriter) markedRow(prefix string, symbol display.Symbol, task issues.OverviewTask, idWidth int, right string, role display.Role) []string {
-	id, title, right := cli.EscapeControlText(task.ID), cli.EscapeControlText(task.Title), cli.EscapeControlText(right)
-	line := prefix + string(symbol) + " " + text.renderer.Colorize(display.RoleID, id) + strings.Repeat(" ", max(idWidth-len([]rune(id)), 0)) + "  "
-	width := rowWidth - display.VisibleWidth(line)
-	rightWidth := display.VisibleWidth(right)
-	if width-2-rightWidth >= minTitle {
-		return []string{line + display.PadRight(cli.CutEscapedText(title, width-2-rightWidth), width-2-rightWidth) + "  " + text.renderer.Colorize(role, right)}
-	}
-	return []string{line + cli.CutEscapedText(title, width),
-		strings.Repeat(" ", max(rowWidth-rightWidth, 0)) + text.renderer.Colorize(role, right)}
+	return text.renderer.ReferenceRow(display.ReferenceRow{
+		Prefix: prefix, Symbol: symbol, ID: task.ID, Title: task.Title, Right: right,
+		IDWidth: idWidth, Width: rowWidth, RightRole: role,
+	})
 }
 
 func interruptedDirectory(entry Entry) string {

@@ -6,16 +6,17 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
 func renderJournalReplayError(writeLine func(string, ...any) error, err error, stopMessage string) (bool, error) {
 	var corruptErr *journal.CorruptJournalError
 	if errors.As(err, &corruptErr) {
-		if writeErr := writeLine("error: malformed journal entry at %s:%d\n", corruptErr.File, corruptErr.Line); writeErr != nil {
+		if writeErr := writeLine("error: malformed journal entry at %s:%d\n", cli.EscapeControlText(corruptErr.File), corruptErr.Line); writeErr != nil {
 			return true, writeErr
 		}
-		if writeErr := writeLine("  parse error: %v\n", corruptErr.Err); writeErr != nil {
+		if writeErr := writeLine("  parse error: %s\n", cli.EscapeControlText(fmt.Sprint(corruptErr.Err))); writeErr != nil {
 			return true, writeErr
 		}
 		return true, writeLine("  %s\n", stopMessage)
@@ -23,7 +24,7 @@ func renderJournalReplayError(writeLine func(string, ...any) error, err error, s
 
 	var conflictErr *journal.PreconditionConflictError
 	if errors.As(err, &conflictErr) {
-		if writeErr := writeLine("error: replay precondition conflict at %s:%d\n", conflictErr.File, conflictErr.Line); writeErr != nil {
+		if writeErr := writeLine("error: replay precondition conflict at %s:%d\n", cli.EscapeControlText(conflictErr.File), conflictErr.Line); writeErr != nil {
 			return true, writeErr
 		}
 		if writeErr := writeLine("  event: %s (%s)\n", conflictErr.EventID, conflictErr.EventType); writeErr != nil {

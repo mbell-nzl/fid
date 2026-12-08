@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/spf13/cobra"
@@ -88,7 +89,7 @@ func renderJournalInspectError(writer io.Writer, journalDir string, err error) e
 		if writeErr := writeIssueLine(writer, "error: %s\n", notFoundErr.Error()); writeErr != nil {
 			return writeErr
 		}
-		return writeIssueLine(writer, "  check the event id and confirm it exists under %s/\n", filepath.ToSlash(journalDir))
+		return writeIssueLine(writer, "  check the event id and confirm it exists under %s/\n", cli.EscapeControlText(filepath.ToSlash(journalDir)))
 	}
 	return renderIssueError(writer, err)
 }

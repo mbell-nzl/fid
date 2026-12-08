@@ -62,7 +62,7 @@ func newRebuildCommand() *cobra.Command {
 			}
 
 			database := filepath.Join(config.LedgerDir(workspaceRoot), config.DatabaseFileName)
-			if err := writeRebuildLine(cmd.OutOrStdout(), "rebuilding %s from journal...\n", filepath.ToSlash(database)); err != nil {
+			if err := writeRebuildLine(cmd.OutOrStdout(), "rebuilding %s from journal...\n", cli.EscapeControlText(filepath.ToSlash(database))); err != nil {
 				return err
 			}
 			if err := writeRebuildLine(cmd.OutOrStdout(), "  replayed %d events from %d journal files\n", stats.EventsReplayed, stats.FilesReplayed); err != nil {

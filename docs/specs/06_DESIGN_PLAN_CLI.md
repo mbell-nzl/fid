@@ -549,8 +549,10 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
 - Text fid didn't write, such as titles, paths and the backup record's
   failure kinds, has its controls escaped before it is fitted to a column,
   as failure messages' are (section 8, Phase 24 amendment): LF, CR and TAB
-  as `\n`, `\r` and `\t`, other control characters as `\uXXXX`. JSON keeps
-  the values as they are.
+  as `\n`, `\r` and `\t`, other control characters (Cc) and format
+  characters (Cf, including bidi overrides) as `\uXXXX`, or `\UXXXXXXXX`
+  above U+FFFF. JSON keeps the values as they are. Human path echoes in
+  init, rebuild, export, restore and journal diagnostics use the same rule.
 - Colour is used only when stdout is a terminal and `NO_COLOR` is unset or
   empty. The symbols are always Unicode.
 - On a terminal, text taller than the screen pages (below).
@@ -2923,8 +2925,9 @@ its Human help on stdout and exit 0. An extra word on a leaf is a positional
 failure.
 
 All these message sources pass through the shared `internal/cli` construction:
-escape LF/CR/TAB as `\n`, `\r`, `\t` and other control characters as
-`\uXXXX`, preserving existing Go `%q` escapes, then count Unicode scalars.
+escape LF/CR/TAB as `\n`, `\r`, `\t`, and other control (Cc) and format
+(Cf) characters as `\uXXXX` or `\UXXXXXXXX` above U+FFFF, preserving existing
+Go `%q` escapes, then count Unicode scalars.
 Up to 512 scalars remains intact; longer text retains the first 511 plus `…`,
 dropping any escape crossing the cut whole, without padding. Count before JSON
 serialization and without the Human label or terminator. This precedence can

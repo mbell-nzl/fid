@@ -260,23 +260,12 @@ func (text textWriter) children(result Result) []string {
 	return lines
 }
 
-// reference is a line naming another issue after prefix: its mark, its ID
-// and its title, with right set flush to the row's end, as fid status sets
-// its rows. A title too long for its column is cut to end in an ellipsis,
-// dropping an escape that crosses the cut whole. When right would leave the
-// title fewer than minTitle columns, right takes a line of its own beneath.
 func (text textWriter) reference(prefix string, ref issues.IssueReference, right string, role display.Role) []string {
 	symbol, symbolRole := mark(ref.Kind, ref.StatusCategory)
-	id, title, right := cli.EscapeControlText(ref.ID), cli.EscapeControlText(ref.Title), cli.EscapeControlText(right)
-	line := prefix + text.renderer.Colorize(symbolRole, string(symbol)) + " " + text.renderer.Colorize(display.RoleID, id) +
-		strings.Repeat(" ", text.idWidth-len([]rune(id))) + "  "
-	width := rowWidth - display.VisibleWidth(line)
-	rightWidth := display.VisibleWidth(right)
-	if width-2-rightWidth >= minTitle {
-		return []string{line + display.PadRight(cli.CutEscapedText(title, width-2-rightWidth), width-2-rightWidth) + "  " + text.renderer.Colorize(role, right)}
-	}
-	return []string{line + cli.CutEscapedText(title, width),
-		strings.Repeat(" ", max(rowWidth-rightWidth, 0)) + text.renderer.Colorize(role, right)}
+	return text.renderer.ReferenceRow(display.ReferenceRow{
+		Prefix: prefix, Symbol: symbol, SymbolRole: symbolRole, ID: ref.ID, Title: ref.Title, Right: right,
+		IDWidth: text.idWidth, Width: rowWidth, RightRole: role,
+	})
 }
 
 // mark is the symbol for an issue and its colour: ◆ for an epic, otherwise
