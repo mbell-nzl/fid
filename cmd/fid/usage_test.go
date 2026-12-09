@@ -1,11 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/show"
 )
 
 func TestUsageRecord(t *testing.T) {
@@ -91,7 +94,7 @@ func TestUsageRecord(t *testing.T) {
 	}
 	usageGolden("usage")
 	text := f.run("show", "FID-aaaaaa")
-	if !strings.Contains(text.stdout, "Usage") || !strings.Contains(text.stdout, "15752") {
+	if !strings.Contains(text.stdout, "Usage") || !strings.Contains(text.stdout, "15.8k tokens") {
 		t.Fatal(text)
 	}
 }
@@ -127,6 +130,24 @@ func TestUsagePreservesLargeIntegerCounts(t *testing.T) {
 	got := f.run("--json", "usage", "record", "--hold", "HLD-aaaaaa", "--actor", "agent:claude-builder", "--tool", "codex", "--tool-output", path, "--idempotency-key", "large")
 	if got.err != nil || !strings.Contains(got.stdout, `"total":9007199254740993`) {
 		t.Fatalf("large usage: %#v", got)
+	}
+	shown := f.run("--json", "show", "FID-aaaaaa")
+	if shown.err != nil {
+		t.Fatal(shown)
+	}
+	var reply struct {
+		Result struct{ Usage show.Usage }
+	}
+	if err := json.Unmarshal([]byte(shown.stdout), &reply); err != nil {
+		t.Fatal(err)
+	}
+	u := reply.Result.Usage
+	if u.Total != 9007199254740993 || u.Sessions != 1 || u.ByRole["build"] != u.Total || u.ByModel[""] != u.Total {
+		t.Fatalf("show lost integer precision: %s", shown.stdout)
+	}
+	text := f.run("show", "FID-aaaaaa")
+	if text.err != nil || !strings.Contains(text.stdout, "9.01P tokens") {
+		t.Fatalf("large usage text: %#v", text)
 	}
 }
 

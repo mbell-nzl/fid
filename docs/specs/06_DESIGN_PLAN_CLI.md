@@ -3047,9 +3047,16 @@ precedence over `--tool-version`; otherwise that flag is recorded as the
 caller's report. Unknown versions remain empty, with a known parser revision.
 
 `fid show <task>` includes a Usage row when records exist: total tokens,
-session count, totals by build/fix/review stream and by model. JSON adds
-optional `usage: {total, sessions, by_role, by_model}`, absent with no usage.
-Role keys are `build`, `fix`, `review.primary`, `review.separate`; model keys
+session count, totals by build/fix/review stream and by model. Text token
+counts below 1,000 are written as integers; larger counts use decimal SI
+prefixes (`k`, `M`, `G`, `T`, `P`, `E`) with three significant figures,
+rounding half up: `45184343` reads `45.2M`, `791204` reads `791k`, and
+`1000` reads `1.00k`. Rounding can advance the prefix (`999500` reads
+`1.00M`). A role whose stream has the same name appears once in text:
+`judge`, rather than `judge.judge`. Model names keep their full spelling.
+JSON's optional `usage: {total, sessions, by_role, by_model}`, absent with
+no usage, retains exact integer counts and existing role keys. Role keys
+are `build`, `fix`, `review.primary`, `review.separate`, `judge.judge`; model keys
 come from Claude when reported, otherwise from the session's hold. A missing
 historical model has the empty key and text says "unknown model". This row
 also appears on finished tasks. `fid sql` can query `usage_sessions` for
