@@ -6,6 +6,13 @@ only the standard library. This is fid's own copy; RESET 3.3 promotes it to
 the kit. The loop has no physical line limit; its prompts stay short. The test-only Go package runs `selftest.sh` in `make test`
 and CI; `make check-loop-selftest` runs the same guards alone.
 
+The self-test launches small stubs from `selftest_stubs.py`, so each fid,
+gh or agent call avoids importing the test framework. Heartbeat scenarios
+coordinate through FIFOs in their temporary repository instead of sleeps.
+Scenarios have no separate wall-clock timeout: the enclosing Go test or fid
+check owns the watchdog. The loop's five-second version probe and three-minute
+retry budget are unchanged.
+
 Before starting, initialise fid, configure a backup target and git identity, authenticate gh,
 and refresh `origin/<default>` yourself (`git fetch origin`). The loop reads
 that local policy and base; it never fetches. Set `origin/HEAD` to the default
