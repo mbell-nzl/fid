@@ -1,0 +1,2 @@
+# Collapse test data, including golden files, in GitHub diffs.
+**/testdata/** linguist-generated=true

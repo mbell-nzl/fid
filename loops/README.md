@@ -76,7 +76,8 @@ A run proceeds as follows:
    heartbeat terminates the agent process group and stops loudly. Give Codex
    writable roots for the worktree git directory, the common git directory
    (shared objects/refs), and this session's output directory. An agent must
-   commit its changes and write a report; the loop never commits for it.
+   commit its changes and write a report with a `What to read first:` line
+   naming the files a reviewer should read first; the loop never commits for it.
 5. After every agent session, successful or failed, record its clean stdout
    through `fid usage record --tool codex|claude --tool-output <file>` with
    the session ID and actor, before recording

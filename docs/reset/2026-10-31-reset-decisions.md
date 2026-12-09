@@ -4348,12 +4348,12 @@ such a task waits for Mark to accept it; until then the epic's wait for
   name tags, such as `actions/checkout@v7`; an Assured change), then turn
   on the repository's "Require actions to be pinned to a full-length commit
   SHA".
-- Mark to decide, from RESET.md's friction log (2026-11-14, 1.5a) and the
-  orchestrator's queue for Mark: collapse golden files in GitHub's diffs,
-  for example with a `.gitattributes` that marks test data
-  `linguist-generated`, and add a "What to read" section to PR
-  descriptions. Golden files were about 35–70% of the lines each 1.5a PR
-  added.
+- From RESET.md's friction log (2026-11-14, 1.5a) and the orchestrator's
+  queue for Mark: golden files were about 35–70% of the lines each 1.5a PR
+  added. Decided by Mark, 2026-12-09 (FID-7d6064): mark root and nested
+  `testdata/**` as `linguist-generated=true` in `.gitattributes` so GitHub
+  collapses test data in PR diffs. Builder PR reports include a "What to
+  read first:" line naming the files a reviewer should read first.
 - From Mark, 2026-11-17: a label scope for `next` (`fid next --label
   <label>`), like 2.4's `--epic` scope but across epics, for a feature
   whose tasks span epics. Add it when a real feature needs it.
