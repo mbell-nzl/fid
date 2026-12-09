@@ -9,8 +9,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/pathglob"
 )
 
-// ProjectFile is the shared identity and policy schema of .fid.toml.
-// Identity consumers require ProjectID; policy consumers allow it to be absent.
+// ProjectFile is the complete .fid.toml schema used for policy reads.
+// Policy consumers allow ProjectID to be absent.
 type ProjectFile struct {
 	ProjectID       string
 	Checks          map[string]Check
@@ -63,8 +63,8 @@ type projectDocument struct {
 	} `toml:"review"`
 }
 
-// DecodeProject refuses unknown keys and validates the complete file,
-// including policy when the caller only needs its project identity.
+// DecodeProject refuses unknown keys and validates the complete policy file.
+// Identity consumers use ReadProjectIdentity instead.
 func DecodeProject(data []byte) (ProjectFile, error) {
 	var document projectDocument
 	metadata, err := toml.Decode(string(data), &document)
