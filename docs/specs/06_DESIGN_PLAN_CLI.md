@@ -17,8 +17,17 @@ subset loops may rely on.
 
 ```text
 fid [--project <path>] [--json] <command> ...
+fid --version
 ```
 
+- `--version` prints one line from the binary's embedded Go build information:
+  `fid revision <12 hex characters>, commit <RFC3339 time>, modified=<true|false>`.
+  The time is the VCS commit time; `modified=true` means the build's source
+  had uncommitted changes. A build without complete VCS information, including
+  one built with `go build -buildvcs=false`, prints
+  `fid VCS information unavailable`. The flag exits successfully without
+  discovering a workspace, running git or writing files. `--json` does not
+  change this one-line text, and `--project` is ignored for this flag.
 - fid needs a git repository, and git 2.31 or later. Discovery normally runs
   `git rev-parse` twice from the working directory: once for the worktree's
   top level (`--show-toplevel`) and once for the git common directory

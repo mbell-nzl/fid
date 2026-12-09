@@ -103,8 +103,9 @@ func validPrioritySet(value string) bool {
 	return true
 }
 
-// declaredBooleanFlags names each leaf's boolean flags, separated by spaces.
+// declaredBooleanFlags names each command's boolean flags, separated by spaces.
 var declaredBooleanFlags = map[string]string{
+	"fid":               "version",
 	"maintenance check": "warn-as-error",
 	"next":              "claim explain",
 	"park":              "interrupted",

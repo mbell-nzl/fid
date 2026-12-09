@@ -42,6 +42,7 @@ func newRootCommand() (*cobra.Command, error) {
 func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "fid",
+		Version:       buildVersion(),
 		Short:         "Local-first, agent-first issue tracker for AI-assisted software development.",
 		Long:          "fid is a local-first, agent-first issue tracker for AI-assisted software development.",
 		SilenceUsage:  true,
@@ -50,6 +51,8 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 			return cmd.Help()
 		},
 	}
+	cmd.Flags().Bool("version", false, "Print the build's VCS revision, commit time and modified status")
+	cmd.SetVersionTemplate("fid {{.Version}}\n")
 	cmd.SetContext(context.WithValue(context.Background(), commandWorkingDirectoryKey{}, workingDirectory))
 	cmd.PersistentPreRunE = rejectUnavailableRootFlags(cmd)
 	cmd.PersistentFlags().String("project", "", "fid project root")

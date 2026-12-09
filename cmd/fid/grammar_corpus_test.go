@@ -129,7 +129,10 @@ func grammarClassRows(t *testing.T) []grammarRow {
 	if len(leaves) != 55 || len(groups) != 17 {
 		t.Fatalf("live registry = %d leaves / %d groups", len(leaves), len(groups))
 	}
-	rows := []grammarRow{}
+	rows := []grammarRow{
+		{name: "fid malformed version", operation: "fid", code: "invalid-argument", args: []string{"--version=maybe"}, argument: "--version", value: "maybe", allowed: []string{"bool"}, message: `invalid argument "maybe" for "--version" flag: strconv.ParseBool: parsing "maybe": invalid syntax`},
+		{name: "fid version with unknown flag", operation: "fid", code: "invalid-argument", args: []string{"--version", "--bogus"}, argument: "--bogus", value: "--bogus", allowed: []string{}, message: "unknown flag: --bogus"},
+	}
 	for _, cmd := range append(leaves, groups...) {
 		row := grammarUnknownFlagRow(cmd)
 		rows = append(rows, row)
