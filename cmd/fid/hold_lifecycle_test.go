@@ -16,7 +16,7 @@ func lifecycleResult(t *testing.T, result commandExecutionResult, operation stri
 
 func TestHoldHeartbeatAndInterruptedPark(t *testing.T) {
 	t.Parallel()
-	f := newLifecycleFixture(t)
+	f := cloneLifecycleFixture(t)
 	nextWork(f)
 	f.hold("HLD-aaaaaa", "FID-71a0c2", "", 30*time.Minute)
 	result, event := lifecycleResult(t, f.run("--json", "heartbeat", "--hold", "HLD-aaaaaa", "--actor", "agent:claude-builder"), "hold.heartbeat")
@@ -44,7 +44,7 @@ func TestHoldHeartbeatAndInterruptedPark(t *testing.T) {
 
 func TestTakeoverEndsTheOldSessionAndReplays(t *testing.T) {
 	t.Parallel()
-	f := newLifecycleFixture(t)
+	f := cloneLifecycleFixture(t)
 	nextWork(f)
 	f.hold("HLD-aaaaaa", "FID-71a0c2", "/w/old", 10*time.Minute)
 	args := []string{"--json", "takeover", "FID-71a0c2", "--actor", "human:mark", "--reason", "Agent stuck", "--idempotency-key", "take-1"}
@@ -98,4 +98,9 @@ func TestCancelRequiresAPersonAndReleasesKeptWork(t *testing.T) {
 func newLifecycleFixture(t *testing.T) *statusFixture {
 	t.Helper()
 	return newStatusFixtureAt(t, 100*time.Hour, "", "worktree")
+}
+
+func cloneLifecycleFixture(t *testing.T) *statusFixture {
+	t.Helper()
+	return cloneStatusFixtureAt(t, 100*time.Hour, "", "worktree")
 }

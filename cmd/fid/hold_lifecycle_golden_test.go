@@ -41,7 +41,7 @@ func TestHoldLifecycleGolden(t *testing.T) {
 		{"cancel", func(f *statusFixture) { f.hold("HLD-aaaaaa", "FID-71a0c2", "", 30*time.Minute) }, []string{"issue", "transition", "FID-71a0c2", "--to", "cancelled", "--actor", "human:mark", "--reason", "No longer needed", "--idempotency-key", "cancel-1"}, "issue.transition"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			nextWork(f)
 			test.setup(f)
 			answer := f.run(append([]string{"--json"}, test.args...)...)
@@ -96,7 +96,7 @@ func TestHoldLifecycleRefusalGolden(t *testing.T) {
 		{"cancel-reason-required", "invalid-argument", 2, nil, []string{"issue", "transition", "FID-71a0c2", "--to", "cancelled", "--actor", "human:mark"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			nextWork(f)
 			if test.setup != nil {
 				test.setup(f)

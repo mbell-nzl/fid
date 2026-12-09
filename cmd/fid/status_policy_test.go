@@ -43,7 +43,7 @@ func TestStatusGoldenPolicy(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			fixture := newStatusFixture(t, 100*time.Hour)
+			fixture := cloneStatusFixture(t, 100*time.Hour)
 			fixture.setTarget()
 			fixture.writeRecord(statusRecordLine{"pushed", 3 * time.Hour, ""})
 			// The ordinary status fixtures have a configured policy. These tests

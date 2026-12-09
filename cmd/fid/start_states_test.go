@@ -48,7 +48,7 @@ func TestTaskLanePlanning(t *testing.T) {
 
 func TestStartUsesCurrentHoldAndIsHarmlessToRepeat(t *testing.T) {
 	t.Parallel()
-	f := newLifecycleFixture(t)
+	f := cloneLifecycleFixture(t)
 	now := time.Now().Add(time.Minute)
 	f.clock = func() time.Time { return now }
 	f.seed([]readyCommandRow{statusEpic("FID-e3a1c0", "Planned epic", "todo", nil), statusTask("FID-9f13aa", "Planned task", "todo", stringPointer("FID-e3a1c0"), nil, nil)}, nil)
@@ -93,7 +93,7 @@ func TestFixedTaskTransitionsRefuseManualMovement(t *testing.T) {
 		{"FID-e3a1c0", "todo", "in_progress"},
 	} {
 		t.Run(step.id+step.to, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			nextWork(f)
 			before := startEventCount(t, f.workspace)
 			result := f.run("--json", "issue", "transition", step.id, "--to", step.to, "--actor", "human:mark", "--idempotency-key", "manual")

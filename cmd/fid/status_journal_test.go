@@ -22,6 +22,17 @@ func newJournalStatusFixture(t *testing.T) *statusFixture {
 	t.Helper()
 	workspace := gittest.NewWorkspace(t)
 	runInitCommand(t, workspace, "init", "--json")
+	return journalStatusFixtureAt(t, workspace)
+}
+
+func cloneJournalStatusFixture(t *testing.T) *statusFixture {
+	t.Helper()
+	workspace := clonePristineWorkspace(t)
+	return journalStatusFixtureAt(t, workspace)
+}
+
+func journalStatusFixtureAt(t *testing.T, workspace string) *statusFixture {
+	t.Helper()
 	base := t.TempDir()
 	return &statusFixture{t: t, workspace: workspace, configHome: filepath.Join(base, "config"), home: filepath.Join(base, "home")}
 }

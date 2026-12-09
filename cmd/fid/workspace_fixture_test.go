@@ -212,6 +212,13 @@ func clonePristineWorkspaceInto(t *testing.T, destination string) {
 
 func cloneReusableWorkspaceFixture(t *testing.T, key string, build func() (string, []string)) (string, []string) {
 	t.Helper()
+	return cloneReusableWorkspaceFixtureInto(t, key, "", build)
+}
+
+// A supplied destination keeps the fixed paths that display goldens require.
+// The first caller may build there; the cached snapshot always has its own life.
+func cloneReusableWorkspaceFixtureInto(t *testing.T, key, destination string, build func() (string, []string)) (string, []string) {
+	t.Helper()
 	fixture := reusableWorkspaceFixtureFor(key)
 	fixture.Lock()
 	defer fixture.Unlock()
@@ -230,15 +237,21 @@ func cloneReusableWorkspaceFixture(t *testing.T, key string, build func() (strin
 		}
 		fixture.root = templateRoot
 		fixture.values = append([]string(nil), values...)
-		return workspace, append([]string(nil), values...)
+		if destination == "" || destination == workspace {
+			return workspace, append([]string(nil), values...)
+		}
 	}
 
-	workspace := t.TempDir()
-	cloneWorkspaceTreeInto(t, fixture.root, workspace)
-	if err := gittest.CheckRepository(workspace); err != nil {
+	if destination == "" {
+		destination = t.TempDir()
+	} else if err := os.MkdirAll(destination, 0o755); err != nil {
+		t.Fatalf("create reusable workspace destination: %v", err)
+	}
+	cloneWorkspaceTreeInto(t, fixture.root, destination)
+	if err := gittest.CheckRepository(destination); err != nil {
 		t.Fatalf("clone reusable workspace fixture: %v", err)
 	}
-	return workspace, append([]string(nil), fixture.values...)
+	return destination, append([]string(nil), fixture.values...)
 }
 
 func reusableWorkspaceFixtureFor(key string) *reusableWorkspaceFixture {

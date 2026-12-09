@@ -12,7 +12,7 @@ func TestWaitingTakeoverKeepsUnstartedWorkWithoutALiveSession(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"expired", "interrupted"} {
 		t.Run(mode, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			f.seed([]readyCommandRow{statusTask("FID-aaaaaa", "Waiting work", "todo", nil, nil, nil), statusTask("FID-bbbbbb", "Other work", "todo", nil, nil, nil)}, nil)
 			f.hold("HLD-aaaaaa", "FID-aaaaaa", "", time.Minute)
 			parkWaiting(t, f, "HLD-aaaaaa", waitingQuestion, "wait")

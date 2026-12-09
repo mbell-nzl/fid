@@ -23,7 +23,7 @@ import (
 // Each subject has its own review reservation and linked PR in one ledger.
 func reconcileSubjects(t *testing.T) (*statusFixture, []string, []doneeval.GitHubFacts) {
 	t.Helper()
-	f, task, hold := doneBuildFixture(t, "routine", false)
+	f, task, hold := doneBuildFixtureFrom(t, cloneJournalStatusFixture(t), "routine", false)
 	lifecycleResult(t, f.run(append([]string{"--json"}, doneHandoffArgs(hold)...)...), "task.handoff")
 	ids := []string{task}
 	facts := []doneeval.GitHubFacts{doneFacts(t, f, task)}
@@ -149,7 +149,7 @@ func TestReconcileMovesDuringObservationForOneTaskOnly(t *testing.T) {
 
 func TestReconcileEmptyAndCommandFailures(t *testing.T) {
 	t.Parallel()
-	f, _, _ := doneBuildFixture(t, "routine", false) // A started task is excluded.
+	f, _, _ := doneBuildFixtureFrom(t, cloneJournalStatusFixture(t), "routine", false) // A started task is excluded.
 	runner := func(context.Context, []string, []string) github.Result {
 		t.Error("empty reconciliation contacted GitHub")
 		return github.Result{}
@@ -262,7 +262,7 @@ func (s *reconcileStub) run(args ...string) commandExecutionResult {
 
 func TestReconcileCommandFailureIsNonzero(t *testing.T) {
 	t.Parallel()
-	f, task, hold := doneBuildFixture(t, "routine", false)
+	f, task, hold := doneBuildFixtureFrom(t, cloneJournalStatusFixture(t), "routine", false)
 	lifecycleResult(t, f.run(append([]string{"--json"}, doneHandoffArgs(hold)...)...), "task.handoff")
 	facts := doneFacts(t, f, task)
 	var got commandExecutionResult
