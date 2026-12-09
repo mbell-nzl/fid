@@ -1,0 +1,13 @@
+{
+  "contract_version": "fid-cli.v2",
+  "exit": 0,
+  "ok": true,
+  "operation": "link.add",
+  "result": {
+    "link.from_id": "\u003cFID\u003e",
+    "link.from_type": "issue",
+    "link.relation": "discovered_from",
+    "link.to_id": "\u003cFID\u003e",
+    "link.to_type": "issue"
+  }
+}

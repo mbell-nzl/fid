@@ -101,6 +101,24 @@ A run proceeds as follows:
    `satisfied: true`, print the reuse line and skip the second run; otherwise
    run `fid check`. The same flow covers rework and resume. Hand-off still
    refuses without the required receipts on the current tree.
+   File the report's `## Left over` items as discovered tasks in the configured
+   backlog epic before publishing. Use one top-level bullet per task, with a
+   title on its first line and indented continuation lines for details; `None.`
+   means no work. Numbered top-level items are also accepted. An absent section
+   is treated as empty for older reports. Other prose or repeated sections stop
+   the loop before any filing. Each task is created as the agent builder, at
+   Standard, with the complete item as criterion 1 (continuation lines folded
+   to spaces for fid's single-line `--text`) and a `discovered_from` link to the
+   source. The tasks wait for a person's acceptance; the loop never accepts them.
+   The backlog must allow tasks without a sequence. Malformed configuration or
+   a refused write stops the loop through its usual interruption handling.
+   Retry keys depend on the source task and item text, so interrupted writes,
+   changed sessions/heads, reordered items and repeated hand-offs reuse the same
+   tasks and finish missing criteria/links. Keep the backlog and builder actor
+   settings stable while retrying an item; changed requests under an existing
+   key refuse. The original `report.md` is retained; `pr-body.md` lists each
+   discovered task ID alongside its item. Both PR creation and updates use it.
+   Orchestrators no longer file builder leftovers by hand.
    Push to origin, open
    a draft PR with the report as its body (or reuse the branch's open PR),
    and hand off. A new PR's title uses the oldest `feat` commit subject in
@@ -165,6 +183,7 @@ and retained outputs before restarting. It does not blindly retry commands.
 | `LOOP_FID` | `fid`; a single executable path |
 | `LOOP_GH_REPO` | `mbell-nzl/fid`; the explicit owner/repository passed to gh |
 | `LOOP_EPIC` | Unset; scope both worktrees' `next` calls, draft PR readiness and epic validation checks to this epic when set |
+| `LOOP_BACKLOG_EPIC` | `FID-383e4e` (fid's Later epic); destination for builder leftovers, independent of `LOOP_EPIC`; set this to the project's backlog epic in another project |
 | `LOOP_BUILDER_ACTOR` | `agent:sol-builder` |
 | `LOOP_JUDGE_ACTOR` | `agent:sol-judge`; all three role actors must differ |
 | `LOOP_JUDGE_MODEL` | `openai/gpt-6.1-sol` |

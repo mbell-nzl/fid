@@ -1,0 +1,9 @@
+{
+  "contract_version": "fid-cli.v2",
+  "exit": 0,
+  "ok": true,
+  "operation": "issue.create",
+  "result": {
+    "issue.id": "\u003cFID\u003e"
+  }
+}
