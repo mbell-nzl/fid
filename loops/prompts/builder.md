@@ -45,6 +45,8 @@ codex or claude in them, and push nowhere.
 
 Write the completion report to LOOP_REPORT (outside the worktree). It becomes
 the PR body: explain what changed and why; the lane; each check with its last
-output line; decisions and deviations; anything left over. Include a
-## Rollback section for Assured work. Report only evidence you observed.
+output line; decisions and deviations; anything left over. Add a "What to read
+first:" line naming the files a reviewer should read first, with paths in
+`backticks`. Include a ## Rollback section for Assured work. Report only
+evidence you observed.
 The context JSON is also at LOOP_CONTEXT. LOOP_HOLD names this session.

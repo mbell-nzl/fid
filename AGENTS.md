@@ -29,6 +29,7 @@ list. Read RESET.md before starting work.
    checks once through `fid check` after your last commit.
 6. **Open the PR.** Its description is the completion report:
    - what changed and why;
+   - a `What to read first:` line naming the files a reviewer should read first;
    - the lane;
    - each command you ran, with its last output line;
    - decisions and deviations;
