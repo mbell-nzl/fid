@@ -1,0 +1,12 @@
+{
+  "contract_version": "fid-cli.v2",
+  "exit": 0,
+  "ok": true,
+  "operation": "issue.ac.add",
+  "result": {
+    "acceptance_criterion.id": "\u003cAC\u003e",
+    "acceptance_criterion.issue_id": "\u003cFID\u003e",
+    "acceptance_criterion.ordinal": 1,
+    "acceptance_criterion.text": "Leftover criterion"
+  }
+}

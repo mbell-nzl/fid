@@ -33,6 +33,10 @@ if Path(sys.argv[0]).name == "gh":
         print(json.dumps([{"url": "https://github.com/mbell-nzl/fid/pull/63"}] if (state / "pr").exists() else []))
     elif args[:2] == ["pr", "create"]:
         log(kind="create", title=args[args.index("--title") + 1], draft="--draft" in args, body=Path(args[args.index("--body-file") + 1]).read_text(), **pushed_head())
+        if scenario == "leftovers" and not (state / "create-failed").exists():
+            (state / "create-failed").touch()
+            print("PR create failed after leftovers were filed", file=sys.stderr)
+            sys.exit(1)
         (state / "pr").touch()
         print("https://github.com/mbell-nzl/fid/pull/63")
     elif args[:2] == ["pr", "edit"]:
@@ -100,7 +104,7 @@ elif work["kind"] == "review":
     count = state / "reviews"
     first = not count.exists()
     count.touch()
-    changes = scenario in ("changes", "answers") and first
+    changes = scenario in ("changes", "answers", "leftovers") and first
     review = {"reviewer": {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"],
                             "session_id": os.environ["LOOP_SESSION"]}, "stream": work["review"]["stream"],
               "profiles": work["review"]["required_profiles"], "verdict": "CHANGES" if changes else "APPROVE",
@@ -150,3 +154,6 @@ else:
                    for r in context["reviews"]["rounds"] for f in r["findings"]]
         Path(os.environ["LOOP_ANSWERS"]).write_text(json.dumps(answers))
     Path(os.environ["LOOP_REPORT"]).write_text("Stub completion report: " + work["kind"] + "\n\n## Rollback\nRevert this change.\n")
+    if scenario == "leftovers":
+        with Path(os.environ["LOOP_REPORT"]).open("a") as report:
+            report.write("\n## Left over\n\n- Document retry limits\n  Explain `--timeout` in the guide.\n- Cover the other retry\n")

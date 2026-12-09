@@ -52,6 +52,9 @@ is exit 0. A nonzero exit never means that there is no work.
 | `review record <task>` | `review.record` | 0, 2, 3, 4, 5, 6, 7 |
 | `finding answer <finding>` | `finding.answer` | 0, 2, 3, 4, 5, 6, 7 |
 | `finding defer <finding>` | `finding.defer` | 0, 2, 3, 4, 5, 6, 7 |
+| `issue create` | `issue.create` | 0, 2, 3, 4, 5, 6, 7 |
+| `issue ac add <task>` | `issue.ac.add` | 0, 2, 3, 4, 5, 6, 7 |
+| `link add <from> <relation> <to>` | `link.add` | 0, 2, 3, 4, 5, 6, 7 |
 | `done [task]` | `task.done` | 0, 2, 3, 4, 5, 6, 7 |
 | `show <task>` | `issue.show` | 0, 2, 3, 4, 6, 7 |
 | `status` | `project.status` | 0, 2, 3, 4, 6, 7 |
@@ -330,6 +333,18 @@ Judge usage has `role: judge` and `stream: judge`.
 
 ## Executable declaration
 
+The loop files builder report leftovers before publishing the PR body and
+handing off. It creates agent-attributed Standard tasks in `LOOP_BACKLOG_EPIC`
+(fid's default is `FID-383e4e`), adds each complete item as criterion 1
+(continuation lines folded to spaces for the single-line `--text` flag), and
+links the new task `discovered_from` the source task. They await a person's
+acceptance. Each step uses a stable retry key derived from source task and
+item text, independent of session, HEAD and item order. Retries resume partial
+filing and return the same task IDs. The PR body includes those IDs; the
+original builder report stays unchanged. Fid's existing commands and their
+retry responses supply this behavior; these declarations are additive and
+retain `fid-cli.v2`.
+
 The integration goldens select only these result paths. `?` denotes an
 optional key; a null parent stays null; `[]` selects each array element.
 The version, ok, operation, error.code, error.retryable and process exit
@@ -353,6 +368,9 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "rework-cap"
   ],
   "fields": {
+    "issue.create": ["issue.id"],
+    "issue.ac.add": ["acceptance_criterion.id", "acceptance_criterion.issue_id", "acceptance_criterion.ordinal", "acceptance_criterion.text"],
+    "link.add": ["link.from_type", "link.from_id", "link.relation", "link.to_type", "link.to_id"],
     "issue.show": [
       "issue.id",
       "issue.parent_id",

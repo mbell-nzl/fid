@@ -4133,6 +4133,9 @@ such a task waits for Mark to accept it; until then the epic's wait for
 
 - Build the PR's "Left over" section from `discovered_from` links, the same
   way the review comment is built from fid's record; not needed for the trial.
+  Reframed by Mark, 2026-12-09 (FID-d879f9): the loop files builder report
+  items as discovered tasks and adds their IDs to the PR body. See the
+  decision below; the original rendering-only criterion is replaced.
 - From #42 (1.1d4): a worktree at `<common>/fid`
   (`git worktree add .git/fid`) isn't caught; fid run from a git hook with a
   relative `GIT_DIR` and `--project <subdir>` is refused as not-a-repository;
@@ -4867,3 +4870,26 @@ selects option A for wait output: `--json` suppresses wait lines, preserving
 JSON callers inspect waits through status's optional `waiting_checks` field.
 The brief's original claim that all JSON goes to stdout was incorrect; text
 mode retains its wait line. The CLI spec and brief reflect this clarification.
+
+## Decided 2026-12-09 (FID-d879f9)
+
+Mark replaced the rendering-only Later item: the loop files each builder
+report's `Left over` item as an agent-created task awaiting a person's
+acceptance. Its configured backlog epic receives the task, the item becomes
+its criterion, and a `discovered_from` link names the source task. The PR
+body lists the new task IDs. Repeating the same hand-off files no duplicates;
+the orchestrator no longer files these leftovers by hand.
+
+Implementation choices in the Standard lane: `LOOP_BACKLOG_EPIC` names the
+destination, defaulting to fid's Later epic `FID-383e4e`, independently of
+work selection's `LOOP_EPIC`. Reports use a `## Left over` section with one
+top-level list item per task, its first line as title and indented details;
+`None.` or an absent section files nothing. Criterion text folds continuation
+lines to spaces for the existing single-line flag. The loop uses existing
+keyed `issue create`, `issue ac add` and `link add` commands, with retry keys
+derived from source task and item text. Each step can resume after a partial
+write without duplicates, including across sessions and rework. It retains
+the original report and publishes an annotated `pr-body.md`. No migration,
+dependency or contract-version change is needed; the three command replies
+are added to `fid-cli.v2`'s declaration and golden tests. `RESET.md` stays
+unchanged because this task has no reset row.

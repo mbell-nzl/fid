@@ -161,7 +161,7 @@ func (c *loopContract) sets() {
 func TestLoopContractDeclaration(t *testing.T) {
 	t.Parallel()
 	d := readLoopDeclaration(t)
-	if d.Version != "fid-cli.v2" || len(d.Fields) != 19 {
+	if d.Version != "fid-cli.v2" || len(d.Fields) != 22 {
 		t.Fatalf("incomplete declaration: %+v", d)
 	}
 	for _, path := range []string{"issue.parent_id", "checks[].name", "checks[].required", "checks[].satisfied"} {

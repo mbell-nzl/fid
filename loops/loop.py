@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import contextlib, json, os, re, shlex, signal, sys, threading, time, uuid
+import contextlib, hashlib, json, os, re, shlex, signal, sys, threading, time, uuid
 from pathlib import Path
 import subprocess as sp
 
@@ -26,7 +26,7 @@ def fid(cwd, *args):
         try:
             if not raw.strip(): raise ValueError("empty output")
             reply = json.loads(raw)
-            expected = "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
+            expected = ".".join(args[:3]) if args[:2] == ("issue", "ac") else "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding", "issue", "link") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
             if reply["operation"] != expected: raise ValueError("unexpected operation")
             if p.returncode != 0 and reply["ok"] is False:
                 error = reply["error"]
@@ -79,6 +79,58 @@ def print_pending(cwd):
         if warning["kind"] == "review-post-pending":
             print(f"review-post-pending: {warning['summary']}; {warning['next_action']}", flush=True)
     return status
+def leftover_section(report):
+    # Only top-level list items in a real level-two section are tasks. Fenced
+    # examples elsewhere in a report cannot declare a section.
+    lines, start, end, fence = report.splitlines(keepends=True), None, None, None
+    for i, line in enumerate(lines):
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if fence:
+            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*", line): fence = None
+            continue
+        if marker:
+            fence = marker[1]
+            continue
+        heading = re.match(r"^(#{1,2})\s+(.+?)\s*#*\s*$", line)
+        if not heading: continue
+        if start is not None and end is None: end = i
+        if heading[1] == "##" and heading[2].strip().lower() == "left over":
+            if start is not None: raise RuntimeError("duplicate ## Left over section")
+            start = i
+    if start is None: return report, [], ""
+    end = len(lines) if end is None else end
+    content, items = "".join(lines[start + 1:end]).strip(), []
+    if content.lower() not in ("", "none", "none."):
+        for line in content.splitlines():
+            bullet = re.match(r"^(?:[-*+]|\d+[.)])\s+(.+)$", line)
+            if bullet and bullet[1].strip(): items.append(bullet[1].strip())
+            elif not line.strip():
+                if items: items[-1] += "\n"
+            elif line[:1].isspace() and items: items[-1] += "\n" + line.strip()
+            else: raise RuntimeError("invalid ## Left over: use one top-level bullet per task, or None.")
+    return "".join(lines[:start]), list(dict.fromkeys(item.strip() for item in items)), "".join(lines[end:])
+def file_leftovers(cwd, actor, task_id, report_path):
+    report = report_path.read_text()
+    before, items, after = leftover_section(report)
+    if not items: return report_path
+    epic = os.getenv("LOOP_BACKLOG_EPIC", "FID-383e4e")
+    if not epic.strip(): raise RuntimeError("LOOP_BACKLOG_EPIC must name the backlog epic for Left over tasks")
+    if not actor.startswith("agent:"): raise RuntimeError("Left over tasks require an agent builder actor so they await acceptance")
+    rendered = []
+    for text in items:
+        # The journal owns retry state. Keys survive new sessions, report paths,
+        # item reordering and changed heads; partial filing resumes each step.
+        key = "loop-leftover-" + hashlib.sha256(json.dumps([task_id, text]).encode()).hexdigest()
+        discovered = fid(cwd, "issue", "create", "--kind", "task", "--lane", "standard", "--title", text.splitlines()[0],
+                         "--epic", epic, "--actor", actor, "--idempotency-key", key + "-create")["issue"]["id"]
+        fid(cwd, "issue", "ac", "add", discovered, "--ordinal", "1", "--text", " ".join(text.splitlines()), "--actor", actor, "--idempotency-key", key + "-criterion")
+        fid(cwd, "link", "add", discovered, "discovered_from", task_id, "--from-type", "issue", "--to-type", "issue",
+            "--actor", actor, "--idempotency-key", key + "-link")
+        rendered.append(f"- `{discovered}`: " + text.replace("\n", "\n  "))
+        print(f"left over: {discovered} discovered_from {task_id}", flush=True)
+    body = report_path.with_name("pr-body.md")
+    body.write_text(before + "## Left over\n\n" + "\n".join(rendered) + "\n\n" + after)
+    return body
 def record_answers(cwd, actor, task_id, path):
     try:
         entries = json.loads(path.read_text())
@@ -282,10 +334,11 @@ def main():
             else:
                 fid(cwd, "check", *hold, "--idempotency-key", output.name + "-check")
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
+            body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
             run(cwd, "git", "push", "-u", "origin", branch)
             prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
-            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(output / "report.md"))
-            if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(output / "report.md"))
+            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(body))
+            if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
         ACTIVE = None
         print("backup:", json.dumps(fid(cwd, "backup")), flush=True)

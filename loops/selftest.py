@@ -12,6 +12,7 @@ from unittest import mock
 import contextlib
 import io
 import loop
+from selftest_leftovers import LeftoversTest
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
                             HEARTBEAT_SCENARIOS, JUDGE_PR, READY_TASKS, reviewer_input)
 
