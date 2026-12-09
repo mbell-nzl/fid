@@ -18,12 +18,22 @@ import (
 )
 
 type reviewCandidate struct {
+	observation ReviewObservation
 	conflict    *defaultconflict.Record
 	unavailable string
 	work        *doneeval.ReviewWork
 	claim       *reviewrecord.Claim
 	built       bool
 	capped      bool
+}
+
+// ReviewObservation retains the local observations made while selecting work.
+// Err is the review gatherer's error, independent of judge or merge availability.
+type ReviewObservation struct {
+	Snapshot       doneeval.Snapshot
+	Err            error
+	Conflict       *defaultconflict.Evidence
+	MergeInspected bool
 }
 
 func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, now time.Time) (map[string]reviewCandidate, error) {
@@ -47,7 +57,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 		}
 
 		s, err := doneeval.GatherReviews(options.WorkspaceRoot, conn, task.ID, nil)
-		candidate := reviewCandidate{}
+		candidate := reviewCandidate{observation: ReviewObservation{Snapshot: s, Err: err}}
 		for _, c := range claims {
 			if s.Handoff != nil && c.TaskID == task.ID && c.HandoffID == s.Handoff.ID && c.EndedAt == nil && c.ExpiresAt > holds.Timestamp(now) {
 				candidate.claim = &c
@@ -74,6 +84,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 					continue
 				}
 			}
+			candidate.observation.Snapshot.Fingerprint = fp
 			due, err := reviewrecord.JudgeDue(conn, *s.Handoff, reviewrecord.Bind(fp))
 			if err != nil {
 				return nil, err
@@ -93,6 +104,8 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 				inspect = defaultconflict.Inspect
 			}
 			evidence, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
+			candidate.observation.Conflict = evidence
+			candidate.observation.MergeInspected = true
 			if err != nil {
 				candidate.unavailable = err.Error()
 			}
