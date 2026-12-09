@@ -4260,9 +4260,17 @@ such a task waits for Mark to accept it; until then the epic's wait for
   for fid and kauri, before any lane gets `auto_merge` (needs GitHub Pro or
   a public repo). fid's repository has been public since 2026-11-14, and a
   `main` ruleset was made that day (pull request required, no force push
-  or deletion). On 2026-11-16 GitHub's API reported that ruleset's
-  enforcement as disabled and no rule active on `main`. Required status
-  checks (such as `checks`, `tests (0)` and `quality`) aren't set yet.
+  or deletion). The ruleset has been active since 2026-11-16.
+  **Decided by Mark, 2026-12-09 (FID-9c2d78):** require `checks`, `tests (0)`,
+  `tests (1)`, `tests (2)`, `tests (3)` and `quality` from GitHub Actions.
+  Draft runs skip every job, and GitHub counts a skipped check as passing;
+  the full run creates `quality` only once its dependencies finish, observed
+  3 min 38 s after PR #187 was marked ready. Requiring `quality` alone leaves
+  a window where the draft's skipped check can satisfy the rule. Mark turns
+  on the required checks in GitHub. Changing CI job names or shard count
+  means changing the ruleset too. The
+  [quality plan](../specs/08_QUALITY_PLAN.md#7-repository-engineering-gate)
+  records the requirements alongside CI's behaviour.
 - Cloud-session support for the ledger (read-only, then single-writer).
 - Declared paths per task, if shared-file conflicts become a regular cost.
 - Collapse candidates after the trial: any concept the leak test keeps
