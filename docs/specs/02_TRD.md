@@ -293,7 +293,9 @@ After the applied-file check below, a command reads only the line ending at
 `projection_meta.journal_file` and `journal_offset`. Migration 48 records a
 raw SHA-256 line receipt bound to that Event's ID and canonical hash, so this
 comparison neither decodes nor validates an applied Event (including older,
-noncanonical JSON). A changed or missing checkpoint rebuilds with full
+noncanonical JSON). Live appends record the physical line's receipt, including
+any unterminated whitespace tail that precedes the appended JSON on that line.
+A changed or missing checkpoint rebuilds with full
 validation. A newly inserted file before the checkpoint also rebuilds.
 An unterminated EOF checkpoint matches only while it remains at EOF;
 growth of that physical line, including a newly appended newline, rebuilds
