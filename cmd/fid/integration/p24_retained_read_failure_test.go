@@ -69,7 +69,7 @@ func TestP24RetainedReadFailurePairs(t *testing.T) {
 	}
 }
 
-// Includes .fid, the projection, journal, Git metadata, file modes and names.
+// Includes .git/fid (projection and journal), other Git metadata, file modes and names.
 func p24FailureFilesystem(t *testing.T, root string) map[string]string {
 	t.Helper()
 	result := map[string]string{}

@@ -1,5 +1,17 @@
 # TECHNICAL REQUIREMENTS - fid
 
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> kit/backend capability contract, policy ownership, ledger placement and
+> pre-dogfood convergence rules. [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md)
+> removes the kernel domains, operations, schemas and authority/recovery
+> protocols below: Activations, Envelopes, Obligations, Claims/Runs, Gates,
+> Evidence Records, Stops/Attention and Concerns. Historical package names
+> and phase contracts are not current implementation requirements. The Go CLI,
+> canonical journal and derived SQLite architecture remain; `RESET.md`, the
+> reset decisions and current CLI/loop specs govern the lean core. The older
+> body awaits a post-trial rewrite.
+
 This document defines fid's aligned target architecture. The current codebase
 contains pre-ADR-0011 packages and schema that are removed or replaced through
 the implementation roadmap; their presence does not make them forward
@@ -54,7 +66,7 @@ Rules:
   argv, cwd, environment, timeout, success, network, credential, write, or
   retention policy from the caller.
 - Repository inspection reports facts; kit policy interprets risk and scope.
-- The V2 adapter uses documented JSON operations only. It never reads `.fid/`,
+- The V2 adapter uses documented JSON operations only. It never reads `.git/fid/`,
   journal files, or projection tables.
 - The in-memory fake implements the same semantic port only for tests and
   controlled fixtures.
