@@ -11,8 +11,9 @@ import (
 
 // verifyFolderMembers checks the uncompressed Git blobs against the export
 // manifest before constructing an archive. Import subsequently validates the
-// complete manifest and journal semantics. Git object IDs pin both reads to
-// the fetched commit, so recompression cannot change the verified contents.
+// complete manifest and journal semantics. Duplicate declarations are refused
+// before reading any member contents. Git object IDs pin both reads to the
+// fetched commit, so recompression cannot change the verified contents.
 func verifyFolderMembers(repository clone, commit, id string) error {
 	var payload bytes.Buffer
 	if _, err := folderBlob(repository, commit, id+"/manifest.json", &payload); err != nil {
@@ -31,17 +32,22 @@ func verifyFolderMembers(repository clone, commit, id string) error {
 	if err := json.Unmarshal(payload.Bytes(), &manifest); err != nil {
 		return damaged(id, folderCheck(CheckManifestInvalid, "%s/manifest.json is not a manifest: %v", id, err))
 	}
+	declared := make(map[string]bool, len(manifest.Entries))
+	for _, entry := range manifest.Entries {
+		if declared[entry.Path] {
+			return damaged(id, folderCheck("duplicate-entry", "%s/%s is declared more than once by manifest.json", id, entry.Path))
+		}
+		declared[entry.Path] = true
+	}
 	members, err := listFolderMembers(repository, commit, id, export.ArchiveResourceLimits())
 	if err != nil {
 		return err
 	}
-	declared := make(map[string]bool, len(manifest.Entries))
 	available := make(map[string]folderMember, len(members))
 	for _, member := range members {
 		available[member.name] = member
 	}
 	for _, entry := range manifest.Entries {
-		declared[entry.Path] = true
 		member, found := available[entry.Path]
 		if !found {
 			return damaged(id, folderCheck("entry-missing", "%s/%s is missing", id, entry.Path))
