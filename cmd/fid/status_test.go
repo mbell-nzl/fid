@@ -46,14 +46,41 @@ func newStatusFixtureAt(t *testing.T, started time.Duration, parent, workspaceNa
 	t.Helper()
 	base := newGoldenTempDir(t, parent)
 	workspace := filepath.Join(base, workspaceName)
+	initializeStatusWorkspace(t, started, workspace, filepath.Join(t.TempDir(), "origin.git"))
+	return &statusFixture{t: t, workspace: workspace, configHome: filepath.Join(base, "config"), home: filepath.Join(base, "home")}
+}
+
+// Cloning is opt-in for groups with measured gains. Initialized fixtures stay
+// available for tests that need process-local validation before taking a lock.
+func cloneStatusFixture(t *testing.T, started time.Duration) *statusFixture {
+	t.Helper()
+	return cloneStatusFixtureAt(t, started, "", "001")
+}
+
+func cloneStatusFixtureAt(t *testing.T, started time.Duration, parent, workspaceName string) *statusFixture {
+	t.Helper()
+	base := newGoldenTempDir(t, parent)
+	workspace := filepath.Join(base, workspaceName)
+	origin := filepath.Join(workspace, ".git", "fixture-origin.git")
+	cloneReusableWorkspaceFixtureInto(t, "status:"+started.String(), workspace, func() (string, []string) {
+		// Keep the bare origin inside the snapshot, and rebind its absolute URL
+		// after copying: policy pushes must change only this caller's origin.
+		initializeStatusWorkspace(t, started, workspace, origin)
+		return workspace, nil
+	})
+	identityGit(t, workspace, "remote", "set-url", "origin", origin)
+	return &statusFixture{t: t, workspace: workspace, configHome: filepath.Join(base, "config"), home: filepath.Join(base, "home")}
+}
+
+func initializeStatusWorkspace(t *testing.T, started time.Duration, workspace, origin string) {
+	t.Helper()
 	if err := gittest.InitRepository(workspace); err != nil {
 		t.Fatal(err)
 	}
 	runInitCommand(t, workspace, "init", "--json")
 	backdateGenesis(t, workspace, statusNow.Add(-started))
 	appendPolicy(t, workspace, configuredStatusPolicy)
-	policyOrigin(t, workspace)
-	return &statusFixture{t: t, workspace: workspace, configHome: filepath.Join(base, "config"), home: filepath.Join(base, "home")}
+	policyOriginAt(t, workspace, origin)
 }
 
 // backdateGenesis moves the journal's only Event, fid init's genesis Event,
@@ -287,7 +314,7 @@ func TestStatusGoldenWork(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			fixture := newStatusFixture(t, 100*time.Hour)
+			fixture := cloneStatusFixture(t, 100*time.Hour)
 			fixture.setTarget()
 			fixture.writeRecord(statusRecordLine{"pushed", 3 * time.Hour, ""})
 			if test.work {
@@ -301,7 +328,7 @@ func TestStatusGoldenWork(t *testing.T) {
 // JSON is complete with or without --all.
 func TestStatusJSONIgnoresAll(t *testing.T) {
 	t.Parallel()
-	fixture := newStatusFixture(t, 100*time.Hour)
+	fixture := cloneStatusFixture(t, 100*time.Hour)
 	fixture.setTarget()
 	fixture.seed(statusWork())
 	capped, all := fixture.run("--json", "status"), fixture.run("--json", "status", "--all")
@@ -338,7 +365,7 @@ func TestStatusGoldenBackup(t *testing.T) {
 		for _, format := range []string{"txt", "json"} {
 			t.Run(test.name+"."+format, func(t *testing.T) {
 				t.Parallel()
-				fixture := newStatusFixture(t, test.started)
+				fixture := cloneStatusFixture(t, test.started)
 				if test.target {
 					fixture.setTarget()
 				}

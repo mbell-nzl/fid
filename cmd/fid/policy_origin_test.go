@@ -28,6 +28,11 @@ func policyWorkspace(t *testing.T) (string, string) {
 func policyOrigin(t *testing.T, root string) {
 	t.Helper()
 	origin := filepath.Join(t.TempDir(), "origin.git")
+	policyOriginAt(t, root, origin)
+}
+
+func policyOriginAt(t *testing.T, root, origin string) {
+	t.Helper()
 	identityGit(t, root, "init", "-q", "--bare", "--initial-branch=trunk", origin)
 	identityGit(t, root, "checkout", "-q", "-b", "trunk")
 	policyCommit(t, root)

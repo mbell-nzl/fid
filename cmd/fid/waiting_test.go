@@ -86,7 +86,7 @@ func TestWaitingTakeoverAndCancel(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"answer", "cancel", "cancel-without-takeover"} {
 		t.Run(action, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			nextWork(f)
 			f.hold("HLD-aaaaaa", "FID-71a0c2", "", time.Minute)
 			parked := parkWaiting(t, f, "HLD-aaaaaa", waitingQuestion, "wait")
@@ -129,7 +129,7 @@ func TestWaitingRefusals(t *testing.T) {
 		{"service-answer", "service:ci", "authority-denied", true, 5},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			nextWork(f)
 			if test.waiting {
 				f.hold("HLD-aaaaaa", "FID-71a0c2", "", time.Minute)

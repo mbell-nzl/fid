@@ -13,6 +13,16 @@ import (
 func plannedStartFixture(t *testing.T, state string, lane *string) *statusFixture {
 	t.Helper()
 	f := newLifecycleFixture(t)
+	return plannedStartFixtureFrom(t, f, state, lane)
+}
+
+func clonedPlannedStartFixture(t *testing.T, state string, lane *string) *statusFixture {
+	t.Helper()
+	return plannedStartFixtureFrom(t, cloneLifecycleFixture(t), state, lane)
+}
+
+func plannedStartFixtureFrom(t *testing.T, f *statusFixture, state string, lane *string) *statusFixture {
+	t.Helper()
 	f.seed([]readyCommandRow{statusEpic("FID-e3a1c0", "Planned epic", "todo", nil), statusTask("FID-9f13aa", "Harden login rate limiting", state, stringPointer("FID-e3a1c0"), nil, nil)}, nil)
 	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(f.workspace), config.DatabaseFileName))
 	if err != nil {
@@ -30,7 +40,7 @@ func TestStartGolden(t *testing.T) {
 	t.Parallel()
 	for _, repeat := range []bool{false, true} {
 		t.Run(map[bool]string{false: "start", true: "already-started"}[repeat], func(t *testing.T) {
-			f := plannedStartFixture(t, "todo", stringPointer("standard"))
+			f := clonedPlannedStartFixture(t, "todo", stringPointer("standard"))
 			args := []string{"start", "--hold", "HLD-aaaaaa", "--actor", "agent:claude-builder", "--idempotency-key", "start-1"}
 			if repeat {
 				lifecycleResult(t, f.run(append([]string{"--json"}, args...)...), "task.start")
@@ -46,7 +56,7 @@ func TestStartGolden(t *testing.T) {
 				// Independent fixtures pin both the first-start text and JSON.
 				current := f
 				if !repeat && jsonMode {
-					current = plannedStartFixture(t, "todo", stringPointer("standard"))
+					current = clonedPlannedStartFixture(t, "todo", stringPointer("standard"))
 				}
 				result := current.run(invoke...)
 				if result.err != nil {
@@ -94,7 +104,7 @@ func TestStartRefusalGolden(t *testing.T) {
 		{"expired-hold", "hold-not-current", 4, func(f *statusFixture) { f.clock = func() time.Time { return statusNow.Add(time.Hour) } }, []string{"start", "--hold", "HLD-aaaaaa", "--actor", "agent:claude-builder", "--idempotency-key", "start"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			f := plannedStartFixture(t, "todo", stringPointer("standard"))
+			f := clonedPlannedStartFixture(t, "todo", stringPointer("standard"))
 			if row.setup != nil {
 				row.setup(f)
 			}

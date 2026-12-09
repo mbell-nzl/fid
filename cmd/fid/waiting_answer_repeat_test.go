@@ -21,7 +21,7 @@ func TestWaitingAnswerSurvivesUnstartedInterruption(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			f.seed([]readyCommandRow{statusTask("FID-aaaaaa", "Waiting work", "todo", nil, nil, nil)}, nil)
 			other := gittest.AddWorktree(t, f.workspace)
 			f.hold("HLD-aaaaaa", "FID-aaaaaa", "", time.Minute)

@@ -21,6 +21,11 @@ import (
 func doneBuildFixture(t *testing.T, lane string, trigger bool, prepare ...func(*statusFixture)) (*statusFixture, string, string) {
 	t.Helper()
 	f := newJournalStatusFixture(t)
+	return doneBuildFixtureFrom(t, f, lane, trigger, prepare...)
+}
+
+func doneBuildFixtureFrom(t *testing.T, f *statusFixture, lane string, trigger bool, prepare ...func(*statusFixture)) (*statusFixture, string, string) {
+	t.Helper()
 	f.clock = time.Now
 	appendPolicy(t, f.workspace, "\n[review]\ntest_adequacy=['**/*_test.go']\n[checks.evidence]\nrun=['true']\ntimeout='1m'\nartifacts=['notes.md']\n[lanes.routine]\npaths=['**/*.md','**/*_test.go']\nchecks=['evidence']\n[lanes.standard]\nchecks=['evidence']\n[lanes.assured]\nchecks=['evidence']\n")
 	for _, setup := range prepare {

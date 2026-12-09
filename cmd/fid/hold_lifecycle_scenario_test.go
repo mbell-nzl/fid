@@ -15,7 +15,7 @@ func TestInterruptedParkKeepsOnlyStartedWorkForItsWorktree(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"todo", "in_progress"} {
 		t.Run(state, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			f.seed([]readyCommandRow{statusTask("FID-aaaaaa", "Interrupted work", state, nil, nil, nil)}, nil)
 			main := f.workspace
 			other := gittest.AddWorktree(t, main)
@@ -50,7 +50,7 @@ func TestInterruptedParkKeepsOnlyStartedWorkForItsWorktree(t *testing.T) {
 
 func TestHeartbeatSetsTheLastSignOfLifeAndRefusesAtExpiry(t *testing.T) {
 	t.Parallel()
-	f := newLifecycleFixture(t)
+	f := cloneLifecycleFixture(t)
 	f.seed([]readyCommandRow{statusTask("FID-aaaaaa", "Interrupted work", "in_progress", nil, nil, nil)}, nil)
 	f.hold("HLD-aaaaaa", "FID-aaaaaa", "", 30*time.Minute)
 	lifecycleResult(t, f.run("--json", "heartbeat", "--hold", "HLD-aaaaaa", "--actor", "agent:claude-builder"), "hold.heartbeat")
@@ -78,7 +78,7 @@ func TestTakeoverOfAbsentLapsedAndKeptHolds(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"absent", "lapsed", "parked"} {
 		t.Run(mode, func(t *testing.T) {
-			f := newLifecycleFixture(t)
+			f := cloneLifecycleFixture(t)
 			f.seed([]readyCommandRow{statusTask("FID-aaaaaa", "Interrupted work", "in_progress", nil, nil, nil)}, nil)
 			main := f.workspace
 			other := gittest.AddWorktree(t, main)
