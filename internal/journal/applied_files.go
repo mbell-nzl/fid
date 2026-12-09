@@ -60,7 +60,13 @@ func projectAppendedEvent(lock *WriteLock, conn *sql.DB, event Event) error {
 		}
 		line += previousLine
 	}
-	return ProjectEvent(conn, ProjectionInput{Event: event, EventHash: eventHash, File: name, Line: line, Offset: record.AppliedBytes, AppliedFile: &record, CompletedFiles: completed})
+	// An append can share its physical line with an unterminated whitespace
+	// tail. Record those bytes too, as replay and checkpoint matching do.
+	raw, err := checkpointBytes(filepath.Join(journalDir, name), record.AppliedBytes)
+	if err != nil {
+		return fmt.Errorf("read appended journal line %q: %w", name, err)
+	}
+	return ProjectEvent(conn, ProjectionInput{Event: event, EventHash: eventHash, LineHash: rawLineHash(raw), File: name, Line: line, Offset: record.AppliedBytes, AppliedFile: &record, CompletedFiles: completed})
 }
 
 func completedAppliedFiles(journalDir, previous, next string) ([]fiddb.ProjectionFile, error) {
