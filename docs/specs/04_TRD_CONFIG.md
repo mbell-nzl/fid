@@ -101,10 +101,13 @@ one, after staging and checking the ledger and before activating it. A
 failure after publication can leave the ID file for the next init to reuse.
 The user commits `.fid.toml`; fid does not stage or commit it. Restoring a
 fresh clone relies on this committed identity. Init keeps writing only the
-ID. The same strict TOML reader accepts the policy tables below when init,
-backup or restore reads a working-tree identity. A present `[project]`
-table requires a valid ID; policy-only files may omit the table. The
-working-tree identity is not policy authority.
+ID. When init, backup or restore reads a working-tree identity,
+`ReadProjectIdentity` decodes only `[project]` and ignores keys and tables
+outside it (Mark, 2026-12-09; `FID-aa486b`). The file must still be valid TOML;
+the identity read requires a valid `project.id` and refuses unknown keys or
+wrong types within `[project]`. This lets an installed fid read the identity
+when a newer fid adds policy keys. The working-tree identity is not policy
+authority.
 
 #### Policy in `.fid.toml` (RESET 2.2a)
 
@@ -114,8 +117,15 @@ the caller's last fetch sets its freshness. Missing policy uses built-in
 defaults. Invalid or unreadable policy on origin is refused with
 `policy-unavailable` (precondition, exit 4), naming its ref, commit and
 problem, with no fallback. Status keeps showing the board with a warning.
-Unknown keys and wrong types are refused, and there is no schema-version key. The parser is
-BurntSushi/toml v1.6.0 with `MetaData.Undecoded()` for strict keys.
+Unknown keys and wrong types anywhere in the policy file are refused, and
+there is no schema-version key. A present `[project]` table requires a valid
+ID; policy-only files may omit the table. The parser is BurntSushi/toml v1.6.0
+with `MetaData.Undecoded()` for strict keys.
+
+Re-pin the installed fid as soon as a change adding a `.fid.toml` key
+merges. Until then, an older fid still reads the working-tree identity for
+init, backup and restore, but refuses the newer default-branch policy with
+`policy-unavailable`.
 
 The default-branch and unset-key rules below are Mark's decisions of
 14 November 2026 (P1: A, P2: C, P3: B; decisions record F3).
@@ -641,7 +651,9 @@ rejection rule (CF-035, DEC-182): any operation that consumes project config
 validates the whole closed file before using a value or writing state.
 Config-independent help, archive validation, and diagnostics remain available.
 Human accepted this under DEC-188 with the Phase 22 pack; it does not authorize
-global validation middleware. Task 11 and VAL-047 prove both consuming and
+global validation middleware. Current `.fid.toml` policy reads validate the
+whole file; working-tree identity reads follow section 2.1's project-only
+rule. Task 11 and VAL-047 prove both consuming and
 non-consuming behavior. No new config key is proposed.
 
 | Value | Owner and transport |
