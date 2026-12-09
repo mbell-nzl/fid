@@ -18,6 +18,8 @@ func TestWriteTextKeepsSpecAndWorkingPathsWhole(t *testing.T) {
 		"/tmp/" + strings.Repeat("long directory ", 6) + "work tree",
 		"/tmp/a  b/space at the end ",
 		"/tmp/odd\tcontrol and space/work tree",
+		// Force wrapping even when this escaped path is the entire Spec value.
+		"/tmp/odd\t" + strings.Repeat("long directory ", 4) + "work tree",
 	} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
