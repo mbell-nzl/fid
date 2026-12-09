@@ -124,9 +124,9 @@ func (event *Event) UnmarshalJSON(data []byte) error {
 		decoded = Event{wire.EventID, wire.EventSchema, wire.EventType, wire.OccurredAt, wire.Actor, wire.Command, wire.Effects, EventActor{}, Aggregate{}, nil, "", nil, nil, nil}
 	case EventSchemaV2:
 		decoder := json.NewDecoder(bytes.NewReader(data))
-		// CI identities and token counts live in numeric Effect columns as well
-		// as typed payloads. Preserve their full int64 values through replay.
-		if header.EventType == "ci.result-recorded" || header.EventType == "usage.recorded" {
+		// CI identities, token counts and move sequences live in numeric Effect
+		// columns as well as typed payloads. Preserve their full int64 values.
+		if header.EventType == "ci.result-recorded" || header.EventType == "usage.recorded" || header.EventType == "issue.moved" {
 			decoder.UseNumber()
 		}
 		decoder.DisallowUnknownFields()
