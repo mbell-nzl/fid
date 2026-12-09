@@ -12,7 +12,7 @@
 > today's checks, review and trial. The older body awaits a post-trial rewrite.
 
 **Status:** Binding repository quality gates and target product quality contract
-**Last updated:** 2026-11-07 (RESET 0.7: race only where goroutines start; one CI shard; reuse on `main`)
+**Last updated:** 2026-12-09 (FID-9c2d78: required status checks on `main`; four CI shards)
 **Authority:** [ADR-0011](../../docs/adr/0011-realign-fid-around-the-durable-operational-kernel.md)
 
 ## 1. Purpose
@@ -217,10 +217,11 @@ acceptance tests but are not machine compatibility surfaces.
 > [decisions record](../reset/2026-10-31-reset-decisions.md), D7, details for
 > task 0.7). The race detector runs only in packages whose non-test code starts
 > goroutines, in CI and in `make test`; the integration suite runs without it.
-> CI runs one test shard, only on pull requests that are ready for review,
+> CI runs only on pull requests that are ready for review,
 > cancels superseded pull request runs, and reuses a passed run on `main` when
 > the merge commit's tree is identical. `make fmt-check` fails when gofmt lists
-> a file. AGENTS.md step 5 is the working method's gate.
+> a file. AGENTS.md step 5 is the working method's gate. Mark increased CI to
+> four test shards on 2026-11-23.
 
 These commands remain the default implementation gate while fid is developed:
 
@@ -243,8 +244,8 @@ built without race. `make coverage` remains available as a diagnostic and still
 runs the race detector everywhere.
 
 Under Phase22 DEC-221, as amended by RESET 0.7, PR CI executes the complete
-ordinary suite with coverage once, in one exhaustive test shard; the shard
-machinery supports more, balanced by measured test time. On every run,
+ordinary suite with coverage once, across four exhaustive test shards balanced
+by measured test time. On every run,
 `.github/scripts/race_packages.go` lists packages with and without `-race` and
 finds by parsing the source those whose non-test code starts goroutines; those
 run under the race detector and the rest without it, all with atomic coverage.
@@ -264,6 +265,20 @@ that run; without one, `main` runs everything. Package timeouts, product
 thresholds and assertions are unchanged. Setup reuse requires distinct writable
 copies; migration, rebuild and import tests still execute their actual
 operations. See `python3 .github/scripts/ci_tests.py --help` for local usage.
+
+**Required status checks on `main` (Mark, 2026-12-09; FID-9c2d78).** The
+`main` ruleset must require `checks`, `tests (0)`, `tests (1)`, `tests (2)`,
+`tests (3)` and `quality`, with GitHub Actions as their source, before any lane
+gets `auto_merge`. Mark configures these requirements in GitHub.
+
+Draft pull request runs skip every job, and GitHub counts a skipped check as
+passing. In a full run, the `quality` job is created only after its dependencies,
+including all test shards, finish. Requiring `quality` alone therefore leaves a
+window after a draft becomes ready when the old skipped check can satisfy the
+rule. Require `checks` and every test shard as well as `quality`.
+
+The required names follow `.github/workflows/ci.yml`. Changing CI job names or
+the test shard count means updating the `main` ruleset's required checks too.
 
 Under Phase22 DEC-217, the full-size archive byte/count matrices are an explicit
 phase-end and archive-limiter-change gate, run locally on the qualification
