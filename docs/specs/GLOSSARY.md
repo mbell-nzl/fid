@@ -1,776 +1,463 @@
 # GLOSSARY - fid
 
-> **Kernel terms superseded on 2026-11-10 by ADR-0014.** The kernel chain's
-> terms (Work Envelope, Envelope Revision, Obligation, Authority Grant, Claim,
-> Run, Execution Attempt, Evidence Record, Stop, Attention Item, Kit
-> Activation, Deviation, Human Outcome and their relatives) go with the
-> kernel after task 1.5a. "Lean core terms" below names what replaces them.
-> Later tasks update the rest as they build.
+This document defines current product language under
+[ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md),
+[ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) and the
+[reset decisions](../reset/2026-10-31-reset-decisions.md). It contains no
+new interface or storage requirements. Exact commands and JSON shapes live in
+[the CLI spec](06_DESIGN_PLAN_CLI.md); the fields a loop may rely on live in
+[the loop contract](LOOP_CONTRACT.md).
 
-This document defines canonical product language. It contains no interface,
-storage, or implementation requirements.
-
-## Product Boundary
+## Product and durable state
 
 **fid**
-Definition: The local-first Issue tracker and durable operational work-state
-and evidence backend.
-Use when: naming the product that owns Issues and resumable execution facts.
-Avoid: describing fid as the owner of engineering policy, agents, project
-prose, source code, or Human judgment.
+Definition: A local-first work ledger with receipts for agent-written code.
+It tracks Issues, evaluates project lane policy and records checks, reviews
+and people's decisions.
+Use when: naming the product that owns work state and evidence.
+Avoid: describing fid as the kit's backend or the owner of agents and technique.
 
-**Operational work state**
-Definition: Durable facts required to know what work exists, what is currently
-authorized, what happened, what proves it, and what needs attention.
-Use when: distinguishing fid state from project intent or kit policy.
-Avoid: unqualified “source of truth.”
+**Kit**
+Definition: The engineering method around fid: curated skills, a reviewer
+agent and a default loop, copied into a project. The kit owns technique;
+fid owns the loop contract.
+Use when: distinguishing how work is done from its recorded state.
+Avoid: treating kit policy compilation or activation as a fid lifecycle.
 
-**Project-owned prose**
-Definition: Requirements, architecture, validation strategy, decisions, and
-other durable Human-authored intent whose canonical content remains in
-project files and Git. fid references this content through source metadata
-such as labels, paths and digests, without reproducing referenced file content
-in Human views.
-Use when: distinguishing referenced project-file content from fid's recorded
-operational facts and reasoning.
-Avoid: “fid document” or “backend prose,” or treating recorded reasoning as
-referenced file content.
+**Ledger**
+Definition: The repository's local operational record in
+`$(git rev-parse --git-common-dir)/fid/`, normally `.git/fid/`. Every worktree
+shares it. Its journal is canonical; SQLite is a derived projection. The
+ledger is never committed to the source repository; `fid backup` preserves it
+in a separate backup repository.
+Use when: referring to the state shared by this repository's workers.
+Avoid: calling a worktree's `.fid/` directory the ledger.
 
-**Recorded reasoning**
-Definition: Actor-authored text stored in a fid judgment record: Concern
-`summary` and `reasoning`, Concern disposition `reason`, Finding `summary`
-and every FindingDisposition `reason`, Deviation `expected`, `observed` and
-`reasoning`, and Human Outcome `reasoning`. It belongs to the fid record and
-may be shown in Human views; it does not establish deterministic proof.
-Use when: explaining the recorded basis for a judgment, distinct from the
-content of a referenced project file (DEC-272; Phase 24 contract section 10).
-Avoid: calling this text project-owned prose, or treating it as Evidence.
-
-**Routine (external kit term)**
-Definition: An external kit risk-lane classification for work the kit judges
-eligible for its routine policy path. It is not a fid entity or lifecycle.
-Use when: discussing how the external kit selects and compiles policy before
-activation.
-Avoid: persisting a Routine, evaluating a Routine in fid, naming a fid command
-or Event with it, or using it as a synonym for Work Envelope.
-
-**Capability availability**
-Definition: A discovery claim that one independently versioned semantic
-capability is complete within its declared limits and trust sources.
-Use when: a consumer decides whether it can rely on that capability.
-Avoid: “partial availability”; an incomplete semantic capability is
-unavailable even when internal walking-skeleton operations exist.
-
-**Public enum value**
-Definition: A member of a closed, contract-controlled value set serialized on
-a public machine interface, including reason, outcome, control, status,
-availability, and Event-kind values. Public enum values use lowercase
-kebab-case.
-Use when: distinguishing closed values from their JSON field names.
-Avoid: classifying opaque entity IDs, user-authored workflow-state identifiers,
-paths, capability IDs, or digests as enums merely because they are strings.
-
-**Project-local attribution**
-Definition: A typed `<agent|human|service>:<id>` caller label recorded on a
-retained standalone inventory fact to show who invoked it, with producer
-`fid-standalone` and provenance `project-local-attribution`, without
-establishing kit Actor capability or trusted provenance.
-Use when: converting retained V1 `--by` mutations to `--actor` during Phase 21.
-Avoid: using a role-looking attribution to authorize a protected operation,
-satisfy Evidence or a Human Outcome, or permit guarded transition/completion.
-
-## Work Inventory
-
-**Issue**
-Definition: A durable epic, task, or subtask in fid. Issues and their
-relationships are the only durable work graph.
-Use when: referring to any tracked unit of work.
-Avoid: “ticket” or persistent “Work Item.”
-
-**Epic**
-Definition: A top-level Issue grouping related tasks by explicit sequence or
-priority.
-Use when: work needs durable grouping and scheduling.
-Avoid: “phase” when discussing the fid entity.
-
-**Task**
-Definition: An independently claimable and acceptable unit of work, optionally
-under an Epic.
-Use when: the unit has its own durable lifecycle.
-Avoid: promoting transient procedural steps to Tasks.
-
-**Subtask**
-Definition: An independently meaningful child of a Task.
-Use when: decomposition must survive a Run or permit separate claim,
-dependency, acceptance, or parallel execution.
-Avoid: using Subtasks only as a checklist.
-
-**Issue workflow**
-Definition: A named state machine governing one or more Issue kinds.
-Use when: describing Issue lifecycle states and legal transitions.
-Avoid: using it for kit risk, role-routing, or assurance policy.
-
-**Terminal-success Issue state**
-Definition: A workflow state in the completed category that qualifies as the
-successful terminal outcome for the selected Issue rather than cancellation.
-Use when: applying the gate-evidence guard before Phase 21 completion.
-Avoid: treating a legacy completion row, role-specific verification, or
-caller attribution as the terminal-success state or its evidence.
-
-**Acceptance criterion**
-Definition: An Issue-level statement of an observable required outcome.
-Use when: defining what completion must achieve.
-Avoid: treating an unchecked assertion as evidence or duplicating it as a
-separate durable validation hierarchy.
-
-## Execution Contract
-
-**Work Envelope**
-Definition: The approved, versioned execution contract over one primary Issue
-and an explicitly bounded related Issue set. It records outcome, source
-references, repository scope, risk result, authority, protected Decisions,
-Obligations, budgets, stop conditions, and selection.
-Use when: naming what execution is approved.
-Avoid: “handoff,” “task spec,” or a second work graph.
-
-**Envelope Revision**
-Definition: An immutable approved version of a Work Envelope. Material changes
-to outcome, selection, scope, risk, authority, acceptance, Obligations, budgets,
-or stop conditions create a new revision.
-Use when: binding Claims, Runs, Receipts, and Reviews to an exact contract.
-Avoid: editing an active revision in place.
-
-**Obligation**
-Definition: A typed condition that must be satisfied for an applicable action
-or outcome, including gate, evidence, review, acceptance, and Human judgment
-requirements.
-Use when: policy has been compiled into an enforceable condition.
-Avoid: “QA step,” “validation assertion,” or an untyped checklist item.
-Applicable: An Obligation is applicable to a guarded action exactly when it is
-`required` and its guarded actions include that action. It never blocks an
-action it does not guard (Phase 23 DEC-249).
-
-**Actor**
-Definition: A Human, agent, harness, or trusted producer identity recorded with
-capabilities and provenance established by the applicable trusted source.
-Use when: attributing an attempted or completed action.
-Avoid: assuming a kit role name is a fid-global role or treating
-caller-self-declared capabilities as authority.
-
-**Authority Grant**
-Definition: The explicit actions and protected-decision classes an Actor may
-exercise under an exact Work Envelope revision.
-Use when: deciding whether an operation is authorized.
-Avoid: implied permission or recalculating kit role policy.
-
-**Claim**
-Definition: A versioned lease granting an Actor temporary authority over a
-specific subject under an exact Envelope revision.
-Use when: coordinating execution and rejecting stale mutation.
-Avoid: ownership, assignment, or indefinite locking.
-
-**Mutation Claim**
-Definition: The exclusive Claim permitting one Builder to mutate one selected
-Issue in one worktree and declared mutation scope.
-Use when: enforcing parallel Builder isolation.
-Avoid: claiming a whole Envelope or allowing overlapping/unknown scope.
-
-**Run**
-Definition: One bounded execution attempt by an Actor, linked to its Issue,
-Envelope Revision, Claim, repository identity, budgets, and optional
-Obligation.
-Use when: recording execution identity, telemetry, and terminal outcome.
-Avoid: reusing a Run identity after interruption.
-
-**Interrupted Run**
-Definition: A terminal Run whose executor ended without normal completion or
-intentional abandonment. Continuation creates a linked new Run after liveness
-and repository reconciliation.
-Use when: recovering an interrupted session.
-Avoid: resuming by mutating or reopening the old Run.
-
-**Next Action**
-Definition: A noncanonical projection of the action currently permitted or
-required, its subject, required Actor capabilities, and typed reasons.
-Use when: selecting or resuming work.
-Avoid: persisting it as a work entity.
-
-**Partial Progress**
-Definition: A projection of the current states of Issues selected by an active
-Envelope Revision.
-Use when: showing multi-Issue progress.
-Avoid: a partially-complete Envelope or membership lifecycle.
-
-## Execution Evidence
-
-**Gate Definition**
-Definition: A project-approved, versioned machine value defining one executable
-deterministic check and its execution restrictions.
-Use when: authoring gate policy in project configuration.
-Avoid: free-form command prose or runtime authority.
-
-**Gate Definition Registration**
-Definition: fid's immutable operational authorization binding an approved Gate
-Definition and digest to project, overlay, repository, scope, provenance, and
-registration version.
-Use when: naming what the trusted executor may resolve and run.
-Avoid: treating mutable authoring configuration as the live registry.
-
-**Execution Attempt**
-Definition: The immutable fact that trusted execution started before process
-spawn.
-Use when: distinguishing a started execution from its terminal result.
-Avoid: inferring success from an Attempt without a Receipt.
-
-**Execution Receipt**
-Definition: The immutable terminal observation for one Execution Attempt,
-bound to the exact registration, producer, subject, Run, repository identity,
-invocation, timing, outcome, toolchain, and sanitized output identity.
-Use when: proving deterministic execution.
-Avoid: caller-reported exit codes or mutable result rows.
-
-**Trust Source**
-Definition: The provenance class of evidence: `fid-executed`, `attested`, or
-`reported`.
-Use when: evaluating whether evidence may satisfy an Obligation.
-Avoid: treating `reported` as deterministic proof.
-
-**Evidence Record**
-Definition: A typed, append-only record linking an Obligation to a qualifying
-Receipt, Review, Human Outcome, or external artifact identity.
-Use when: evaluating satisfaction and freshness.
-Avoid: copied output, prose-only claims, or a mutable “passed” flag.
-
-**Referenced Artifact**
-Definition: Full material addressed by an Evidence Record, such as a retained
-log, screenshot, export, or build artifact. Availability is independent of the
-record's validity.
-Use when: an Obligation may require retained material rather than metadata.
-Avoid: treating artifact loss as deletion of the Evidence Record.
-
-**Freshness**
-Definition: Whether evidence remains applicable to the current target identity
-under its Obligation policy.
-Use when: repository or contract changes may stale prior proof.
-Avoid: conflating freshness, Evidence Record existence, and Artifact
-availability.
-
-## Review And Judgment
-
-**Review Record**
-Definition: The immutable outcome of one independent Review Run, bound to the
-exact Envelope Revision and repository identity, with profile, coverage,
-verdict, Findings, concerns, and evidence references.
-Use when: proving that required review occurred.
-Avoid: a QA Work Item or mutable review document.
-
-**Review Finding**
-Definition: A structured defect or improvement recorded by a Review Record. A
-Builder may mark it addressed, a nonterminal assertion; only a later qualifying
-independent Review Record resolves it or marks it inapplicable with a reason.
-Use when: review discovers actionable work.
-Avoid: free-form comment streams or Builder self-resolution.
-
-**Concern**
-Definition: A concise execution-time risk, defect, uncertainty, or mismatch
-that can affect action or completion outside a Review Record.
-Use when: the fact must remain visible and govern work.
-Avoid: routine narration.
-
-**Deviation**
-Definition: A structured departure from an approved contract, expected path,
-or required control, with scope, reason, authority, and disposition.
-Use when: the departure affects evidence, risk, or acceptance.
-Avoid: silently adapting the contract.
-
-**Protected Decision**
-Definition: A product, architecture, data, interface, dependency, security,
-privacy, release, destructive, external, or project-declared choice requiring
-Human authority.
-Use when: work must stop pending authorized judgment.
-Avoid: routine reversible implementation choices.
-
-**Decision Reference**
-Definition: The operational identity, authority, outcome, scope, and repository
-reference of a project-owned protected Decision.
-Use when: the decision governs fid state.
-Avoid: copying decision prose into fid.
-
-**Human Outcome**
-Definition: A structured Human approval, rejection, checklist result, decision,
-or risk acceptance.
-Use when: an Obligation explicitly permits or requires Human judgment, or a
-Stop's recorded condition names an Outcome class (for example
-`review-rework-extension`, Phase 23 DEC-269).
-Avoid: presenting Human judgment as deterministic execution proof.
-
-**Requirement Reference**
-Definition: fid's pointer to one version of a project-owned requirement: its
-source path, digest, status, and Issue links. It carries two identities. The
-**requirement ID** (`requirement_id`, such as `REQ-leaf`) is the project's
-stable ID. The **reference ID** (`RREF-…`) names one version; superseding
-creates a new one (Phase 23 DEC-269).
-Use when: tracing project requirements to Issues.
-Avoid: calling the reference ID "the requirement", or copying requirement
-prose into fid.
-
-**Stop**
-Definition: A typed operational fact that prevents a specified action until its
-recorded resolution condition is met.
-Use when: continuation would violate policy or integrity.
-Avoid: ordinary status updates or generic escalation prose.
-
-**Attention Item**
-Definition: A structured, deduplicated request for Human or authorized-agent
-attention caused by a decision need, circuit breaker, blocker, risk acceptance,
-or readiness for validation.
-Use when: intervention is genuinely required.
-Avoid: routine progress notifications.
-
-## Recovery And Projection
-
-Phase 22 terminology clarification (DEC-180/184/185; accepted under DEC-188):
-an executor liveness observation binds one Run/session identity and records
-`terminated`, `live`, or `unknown` from an authorized observer. Lease expiry is
-not such an observation. Unknown always blocks takeover; a live takeover needs
-an exact current Human force grant and does not assert process termination.
-Intentional Run abandonment is distinct from interruption and produces no
-trusted execution proof. A budget sample is an append-only observed measurement
-or fid-derived charge, not an editable counter. Detailed accepted value schemas
-are in `../docs/phases/phase-22/public-interface.md`.
-
-**Dirty Digest (Phase 22, DEC-185/188)**
-Definition: The versioned SHA-256 of canonical changed-path HEAD/index/worktree
-images, as specified in Phase 22 contracts section 3.1. It excludes operational
-metadata, branch names, and capture time; clean state uses null.
-Use when: comparing the same source target across caller inputs and observations.
-Avoid: arbitrary caller hashes, raw Git status text, or the reconciliation digest.
-
-**Reconciliation Digest (Phase 22, DEC-185/188)**
-Definition: The canonical hash of the entire reconciliation apart from its own
-digest member, binding repository, checkpoint, paths, classification and safety
-state under Phase 22 contracts section 3.2.
-Use when: binding exact checkpoint/adoption/recovery requests to observed state.
-Avoid: substituting it for a dirty digest or for executor liveness proof.
-
-**Stop Disposition Event (Phase 22, DEC-184/188)**
-Definition: The Event that records a Stop resolution, distinct from the durable
-fact used to justify it. One activation recovery Event may dispose several Stops.
-Use when: naming the exact Event set required by Attention resolution.
-Avoid: passing only the underlying observation/fact IDs to resolve Attention.
-
-**Recovery Adoption**
-Definition: Retaining explicitly reconciled uncommitted changes for a linked
-successor Run under the recorded recovery authority (Phase 22, DEC-219/220).
-Use when: describing which existing repository changes the successor retains.
-Avoid: treating adoption as testing, Review, approval, correctness proof, or an
-executor liveness observation.
-
-**Kit Activation**
-Definition: The durable cross-resource state that aligns one kit version,
-overlay, provider projections, and backend migration before normal execution.
-Use when: installing, upgrading, rolling back, or recovering the kit/backend
-contract.
-Avoid: partial activation or independent component versions.
-
-**Event**
-Definition: An immutable, ordered statement that a durable workflow fact
-occurred.
-Use when: rebuilding and auditing state.
-Avoid: current projections or mutable rows as history.
+**Journal and Event**
+Definition: The journal is the ordered, append-only history of canonical
+Events. An Event records one durable fact and the effects that project it.
+Use when: explaining audit, replay or reconstruction of state.
+Avoid: treating a current SQLite row or a command's text as canonical history.
 
 **Projection**
-Definition: A reproducible view derived from durable facts for a specific
-machine or Human question.
-Use when: presenting Next Action, progress, context, completion, Attention, or
-economics.
-Avoid: “sync,” editable generated files, or another source of truth.
+Definition: Rebuildable state derived from the journal, including SQLite
+tables and the views that answer status, selection and detail questions.
+Use when: distinguishing a read model from durable history.
+Avoid: editing it as a second source of truth.
 
-**Human Validation Brief**
-Definition: A decision-focused projection of delivered outcomes, material
-decisions, evidence, deviations, unresolved risk, economics, and remaining
-Human-only checks.
-Use when: requesting Human judgment.
-Avoid: full transcripts or duplicated completion reports.
+**Export and restore**
+Definition: A portable archive preserves journal history and retained
+Artifacts. Restore validates backup members and rebuilds the projection
+with the running fid; a newer unsupported archive is refused.
+Use when: recovering durable state or moving it to another machine.
+Avoid: treating copied SQLite bytes as the canonical backup.
 
-**Portable Recovery Export**
-Definition: A versioned backend-neutral representation sufficient to restore
-fid operational state without copying canonical project prose.
-Use when: validating recovery, migration, or backend portability.
-Avoid: Markdown export or direct database copying.
+**Project root and worktree**
+Definition: The project root is the top level of the git worktree fid runs
+in. A worktree has its own checkout and working changes while sharing the
+repository's ledger with other worktrees.
+Use when: describing discovery, work location or kept changes.
+Avoid: confusing the project root with the ledger directory.
 
-**Transient workflow prose**
-Definition: Lifecycle narration reconstructible from project sources, events,
-evidence, and projections, including progress reports, handoffs, command tables,
-completion reports, and copied evidence roll-ups.
-Use when: identifying prose that should not become durable product state.
-Avoid: applying the term to requirements, decisions, Findings, Deviations, or
-Human judgment.
+**Project-owned prose**
+Definition: Requirements, architecture, briefs, specs, recipes and decision
+prose whose canonical content lives in project files and git. Issues may
+reference it by path.
+Use when: distinguishing project intent from fid's recorded facts.
+Avoid: copying specs into a second fid document system.
 
-## Temporary Repository Delivery Terms
+**Recorded reasoning**
+Definition: Attributed text explaining a review, finding, response or person's
+decision. It belongs to that record and may be displayed or posted to a PR.
+Use when: explaining why someone made a call.
+Avoid: presenting reasoning alone as a passing check.
 
-These terms remain canonical for the V1 process used to build fid. They are
-not forward fid product entities and do not contradict the product-term
-retirements below.
+**Actor**
+Definition: A caller labelled `agent:<id>`, `human:<id>` or `service:<id>`.
+Authority comes from actor type: agents and people may work; only people
+make a person's decisions; services have no user work rights. Configured
+orchestrator actors additionally have the narrowly scoped issue-move right.
+Use when: attributing an action or checking who may perform it.
+Avoid: treating a role name or model name as authority or authentication.
 
-**Operating Mode**
-Definition: The per-phase declaration - light, normal, or heavy - selecting
-which V1 delivery artifacts a phase must produce. It changes the artifact set,
-never exact-command evidence rules, commit discipline, or hard stops.
-Use when: planning a fid implementation phase under `09_AI_WORKFLOW.md`.
-Avoid: using the mode as a fid runtime state or V2 backend-port field.
+## Work inventory and planning
 
-**Validation Contract / Validation Assertion**
-Definition: The current per-phase file of testable `VAL-NNN` assertions used to
-connect requirements, Developer tasks, and QA evidence while building fid.
-Use when: planning or validating a current fid implementation phase.
-Avoid: modelling either as a durable fid product aggregate.
+**Issue**
+Definition: A durable epic, task or subtask. Issues and their relationships
+form the work graph.
+Use when: referring to any tracked unit of work.
+Avoid: introducing a second durable Work Item hierarchy.
 
-**Phase roles and artifacts**
-Definition: Tech Lead, TL-Lite, Phase Runner, Developer, QA Lead, QA Reviewer,
-phase briefs, task specs, QA plans, completion reports, triage logs, and
-handoffs defined by the binding V1 repository workflow.
-Use when: operating the current fid build pipeline.
-Avoid: encoding them in fid's forward domain model or backend contract.
+**Epic**
+Definition: A top-level Issue grouping tasks, with sequential or prioritised
+scheduling, a validation list and a person's plan approval. A person closes
+it after its tasks are done or cancelled and its approval and validation
+passes are current.
+Use when: grouping related outcomes and deciding how to prove them.
+Avoid: equating an epic with a V1 phase.
 
-**RESUME (V1 disposition)**
-Definition: A triage verdict that the trigger is cleared, demonstrably
-misclassified, or already resolved with verified evidence, so orchestration may
-advance from the recorded checkpoint.
-Use when: no repair or protected decision remains.
-Avoid: “advance now and repair later.”
+**Task**
+Definition: One independently served unit of work, optionally under an epic.
+Its fixed states are `todo`, `in_progress`, `in_review`, `done` and
+`cancelled`. Start, hand-off, rework, completion and a person's cancellation
+own the corresponding moves.
+Use when: work needs its own build, PR and review lifecycle.
+Avoid: using a generic transition to bypass the task commands.
 
-**REPAIR (V1 disposition)**
-Definition: A triage verdict that a real condition is local, in scope,
-authorized, and decision-free, requiring a same-task Developer continuation
-and verification before orchestration advances.
-Use when: incomplete work, a gate/report defect, local recovery, or bounded QA
-rework can be completed under the accepted task contract.
-Avoid: closing the task/finding or requesting Human attention.
+**Subtask**
+Definition: An independently meaningful child of a task with acceptance
+criteria and plain state transitions. It has no lane and is never served by
+`next`, started with `start` or checked with `check`.
+Use when: decomposition must remain visible beneath a task.
+Avoid: treating it as another independently scheduled build session.
 
-**Control-conformance repair (V1)**
-Definition: A bounded recovery that fixes an implementation defect in a
-canonical verification/workflow control when an already accepted contract
-uniquely determines behavior, without changing the command, assertion
-semantics, accepted status/scope, threshold/budget/tolerance, or policy.
-Use when: TL-Lite can record an exact reproducer and tools-only allowlist, and
-the Phase Runner can verify one isolated commit before the originating task
-continues.
-Avoid: using a failing control as generic authority to edit tests, product,
-specs, prompts, templates, dependencies, or the gate/control definition.
+**Acceptance criterion**
+Definition: A task- or subtask-level statement of an observable required
+outcome.
+Use when: specifying what that work must achieve.
+Avoid: treating an unchecked assertion as evidence or as an epic validation.
 
-**BLOCK (V1 disposition)**
-Definition: A triage verdict that a protected decision, unsafe condition,
-unrecoverable external dependency, specification contradiction, or exhausted
-bounded recovery prevents progress.
-Use when: TL-Lite or the full Tech Lead must allocate or reference an ESC and
-request the named Human or external-authority action.
-Avoid: using it as a synonym for red, incomplete, failed, or must-fix.
+**Validation**
+Definition: An epic-level claim with a verifier: `check:<name>`,
+`review:<profile>` or `human`. A human validation also names a project-relative
+fixture recipe. Its pass must remain current for the validation list and the
+epic's completed-task merges before the epic may close.
+Use when: defining how the epic's delivered outcome will be demonstrated.
+Avoid: confusing the claim with its pass or with a task acceptance criterion.
 
-**Trigger signature (V1)**
-Definition: The stable identity of one recovery condition, composed from the
-owning task or review, recovery/blocker category, and durable source identity.
-Use when: correlating triage, continuation attempts, checkpoints, and evidence.
-Avoid: changing it merely because a session or orchestrator changed.
+**Epic approval**
+Definition: A person's approval of an epic plan, bound to its validation
+list, which also accepts the plan's agent-created tasks and subtasks.
+Changing validations makes it stale. Unstarted tasks wait for current
+approval; started resume, rework, review and judge work continues.
+Use when: authorising the plan before automatic work begins.
+Avoid: treating it as approval of the eventual code or a task fingerprint.
 
-**Recovery attempt (V1)**
-Definition: One Phase Runner-mediated Developer continuation for one Trigger
-signature. Same-session red/green work is not an orchestration Recovery attempt.
-Use when: recording total and consecutive no-progress attempts.
-Avoid: resetting the count for context refresh or planned handoff.
+**Accepted work and discovered work**
+Definition: A person's work is accepted immediately. Agent-created tasks and
+subtasks are proposed discoveries until accepted by a person or by an epic
+approval. A discovered blocker of an open task in the same currently
+approved epic has the recorded acceptance exception. Subtasks use their
+parent task's epic for acceptance.
+Use when: distinguishing proposed work from work eligible to be served.
+Avoid: making acceptance another workflow state or approval of the code.
 
-**Orchestration session-liveness (V1)**
-Definition: A child-agent execution condition in which the child is externally
-interrupted before returning a typed result, distinct from a command timeout or
-a parent polling wait timeout. The ledger records `Outcome: INTERRUPTED` with
-the cause, elapsed session duration, and command in flight.
-Use when: preserving the no-progress count after one interruption and triaging
-the execution shape after two consecutive interruptions. A repair verdict
-advances total attempt count while starting a new interruption streak.
-Avoid: charging an interruption to repair capability, resetting an existing
-no-progress count, or treating an expired parent wait as child termination.
+**Lane**
+Definition: The task's assurance level: Routine, Standard or Assured. Each
+adds evidence requirements. Routine is for work without production code;
+Standard covers code changes; Assured covers the trust boundary and other
+designated risky paths. Policy defines required checks; Standard adds code
+review, and Assured adds a separate session, a person's approval and a
+`## Rollback` note. Test-adequacy review applies in every lane when required.
+Use when: planning and explaining the evidence needed for this change.
+Avoid: treating Routine as an external kit term or lowering a lane as an agent.
 
-**V1 recovery ledger event**
-Definition: An append-only run-ledger entry: `TASK-RECOVERY` records a
-classified recovery need and checkpoint; `REPAIR` records one continuation and
-its resolution evidence; `RUN-RESUME` records runner-state reconciliation
-before orchestration continues.
-Use when: recovering the current repository delivery workflow from files.
-Avoid: treating these Markdown entries as forward fid product **Events**.
+**Floor (lane floor)**
+Definition: The highest lane required by committed changed paths, compared
+with the merge-base of HEAD and the locally known origin default branch.
+Assured paths and check-defining paths beat Routine paths; unmatched paths
+are Standard; unsupported Git paths are Assured. An empty change has no
+floor. Required checks use the higher of lane and floor; hand-off raises the
+task atomically when needed.
+Use when: explaining why changed paths require stronger assurance.
+Avoid: treating today's working-tree policy as trusted policy.
 
-**Protected blocker category (V1)**
-Definition: The closed reason permitting `BLOCK`: `product-decision`,
-`architecture-decision`, `data-model-decision`, `public-interface-decision`,
-`dependency-approval`, `security-or-data-loss`, `external-infrastructure`,
-`specification-contradiction`, or `recovery-budget-exhausted`.
-Use when: Human or named external-authority attention is genuinely required.
-Avoid: classifying ordinary implementation, verification, report, or QA repair.
+**Hard floor**
+Definition: An unwaivable floor set by the built-in `.fid.toml` and
+`.github/workflows/**` paths, which always require Assured.
+Use when: explaining why a person cannot waive a change to a lower lane.
+Avoid: calling every configured Assured path or check's `defined_by` hard.
 
-## Machine Interface
+**Policy snapshot**
+Definition: The recorded effective policy, its digest and source: a local
+`origin/<default>` commit or built-in defaults. Policy includes actor rules,
+check definitions and lane settings. A new snapshot is written only when
+the effective digest changes; read-only commands never write one.
+Use when: naming the policy a check, hand-off or completion relies on.
+Avoid: calling it an Activation or assuming fid fetches policy itself.
 
-**Response Envelope**
-Definition: The versioned JSON wrapper every machine-mode fid operation
-returns, carrying contract version, operation name, and either a result with
-optional Event identity or a typed error.
-Use when: describing the transport shape of a CLI or port response.
-Avoid: the bare word "envelope," which means **Work Envelope**; and treating
-the wrapper as a durable entity.
+## Sessions and delivery
 
-**Operation name**
-Definition: The stable dotted identifier of one machine operation, such as
-`issue.transition`, carried by both success and failure responses.
-Use when: routing, logging, or asserting on a specific operation.
-Avoid: deriving it from the command string or from a Human message.
-
-**Failure code**
-Definition: A stable machine identifier naming one refused operation, paired
-with a closed category and a retryability flag. Exactly one accompanies a
-failed response, and it decides that response's exit status.
-Use when: a consumer must branch on why a request was refused.
-Avoid: parsing Human message text; introducing a code outside the owning slice
-contract; or using a failure code to describe the state of an Obligation that
-was read successfully.
-
-**Evaluation reason**
-Definition: A stable machine identifier describing why one Obligation is
-unsatisfied, carried with the subject it refers to. Zero or more accompany an
-Obligation evaluation. An evaluation reason has no category, no retryability,
-and no exit status of its own.
-Use when: reporting or branching on the state of one Obligation, whether it was
-read successfully or restated inside a refused response's details.
-Avoid: treating an evaluation reason as a refusal. A successful read that
-reports an unsatisfied Obligation is not a failure.
-
-A **Failure code** and an **Evaluation reason** are separate closed sets that
-answer different questions: "was this request refused, and why" against "what is
-the state of this Obligation, and why". Both appear in machine responses, and
-both are written as a `code` field, so they are distinguished by position, never
-by shape. An unsatisfied Obligation read on its own carries evaluation reasons
-in a successful response; attempting the action that Obligation guards returns a
-single failure code, which may restate those same evaluation reasons in its
-details.
-
-An identifier may deliberately belong to both sets, because the same fact can
-refuse an action and describe a state: `protected-decision-required` names the
-refusal when the guarded action is attempted, and describes the Obligation state
-when the Envelope is read. An identifier that belongs to only one set must not
-be registered in the other. The bare term `Reason code` is retired: it named the
-failure set here while the slice contracts used `ReasonCode` for the evaluation
-set, so one term denoted two closed sets and an identifier was filed in the
-wrong one (Phase 23 DEC-226). Name the set explicitly.
-
-**Project root**
-Definition: The top level of the git worktree fid runs in, as
-`git rev-parse --show-toplevel` reports it. Its project's ledger is in the
-repository's git common directory, which every worktree shares.
-Use when: describing discovery, explicit selection, or path normalization.
-Avoid: "workspace," which historically named the same directory and now invites
-confusion with a Git worktree.
-
-**Expected repository**
-Definition: A caller's narrow expectation of the current Git worktree,
-containing `head_oid` and `dirty`. A leaf that accepts it compares both values
-with fid's own repository observation before committing.
-Use when: guarding an observing mutation against a stale caller view.
-Avoid: treating it as the full recorded Repository or as a worktree identity.
-
-**SourceInput**
-Definition: The caller-written source reference, equivalent to a stored Source
-without `repository`. A project-file `digest` is optional: fid checks it when
-supplied or observes the file when omitted. An external-reference digest is
-required because fid cannot read its content. The stored Source retains the
-resolved digest and fid's observed Repository.
-Use when: authoring a judgment reference or other Source-bearing mutation.
-Avoid: sending a Repository inside the input or treating an omitted digest as
-an assertion about the file's bytes.
-
-## Lean Core Terms
-
-Added 10 November 2026 with ADR-0014.
-
-**Loop contract**
-Definition: fid's declared and versioned interface for the kit's loop: the
-JSON fields, work kinds, waiting kinds and process exits the loop may read.
-Use when: distinguishing the stable loop interface from other command output.
-Avoid: treating undeclared JSON fields or human text as loop guarantees.
-
-**Epic scope**
-Definition: A worker's selection boundary, set with `next --epic`: only that
-epic's tasks can be served, for every kind of work, including review. The
-usual scheduling and exclusivity rules continue inside the boundary.
-Use when: running a worker on a side epic while another works the main line.
-Avoid: treating scope as ownership, a dependency bypass or permission to
-abandon occupied work in a worktree.
+**Session and model attribution**
+Definition: One builder, fixer, reviewer or judge invocation, attributed to
+an actor and a model named `<family>/<model>`. Build holds and review
+reservations retain model attribution; rounds also name the reviewer session.
+Use when: distinguishing who built or reviewed a task and comparing model
+families for other-model coverage.
+Avoid: treating different model names in the same family as other-model review.
 
 **Hold**
 Definition: A task handed out by `fid next --claim` to one actor in one
-worktree, with its own ID. Heartbeats renew it; it lapses after about an
-hour. A task has at most one active hold. A lapsed hold on a started task
-leaves the task interrupted and kept for its worktree, which resumes it under
-a new hold linked to the old one. A hold ends when a new hold replaces it or
-its task is completed or cancelled; park, `done` and takeover end one too.
-Use when: saying who is working a task, and where.
-Avoid: "claim" in human output (the leak test flags it), though the
-`--claim` flag and JSON codes keep the word. Avoid treating a lapse as proof
-that work stopped.
+worktree, with its own ID. Heartbeats renew it for an hour. A lapsed hold on
+started work leaves that task kept for its worktree; resuming creates a new
+hold linked to the old one. Parking, hand-off, takeover and cancellation
+end the exact current hold.
+Use when: saying who is building a task and where.
+Avoid: treating a lapse as proof that its process stopped, or confusing a
+build hold with the person's merge HOLD call.
 
-**Review work**
-Definition: Kind `review` from `fid next`: the latest hand-off's due primary
-review, then the separate review for Assured work, with every required
-profile. It follows resume and rework and precedes unblocking and new work.
-Use when: selecting an independent review session. An actor that ever held
-the task to build it cannot take its review work.
-Avoid: treating a builder's kept worktree as an available reviewer worktree.
+**Kept work**
+Definition: A task reserved for its builder worktree after interruption,
+waiting, hand-off or requested rework. That worktree receives no other task
+while the reservation remains. fid leaves its git changes in place.
+Use when: explaining why another worker cannot take the task.
+Avoid: assuming that ending a live hold always frees the worktree.
 
-**Review reservation**
-Definition: The task and due stream reserved by `next --claim` for one actor
-and reviewer worktree, returned as an `RCL-` session ID. Heartbeats and lapse
-work as for build holds; lapse frees review work, and recording a round ends
-its task/stream's reservation atomically. It is stored separately from build
-holds and never contributes to builder independence or model attribution.
-Use when: ensuring two worktrees never take the same review.
-Avoid: requiring a reservation to record a review produced elsewhere; calling
-it a "claim" in human output.
+**Park, question and answer**
+Definition: Parking ends the current hold explicitly, either as interrupted
+with a reason or waiting for a person with a question. A waiting task stays
+kept for its worktree; the person's answer is a decision bound to that task
+and question and travels with resumed work.
+Use when: leaving enough state for another session to continue.
+Avoid: turning an unanswered question into a guessed decision.
 
-**Rework cap**
-Definition: The number of changes rounds automatic rework may pass through,
-from `rework_cap` in the latest hand-off's frozen policy and lane (default 3).
-Both streams and every hand-off count. Rework is served at the cap; past it,
-next stops automatic rework and status asks for a person's takeover or
-cancellation. Zero stops the first rework. Extra-round decisions are later work.
-Use when: explaining `rework-cap-reached` or the `rework-cap` waiting item.
-Avoid: counting findings instead of rounds, or reading today's policy for an
-older hand-off.
+**Takeover**
+Definition: A person's recorded decision ending an earlier hold or kept
+reservation and giving that person a hold in the current worktree. The old
+session's subsequent hold commands refuse. Git changes stay where they are.
+Use when: taking control of a stuck task.
+Avoid: implying that fid moves, resets or deletes the builder's changes.
 
 **Hand-off**
-Definition: The point where a builder passes a task to review (D7). Every
-check the lane requires needs a passing result on the head commit's tree,
-and fid records the policy in force at that point.
-Use when: saying which results and which policy a review and `done` rely on.
-Avoid: the retired V1 `handoff` document (Retired Product Terms).
+Definition: The immutable receipt of a builder passing a task to review. It
+binds PR, head, tree, comparison base, lane, policy and required counting
+check results, moves the task to `in_review` and ends its hold while keeping
+the builder worktree. A changed delivery needs another hand-off.
+Use when: naming which change and evidence review and `done` rely on.
+Avoid: confusing it with the retired V1 handoff document.
+
+**Review work and review reservation**
+Definition: Due independent review served by `next`, primary before separate,
+with the required profiles. An `RCL-` session reserves the review for an
+actor and reviewer worktree, separately from build holds. A lapse frees it;
+recording its round ends the reservation. An actor who ever built the task
+cannot review it.
+Use when: coordinating independent review without changing builder attribution.
+Avoid: requiring a reservation to record a review produced elsewhere.
+
+**Rework**
+Definition: Further building on the original task after a `CHANGES` round or
+a proven default conflict returns it to `in_progress`. Its kept builder
+worktree receives it before new work, then checks and hands it off again.
+Use when: fixing the delivery under review.
+Avoid: inventing a new task or a second start for the same fix round.
+
+**Rework cap and allowance**
+Definition: The frozen hand-off lane's `rework_cap` limits automatic rework
+by counting all rounds asking for changes across streams and hand-offs.
+The default is 3; rework is served at the cap and stopped past it. Each
+person's task-bound allowance adds rounds; the latest reason travels as
+guidance. Counts never reset.
+Use when: explaining a `rework-cap` wait and permission to continue.
+Avoid: counting findings, resetting the cap on a new hand-off or binding an
+allowance to a fingerprint.
+
+**Default conflict**
+Definition: The latest hand-off head no longer merges cleanly into the local
+origin default branch. Once review and open-major gates are satisfied, fid
+can return it to its kept builder worktree as rework, with recorded conflict
+evidence. It fetches nothing and creates no review round or cap charge.
+Use when: explaining why an approved PR needs a builder update.
+Avoid: treating an unavailable comparison as proof of a conflict.
+
+**Epic scope**
+Definition: A worker's selection boundary from `next --epic`: every kind of
+work, including review and judge work, stays within that epic. Existing
+reservations and ordinary scheduling rules still apply.
+Use when: running workers on separate epics.
+Avoid: treating scope as ownership or a dependency bypass.
+
+## Receipts, review and decisions
+
+**Receipt**
+Definition: A durable record of observed or accepted evidence and what it
+binds to, such as a check result, hand-off, completion or PR delivery receipt.
+Use when: explaining why fid can rely on a fact later.
+Avoid: using the term for an unobserved assertion or the retired kernel
+Execution Receipt entity.
+
+**Check and check result**
+Definition: A named policy command and fid's observation of its execution.
+Local execution records its start before spawning and its outcome, output
+identity, toolchain and retained Artifacts afterward. A counting pass binds
+to this task, tree and check definition: it starts clean, the tree stays
+unchanged, ownership remains current and all listed files are kept. The
+latest finished result in journal order counts; an unfinished newer start
+does not replace it. CI results separately record observed runs on the
+merge commit.
+Use when: explaining which deterministic evidence qualifies for hand-off.
+Avoid: counting a start, another task's pass or caller-reported exit code.
+
+**Artifact**
+Definition: Retained file bytes, addressed by digest and linked to a check
+result. Availability is separate from the immutable result; required kept
+files must still exist with matching digests at hand-off and completion.
+Use when: referring to full retained material beyond a bounded output excerpt.
+Avoid: treating loss of bytes as deletion or rewriting of the original result.
+
+**Fingerprint and freshness**
+Definition: A fingerprint identifies the change from a hand-off's recorded
+base and head using the recorded patch-id algorithm. Reviews, task approvals
+and waivers are current when their algorithm and fingerprint match. A clean
+rebase can preserve them; an edit makes them stale. Checks instead bind to
+the tree and their own definition. Epic approval binds to validations.
+Use when: explaining which evidence survives a later hand-off.
+Avoid: equating a commit ID, tree ID and change fingerprint, or promising
+that every rebase preserves a fingerprint.
+
+**Round (review round)**
+Definition: An immutable attributed review with reviewer actor, model and
+session, stream, profiles, verdict, full reasoning, findings, verification
+and any earlier-finding dispositions. Ordinary streams are `primary` and
+`separate`; their verdicts are `APPROVE` or `CHANGES`. A round binds to the
+hand-off's fingerprint. The separate stream needs a different session.
+Use when: recording all profiles one independent reviewer session ran.
+Avoid: treating the person who records a review as necessarily its reviewer.
+
+**Finding**
+Definition: A structured review defect or improvement with a stable ID,
+profile, severity, summary, evidence, requested fix and optional location.
+Major blocks completion; minor needs a fix or reasoned answer; nit is
+optional. An edit can stale its round but never closes its findings. A later
+round may resolve one or rule it inapplicable; a person may close one with
+a reason.
+Use when: tracking actionable review work across rounds.
+Avoid: treating a builder's answer as a closure of a major.
+
+**Finding answer and deferral**
+Definition: A builder/person response to an open finding. An answer records
+reasoning and closes nothing. Deferring a minor or nit atomically files a
+discovered task and closes the finding by naming that task. A major cannot
+be deferred.
+Use when: recording a fix, explaining a decision or preserving later work.
+Avoid: reopening approved work solely to fix an optional finding.
+
+**Posted review and delivery receipt**
+Definition: A PR comment rendered from a canonical round or finding response,
+with its destination, rendered-body digest and comment URL recorded by a
+delivery receipt. Failed posting remains pending and can be retried.
+Use when: distinguishing canonical review from its delivery to GitHub.
+Avoid: treating delivery success as a completion gate or authoring a second
+review that can disagree with fid's record.
+
+**Person's decision**
+Definition: An attributed decision reserved for `human:*`, with a kind,
+subject, reason and binding. Examples include acceptance, takeover, answers,
+rework allowances, finding closure, approvals, waivers and epic closure.
+Use when: naming a recorded exercise of a person's authority.
+Avoid: attributing one to an agent or confusing it with project decision prose.
+
+**Task approval**
+Definition: A person's interactive approval bound to the latest hand-off's
+change fingerprint. Assured completion requires it to be current, together
+with the other required evidence.
+Use when: recording a person's informed approval of a change.
+Avoid: assuming approval by itself completes or merges the task.
+
+**Waiver (lane waiver)**
+Definition: A person's interactive decision lowering the effective lane for
+an in-review change, bound to its fingerprint. A current waiver changes all
+lane-dependent completion requirements; it edits neither task lane nor
+hand-off. An edit makes it stale. It cannot lower a hard floor.
+Use when: explaining why completion uses lower-lane requirements.
+Avoid: treating it as a permanent policy change or an agent's permission.
+
+**No other-model review**
+Definition: No current primary or separate round establishes a known model
+family different from every builder's. Unknown agent-builder or reviewer
+models cannot establish coverage. Assured approval discloses the fallback.
+Use when: explaining same-model review to the approving person.
+Avoid: treating this disclosure as a replacement for the separate session.
+
+**Merge judge and person's merge call**
+Definition: A fresh independent judge's shadow `MERGE` or `HOLD` round in
+stream `judge`, profile `merge`. Its verdict and reasons stay sealed until
+the person's first call for that hand-off: approval, observed merge or an
+explicit `fid hold`. The judge satisfies no required review and never merges.
+Use when: comparing judgement without anchoring the person's call.
+Avoid: confusing the person's HOLD call with a build hold or requested rework.
 
 **Completion receipt**
 Definition: The immutable evidence `fid done` accepted when finishing a task:
-its hand-off and checked head, merge and CI results, counted review rounds,
-approval, fingerprint, Rollback observation, other-model disclosure, actor
-and time. `fid show` expands the named records offline in its Completed block
-and JSON `completion` object; missing historical records are explicit.
-Use when: explaining what a done task completed with, independently of the
-current HEAD or policy.
-Avoid: treating it as a fresh check or a new approval, or applying it to an
-epic's person-recorded close.
+its hand-off, merged head tree, merge and CI results, counted reviews,
+approval, any required Rollback observation, fingerprint and attribution.
+`show` expands the named evidence offline. Every lane needs a merged PR and
+green CI on its merge commit.
+Use when: explaining what finished work completed with, independent of
+today's HEAD or policy.
+Avoid: applying a task receipt to an epic's person-recorded close.
 
-**Lane floor**
-Definition: The highest lane required by the committed changed paths between
-HEAD and its merge-base with the local origin default branch. Assured rules
-win over Routine paths; unmatched paths are Standard; unsupported Git paths
-are Assured. No changed paths leaves the planned lane unchanged. Only
-`.fid.toml` and `.github/workflows/**` set unwaivable hard floors.
-Use when: explaining the checks selected before hand-off and a lane raised
-at hand-off. A person's fingerprint-bound waiver lowers the effective lane
-for done's gates, never below the hard floor; an edited change makes it stale.
-Avoid: treating a configured Assured path or a check's `defined_by` as hard.
+**Usage**
+Definition: Immutable per-session reported and normalised token counts,
+attributed to the task, actor, model and build, fix, review or judge role.
+`show` totals them; SQL can query the projection. `token_budget` is parsed
+and validated but is not enforced.
+Use when: measuring the cost of work from captured tool output.
+Avoid: claiming token-budget enforcement or inventing missing counts.
 
-**Lane waiver**
-Definition: An immutable person's decision of kind `waive`, made with
-`fid waive` for an in-review task's latest hand-off. Its binding records the
-new lane, fingerprint algorithm and value, hand-off ID, base and head. Only
-the algorithm and fingerprint determine whether it is current. The latest
-current waiver sets done's effective lane; it never changes recorded lanes.
-Use when: a person deliberately lowers the gates for a particular change.
-Avoid: treating it as permission to waive `.fid.toml` or CI workflow floors,
-or as a permanent lowering of a task's lane.
+## Machine interface
 
-**Policy snapshot**
-Definition: fid's record of the policy it trusts: its source (`origin/<default
-branch>` at a commit, or the built-in defaults), the digest of the effective
-policy, the actor rules and the check definitions. fid writes a new one only
-when that digest changes.
-Use when: saying which policy a check, a hand-off or `done` used.
-Avoid: "Activation" or "Kit Activation", which it replaces.
+**Loop contract**
+Definition: fid's declared, versioned JSON fields, work kinds, waiting kinds
+and process exits that loops may rely on.
+Use when: distinguishing a stable loop interface from other command output.
+Avoid: parsing human text or treating undeclared fields as guarantees.
 
-**Person's decision**
-Definition: One record of a decision only a person may make: approving a
-change, lowering a lane with `fid waive`, taking over a task, allowing more
-rework rounds, closing a finding, accepting discovered work or approving an
-epic. It holds the kind, the subject, the reason and what the decision binds
-to: the change's fingerprint, the task, the finding or the epic's validation
-list. fid refuses every kind from `agent:*` actors.
-Use when: recording or showing a person's call.
-Avoid: "Human Outcome", "Deviation" or "Attention Item", which it replaces,
-and confusing it with a Protected Decision, which is project prose.
+**Response Envelope**
+Definition: The versioned JSON transport wrapper carrying contract version,
+operation and either a result with Event identity or a typed error.
+Use when: naming the current machine response format.
+Avoid: confusing it with the retired Work Envelope; this wrapper is no
+durable work entity.
 
-**Accepted work**
-Definition: A task or subtask a person created, or agent-created work a person
-accepted with `fid accept`. Agent-created open work has no date exception;
-`next` skips it as `not-accepted` and status requests acceptance under NEEDS YOU.
-Use when: distinguishing proposed discoveries from work a worker may take.
-Avoid: calling acceptance an approval of the code, or making it a task state.
+**Public enum value**
+Definition: A value from a declared closed machine-interface set. Consumers
+use its exact contract spelling, including workflow states such as
+`in_progress` and review verdicts such as `APPROVE`.
+Use when: distinguishing a closed set from opaque IDs, paths and digests.
+Avoid: guessing valid values from human display labels.
 
-**Rework allowance**
-Definition: A person's task-bound decision adding a positive number of rounds
-to the frozen lane cap, without resetting the changes-requested count. Every
-allowance counts; the latest reason travels to the builder as guidance.
-Use when: a person explicitly permits more automatic rework for one task.
-Avoid: treating an allowance as fingerprint-bound or as a cap reset.
+**Operation name and failure code**
+Definition: An operation name is the dotted machine identifier of a command,
+such as `issue.get`. A failure code names why that request was refused,
+with a category, retryability and process exit.
+Use when: routing machine responses or deciding whether to retry.
+Avoid: deriving machine control flow from command text or a human message.
 
-**Finding answer and deferral**
-Definition: A builder/person response to an open finding. An
-answer records reasoning and closes nothing. Deferral of a minor or nit
-atomically files discovered work and closes the finding by naming that task;
-a major cannot be deferred. Agent-created deferred work requires acceptance.
-Use when: recording reasoning with `fid finding answer`, or filing discovered
-work with `fid finding defer`, without reopening an approved task.
-Avoid: treating an answer as a closure, or deferring a major.
+**Evaluation reason**
+Definition: The explanation of an evidence requirement's evaluated state,
+such as a missing check or stale approval. An evaluation reason is distinct
+from the failure code of a refused command and has no exit status itself.
+Use when: explaining a successfully read state or a completion refusal.
+Avoid: treating every unsatisfied state returned by a read as a failed read.
 
-**Posted review**
-Definition: A PR comment rendered from fid's canonical round or finding response,
-with its comment URL recorded in the journal. Failed posting remains pending;
-offline reads and task completion do not require successful delivery.
-Use when: distinguishing the canonical review from its delivery receipt.
-`fid review post <round>` retries pending delivery; status warns offline.
-Avoid: a separately authored comment that can disagree with the ledger.
+## Retired terms
 
-**No other-model review**
-Definition: An Assured hand-off has no current primary or separate review
-round whose known model family differs from every builder's. Unknown agent
-builder models and unknown reviewer models cannot establish that coverage.
-Use when: disclosing the same-model fallback in the approve prompt, show,
-status and done, so a person approves knowingly. Stale rounds do not count.
-Avoid: treating this flag as a missing separate session; Assured work still
-requires the separate review session under same-model fallback.
+These are historical vocabulary, retired by ADR-0013 and ADR-0014. They are
+not current entities or commands. References in the older spec bodies do
+not restore them; those bodies carry supersession banners.
 
-**Check result**
-Definition: The outcome of one check, from one of two sources. A local result
-comes from fid running the check itself: it records the check's start
-before it runs, binds to the tree and to the check's own definition, and
-counts only on a clean tree that didn't change during the check. A CI result
-is CI's run on the merge commit, which `fid done` records with the run's ID,
-the commit and the conclusion.
-Use when: saying what evidence a hand-off or `done` relies on.
-Avoid: "Execution Receipt", "Execution Attempt" or "Evidence Record", which
-it replaces; avoid counting a start without a result.
+| Retired term | Current language or boundary |
+|---|---|
+| Concern | Review findings and discovered Issues replace it; no Concern record or Issue Concern fields remain. |
+| Activation, Kit Activation | Policy snapshot replaces runtime policy authority; no kit/backend activation protocol remains. |
+| Envelope, Work Envelope, Envelope Revision | Removed execution contract chain. Work uses a task, hold and hand-off. **Response Envelope** remains the JSON wrapper. |
+| Gate, Gate Definition, Gate Definition Registration | Removed registration/execution entities. Named policy checks replace them. The ordinary word “gate” may still describe a completion requirement. |
+| Obligation | Removed durable condition entity. Checks and the single completion evaluator enforce the required evidence directly. |
+| Attention Item | Removed entity. `status` derives NEEDS YOU items from current facts. |
+| `fid ready` | Removed command. Use `fid next` for dependency-aware selection and `fid status` for the board. |
+| Authority Grant, Claim, Mutation Claim | Removed authority and lease entities. Actor rules and holds replace them; `next --claim` remains a real flag. |
+| Run, Interrupted Run, Execution Attempt, Execution Receipt, Evidence Record | Removed execution chain. Use sessions, recorded check starts/results and linked holds for interruption. “Run” and “attempt” remain ordinary English, including CI runs. |
+| Stop, Stop Disposition Event | Removed records. Current commands return typed refusals and waiting state. |
+| Deviation, Human Outcome | Removed records. Use a person's decision where authority is required. |
+| Review Record, Review Finding | The old kernel schemas are removed. Current records are rounds and findings as defined above. |
+| Requirement Reference, Decision Reference | Removed reference entities; project requirements and decision prose remain in git. |
+| Recovery Adoption, Dirty Digest, Reconciliation Digest | Removed kernel recovery protocol; fid keeps worktree changes without adopting them as proof. |
+| Work Item, fid Role, QA Plan, Validation Contract, Validation Assertion, Triage Entry | Retired V1 product aggregates; use the Issue graph, lanes and epic validations. |
+| Developer completion report, V1 handoff, Human Validation Brief | Retired workflow artifacts/projections. The current hand-off and completion receipt are ledger records. |
 
-### Default conflict
+The V1 delivery procedure and its phase artifacts are archived history,
+not the current way to build fid. Use `AGENTS.md` and `RESET.md` for the
+working method.
 
-Definition: The latest hand-off head no longer merges cleanly into the
-locally known `origin/<default>`, proven by git without fetching. Once the
-review gates and task-wide majors gate are satisfied, only its kept
-builder worktree receives this as `rework`, cause `default-conflict`.
-An immutable receipt returns the state and reservation together; it is
-not a review round and does not count against the rework cap. The builder
-merges, checks and hands off again. Review and approval currency follows
-the new hand-off's fingerprint. Clean or unavailable comparisons do not
-return work, nor does an approved task with only an open minor to answer.
-Use when: explaining why an approved PR needs a builder update, or the
-optional `next.rework` evidence and status's default-conflict item.
-
-## Retired Product Terms
-
-`Work Item`, fid `Role`, `QA Plan`, `Validation Contract`, `Validation
-Assertion`, `Triage Entry`, `Developer completion report`, and `handoff` are not
-forward fid entities. They may appear in historical phase records, the current
-V1 repository delivery process, or the external kit's temporary engineering
-memory. New fid product specifications must use the retained terms above.
-
-*Last updated: 2026-11-23 (completion receipt, RESET 2.3b)*
+*Last updated: 2026-12-09 (FID-ca0edb: current reset vocabulary)*

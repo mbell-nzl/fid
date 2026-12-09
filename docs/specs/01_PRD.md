@@ -1,5 +1,17 @@
 # PRODUCT REQUIREMENTS - fid
 
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> kit/backend boundary, policy ownership, ledger location and baseline below.
+> [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) retires the
+> configurable workflows and kernel requirements in sections 3–8, including
+> Activations, Envelopes, Obligations, Claims/Runs, Gates, Evidence Records,
+> Stops/Attention and Concerns. Their projection, telemetry and operational
+> requirements in sections 9–11 are historical too. The Issue graph and
+> journal/projection principles remain; current checks, reviews and completion
+> follow `RESET.md`, the reset decisions, `GLOSSARY.md` and the CLI/loop specs.
+> The superseded body awaits a post-trial rewrite.
+
 This document defines the aligned product after ADR-0011. Requirements use
 stable IDs and testable “shall” language. `P0` is required for the first
 supported fid/V2 baseline; `P1` is retained product scope that may follow the
@@ -169,7 +181,7 @@ of Review/Human Obligations in later phases.
 | PRD-OPS-006 | P0 | Before an irreversible backend commit recovery may restore the prior active version; after it recovery shall complete forward and shall not claim rollback. |
 | PRD-OPS-007 | P0 | Sensitive gate output shall be sanitized before persistence; secrets and control-sequence injection shall not enter Human projections. |
 | PRD-OPS-008 | P0 | Errors shall be typed and machine-readable in JSON, include no partial success ambiguity, and use non-zero process status for failed operations. |
-| PRD-OPS-009 | P0 | The production port shall never read fid SQLite tables, journal files, or `.fid/` internals directly. |
+| PRD-OPS-009 | P0 | The production port shall never read fid SQLite tables, journal files, or `.git/fid/` internals directly. |
 | PRD-OPS-010 | P0 | The in-memory backend fake shall be test-only and shall never be selected as a production fallback. |
 | PRD-OPS-011 | P0 | fid shall observe repository identity itself. A mutation input shall carry only expectations that a check uses (expected HEAD and uncommitted-change state, and an optional expected project-file digest). fid shall record its own observation (DEC-272). |
 | PRD-OPS-012 | P0 | An idempotency request digest shall cover the caller's input as written and never fid-observed values. An idempotency conflict shall name each differing input (DEC-272, DEC-275). |

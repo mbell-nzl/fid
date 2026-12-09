@@ -1,5 +1,18 @@
 # RUNTIME LAYOUT AND CONFIGURATION - fid
 
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> kit's policy ownership and pre-dogfood reset assumptions below.
+> [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) removes the
+> kernel authority and execution model: the temporary Envelope-authority
+> statement in section 2.1 and the Gate registration, activation, credential,
+> environment and full-material Obligation rules in sections 2.3, 3, 4 and 6
+> no longer govern checks. Dead executor/grace keys remain parsed pending
+> separate cleanup. Current ledger layout, `.fid.toml` policy, backup/restore
+> and lean-check amendments remain applicable; `RESET.md`, the reset decisions
+> and CLI/loop specs govern conflicts. The older kernel body awaits a
+> post-trial rewrite.
+
 > **Phase 20 accepted amendment:** the required `config_version = 1` field is
 > accepted with the Phase 20 slice pack.
 

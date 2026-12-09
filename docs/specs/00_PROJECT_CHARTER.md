@@ -1,5 +1,16 @@
 # PROJECT CHARTER - fid
 
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> kit/backend ownership boundary, risk-policy ownership, baseline and success
+> criteria below. [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md)
+> removes the kernel in sections 2–5: Activations, Envelopes, Obligations,
+> Claims/Runs, Gates, Evidence Records, Stops/Attention, Concerns and related
+> authority, budgets and recovery. Configurable workflows and the V1 delivery
+> model are retired too. Journal-canonical, SQLite-derived and local-first
+> principles remain. `RESET.md`, the reset decisions, `GLOSSARY.md` and the
+> CLI/loop specs govern current work; this older body awaits a post-trial rewrite.
+
 ## 1. Purpose
 
 fid is a local-first, agent-first Issue tracker and durable operational

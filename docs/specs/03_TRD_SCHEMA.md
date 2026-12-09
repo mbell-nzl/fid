@@ -1,12 +1,16 @@
 # TARGET LOGICAL SCHEMA AND INVARIANTS - fid
 
-> **Kernel chain superseded on 2026-11-10 by ADR-0014.** The golden path is
-> built on a lean core: Issues, the journal and check results, plus holds,
-> policy snapshots, review rounds and a person's decisions. The kernel chain
-> this spec describes (Kit Activation, Work Envelope, Obligation, Claim, Run,
-> Attempt, Evidence Record, Stop, Attention Item and their budgets and
-> recovery) is removed after task 1.5a. Where they conflict, ADR-0014 and
-> `RESET.md` win. Later tasks update this spec as they build.
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> kit/backend ownership and policy model.
+> [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) retired the
+> kernel types, tables, invariants and Event families in the older numbered
+> sections: Activations, Envelopes, Obligations, Claims/Runs, Gates, Evidence
+> Records, Stops/Attention, Concerns and their budgets and recovery. Those
+> historical slice DDLs do not define today's retained schema. The supported
+> migration baseline below remains applicable; current lean records follow
+> `RESET.md`, the reset decisions and CLI/loop specs. The superseded body
+> awaits a post-trial rewrite.
 
 This document replaces the speculative pre-ADR-0011 DDL. It is the accepted
 logical schema for roadmap planning and conformance. Physical SQLite DDL and

@@ -1,5 +1,16 @@
 # QUALITY PLAN - fid
 
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> V1 delivery procedure, kit/backend conformance, baseline and success measures
+> below. [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) removes
+> the kernel scenarios, evidence/authority rules and slice acceptance criteria
+> involving Activations, Envelopes, Obligations, Claims/Runs, Gates, Evidence
+> Records, Concerns and Stops/Attention. References to archived V1 phase packs
+> do not prescribe current work. Observable-behaviour testing and integrity
+> principles remain; `AGENTS.md`, `RESET.md` and the reset decisions govern
+> today's checks, review and trial. The older body awaits a post-trial rewrite.
+
 **Status:** Binding repository quality gates and target product quality contract
 **Last updated:** 2026-11-07 (RESET 0.7: race only where goroutines start; one CI shard; reuse on `main`)
 **Authority:** [ADR-0011](../../docs/adr/0011-realign-fid-around-the-durable-operational-kernel.md)

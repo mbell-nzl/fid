@@ -1,5 +1,17 @@
 # INTERACTION DESIGN - fid
 
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> kit/backend interaction model with a work ledger and loop contract.
+> [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) removes the
+> kernel nouns, views and commands in sections 1–6: Activations, Envelopes,
+> Obligations, Claims/Runs, Gates, Evidence Records, Concerns and Stops/Attention.
+> The registered Gate/NDJSON execution stream and kernel refusal examples
+> below are historical; checks use the current CLI contract. JSON machine
+> mode and terminal-safety principles remain. `RESET.md`, the reset decisions,
+> `GLOSSARY.md` and the CLI/loop specs govern current interactions. This older
+> body awaits a post-trial rewrite.
+
 ## 1. Product Experience
 
 fid is a quiet operational CLI. Its primary interactions are:
@@ -154,7 +166,7 @@ next: see fid stop raise --help; template: fid stop raise --example
 
 Gate terminal failures write these stderr lines after streamed stdout.
 `journal inspect` and `sql` remain Human-only diagnostics outside this
-contract. Guidance never advises editing `.fid/` internals or weakening an
+contract. Guidance never advises editing `.git/fid/` internals or weakening an
 Obligation.
 
 ## 7. Accessibility And Safety

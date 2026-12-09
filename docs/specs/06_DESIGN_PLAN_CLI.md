@@ -1,13 +1,17 @@
 # CLI CONTRACT PLAN - fid
 
-> **Kernel command removal delivered on 2026-11-15 (RESET 1.5c2).**
-> ADR-0014 and `RESET.md` govern the lean core. Retired commands are unknown
-> commands; no administrative aliases or interim review/finding stubs exist.
-> Event catalogs and tables are removed in 1.5d, after domain removal in 1.5c3.
+> **Current reset CLI; kernel removal delivered on 2026-11-15.**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md),
+> [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) and `RESET.md`
+> govern the lean core. Kernel commands, domain code, Event families and
+> tables were removed in RESET 1.5b–1.5d. Retired commands are unknown
+> commands; no administrative aliases exist. Section 6 names the retired
+> concepts and their replacements; current review/finding commands use lean
+> records, and **Response Envelope** below names only the JSON wrapper.
 
-This document defines the aligned command vocabulary and common transport
-contract. Exact leaf request/response schemas are accepted with their D3
-vertical slice before implementation.
+This document defines the current command vocabulary and common transport
+contract. `GLOSSARY.md` defines its terms; `LOOP_CONTRACT.md` declares the
+subset loops may rely on.
 
 ## 1. Global Contract
 
@@ -825,9 +829,9 @@ every read, records no Event and makes no network calls. Text output is
   the text as stored and null error on success, or null text and the reason
   on failure. `check:` and `review:` validations gain neither field.
 - Sequence, revision, workflow ID and times appear only in the JSON's
-  `issue`. Neither text nor JSON shows open concerns, triage status, the
-  owner role or actor (apart from actors in Working, Approval and Completed),
-  or links other than `blocks` and `blocked_by`.
+  `issue`. Concern fields are retired (section 6). Neither text nor JSON
+  shows triage status, the owner role or actor (apart from actors in Working,
+  Approval and Completed), or links other than `blocks` and `blocked_by`.
 - Text fid didn't write is escaped, fitted and wrapped as in `status`,
   and long text pages as `status`'s does.
 
@@ -2838,6 +2842,19 @@ case was decided by the orchestrator under Mark's delegation for the 1.5a
 series on 14 November 2026.
 
 ## 6. Removed Commands
+
+The following kernel terms are **retired under ADR-0014**, including their
+old schemas and lifecycles. They are not alternative names for current records.
+
+| Retired term | Current contract |
+|---|---|
+| Concern | No Concern entity or Issue Concern fields. Use review findings and discovered Issues. |
+| Activation / Kit Activation | Policy snapshot from trusted local origin policy; no kit/backend activation protocol. |
+| Envelope / Work Envelope / Envelope Revision | Removed execution contract chain. Work uses tasks, holds and hand-offs. **Response Envelope** in section 2 remains the JSON transport wrapper. |
+| Gate / Gate Definition / Gate Definition Registration | Named policy checks replace registered execution entities. Ordinary completion “gates” below mean evidence requirements, not kernel Gate records. |
+| Obligation | No durable Obligation entity. The shared completion evaluator reads receipts directly. |
+| Attention Item | No Attention entity. `status` derives NEEDS YOU items from current facts. |
+| `fid ready` | Removed command; `fid next` selects work with dependencies, and `fid status` shows the board. |
 
 The supported baseline contains no:
 

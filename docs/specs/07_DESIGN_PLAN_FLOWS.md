@@ -1,5 +1,18 @@
 # END-TO-END FLOWS - fid
 
+> **Superseded in part by the reset (2026-12-09).**
+> [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md) replaces the
+> kit/backend handover and pre-dogfood convergence model.
+> [ADR-0014](../adr/0014-build-the-golden-path-on-a-lean-core.md) retires the
+> kernel journeys in sections 2–9: Activations, Envelopes, Obligations,
+> Claims/Runs, Gates, Evidence Records, Concerns, Stops/Attention and their
+> recovery and completion protocols. Section 1's workflow assignment and
+> `fid ready` selection are retired; use `fid next`. Kernel inventories and
+> capability qualification in sections 10–11 are historical too. Rebuild and
+> portable recovery remain supported through the lean contracts in the CLI
+> spec. `RESET.md`, the reset decisions, `GLOSSARY.md` and the CLI/loop specs
+> govern current flows; this older body awaits a post-trial rewrite.
+
 ## 1. Standalone Issue Inventory
 
 1. Human initializes fid and establishes project identity.
