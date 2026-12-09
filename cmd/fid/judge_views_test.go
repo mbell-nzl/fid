@@ -31,6 +31,76 @@ func TestJudgeActorPeek(t *testing.T) {
 	}
 }
 
+func TestJudgeCurrencyAfterUnchangedHandoff(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"sealed", "revealed"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			f, task := judgeReady(t)
+			recorded, _ := lifecycleResult(t, recordReviewTask(t, f, judgeInput("HOLD"), "judge", "agent:sol-judge", task), "review.record")
+			oldJudge := recorded["round"].(map[string]any)["id"].(string)
+			if state == "revealed" {
+				lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Inspect this hand-off"), "task.hold")
+			}
+			assertJudgeCurrencies(t, f, task, map[string]bool{oldJudge: true})
+			before, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+			oldHandoff := before["handoff"].(map[string]any)
+
+			changed, _ := lifecycleResult(t, recordReviewTask(t, f, changesInput("primary"), "changes", "human:courier", task), "review.record")
+			finding := changed["round"].(map[string]any)["findings"].([]any)[0].(map[string]any)["id"].(string)
+			prepareSecondReviewHandoff(t, f, task)
+			// Hand off the same commit again: only the hand-off identity changes.
+			reviewHandoffTask(t, f, "unchanged-handoff", task)
+			resolved := reviewInput()
+			resolved["dispositions"] = []any{disposition(finding, "resolved")}
+			lifecycleResult(t, recordReviewTask(t, f, resolved, "resolved", "human:courier", task), "review.record")
+			after, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+			newHandoff := after["handoff"].(map[string]any)
+			if newHandoff["id"] == oldHandoff["id"] || newHandoff["head"] != oldHandoff["head"] || newHandoff["base"] != oldHandoff["base"] {
+				t.Fatalf("expected a new hand-off of the same change: before=%v after=%v", oldHandoff, newHandoff)
+			}
+			assertJudgeCurrencies(t, f, task, map[string]bool{oldJudge: false})
+
+			in := judgeInput("MERGE")
+			in["reviewer"].(map[string]any)["session_id"] = "new-judge-session"
+			recorded, _ = lifecycleResult(t, recordReviewTask(t, f, in, "new-judge", "agent:sol-judge", task), "review.record")
+			newJudge := recorded["round"].(map[string]any)["id"].(string)
+			assertJudgeCurrencies(t, f, task, map[string]bool{oldJudge: false, newJudge: true})
+		})
+	}
+}
+
+func assertJudgeCurrencies(t *testing.T, f *statusFixture, task string, want map[string]bool) {
+	t.Helper()
+	for _, surface := range []struct {
+		args             []string
+		operation, field string
+	}{
+		{[]string{"--json", "show", task}, "issue.show", "judge_rounds"},
+		{[]string{"--json", "review", "list", task}, "review.list", "rounds"},
+	} {
+		fields, _ := lifecycleResult(t, f.run(surface.args...), surface.operation)
+		judges := 0
+		for _, raw := range fields[surface.field].([]any) {
+			round := raw.(map[string]any)
+			if round["stream"] != "judge" {
+				if round["current"] != true {
+					t.Fatalf("%s: ordinary review lost fingerprint currency: %v", surface.operation, round)
+				}
+				continue
+			}
+			judges++
+			current, ok := want[round["id"].(string)]
+			if !ok || round["current"] != current {
+				t.Fatalf("%s: judge %v current=%v, want %v (known=%t)", surface.operation, round["id"], round["current"], current, ok)
+			}
+		}
+		if judges != len(want) {
+			t.Fatalf("%s: got %d judge rounds, want %d", surface.operation, judges, len(want))
+		}
+	}
+}
+
 func TestPersonHoldBeforeReviews(t *testing.T) {
 	t.Parallel()
 	f, task := canonicalReviewFixture(t)
