@@ -122,10 +122,6 @@ func defaultLockOptions() lockOptions {
 	}
 }
 
-func acquireLock(workspaceRoot string, owner LockOwner, options lockOptions) (*WriteLock, error) {
-	return acquireLedgerLock(workspaceLedgerDir(workspaceRoot), owner, options)
-}
-
 func acquireLedgerLock(ledgerDir string, owner LockOwner, options lockOptions) (*WriteLock, error) {
 	if ledgerDir == "" {
 		return nil, fmt.Errorf("acquire lock: workspace root is required")

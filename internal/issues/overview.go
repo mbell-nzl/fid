@@ -3,14 +3,10 @@ package issues
 import (
 	"database/sql"
 	"fmt"
-	"io/fs"
-	"path/filepath"
 
-	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/issuestate"
-	"github.com/mbell-nzl/fid/internal/journal"
 )
 
 // Epic states in the overview.
@@ -18,11 +14,6 @@ const (
 	EpicInProgress = "in-progress"
 	EpicToDo       = "to-do"
 )
-
-type OverviewOptions struct {
-	WorkspaceRoot string
-	MigrationsFS  fs.FS
-}
 
 // Overview is the project's open epics and tasks, for fid status. Subtasks
 // aren't in it.
@@ -105,25 +96,10 @@ type overviewEpic struct {
 	started, unstarted []OverviewTask
 }
 
-// ReadOverview sorts the project's epics and tasks into in-progress and to-do
-// work. An epic whose own state is completed or cancelled is hidden. An epic
-// is in progress when its own state is started, or any of its tasks is
-// started or completed; otherwise it is to do. Epics, and the tasks in each
-// list, are ordered by sequence, then priority, then creation and ID, with
-// a missing sequence or priority last.
-func ReadOverview(options OverviewOptions) (Overview, error) {
-	if _, err := journal.EnsureProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
-		return Overview{}, err
-	}
-	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(options.WorkspaceRoot), config.DatabaseFileName))
-	if err != nil {
-		return Overview{}, err
-	}
-	defer closeIssueDB(conn)
-	return ReadOverviewFrom(conn)
-}
-
-// ReadOverviewFrom groups work using the caller's projection snapshot.
+// ReadOverviewFrom groups work using the caller's projection snapshot. It hides
+// completed and cancelled epics, and places open epics in progress once they or
+// any of their tasks have started. Epics and tasks are ordered by sequence,
+// priority, creation and ID, with missing sequence or priority last.
 func ReadOverviewFrom(conn fiddb.Queryer) (Overview, error) {
 	registry, err := issuestate.LoadFrom(conn)
 	if err != nil {

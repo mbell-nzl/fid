@@ -75,11 +75,7 @@ func FindEvent(journalDir, eventID string) (FoundEvent, error) {
 	return FoundEvent{}, &EventNotFoundError{EventID: eventID}
 }
 
-func inspectJournal(journalDir, checkpointFile string, checkpointOffset int64) (journalInspection, error) {
-	return inspectJournalTracked(journalDir, checkpointFile, checkpointOffset, nil)
-}
-
-// inspectJournalTracked also feeds every Event to tracker, when set, which
+// inspectJournalTracked feeds every Event to tracker, when set, which
 // refuses the rules that span lines: a repeated Event ID and an aggregate's
 // broken sequence.
 func inspectJournalTracked(journalDir, checkpointFile string, checkpointOffset int64, tracker *aggregateSequenceTracker) (journalInspection, error) {

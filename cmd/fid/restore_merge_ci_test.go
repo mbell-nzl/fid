@@ -10,6 +10,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/mergework"
 )
 
@@ -49,7 +50,7 @@ func assertV8MergeCI(t *testing.T, workspace string) {
 	if err := conn.QueryRow(`SELECT id FROM merge_observations WHERE task_id=? ORDER BY rowid LIMIT 1`, task).Scan(&firstMerge); err != nil {
 		t.Fatal(err)
 	}
-	m, err := mergework.LatestMerge(conn, task)
+	m, err := mergerecord.LatestMerge(conn, task)
 	if err != nil {
 		t.Fatal(err)
 	}

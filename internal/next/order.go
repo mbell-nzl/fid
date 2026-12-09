@@ -69,19 +69,11 @@ type order struct {
 	ownReview *reviewrecord.Claim
 }
 
-// plan serves this worktree's build resume or rework, then its live review,
-// then due reviews, unblocking work and other new work. Kept builder work
-// waiting for a person or review occupies its worktree. Review reservations
-// occupy a reviewer worktree while live, even if comparison objects are lost.
-// The queue retains every unstarted task and every task with an open hold.
-func plan(work issues.Work, open []holds.Hold, worktreeID string, now time.Time, reviewPlans ...map[string]reviewCandidate) order {
-	var reviews map[string]reviewCandidate
-	if len(reviewPlans) > 0 {
-		reviews = reviewPlans[0]
-	}
-	return planInScope(work, open, worktreeID, now, reviews, "")
-}
-
+// planInScope serves this worktree's build resume or rework, then its live review,
+// then due reviews, unblocking work and other new work within the requested epic.
+// Kept builder work waiting for a person or review occupies its worktree.
+// Review reservations occupy a reviewer worktree while live, even if comparison
+// objects are lost. The queue retains every unstarted task and every held task.
 func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now time.Time, candidates map[string]reviewCandidate, scope string) order {
 	planned := order{queue: []Entry{}, served: -1, held: map[string]holds.Hold{}}
 	planned.reviews = candidates

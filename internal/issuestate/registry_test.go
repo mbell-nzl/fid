@@ -28,7 +28,7 @@ func TestRegistryEqualsV01Definitions(t *testing.T) {
 		t.Fatalf("loaded workflow count = %d, want %d frozen defaults", len(registry.workflows), len(frozen))
 	}
 	for workflowID, want := range frozen {
-		got, ok := registry.Workflow(workflowID)
+		got, ok := registry.workflows[workflowID]
 		if !ok {
 			t.Fatalf("loaded registry is missing frozen workflow %q", workflowID)
 		}

@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
-	"time"
 )
 
 type IssueLink struct {
@@ -110,24 +108,4 @@ func issueLinks(conn *sql.DB, issueID string) ([]IssueLink, error) {
 
 func closeIssueRows(rows *sql.Rows) {
 	_ = rows.Close()
-}
-
-func normalizeDateOnlyPointer(value *string) *string {
-	if value == nil {
-		return nil
-	}
-
-	trimmed := strings.TrimSpace(*value)
-	if trimmed == "" {
-		return nil
-	}
-
-	if len(trimmed) >= len("2006-01-02") {
-		dateOnly := trimmed[:len("2006-01-02")]
-		if _, err := time.Parse("2006-01-02", dateOnly); err == nil {
-			return &dateOnly
-		}
-	}
-
-	return &trimmed
 }

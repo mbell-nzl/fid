@@ -136,61 +136,6 @@ func TestIssueParentTitle(t *testing.T) {
 	}
 }
 
-func TestNormalizeDateOnlyPointer(t *testing.T) {
-	t.Parallel()
-
-	validDateOnly := " 2026-06-30 "
-	validRFC3339 := "2026-06-30T15:04:05Z"
-	blank := "   "
-	malformed := "tomorrow"
-
-	tests := []struct {
-		name  string
-		input *string
-		want  *string
-	}{
-		{
-			name:  "nil stays nil",
-			input: nil,
-			want:  nil,
-		},
-		{
-			name:  "blank string becomes nil",
-			input: &blank,
-			want:  nil,
-		},
-		{
-			name:  "date only trims whitespace",
-			input: &validDateOnly,
-			want:  stringPointer("2026-06-30"),
-		},
-		{
-			name:  "rfc3339 value is normalized to date only",
-			input: &validRFC3339,
-			want:  stringPointer("2026-06-30"),
-		},
-		{
-			name:  "malformed value is preserved after trimming",
-			input: &malformed,
-			want:  stringPointer("tomorrow"),
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := normalizeDateOnlyPointer(tt.input)
-			switch {
-			case tt.want == nil && got != nil:
-				t.Fatalf("normalizeDateOnlyPointer() = %#v, want nil", got)
-			case tt.want != nil && got == nil:
-				t.Fatal("normalizeDateOnlyPointer() = nil, want value")
-			case tt.want != nil && *got != *tt.want:
-				t.Fatalf("normalizeDateOnlyPointer() = %q, want %q", *got, *tt.want)
-			}
-		})
-	}
-}
-
 func seedIssueDetailFixture(t *testing.T, workspace string) {
 	t.Helper()
 	appendIssueJournalEvent(t, workspace, journal.Event{EventSchema: journal.EventSchemaV1, EventType: "issue.detail-fixture", Actor: journal.Actor{Role: "developer"}, Command: journal.Command{Argv: []string{"fid", "test"}, CWD: ".", FIDVersion: "test"}, Effects: []journal.Effect{

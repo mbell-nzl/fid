@@ -17,7 +17,7 @@ import (
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
-func TestRelationInverseMapMatchesIssueOnlySet(t *testing.T) {
+func TestSupportedRelationsMatchIssueOnlySet(t *testing.T) {
 	t.Parallel()
 
 	if got, want := SupportedRelations(), []string{
@@ -50,8 +50,13 @@ func TestRelationInverseMapMatchesIssueOnlySet(t *testing.T) {
 		"discovered":      "discovered_from",
 	}
 
-	if got := RelationInverseMap(); !mapsEqual(got, want) {
-		t.Fatalf("RelationInverseMap() = %#v, want %#v", got, want)
+	if len(relationInverses) != len(want) {
+		t.Fatalf("inverse relation count = %d, want %d", len(relationInverses), len(want))
+	}
+	for relation, wantInverse := range want {
+		if got, ok := inverseRelation(relation); !ok || got != wantInverse {
+			t.Fatalf("inverseRelation(%q) = %q, %t, want %q, true", relation, got, ok, wantInverse)
+		}
 	}
 }
 
@@ -375,18 +380,6 @@ func containsLink(rows []Link, want Link) bool {
 		}
 	}
 	return false
-}
-
-func mapsEqual(left, right map[string]string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for key, value := range left {
-		if right[key] != value {
-			return false
-		}
-	}
-	return true
 }
 
 func equalStrings(left, right []string) bool {

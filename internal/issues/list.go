@@ -49,15 +49,6 @@ func (err *UnsupportedListOrderError) Error() string {
 
 var supportedListOrders = []string{"sequence", "priority", "created", "updated"}
 
-func List(options ListOptions) ([]ListItem, error) {
-	conn, registry, err := openIssueList(options)
-	if err != nil {
-		return nil, err
-	}
-	defer closeIssueDB(conn)
-	return readIssueList(conn, registry, options)
-}
-
 // openIssueList checks freshness once and opens the projection and workflow
 // registry for all rows in a list. The caller closes conn.
 func openIssueList(options ListOptions) (*sql.DB, *issuestate.Registry, error) {

@@ -86,7 +86,7 @@ func TestJournalInspectionNamesACorruptFileByItsPath(t *testing.T) {
 			return err
 		},
 		"freshness check": func(journalDir string) error {
-			_, err := inspectJournal(journalDir, "", 0)
+			_, err := inspectJournalTracked(journalDir, "", 0, nil)
 			return err
 		},
 	}

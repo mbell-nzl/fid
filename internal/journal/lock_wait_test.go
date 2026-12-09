@@ -19,7 +19,7 @@ func TestDefaultLockWaitBound(t *testing.T) {
 			root := gittest.NewWorkspace(t)
 			dir := config.LedgerDir(root)
 			mustMkdirAll(t, dir)
-			held, err := acquireLock(root, LockOwner{Command: "holder"}, defaultLockOptions())
+			held, err := acquireLedgerLock(config.LedgerDir(root), LockOwner{Command: "holder"}, defaultLockOptions())
 			if err != nil {
 				t.Fatal(err)
 			}

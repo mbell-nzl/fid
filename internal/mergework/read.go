@@ -9,9 +9,6 @@ import (
 
 type Reader = mergerecord.Reader
 
-func LatestMerge(conn Reader, task string) (mergerecord.Merge, error) {
-	return mergerecord.LatestMerge(conn, task)
-}
 func CIResults(conn Reader, task, merge string) ([]mergerecord.CIResult, error) {
 	return mergerecord.CIResults(conn, task, merge)
 }
