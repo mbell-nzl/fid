@@ -48,6 +48,9 @@ type Options struct {
 // Result is what fid next shows. Hold and Event are set only when --claim
 // takes or keeps a hold; the rest serves the text.
 type Result struct {
+	// Observations belong to this read's projection snapshot. Status reuses
+	// them for its approval display and actions; they are never persisted.
+	Observations    map[string]ReviewObservation
 	Rework          *defaultconflict.Evidence
 	Unavailable     string
 	Review          *doneeval.ReviewWork
@@ -198,7 +201,10 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	}
 	planned := planInScope(work, open, project.WorktreeID(options.WorkspaceRoot), now, reviews, options.Epic)
 	result := Result{Kind: planned.kind, Worktree: options.WorkspaceRoot, Queue: planned.queue, Now: now,
-		Served: planned.served}
+		Served: planned.served, Observations: map[string]ReviewObservation{}}
+	for task, candidate := range reviews {
+		result.Observations[task] = candidate.observation
+	}
 	for _, hold := range open {
 		if hold.Question != nil && hold.Question.ResolvedAt == nil {
 			result.Questions = append(result.Questions, *hold.Question)

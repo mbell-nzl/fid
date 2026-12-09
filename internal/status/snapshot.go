@@ -66,11 +66,12 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 		if state != nil {
 			result.merges[task.ID] = state
 		}
-		if err := result.readApproval(options.WorkspaceRoot, tx, task.ID); err != nil {
+		observation := planned.Observations[task.ID]
+		if err := result.readApproval(options.WorkspaceRoot, tx, task.ID, observation); err != nil {
 			return issues.Overview{}, next.Result{}, nil, err
 		}
 		if task.Status == "in_review" {
-			if err := result.addReviewAction(options.WorkspaceRoot, tx, task.ID); err != nil {
+			if err := result.addReviewAction(options.WorkspaceRoot, tx, task.ID, observation); err != nil {
 				return issues.Overview{}, next.Result{}, nil, err
 			}
 		}

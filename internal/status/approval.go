@@ -11,6 +11,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
+	"github.com/mbell-nzl/fid/internal/next"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -20,7 +21,7 @@ func ApprovalUnavailableWarning(task string, cause error) Warning {
 		map[string]any{"task_id": task, "problem": cause.Error()})
 }
 
-func (result *Result) readApproval(root string, conn reviewrecord.Queryer, task string) error {
+func (result *Result) readApproval(root string, conn reviewrecord.Queryer, task string, observation next.ReviewObservation) error {
 	h, err := reviewrecord.LatestHandoff(conn, task)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -28,7 +29,12 @@ func (result *Result) readApproval(root string, conn reviewrecord.Queryer, task 
 	if err != nil {
 		return err
 	}
-	approval, err := decisionview.ReadApproval(root, conn, h)
+	var approval decisionview.Approval
+	if fp := observation.Snapshot.Fingerprint; observation.Err == nil && fp.Algorithm != "" {
+		approval, err = decisionview.ReadApprovalWithFingerprint(conn, h, fp)
+	} else {
+		approval, err = decisionview.ReadApproval(root, conn, h)
+	}
 	var failure *fingerprint.Failure
 	if errors.As(err, &failure) {
 		result.Warnings = append(result.Warnings, ApprovalUnavailableWarning(task, err))
@@ -39,8 +45,8 @@ func (result *Result) readApproval(root string, conn reviewrecord.Queryer, task 
 	return nil
 }
 
-func (result *Result) addReviewAction(root string, conn reviewrecord.Queryer, task string) error {
-	s, err := doneeval.GatherReviews(root, conn, task, nil)
+func (result *Result) addReviewAction(root string, conn reviewrecord.Queryer, task string, observation next.ReviewObservation) error {
+	s, err := observation.Snapshot, observation.Err
 	var failure *fingerprint.Failure
 	if errors.As(err, &failure) {
 		if s.Handoff != nil && s.Handoff.Lane != "assured" {
@@ -82,7 +88,13 @@ func (result *Result) addReviewAction(root string, conn reviewrecord.Queryer, ta
 		return err
 	}
 	if hold.InReview() {
-		if conflict, err := defaultconflict.Inspect(root, s.Handoff.ID, s.Handoff.Head); err == nil && conflict != nil {
+		conflict := observation.Conflict
+		if !observation.MergeInspected {
+			// Judge selection can stop before inspecting the merge, even when
+			// Routine work needs no fingerprint to offer its merge action.
+			conflict, _ = defaultconflict.Inspect(root, s.Handoff.ID, s.Handoff.Head)
+		}
+		if conflict != nil {
 			summary := task + ": PR no longer merges into " + conflict.DefaultRef + "; its builder's worktree takes it back"
 			action := "fid next --claim in the builder's worktree"
 			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "default-conflict", Summary: summary, NextAction: &action, Subject: &Subject{Type: "task", ID: task}})

@@ -18,7 +18,20 @@ type Approval struct {
 // null; an absence of approvals or reviews is still known without git objects.
 // The caller owns the projection snapshot and refreshes it before reading.
 func ReadApproval(root string, conn reviewrecord.Queryer, h handoffrecord.Record) (Approval, error) {
-	waivers, err := ReadWaivers(root, conn, h)
+	return readApproval(conn, h, func() (fingerprint.Result, error) {
+		return fingerprint.Compute(root, h.Base, h.Head)
+	})
+}
+
+// ReadApprovalWithFingerprint shares a locally computed comparison from the
+// same command and projection snapshot. It still evaluates every decision's
+// currency; callers must not pass a historical or persisted fingerprint.
+func ReadApprovalWithFingerprint(conn reviewrecord.Queryer, h handoffrecord.Record, fp fingerprint.Result) (Approval, error) {
+	return readApproval(conn, h, func() (fingerprint.Result, error) { return fp, nil })
+}
+
+func readApproval(conn reviewrecord.Queryer, h handoffrecord.Record, compute func() (fingerprint.Result, error)) (Approval, error) {
+	waivers, err := readWaivers(conn, h, compute)
 	result := Approval{Waivers: waivers}
 	if err != nil {
 		return result, err
@@ -47,7 +60,7 @@ func ReadApproval(root string, conn reviewrecord.Queryer, h handoffrecord.Record
 	}
 	fp := fingerprint.Result{}
 	if len(approvals) > 0 || len(rounds) > 0 {
-		fp, err = fingerprint.Compute(root, h.Base, h.Head)
+		fp, err = compute()
 		if err != nil {
 			return result, err
 		}
