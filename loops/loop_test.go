@@ -11,4 +11,6 @@ func TestV9LoopSelftest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loop selftest: %v\n%s", err, output)
 	}
+	// Keep Python's test count and elapsed time in verbose/JSON test logs.
+	t.Logf("loop selftest:\n%s", output)
 }
