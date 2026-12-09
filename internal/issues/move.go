@@ -132,13 +132,9 @@ func moveEvent(root string, conn *sql.DB, lock *journal.WriteLock, actor standal
 	if err != nil {
 		return journal.Event{}, err
 	}
-	raw, err := journal.MarshalCanonicalJSON(s.IssueMove)
-	if err != nil {
-		return journal.Event{}, err
-	}
-	var details map[string]any
-	if err := json.Unmarshal(raw, &details); err != nil {
-		return journal.Event{}, fmt.Errorf("encode move details: %w", err)
+	details := map[string]any{
+		"task_id": s.TaskID, "from_epic": s.FromEpic, "to_epic": s.ToEpic,
+		"sequence": moveSequenceValue(s.Sequence), "actor": s.Actor, "reason": s.Reason,
 	}
 	event.Effects = append(event.Effects, issueActivityEffect(activityID, event.EventID, s.Actor, stamp, s.TaskID, "issue-moved", details))
 	return event, nil
