@@ -588,7 +588,9 @@ wrapper is outside the export's member count and total. An excess is an
 a `fid.backup.v2` folder into the archive to import: it streams
 the export members directly from git into a `0600` ZIP file in that private
 directory, using export's sorted names, deflate, `0644` member modes and
-1980-01-01 UTC timestamps. Before writing it, restore checks every member
+1980-01-01 UTC timestamps. Before streaming or hashing any declared member,
+restore refuses duplicate manifest paths with a `duplicate-entry` check
+naming the path. Before writing the ZIP, restore checks every member
 against the export manifest's size and SHA-256 digest and refuses missing
 or extra members. `manifest.json` is checked against the project identity;
 import validates its structure and the journal's semantics. `archive_digest`
