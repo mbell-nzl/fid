@@ -15,7 +15,8 @@
         "exit_code": 0,
         "counts": true,
         "reasons": [],
-        "artifact_ids": []
+        "artifact_ids": [],
+        "last_output_line": ""
       },
       {
         "id": "CHK-<new>",
@@ -24,7 +25,8 @@
         "exit_code": 0,
         "counts": true,
         "reasons": [],
-        "artifact_ids": []
+        "artifact_ids": [],
+        "last_output_line": ""
       }
     ],
     "task_id": "FID-9f13aa"
