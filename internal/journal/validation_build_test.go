@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 func TestJournalEditsValidationBuild(t *testing.T) {
@@ -102,6 +103,7 @@ func TestJournalEditsUnknownBuildValidatesOncePerProcess(t *testing.T) {
 func TestJournalEditsUnknownBuildRecordNotTrusted(t *testing.T) {
 	t.Parallel()
 	root, _ := journalEditsWorkspace(t, false)
+	root = gittest.ResolvedPath(t, root)
 	ledger := config.LedgerDir(root)
 	path := filepath.Join(ledger, "fid.sqlite")
 	// Model a new process: an empty on-disk revision is not evidence of which

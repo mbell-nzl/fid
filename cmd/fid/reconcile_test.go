@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/doneeval"
@@ -267,7 +269,14 @@ func TestReconcileCommandFailureIsNonzero(t *testing.T) {
 	facts := doneFacts(t, f, task)
 	var got commandExecutionResult
 	if err := journal.WithLock(f.workspace, journal.LockOwner{Command: "held for reconciliation test"}, func(*journal.WriteLock) error {
-		got = runDone(t, f, doneRunner(t, facts, nil), "--json", "done", "--actor", "agent:finisher")
+		// Only the blocked command uses virtual time; fixture dates stay real.
+		synctest.Test(t, func(t *testing.T) {
+			began := time.Now()
+			got = runDone(t, f, doneRunner(t, facts, nil), "--json", "done", "--actor", "agent:finisher")
+			if elapsed := time.Since(began); elapsed != 30*time.Second {
+				t.Fatalf("lock wait = %s, want 30s", elapsed)
+			}
+		})
 		return nil
 	}); err != nil {
 		t.Fatal(err)

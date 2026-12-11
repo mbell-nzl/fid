@@ -36,7 +36,10 @@ func p24LockPair(t *testing.T, _ string) p24CodePair {
 	if err := os.Mkdir(filepath.Join(config.LedgerDir(root), "write.lock"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	return p24CodePair{root, "issue.create", []string{"issue", "create", "--kind", "task", "--title", "locked", "--actor", "agent:a", "--idempotency-key", "locked"}}
+	// Rebuild takes the same journal lock without waiting. This corpus checks
+	// the real binary's text/JSON error pair; command and journal tests cover
+	// ordinary writes' 30-second retry deadline with virtual time.
+	return p24CodePair{root, "project.rebuild", []string{"rebuild"}}
 }
 
 func p24ProjectionPair(t *testing.T, _ string) p24CodePair {

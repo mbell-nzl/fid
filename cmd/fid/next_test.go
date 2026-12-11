@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/cli"
@@ -445,7 +446,13 @@ func TestNextClaimRefusesWhileTheLockIsHeld(t *testing.T) {
 	nextWork(fixture)
 	var claimed, read commandExecutionResult
 	if err := journal.WithLock(fixture.workspace, journal.LockOwner{Command: "test"}, func(*journal.WriteLock) error {
-		claimed = fixture.run("--json", "next", "--claim", "--actor", "agent:one", "--model", "codex/gpt-6.1-sol")
+		synctest.Test(t, func(t *testing.T) {
+			began := time.Now()
+			claimed = fixture.run("--json", "next", "--claim", "--actor", "agent:one", "--model", "codex/gpt-6.1-sol")
+			if elapsed := time.Since(began); elapsed != 30*time.Second {
+				t.Fatalf("lock wait = %s, want 30s", elapsed)
+			}
+		})
 		read = fixture.run("--json", "next")
 		return nil
 	}); err != nil {

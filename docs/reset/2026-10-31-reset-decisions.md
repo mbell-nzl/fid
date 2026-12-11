@@ -4315,6 +4315,21 @@ such a task waits for Mark to accept it; until then the epic's wait for
   trial at the latest. That trigger has fired: on 2026-11-15 the one
   shard's test step took 430–743 s on GitHub, over 10 minutes in 6 of the
   10 runs that passed.
+
+  **Done 2026-12-12 (FID-e2796d).** The
+  [test-suite audit](2026-12-09-test-suite-audit.md) (`FID-6efb81`) measures
+  each slow corpus and records its keep/cut reason. `FID-26970e` clones
+  immutable command fixtures; `FID-9babe4` fixes the Standard symlink
+  failures; `FID-52d02c` retires the duplicate in-process grammar matrices,
+  retaining the built-binary corpus. `FID-e2796d` resolves the remaining
+  Assured import/unknown-build fixtures and uses Go's `testing/synctest`
+  for blocked read/write command tests, keeping the real retry loop and
+  exact 30-second production default. The process error-code corpus uses
+  nonblocking `rebuild` for its real journal-lock refusal in both formats;
+  command tests retain the ordinary write timeout. Only obsolete
+  `durations.json` entries were removed: all surviving weights, including the restore
+  weights, stay unchanged. Today's discovered targets have identical
+  one- and four-shard plans before and after pruning; no timings are refit.
 - Stale ledger staging, from #40 (1.1d3), 6 November 2026. A crash during
   `init` or `export import` can leave `<common>/fid-staging-*` behind.
   `git status` doesn't show it, and nothing removes it. Add cleanup once
