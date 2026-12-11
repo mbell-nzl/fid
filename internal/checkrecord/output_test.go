@@ -18,8 +18,11 @@ func TestReceiptLastOutputLine(t *testing.T) {
 		{"real marker short", "... 99 bytes omitted ...\n", "... 99 bytes omitted ...", 25},
 		{"real marker tail", blanks + marker + "... 99 bytes omitted ...\n", "... 99 bytes omitted ...", 20000},
 		{"real marker head", "... 99 bytes omitted ...\n" + blanks[25:] + marker + blanks, "... 99 bytes omitted ...", 20000},
+		{"adjacent real marker head", blanks[:2024] + "\n... 9 bytes omitted ..." + marker + blanks, "... 9 bytes omitted ...", 22048},
 		{"normalized head", "FAIL package" + blanks[:len(blanks)-len("FAIL package")-2] + marker + blanks, "FAIL package", 20000},
 		{"historical head only", "FAIL package\n" + blanks, "FAIL package", 20000},
+		{"historical marker suffix", "\n... 99 bytes omitted ...child\n", "... 99 bytes omitted ...child", 20000},
+		{"historical marker no newline", "\n... 99 bytes omitted ...", "... 99 bytes omitted ...", 20000},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()

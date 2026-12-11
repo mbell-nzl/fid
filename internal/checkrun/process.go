@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
@@ -300,23 +301,42 @@ func (result *ProcessResult) finishOutput(output *boundedOutput) {
 // excerptPart keeps valid UTF-8 within the byte budget, preserving the end for
 // a tail. It also returns the original byte count for the omission marker.
 func excerptPart(data []byte, limit int, tail bool) (string, int) {
-	for {
+	if tail {
+		data = data[max(0, len(data)-limit):]
+	} else {
+		data = data[:min(len(data), limit)]
+	}
+	remaining := data
+	kept, textBytes, previousInvalid := 0, 0, false
+	for len(remaining) > 0 {
+		r, size := utf8.DecodeRune(remaining)
 		if tail {
-			data = data[max(0, len(data)-limit):]
-		} else {
-			data = data[:min(len(data), limit)]
+			r, size = utf8.DecodeLastRune(remaining)
 		}
-		text := strings.ToValidUTF8(string(data), "�")
-		if len(text) <= limit {
-			return text, len(data)
+		invalid := r == utf8.RuneError && size == 1
+		cost := size
+		if invalid {
+			cost = len("�")
+			if previousInvalid {
+				cost = 0 // ToValidUTF8 replaces a whole invalid run once.
+			}
 		}
-		drop := len(text) - limit
+		if textBytes+cost > limit {
+			break
+		}
+		kept, textBytes, previousInvalid = kept+size, textBytes+cost, invalid
 		if tail {
-			data = data[drop:]
+			remaining = remaining[:len(remaining)-size]
 		} else {
-			data = data[:len(data)-drop]
+			remaining = remaining[size:]
 		}
 	}
+	if tail {
+		data = data[len(data)-kept:]
+	} else {
+		data = data[:kept]
+	}
+	return strings.ToValidUTF8(string(data), "�"), kept
 }
 
 func executableDigest(path string) (string, error) {

@@ -5,7 +5,8 @@ import (
 	"strings"
 )
 
-var outputOmissionMarker = regexp.MustCompile(`\n\.\.\. [0-9]+ bytes omitted \.\.\.\n`)
+// Leave the trailing newline available to start an adjacent marker-shaped line.
+var outputOmissionMarker = regexp.MustCompile(`\n\.\.\. [0-9]+ bytes omitted \.\.\.`)
 
 // LastOutputLine excludes the inserted omission marker from retained output.
 // Historical receipts without that marker are still read as plain excerpts.
@@ -17,6 +18,10 @@ func (result Result) LastOutputLine() string {
 			if candidate[0] > 2<<10 {
 				break
 			}
+			if candidate[1] >= len(excerpt) || excerpt[candidate[1]] != '\n' {
+				continue
+			}
+			candidate[1]++
 			marker = candidate
 		}
 		if marker != nil {
