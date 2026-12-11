@@ -2658,7 +2658,7 @@ On a terminal, output streams with controls escaped (line feeds retained).
 `--json` captures output and emits exactly one final envelope:
 
 ```json
-{"contract_version":"fid-cli.v2","ok":true,"operation":"check.execute","result":{"task_id":"FID-9f13aa","checks":[{"id":"CHK-100001","name":"test","outcome":"passed","exit_code":0,"counts":true,"reasons":[],"artifact_ids":[]}]},"event":{"id":"EVT-100004","occurred_at":"2026-11-14T09:05:00Z"}}
+{"contract_version":"fid-cli.v2","ok":true,"operation":"check.execute","result":{"task_id":"FID-9f13aa","checks":[{"id":"CHK-100001","name":"test","outcome":"passed","exit_code":0,"counts":true,"reasons":[],"artifact_ids":[],"last_output_line":"PASS"}]},"event":{"id":"EVT-100004","occurred_at":"2026-11-14T09:05:00Z"}}
 ```
 
 Human output announces `● Checking test…`, then `✓ test passed · counts for
@@ -2668,6 +2668,13 @@ lost` and `a listed file wasn't kept`. Each retained file adds `  Kept <path>`.
 Ordinary unsuccessful checks do not stop later names. All passing and counting
 returns 0; any unsuccessful outcome returns 8; all passed but some do not count
 returns 4. Failure envelopes have no `result`, and name the relevant check IDs.
+Success summaries include `last_output_line`, the last non-blank retained line
+or `""` for empty or blank output. For `check-unsuccessful` and
+`check-not-qualified`, `error.details.checks` includes every completed check's
+`id`, `name`, `outcome` and `last_output_line`. These fields are additive in
+`fid-cli.v2`; same-key retries derive them from the original receipts.
+The [loop contract](LOOP_CONTRACT.md) describes the bounded excerpt's head,
+omission marker and tail.
 
 `show` adds `result.checks` (an array, empty when absent), each
 `{name, start, process, result, required, satisfied}`, in name order. It selects
@@ -2727,8 +2734,8 @@ The old start remains unfinished in either case.
 | `checks-not-configured` | precondition / 4 | `lane` (string) |
 | `comparison-unavailable` | precondition / 4 | `ref` (nullable string), `problem` (string) |
 | `checks-unsatisfied` | precondition / 4 | `checks`, `latest_result_ids` (string arrays; used by hand-off from 1.5a7) |
-| `check-unsuccessful` | gate-unsuccessful / 8 | `check_ids`, `outcomes` (string arrays, unsuccessful checks only) |
-| `check-not-qualified` | precondition / 4 | `check_ids`, `reasons` (string arrays) |
+| `check-unsuccessful` | gate-unsuccessful / 8 | `check_ids`, `outcomes` (string arrays, unsuccessful checks only); optional `checks` (objects with `id`, `name`, `outcome`, `last_output_line`, all strings) |
+| `check-not-qualified` | precondition / 4 | `check_ids`, `reasons` (string arrays); optional `checks` (same shape as above) |
 | `check-still-running` | conflict / 4 | `check_id` (string), `pid` (integer) |
 | `check-incomplete` | conflict / 4 | `check_ids` (string array) |
 

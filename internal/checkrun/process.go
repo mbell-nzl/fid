@@ -241,6 +241,7 @@ type boundedOutput struct {
 	mu       sync.Mutex
 	bytes    int64
 	captured bytes.Buffer
+	tail     []byte
 	stream   io.Writer
 	failures chan error
 }
@@ -251,6 +252,14 @@ func (output *boundedOutput) Write(data []byte) (int, error) {
 	output.bytes += int64(len(data))
 	kept := data[:min(len(data), checkrecord.OutputLimit-output.captured.Len())]
 	_, _ = output.captured.Write(kept)
+	const tailLimit = checkrecord.ExcerptLimit - (2 << 10)
+	if len(data) >= tailLimit {
+		output.tail = append(output.tail[:0], data[len(data)-tailLimit:]...)
+	} else {
+		drop := max(0, len(output.tail)+len(data)-tailLimit)
+		output.tail = output.tail[:copy(output.tail, output.tail[drop:])]
+		output.tail = append(output.tail, data...)
+	}
 	if output.stream != nil {
 		if _, err := output.stream.Write(data); err != nil {
 			select {
@@ -267,12 +276,44 @@ func (result *ProcessResult) finishOutput(output *boundedOutput) {
 	data := output.captured.Bytes()
 	result.OutputBytes, result.OutputTruncated = output.bytes, output.bytes > checkrecord.OutputLimit
 	result.OutputDigest = checkrecord.BytesDigest(data)
-	excerpt := strings.ToValidUTF8(string(data[:min(len(data), checkrecord.ExcerptLimit)]), "�")
-	if len(excerpt) > checkrecord.ExcerptLimit {
-		excerpt = excerpt[:checkrecord.ExcerptLimit]
-		excerpt = strings.ToValidUTF8(excerpt, "")
+	if output.bytes <= checkrecord.ExcerptLimit {
+		result.OutputExcerpt, _ = excerptPart(data, checkrecord.ExcerptLimit, false)
+		return
 	}
-	result.OutputExcerpt = excerpt
+	head, headBytes := excerptPart(data, 2<<10, false)
+	omitted := output.bytes - int64(headBytes+len(output.tail))
+	for {
+		marker := fmt.Sprintf("\n... %d bytes omitted ...\n", omitted)
+		tail, tailBytes := excerptPart(output.tail, checkrecord.ExcerptLimit-len(head)-len(marker), true)
+		next := output.bytes - int64(headBytes+tailBytes)
+		if next == omitted {
+			result.OutputExcerpt = head + marker + tail
+			return
+		}
+		omitted = next
+	}
+}
+
+// excerptPart keeps valid UTF-8 within the byte budget, preserving the end for
+// a tail. It also returns the original byte count for the omission marker.
+func excerptPart(data []byte, limit int, tail bool) (string, int) {
+	for {
+		if tail {
+			data = data[max(0, len(data)-limit):]
+		} else {
+			data = data[:min(len(data), limit)]
+		}
+		text := strings.ToValidUTF8(string(data), "�")
+		if len(text) <= limit {
+			return text, len(data)
+		}
+		drop := len(text) - limit
+		if tail {
+			data = data[drop:]
+		} else {
+			data = data[:len(data)-drop]
+		}
+	}
 }
 
 func executableDigest(path string) (string, error) {

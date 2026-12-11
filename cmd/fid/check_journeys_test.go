@@ -45,6 +45,9 @@ func TestLeanCheckChild(t *testing.T) {
 	case "fail":
 		fmt.Fprintln(os.Stderr, "check failed")
 		os.Exit(3)
+	case "large-fail":
+		largeFailedCheckOutput()
+		os.Exit(3)
 	case "signal":
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		time.Sleep(time.Hour)
