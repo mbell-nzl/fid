@@ -41,7 +41,14 @@ func newCheckCommand() *cobra.Command {
 			return err
 		}
 		options := checkrun.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, HoldID: hold, Actor: actor, IdempotencyKey: key, Names: args, Clock: commandDisplayEnvironment(cmd).now, Version: checkrun.Version()}
-		if !jsonMode {
+		lines := map[string]string{}
+		if jsonMode {
+			// After also receives the original receipts on a same-key retry.
+			options.After = func(record checkrecord.Record) error {
+				lines[record.Start.ID] = record.Result.LastOutputLine()
+				return nil
+			}
+		} else {
 			options.Waiting = func(message string) error {
 				_, err := fmt.Fprintln(cmd.ErrOrStderr(), cli.EscapeControlText(message))
 				return err
@@ -63,10 +70,13 @@ func newCheckCommand() *cobra.Command {
 		defer cancel()
 		response, err := checkrun.Run(ctx, options)
 		if err != nil {
+			if jsonMode {
+				err = withCheckOutput(err, response, lines)
+			}
 			return renderCheckFailure(cmd, err)
 		}
 		if jsonMode {
-			return cli.WriteSuccess(cmd.OutOrStdout(), "check.execute", map[string]any{"task_id": response.TaskID, "checks": response.Checks}, &cli.Event{ID: response.EventID, OccurredAt: response.OccurredAt})
+			return cli.WriteSuccess(cmd.OutOrStdout(), "check.execute", map[string]any{"task_id": response.TaskID, "checks": checkSummaries(response.Checks, lines)}, &cli.Event{ID: response.EventID, OccurredAt: response.OccurredAt})
 		}
 		if len(response.Checks) == 0 {
 			_, err := fmt.Fprintf(cmd.OutOrStdout(), "✓ No checks required for %s\n", strings.ToUpper(response.Lane[:1])+response.Lane[1:])
@@ -78,6 +88,39 @@ func newCheckCommand() *cobra.Command {
 	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
 	return cmd
+}
+
+type checkOutputSummary struct {
+	checkrecord.Summary
+	LastOutputLine string `json:"last_output_line"`
+}
+
+func checkSummaries(checks []checkrecord.Summary, lines map[string]string) []checkOutputSummary {
+	summaries := make([]checkOutputSummary, 0, len(checks))
+	for _, check := range checks {
+		summaries = append(summaries, checkOutputSummary{Summary: check, LastOutputLine: lines[check.ID]})
+	}
+	return summaries
+}
+
+// Add output evidence at the CLI boundary so historical keyed failures keep
+// their original persisted shape and failure envelopes still have no result.
+func withCheckOutput(cause error, response checkrecord.Response, lines map[string]string) error {
+	var refused *checkrecord.Refusal
+	if !errors.As(cause, &refused) || (refused.Code != "check-unsuccessful" && refused.Code != "check-not-qualified") {
+		return cause
+	}
+	failure := *refused
+	failure.Details = make(map[string]any, len(refused.Details)+1)
+	for key, value := range refused.Details {
+		failure.Details[key] = value
+	}
+	checks := make([]map[string]any, 0, len(response.Checks))
+	for _, check := range response.Checks {
+		checks = append(checks, map[string]any{"id": check.ID, "name": check.Name, "outcome": check.Outcome, "last_output_line": lines[check.ID]})
+	}
+	failure.Details["checks"] = checks
+	return &failure
 }
 
 func renderCheckFailure(cmd *cobra.Command, cause error) error {
