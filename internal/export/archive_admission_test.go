@@ -40,7 +40,7 @@ func TestImportAdmitsEveryFamilyTheWritersProduce(t *testing.T) {
 	if _, err := Validate(ValidateOptions{ArchivePath: fixture.archive, MigrationsFS: testMigrationsFS(t)}); err != nil {
 		t.Fatalf("validate = %v", err)
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: fixture.archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "labels"}); err != nil {
 		t.Fatalf("import = %v", err)
 	}
@@ -175,7 +175,7 @@ func TestImportRefusesEventIDsTheWritersWouldNotAllocate(t *testing.T) {
 
 			_, err = Validate(ValidateOptions{ArchivePath: archive, MigrationsFS: testMigrationsFS(t)})
 			assertEventIDCheck(t, err, forgedID)
-			target := gittest.NewWorkspace(t)
+			target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 			before := workspaceTreeDigest(t, target)
 			_, err = Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "forged"})
 			assertEventIDCheck(t, err, forgedID)

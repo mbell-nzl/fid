@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
@@ -45,7 +46,7 @@ func TestRemovedFamiliesRenderSchemaRefusal(t *testing.T) {
 					t.Fatal(err)
 				}
 				details := response.Error.Details
-				if response.Error.Code != "journal-replay-stopped" || details["reason"] != "schema-unsupported" || details["event_type"] != family || details["event_id"] != "EVT-removed" || details["journal_file"] != filepath.ToSlash(path) {
+				if response.Error.Code != "journal-replay-stopped" || details["reason"] != "schema-unsupported" || details["event_type"] != family || details["event_id"] != "EVT-removed" || details["journal_file"] != filepath.ToSlash(gittest.ResolvedPath(t, path)) {
 					t.Fatalf("%s failure = %s", command, result.stderr)
 				}
 				text := fixture.run(command)

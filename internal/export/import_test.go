@@ -25,7 +25,7 @@ func TestImportPublishesIdentityAndReplaysLostResponse(t *testing.T) {
 	if _, err := Create(CreateOptions{WorkspaceRoot: source, ArchivePath: archive}); err != nil {
 		t.Fatalf("create archive: %v", err)
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	keep := filepath.Join(target, "source.txt")
 	if err := os.WriteFile(keep, []byte("preserve this source file\n"), 0o644); err != nil {
 		t.Fatalf("write target source file: %v", err)
@@ -74,7 +74,7 @@ func TestImportRejectsExistingAndUnsafeTargetsWithoutChangingThem(t *testing.T) 
 	if _, err := Create(CreateOptions{WorkspaceRoot: source, ArchivePath: archive}); err != nil {
 		t.Fatalf("create archive: %v", err)
 	}
-	populated := gittest.NewWorkspace(t)
+	populated := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if err := os.Mkdir(config.LedgerDir(populated), 0o755); err != nil {
 		t.Fatalf("create populated target: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestImportAfterPublicationFaultReplaysInstalledResult(t *testing.T) {
 	if _, err := Create(CreateOptions{WorkspaceRoot: source, ArchivePath: archive}); err != nil {
 		t.Fatalf("create archive: %v", err)
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	_, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "lost-response", Fault: func(stage ImportStage) error {
 		if stage == ImportAfterPublication {
 			return ErrImportFault
@@ -143,7 +143,7 @@ func TestImportSnapshotsInputPreservesExistingFilesAndRejectsTamperedMarker(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if err := os.WriteFile(filepath.Join(target, ".fid-import.lock"), []byte("stale after process exit"), 0o600); err != nil {
 		t.Fatal(err)
 	}

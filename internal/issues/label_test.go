@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
@@ -372,7 +373,8 @@ func TestIssueLabelMutationsApplyClosedTokenBoundariesBeforeAppend(t *testing.T)
 
 func TestIssueLabelAddRejectsNestedLimitWithoutAppend(t *testing.T) {
 	t.Parallel()
-	workspace := newIssueWorkspace(t)
+	// Keep SQLite and journal validation on CLI discovery's resolved path.
+	workspace := gittest.ResolvedPath(t, newIssueWorkspace(t))
 	created, err := Create(CreateOptions{WorkspaceRoot: workspace, MigrationsFS: testIssueMigrationsFS(t), Kind: "task", Title: "Issue label limit", Actor: testActorForRole("developer"), IdempotencyKey: testIdempotencyKey()})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)

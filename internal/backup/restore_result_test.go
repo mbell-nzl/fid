@@ -81,7 +81,7 @@ func restoreResultFixture(t *testing.T) (RestoreOptions, Restored) {
 	if _, err := repository.text("update-ref", "refs/heads/main", commit); err != nil {
 		t.Fatal(err)
 	}
-	root := gittest.NewWorkspace(t)
+	root := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if err := config.EnsureProjectIdentity(root, want.ProjectID); err != nil {
 		t.Fatal(err)
 	}

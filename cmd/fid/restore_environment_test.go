@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 // withRemoteHelper installs a git remote helper called git-remote-<name> on
@@ -120,7 +121,7 @@ func TestRestoreFetchesIntoAPrivateTemporaryRepository(t *testing.T) {
 			gitDir = value
 		}
 	}
-	common := filepath.Dir(config.LedgerDir(workspace))
+	common := filepath.Dir(config.LedgerDir(gittest.ResolvedPath(t, workspace)))
 	if parent := filepath.Dir(gitDir); filepath.Dir(parent) != common || !strings.HasPrefix(filepath.Base(parent), "fid-restore-") || filepath.Base(gitDir) != "repo.git" {
 		t.Fatalf("restore fetched into %q, want a fid-restore-* directory in %s", gitDir, common)
 	}

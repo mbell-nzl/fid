@@ -33,7 +33,7 @@ func TestJournalEditsExportImportRecords(t *testing.T) {
 			t.Fatal("archive must derive local records from journal bytes")
 		}
 	}
-	imported := gittest.NewWorkspace(t)
+	imported := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: imported, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "file-records"}); err != nil {
 		t.Fatal(err)
 	}

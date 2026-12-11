@@ -50,7 +50,7 @@ func TestImportMalformedEventDuplicateJSONKeys(t *testing.T) {
 			entries["manifest.json"] = encodeManifestMap(t, manifest)
 			archive := filepath.Join(t.TempDir(), "malformed.zip")
 			writeTestArchive(t, archive, entries)
-			target := gittest.NewWorkspace(t)
+			target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 			before := workspaceTreeDigest(t, target)
 			_, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "malformed"})
 			var refused *InvalidArchiveError

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 func TestDiscoverRefusesWorktreesInsideTheLedger(t *testing.T) {
@@ -65,7 +66,7 @@ func TestDiscoverAnchorsRelativeGitDirBeforeChangingDirectory(t *testing.T) { //
 			}
 			t.Chdir(root)
 			t.Setenv("GIT_DIR", relative)
-			if got, err := Discover(nested); err != nil || got != root {
+			if got, err := Discover(nested); err != nil || got != gittest.ResolvedPath(t, root) {
 				t.Fatalf("Discover(%q) with GIT_DIR=%q = %q, %v; want %q", nested, relative, got, err, root)
 			}
 			if got := os.Getenv("GIT_DIR"); got != relative {

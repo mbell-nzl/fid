@@ -32,7 +32,7 @@ func assertOlderArchiveRebuild(t *testing.T, archive string) {
 	if m["projection_schema"].(float64) >= float64(fiddb.ActiveMigrationVersion) {
 		t.Fatal("historical fixture must predate the current migration")
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "older"}); err != nil {
 		t.Fatalf("import historical archive: %+v", err)
 	}
@@ -92,7 +92,7 @@ func TestNewerArchiveIsRefusedWithUpgradeGuidance(t *testing.T) {
 			entries["manifest.json"] = encodeManifestMap(t, m)
 			archive := filepath.Join(t.TempDir(), "newer.zip")
 			writeTestArchive(t, archive, entries)
-			target := gittest.NewWorkspace(t)
+			target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 			before := workspaceTreeDigest(t, target)
 			for _, operation := range []string{"validate", "import"} {
 				var err error
@@ -131,7 +131,7 @@ func TestOlderArchiveKeepsHistoricallyValidArtifactOverNewRetentionCap(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	for _, key := range []string{"older-large", "current-reexport"} {
 		if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: key}); err != nil {
 			t.Fatalf("import historically valid Artifact: %v", err)
@@ -148,7 +148,7 @@ func TestOlderArchiveKeepsHistoricallyValidArtifactOverNewRetentionCap(t *testin
 		if archiveManifest(t, archive)["projection_schema"] != float64(fiddb.ActiveMigrationVersion) {
 			t.Fatal("re-export must use today's projection schema")
 		}
-		target = gittest.NewWorkspace(t)
+		target = gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	}
 }
 

@@ -107,7 +107,7 @@ type v8IDs struct {
 // lifecycle history, policy snapshots and a hand-off.
 func v8Ledger(t *testing.T) (string, v8IDs) {
 	t.Helper()
-	workspace := gittest.NewWorkspace(t)
+	workspace := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	runFIDCommand(t, workspace, "init", "--prefix", "FID")
 	_, first := runFIDCommand(t, workspace, "issue", "create", "--kind", "task", "--title", "Restore checks", "--actor", "human:mark")
 	issueID := parseCreatedIssueID(t, first)
@@ -478,7 +478,7 @@ func TestV8BackupWipeRestoreYieldsIdenticalState(t *testing.T) {
 				t.Fatalf("restore result = %+v, want %s at the target's tip %s, with the backed-up archive %s and the original's %d Events, terminal %v and genesis %s",
 					restored, id, *theirs.Commit, *ours.ArchiveDigest, bytes.Count(before.events, []byte("\n")), exported["terminal_event_hash"], before.genesis)
 			}
-			if ledgerPath != config.LedgerDir(workspace) {
+			if ledgerPath != gittest.ResolvedPath(t, config.LedgerDir(workspace)) {
 				t.Fatalf("ledger_path = %s, want %s", ledgerPath, config.LedgerDir(workspace))
 			}
 			if *theirs.ProjectID != otherID || fixture.targetMain() != *theirs.Commit {
@@ -607,7 +607,7 @@ func TestRestoreTextOutputNamesFolderCommitAndLedger(t *testing.T) {
 	workspace := fixture.restoreWorkspace(id)
 
 	result := fixture.restore(workspace)
-	if want := "restored " + id + "/ from commit " + *pushed.Commit + " into " + config.LedgerDir(workspace) + "/\n"; result.err != nil || result.stderr != "" || result.stdout != want {
+	if want := "restored " + id + "/ from commit " + *pushed.Commit + " into " + gittest.ResolvedPath(t, config.LedgerDir(workspace)) + "/\n"; result.err != nil || result.stderr != "" || result.stdout != want {
 		t.Fatalf("text restore = %#v, want %q", result, want)
 	}
 	if listed := executeCommandForTest(workspace, "--json", "issue", "list"); listed.err != nil {
@@ -663,7 +663,7 @@ func TestRestoreFromALinkedWorktreeRestoresTheSharedLedger(t *testing.T) {
 	}
 
 	restored, ledgerPath := decodeRestoreSuccess(t, fixture.restore(t.TempDir(), "--project", linked, "--json"))
-	if restored.ProjectID != id || ledgerPath != config.LedgerDir(original) || ledgerPath != config.LedgerDir(linked) {
+	if restored.ProjectID != id || ledgerPath != gittest.ResolvedPath(t, config.LedgerDir(original)) || ledgerPath != gittest.ResolvedPath(t, config.LedgerDir(linked)) {
 		t.Fatalf("restore = %+v into %s, want %s in the shared ledger %s", restored, ledgerPath, id, config.LedgerDir(original))
 	}
 	if again := executeCommandForTest(original, "--json", "issue", "list"); again.err != nil || again.stdout != issues.stdout {

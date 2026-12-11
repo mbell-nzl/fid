@@ -247,7 +247,7 @@ func TestBackupPushesTheExportIntoTheProjectFolder(t *testing.T) {
 		record.Commit == nil || *record.Commit != main || main == "" {
 		t.Fatalf("backup record = %+v, want pushed %s at target main %q", record, id, main)
 	}
-	if want := filepath.Join(config.LedgerDir(workspace), "backups.jsonl"); recordPath != want {
+	if want := filepath.Join(config.LedgerDir(gittest.ResolvedPath(t, workspace)), "backups.jsonl"); recordPath != want {
 		t.Fatalf("record_path = %q, want %q", recordPath, want)
 	}
 	if got := fixture.targetGit("ls-tree", "-r", "--name-only", "main"); got != id+"/backup.json\n"+id+"/journal/00000001.jsonl\n"+id+"/manifest.json" {

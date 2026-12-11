@@ -245,7 +245,7 @@ func TestFindingResponseImportAndRebuild(t *testing.T) {
 	if responseSnapshot(t, f.workspace) != before {
 		t.Fatal("rebuild changed responses or creators")
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: f.archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "responses"}); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestFindingResponseImportAndRebuild(t *testing.T) {
 			entries["manifest.json"] = encodeManifestMap(t, manifest)
 			archive := filepath.Join(t.TempDir(), "forged.zip")
 			writeTestArchive(t, archive, entries)
-			target := gittest.NewWorkspace(t)
+			target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 			before := workspaceTreeDigest(t, target)
 			if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "forged"}); err == nil {
 				t.Fatal("forged import accepted")

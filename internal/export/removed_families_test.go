@@ -57,7 +57,7 @@ func TestRemovedFamiliesArchiveRefusalWithoutMutation(t *testing.T) {
 					entries["manifest.json"] = encodeManifestMap(t, manifest)
 					archive := filepath.Join(t.TempDir(), "removed.zip")
 					writeTestArchive(t, archive, entries)
-					target := gittest.NewWorkspace(t)
+					target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 					sourceBefore, targetBefore := workspaceTreeDigest(t, fixture.workspace), workspaceTreeDigest(t, target)
 					archiveBefore := workspaceTreeDigest(t, filepath.Dir(archive))
 					for _, operation := range []string{"validate", "import"} {
@@ -142,7 +142,7 @@ func TestRetiredTableAliasesRefusedByArchivesWithoutMutation(t *testing.T) {
 				entries["manifest.json"] = encodeManifestMap(t, manifest)
 				archive := filepath.Join(t.TempDir(), "retired-table.zip")
 				writeTestArchive(t, archive, entries)
-				target := gittest.NewWorkspace(t)
+				target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 				sourceBefore, targetBefore := workspaceTreeDigest(t, fixture.workspace), workspaceTreeDigest(t, target)
 				archiveBefore := workspaceTreeDigest(t, filepath.Dir(archive))
 				for _, operation := range []string{"validate", "import"} {

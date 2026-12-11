@@ -10,13 +10,15 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/migrations"
 )
 
 func TestFreshReadsParseNoAppliedLine(t *testing.T) {
 	t.Parallel()
-	root := clonePristineWorkspace(t)
+	// The direct rebuild must use the same cache identity as CLI discovery.
+	root := gittest.ResolvedPath(t, clonePristineWorkspace(t))
 	seedIssueListCommandFixture(t, root)
 	anchor := executeCommandForTest(root, "issue", "create", "--kind", "task", "--title", "Checkpoint anchor", "--actor", "agent:builder", "--idempotency-key", "anchor")
 	if anchor.err != nil {

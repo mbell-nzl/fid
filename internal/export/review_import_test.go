@@ -100,7 +100,7 @@ func TestReviewExportImportRebuildPreservesCanonicalReview(t *testing.T) {
 	if reviewExportSnapshot(t, f.workspace) != before {
 		t.Fatal("rebuild changed review")
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: f.archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "review-import"}); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestReviewArchiveImportRefusesForgedBindingWithoutPublication(t *testing.T)
 			entries["manifest.json"] = encodeManifestMap(t, manifest)
 			archive := filepath.Join(t.TempDir(), "forged.zip")
 			writeTestArchive(t, archive, entries)
-			target := gittest.NewWorkspace(t)
+			target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 			before := workspaceTreeDigest(t, target)
 			_, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "refused"})
 			assertArchiveCheck(t, err, "reference-invalid")

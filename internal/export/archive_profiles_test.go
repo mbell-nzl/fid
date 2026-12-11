@@ -43,7 +43,7 @@ func TestLeanArchiveRefusesAddedRetiredCapabilityWithoutMutation(t *testing.T) {
 	entries["manifest.json"] = encodeManifestMap(t, manifest)
 	archive := filepath.Join(t.TempDir(), "retired-capability.zip")
 	writeTestArchive(t, archive, entries)
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	sourceBefore, targetBefore := workspaceTreeDigest(t, fixture.workspace), workspaceTreeDigest(t, target)
 	archiveBefore := workspaceTreeDigest(t, filepath.Dir(archive))
 	for _, operation := range []string{"validate", "import"} {
@@ -75,7 +75,7 @@ func TestRetiredArchiveMemberCaseVariantsRefusedWithoutMutation(t *testing.T) {
 			entries["manifest.json"] = encodeManifestMap(t, manifest)
 			archive := filepath.Join(t.TempDir(), "retired-member.zip")
 			writeTestArchive(t, archive, entries)
-			target := gittest.NewWorkspace(t)
+			target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 			sourceBefore, targetBefore := workspaceTreeDigest(t, fixture.workspace), workspaceTreeDigest(t, target)
 			archiveBefore := workspaceTreeDigest(t, filepath.Dir(archive))
 			_, err := Validate(ValidateOptions{ArchivePath: archive, MigrationsFS: testMigrationsFS(t)})
