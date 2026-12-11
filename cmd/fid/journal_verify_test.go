@@ -13,6 +13,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
@@ -62,7 +63,7 @@ func TestJournalVerifyReportsEveryInvalidLineWithoutWriting(t *testing.T) {
 			}
 			for i, path := range []string{first, second} {
 				finding := findings[i].(map[string]any)
-				if finding["check"] != "journal" || finding["entity_id"] != filepath.ToSlash(path)+":2" || !strings.Contains(finding["message"].(string), "invalid character") {
+				if finding["check"] != "journal" || finding["entity_id"] != filepath.ToSlash(gittest.ResolvedPath(t, path))+":2" || !strings.Contains(finding["message"].(string), "invalid character") {
 					t.Fatalf("finding = %#v, want journal failure at %s:2", finding, path)
 				}
 			}
@@ -95,11 +96,11 @@ func TestJournalVerifyCapsFindings(t *testing.T) {
 			}
 			last := findings[len(findings)-1].(map[string]any)
 			stopped := strings.Contains(last["message"].(string), "validation stopped at 100")
-			if stopped != (count >= 100) || last["entity_id"] != fmt.Sprintf("%s:%d", filepath.ToSlash(path), min(count, 100)) {
+			if stopped != (count >= 100) || last["entity_id"] != fmt.Sprintf("%s:%d", filepath.ToSlash(gittest.ResolvedPath(t, path)), min(count, 100)) {
 				t.Fatalf("last finding = %#v", last)
 			}
 			human := assertHumanJournalVerifyFailure(t, root, response)
-			if strings.Count(human, filepath.ToSlash(path)+":") != min(count, 100) {
+			if strings.Count(human, filepath.ToSlash(gittest.ResolvedPath(t, path))+":") != min(count, 100) {
 				t.Fatalf("human output does not contain exactly %d journal locations: %s", min(count, 100), human)
 			}
 			if strings.Contains(human, "validation stopped at 100") != stopped {
@@ -141,7 +142,7 @@ func TestJournalVerifyFindsEditWithRestoredStat(t *testing.T) {
 	before := journalVerifyDigests(t, config.LedgerDir(root))
 	response := journalVerifyFailure(t, root)
 	first := response["errors"].([]any)[0].(map[string]any)
-	if first["entity_id"] != filepath.ToSlash(path)+":1" {
+	if first["entity_id"] != filepath.ToSlash(gittest.ResolvedPath(t, path))+":1" {
 		t.Fatalf("finding = %#v, want edited first line", first)
 	}
 	if !reflect.DeepEqual(before, journalVerifyDigests(t, config.LedgerDir(root))) {

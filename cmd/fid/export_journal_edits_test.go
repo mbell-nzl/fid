@@ -12,6 +12,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 func TestJournalEditsExportRebuildsProjection(t *testing.T) {
@@ -96,7 +97,7 @@ func editExportJournal(t *testing.T, root string, malformed bool) string {
 		if err := os.WriteFile(path, edited, 0600); err != nil {
 			t.Fatal(err)
 		}
-		return path
+		return gittest.ResolvedPath(t, path)
 	}
 	t.Fatal("no editable Event-v2 label")
 	return ""

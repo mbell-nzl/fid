@@ -109,7 +109,7 @@ func TestReviewPostVersionsSurviveRebuild(t *testing.T) {
 	if _, err := fidexport.Validate(fidexport.ValidateOptions{ArchivePath: archive, MigrationsFS: fidmigrations.FS}); err != nil {
 		t.Fatal("validate mixed-version archive", err)
 	}
-	if _, err := fidexport.Import(fidexport.ImportOptions{ArchivePath: archive, RepositoryRoot: gittest.NewWorkspace(t), MigrationsFS: fidmigrations.FS, IdempotencyKey: "mixed-versions"}); err != nil {
+	if _, err := fidexport.Import(fidexport.ImportOptions{ArchivePath: archive, RepositoryRoot: gittest.ResolvedPath(t, gittest.NewWorkspace(t)), MigrationsFS: fidmigrations.FS, IdempotencyKey: "mixed-versions"}); err != nil {
 		t.Fatal("import mixed-version archive", err)
 	}
 }

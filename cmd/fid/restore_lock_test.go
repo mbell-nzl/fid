@@ -9,6 +9,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"golang.org/x/sys/unix"
 )
 
@@ -38,7 +39,7 @@ func TestRestoreTargetLockRefusalIsTypedAndRetryable(t *testing.T) {
 	}
 	failure := decodeRestoreFailure(t, fixture.restore(workspace, "--json"), 4)
 	if failure.Code != "lock-unavailable" || failure.Category != "conflict" || !failure.Retryable || failure.Subject != nil ||
-		mustJSON(t, failure.Details) != mustJSON(t, map[string]any{"lock_path": workspace}) {
+		mustJSON(t, failure.Details) != mustJSON(t, map[string]any{"lock_path": gittest.ResolvedPath(t, workspace)}) {
 		t.Errorf("failure = %+v, want lock-unavailable naming %s", failure, workspace)
 	}
 	if !reflect.DeepEqual(before, snapshotWorkspace(t, filepath.Dir(config.LedgerDir(workspace)))) || fixture.targetMain() != tip {

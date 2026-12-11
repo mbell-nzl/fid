@@ -192,12 +192,12 @@ func TestCheckSlotsAcrossWorktrees(t *testing.T) {
 			second := j.start(1, "second")
 			if n == 1 {
 				waiting := j.waiting()
-				if waiting["task_id"] != j.tasks[1] || waiting["check"] != "sleep" || waiting["worktree"] != j.roots[1] {
+				if waiting["task_id"] != j.tasks[1] || waiting["check"] != "sleep" || waiting["worktree"] != gittest.ResolvedPath(t, j.roots[1]) {
 					t.Fatalf("waiter: %v", waiting)
 				}
 				holders := waiting["holders"].([]any)
 				holder := holders[0].(map[string]any)
-				if holder["task_id"] != j.tasks[0] || holder["check"] != "sleep" || holder["worktree"] != j.roots[0] || holder["since"] == "" {
+				if holder["task_id"] != j.tasks[0] || holder["check"] != "sleep" || holder["worktree"] != gittest.ResolvedPath(t, j.roots[0]) || holder["since"] == "" {
 					t.Fatalf("holder: %v", holder)
 				}
 				pending := j.call(j.roots[1], "show", j.tasks[1])

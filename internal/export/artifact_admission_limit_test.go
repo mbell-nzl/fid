@@ -42,7 +42,7 @@ func TestArchiveRefusesArtifactOverHistoricalAdmissionCeiling(t *testing.T) {
 	entries["manifest.json"] = encodeManifestMap(t, m)
 	archive := filepath.Join(t.TempDir(), "oversized-reference.zip")
 	writeTestArchive(t, archive, entries)
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	before := workspaceTreeDigest(t, target)
 	for _, mode := range []string{"validate", "import"} {
 		var err error

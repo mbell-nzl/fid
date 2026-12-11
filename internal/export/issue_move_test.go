@@ -44,7 +44,7 @@ func moveExportFixture(t *testing.T) (exportSourceFixture, string, string) {
 func TestIssueMoveExportRoundTrip(t *testing.T) {
 	t.Parallel()
 	fixture, task, target := moveExportFixture(t)
-	root := gittest.NewWorkspace(t)
+	root := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: fixture.archive, RepositoryRoot: root, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "import"}); err != nil {
 		t.Fatal(err)
 	}

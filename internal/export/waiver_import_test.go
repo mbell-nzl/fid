@@ -67,7 +67,7 @@ func TestWaiverExportImportRebuildAndRefusals(t *testing.T) {
 	if !reflect.DeepEqual(before, waiverExportSnapshot(t, f.workspace)) {
 		t.Fatal("rebuild changed waivers")
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: f.archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "waiver-import"}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestWaiverExportImportRebuildAndRefusals(t *testing.T) {
 			entries["manifest.json"] = encodeManifestMap(t, manifest)
 			archive := filepath.Join(t.TempDir(), "forged.zip")
 			writeTestArchive(t, archive, entries)
-			refused := gittest.NewWorkspace(t)
+			refused := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 			state := workspaceTreeDigest(t, refused)
 			_, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: refused, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "refused"})
 			assertArchiveCheck(t, err, "reference-invalid")

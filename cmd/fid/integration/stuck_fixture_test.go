@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 func TestV1StuckFixtureJourney(t *testing.T) {
@@ -59,7 +61,7 @@ func TestV1StuckFixtureJourney(t *testing.T) {
 	root, start, cfg := printed("Fixture directory"), printed("Start directory"), printed("User config directory")
 	task, epic := printed("Stuck task"), printed("Epic")
 	for _, path := range []string{root, start, cfg} {
-		rel, err := filepath.Rel(base, path)
+		rel, err := filepath.Rel(gittest.ResolvedPath(t, base), path)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 			t.Fatalf("fixture path %q outside temporary parent %s", path, base)
 		}

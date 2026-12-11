@@ -34,7 +34,7 @@ func TestAppendAfterImportRefusesADateBeforeTheLastImportedEvent(t *testing.T) {
 	if _, err := Create(CreateOptions{WorkspaceRoot: source, ArchivePath: archive}); err != nil {
 		t.Fatalf("create archive: %v", err)
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "clock"}); err != nil {
 		t.Fatalf("Import() error = %v", err)
 	}

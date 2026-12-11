@@ -19,7 +19,7 @@ func TestLeanCheckExportImportPreservesRecordsAndArtifact(t *testing.T) {
 	t.Parallel()
 	var task string
 	fixture := newExportSourceFixture(t, func(t *testing.T, root string) string { task = addLeanExportFacts(t, root); return task })
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: fixture.archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "lean-import"}); err != nil {
 		t.Fatal(err)
 	}

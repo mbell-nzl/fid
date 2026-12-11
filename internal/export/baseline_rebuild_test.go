@@ -31,7 +31,7 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	// imported journal checkpoint (archive chunk names replace writer filenames).
 	delete(want, "schema_migrations")
 	delete(want, "projection_meta")
-	root := gittest.NewWorkspace(t)
+	root := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	result, err := Import(ImportOptions{ArchivePath: "testdata/real-shaped-45.zip", RepositoryRoot: root, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "baseline-journey"})
 	if err != nil || result.EventCount != 80 {
 		t.Fatalf("historical import = %+v/%v", result, err)

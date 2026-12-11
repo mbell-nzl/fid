@@ -96,7 +96,7 @@ func TestValidateRefusesPinnedV1Profile(t *testing.T) {
 	if workspaceTreeDigest(t, workspace) != before || workspaceTreeDigest(t, filepath.Dir(archive)) != archiveBefore {
 		t.Fatal("v1 refusal mutated project or archive")
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	targetBefore := treeListing(t, target)
 	_, err = Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "v1-rejected"})
 	var invalid *InvalidArchiveError

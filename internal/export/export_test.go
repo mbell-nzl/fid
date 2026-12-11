@@ -97,7 +97,7 @@ func TestBaselineArchiveImportsAndSchema18ManifestFailsClosed(t *testing.T) {
 	if _, err := Validate(ValidateOptions{ArchivePath: archivePath, MigrationsFS: testMigrationsFS(t)}); err != nil {
 		t.Fatalf("validate baseline archive: %#v", err)
 	}
-	if _, err := Import(ImportOptions{ArchivePath: archivePath, RepositoryRoot: gittest.NewWorkspace(t), MigrationsFS: testMigrationsFS(t), IdempotencyKey: "schema43"}); err != nil {
+	if _, err := Import(ImportOptions{ArchivePath: archivePath, RepositoryRoot: gittest.ResolvedPath(t, gittest.NewWorkspace(t)), MigrationsFS: testMigrationsFS(t), IdempotencyKey: "schema43"}); err != nil {
 		t.Fatal(err)
 	}
 	entries := archiveContents(t, archivePath)
@@ -106,7 +106,7 @@ func TestBaselineArchiveImportsAndSchema18ManifestFailsClosed(t *testing.T) {
 	entries["manifest.json"] = encodeManifestMap(t, manifest)
 	invalidArchive := filepath.Join(t.TempDir(), "schema18.zip")
 	writeTestArchive(t, invalidArchive, entries)
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	before := workspaceTreeDigest(t, target)
 	_, err := Import(ImportOptions{ArchivePath: invalidArchive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "schema18"})
 	assertArchiveCheck(t, err, "schema-unsupported")
@@ -276,7 +276,7 @@ func TestImportCrashBeforePublicationLeavesNoPartialProject(t *testing.T) {
 	if _, err := Create(CreateOptions{WorkspaceRoot: source, ArchivePath: archive}); err != nil {
 		t.Fatalf("create source archive: %v", err)
 	}
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	_, err := Import(ImportOptions{
 		ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "import-crash",
 		Fault: func(stage ImportStage) error {

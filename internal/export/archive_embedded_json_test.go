@@ -114,7 +114,7 @@ func TestEmbeddedJSONLiveArchiveRoundTrip(t *testing.T) {
 					original["manifest.json"] = encodeManifestMap(t, manifest)
 					archive := filepath.Join(t.TempDir(), "malformed.zip")
 					writeTestArchive(t, archive, original)
-					target := gittest.NewWorkspace(t)
+					target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 					before := workspaceTreeDigest(t, target)
 					_, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "malformed"})
 					var refused *InvalidArchiveError
@@ -136,7 +136,7 @@ func TestEmbeddedJSONLiveArchiveRoundTrip(t *testing.T) {
 				if _, err := Validate(ValidateOptions{ArchivePath: archive, MigrationsFS: testMigrationsFS(t)}); err != nil {
 					t.Fatal(err)
 				}
-				target := gittest.NewWorkspace(t)
+				target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 				if _, err := Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "accepted"}); err != nil {
 					t.Fatal(err)
 				}

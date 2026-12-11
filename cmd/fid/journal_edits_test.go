@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 func TestJournalEditsCommandWarning(t *testing.T) {
@@ -45,7 +46,7 @@ func TestJournalEditsCommandWarning(t *testing.T) {
 						if err := os.WriteFile(path, edited, 0600); err != nil {
 							t.Fatal(err)
 						}
-						changed = path
+						changed = gittest.ResolvedPath(t, path)
 						break
 					}
 				}

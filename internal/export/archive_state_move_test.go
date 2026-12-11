@@ -232,7 +232,7 @@ func TestImportRefusesArchiveWithForgedStateMove(t *testing.T) {
 
 	_, err = Validate(ValidateOptions{ArchivePath: archive, MigrationsFS: testMigrationsFS(t)})
 	assertStateMoveCheck(t, err, last.Aggregate.ID)
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	before := workspaceTreeDigest(t, target)
 	_, err = Import(ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "forged"})
 	assertStateMoveCheck(t, err, last.Aggregate.ID)

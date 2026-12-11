@@ -39,7 +39,7 @@ func TestWorkDecisionsSurviveExportImport(t *testing.T) {
 		}
 		return accepted
 	})
-	target := gittest.NewWorkspace(t)
+	target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	if _, err := Import(ImportOptions{ArchivePath: f.archive, RepositoryRoot: target, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "work-decisions"}); err != nil {
 		t.Fatal(err)
 	}
