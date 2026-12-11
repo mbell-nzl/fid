@@ -14,7 +14,8 @@ import (
 func TestMain(m *testing.M) { os.Exit(gittest.Main(m)) }
 
 func TestStageAcrossUTCMidnight(t *testing.T) { //nolint:paralleltest // The disposable fixture isolates its process environment.
-	dir := t.TempDir()
+	// run resolves the fixture directory before passing it to stage.
+	dir := gittest.ResolvedPath(t, t.TempDir())
 	if err := isolate(dir); err != nil {
 		t.Fatal(err)
 	}
