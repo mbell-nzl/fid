@@ -255,13 +255,17 @@ is restored. Unscoped selection is unchanged.
   The receipt's `output_excerpt` keeps output up to 16 KiB whole. For
   larger output it keeps the first 2 KiB and the end in the remaining
   14 KiB budget, including a separating marker line
-  `... <N> bytes omitted ...`. The marker counts toward the 16 KiB limit;
-  `N` is the number of original output bytes omitted. The end continues
-  updating beyond the separate 10 MiB digest cap. Text is normalized to
+  `... <N> bytes omitted, output sha256:<hex> ...`, whose digest is exactly
+  the receipt's `output_digest`. The reader identifies this marker by its
+  digest-bearing text, independent of its byte offset; marker-shaped child
+  lines with other digests remain output. The marker counts toward the
+  16 KiB limit; `N` is the number of original output bytes omitted. The end
+  continues updating beyond the separate 10 MiB digest cap. Text is normalized to
   valid UTF-8 within the byte budget. An unusually long final line may
   therefore appear as its retained suffix. Same-key retries derive the
-  line from the original receipt without rerunning the check; older
-  receipts retain their original excerpt shape.
+  line from the original receipt without rerunning the check. Receipts
+  without a digest-bearing marker (all receipts written before this change)
+  are read as plain excerpts.
 - `handoff`: `task_id`, `status` (`in_review`), `handoff_id`, `pr`, `head`,
   `base`, `required_checks`, `result_ids`. It freezes the evidence and
   returns the task to review; it does not merge.

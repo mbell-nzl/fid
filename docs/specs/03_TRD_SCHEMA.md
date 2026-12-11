@@ -58,8 +58,9 @@ Their fields and `checkrecord.ExcerptLimit` (16 KiB) are unchanged.
 
 - Output within 16 KiB is retained whole, subject to valid UTF-8 normalization.
 - Longer output retains the first 2 KiB, a marker line
-  `... <N> bytes omitted ...`, and the end of the output. The last 14 KiB
-  budget includes the marker, so the whole excerpt stays within 16 KiB.
+  `... <N> bytes omitted, output sha256:<hex> ...`, and the end of the output.
+  The marker's digest is exactly `output_digest`. The last 14 KiB budget
+  includes the marker, so the whole excerpt stays within 16 KiB.
   `N` counts original bytes absent from the excerpt; normalization can reduce
   the retained text further to fit the byte budget.
 - Tail capture continues through process exit, including output beyond
@@ -67,6 +68,12 @@ Their fields and `checkrecord.ExcerptLimit` (16 KiB) are unchanged.
   10 MiB, `output_bytes` counts all observed bytes, and `output_truncated`
   still means the output exceeded that digest cap. It does not mean merely
   that the excerpt omitted bytes.
+
+The reader identifies the inserted marker by its exact digest-bearing text,
+without relying on its byte offset: normalization can shorten the head.
+Marker-shaped child lines with other digests remain child output. Beyond
+`OutputLimit`, the digest covers only captured bytes, so a deliberately
+constructed child line could match the inserted marker.
 
 `fid --json check` adds `last_output_line` to each success summary, derived
 from the receipt's last non-blank retained line (`""` when none). It skips
@@ -78,8 +85,9 @@ completed check with `id`, `name`, `outcome` and `last_output_line`. Failure
 envelopes still have no `result`.
 The CLI derives these fields on both initial execution and same-key retry;
 the persisted request summaries and receipt fields do not change. No migration
-or contract version bump is needed (`fid-cli.v2`). Historical excerpts remain
-readable with their original shape. See [the loop contract](LOOP_CONTRACT.md).
+or contract version bump is needed (`fid-cli.v2`). Receipts without a
+digest-bearing marker, including every receipt written before this change,
+are read as plain excerpts. See [the loop contract](LOOP_CONTRACT.md).
 
 ## 1. Shared Rules
 

@@ -21,7 +21,7 @@ func TestProcessKeepsOutputHeadAndTail(t *testing.T) {
 		omitted string
 	}{
 		{0, ""}, {checkrecord.ExcerptLimit - 1, ""}, {checkrecord.ExcerptLimit, ""},
-		{checkrecord.ExcerptLimit + 1, "27"}, {32 << 10, "16413"}, {checkrecord.OutputLimit + 100, "10469508"},
+		{checkrecord.ExcerptLimit + 1, "108"}, {32 << 10, "16493"}, {checkrecord.OutputLimit + 100, "10469588"},
 	} {
 		t.Run(fmt.Sprint(row.size), func(t *testing.T) {
 			t.Parallel()
@@ -38,7 +38,7 @@ func TestProcessKeepsOutputHeadAndTail(t *testing.T) {
 				return
 			}
 			// The marker itself occupies space in the 16 KiB budget.
-			marker := "\n... " + row.omitted + " bytes omitted ...\n"
+			marker := "\n... " + row.omitted + " bytes omitted, output " + got.OutputDigest + " ...\n"
 			tailBytes := checkrecord.ExcerptLimit - (2 << 10) - len(marker)
 			want := raw[:2<<10] + marker + raw[size-tailBytes:]
 			if got.OutputExcerpt != want {
@@ -70,16 +70,20 @@ func TestProcessOutputOmissionDigitBoundaries(t *testing.T) {
 		name, raw string
 		omitted   int
 	}{
-		{"ascii-99", strings.Repeat("h", 2<<10) + strings.Repeat("x", 14395) + "\nFAIL package\n", 99},
-		{"ascii-101", strings.Repeat("h", 2<<10) + strings.Repeat("x", 14396) + "\nFAIL package\n", 101},
-		{"unicode-99-100-cycle", strings.Repeat("h", 2048) + strings.Repeat("🙂x", 2878) + "xxxx\nFAIL package\n", 99},
-		{"ascii-999", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15294) + "\nFAIL package\n", 999},
-		{"ascii-1001", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15295) + "\nFAIL package\n", 1001},
+		{"ascii-180", strings.Repeat("h", 2<<10) + strings.Repeat("x", 14395) + "\nFAIL package\n", 180},
+		{"ascii-181", strings.Repeat("h", 2<<10) + strings.Repeat("x", 14396) + "\nFAIL package\n", 181},
+		{"unicode-99-100-cycle", strings.Repeat("h", 2048) + strings.Repeat("🙂x", 2878) + "xxxx\nFAIL package\n", 179},
+		{"ascii-1080", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15294) + "\nFAIL package\n", 1080},
+		{"ascii-1081", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15295) + "\nFAIL package\n", 1081},
+		{"ascii-999", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15214) + "\nFAIL package\n", 999},
+		{"ascii-1001", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15215) + "\nFAIL package\n", 1001},
+		{"ascii-9999", strings.Repeat("h", 2<<10) + strings.Repeat("x", 24213) + "\nFAIL package\n", 9999},
+		{"ascii-10001", strings.Repeat("h", 2<<10) + strings.Repeat("x", 24214) + "\nFAIL package\n", 10001},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			got := executeOutputCheck(t, row.raw)
-			marker := fmt.Sprintf("\n... %d bytes omitted ...\n", row.omitted)
+			marker := fmt.Sprintf("\n... %d bytes omitted, output %s ...\n", row.omitted, got.OutputDigest)
 			head, tail, ok := strings.Cut(got.OutputExcerpt, marker)
 			if !ok || head != row.raw[:2<<10] || !utf8.ValidString(got.OutputExcerpt) || len(got.OutputExcerpt) > checkrecord.ExcerptLimit {
 				t.Fatalf("excerpt missing expected head or marker, invalid or oversized: bytes=%d", len(got.OutputExcerpt))
@@ -119,7 +123,8 @@ func TestProcessOutputInvalidUTF8Boundaries(t *testing.T) {
 			}
 			marker, tail, ok := strings.Cut(got.OutputExcerpt[len(row.head)+1:], "\n")
 			var omitted int
-			if n, err := fmt.Sscanf(marker, "... %d bytes omitted ...", &omitted); !ok || err != nil || n != 1 || omitted <= 0 || omitted > len(row.raw)-row.headBytes {
+			var digest string
+			if n, err := fmt.Sscanf(marker, "... %d bytes omitted, output %s ...", &omitted, &digest); !ok || err != nil || n != 2 || digest != got.OutputDigest || omitted <= 0 || omitted > len(row.raw)-row.headBytes {
 				t.Fatalf("invalid omission marker: %q", marker)
 			}
 			if want := strings.ToValidUTF8(row.raw[row.headBytes+omitted:], "�"); tail != want {

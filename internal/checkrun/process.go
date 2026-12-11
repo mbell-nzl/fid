@@ -283,11 +283,11 @@ func (result *ProcessResult) finishOutput(output *boundedOutput) {
 	}
 	head, headBytes := excerptPart(data, 2<<10, false)
 	omitted := output.bytes - int64(headBytes+len(output.tail))
-	markerBytes := len(fmt.Sprintf("\n... %d bytes omitted ...\n", omitted))
+	markerBytes := len(fmt.Sprintf("\n... %d bytes omitted, output %s ...\n", omitted, result.OutputDigest))
 	for {
 		tail, tailBytes := excerptPart(output.tail, checkrecord.ExcerptLimit-len(head)-markerBytes, true)
 		omitted = output.bytes - int64(headBytes+tailBytes)
-		marker := fmt.Sprintf("\n... %d bytes omitted ...\n", omitted)
+		marker := fmt.Sprintf("\n... %d bytes omitted, output %s ...\n", omitted, result.OutputDigest)
 		if len(marker) <= markerBytes {
 			result.OutputExcerpt = head + marker + tail
 			return

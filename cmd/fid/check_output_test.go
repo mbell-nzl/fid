@@ -21,6 +21,10 @@ func TestCheckJSONReportsLastOutputLine(t *testing.T) {
 		{"blank-tail", "blank-tail", "", 8},
 		{"failure-blank-tail", "failure-blank-tail", "FAIL package", 8},
 		{"marker-boundary", "marker-boundary", "... 9 bytes omitted ...", 8},
+		{"normalized-head-9", "normalized-head-9", "... 9 bytes omitted ...", 8},
+		{"normalized-head-7", "normalized-head-7", "... 7 bytes omitted ...", 8},
+		{"marker-in-head", "marker-in-head", "... 8 bytes omitted ...", 8},
+		{"wrong-digest", "wrong-digest", "... 9 bytes omitted, output sha256:" + strings.Repeat("0", 64) + " ...", 8},
 		{"silent", "pause", "", 0},
 		{"unqualified", "pass", "check output\x1b[31m", 4},
 	} {
@@ -82,4 +86,19 @@ func TestCheckJSONReportsLastOutputLine(t *testing.T) {
 func largeFailedCheckOutput() {
 	fmt.Print(strings.Repeat("checking package\n", 2048))
 	fmt.Print("FAIL final package\n\n \t\n")
+}
+
+func markerShapedCheckOutput(mode string) string {
+	head := strings.Repeat("\xff", 2048)
+	switch mode {
+	case "normalized-head-9":
+		return head + strings.Repeat("\n", 10000) + "\n... 9 bytes omitted ...\n" + strings.Repeat("\n", 14000)
+	case "normalized-head-7":
+		return head + strings.Repeat("m", 20000) + "\n... 7 bytes omitted ...\n" + strings.Repeat("\n", 13000)
+	case "marker-in-head":
+		return strings.Repeat("\xff", 1900) + "\n... 8 bytes omitted ...\n" + strings.Repeat("\n", 22000)
+	case "wrong-digest":
+		return head + strings.Repeat("m", 20000) + "\n... 9 bytes omitted, output sha256:" + strings.Repeat("0", 64) + " ...\n" + strings.Repeat("\n", 13000)
+	}
+	return ""
 }

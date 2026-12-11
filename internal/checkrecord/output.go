@@ -5,25 +5,17 @@ import (
 	"strings"
 )
 
-// Leave the trailing newline available to start an adjacent marker-shaped line.
-var outputOmissionMarker = regexp.MustCompile(`\n\.\.\. [0-9]+ bytes omitted \.\.\.`)
-
 // LastOutputLine excludes the inserted omission marker from retained output.
-// Historical receipts without that marker are still read as plain excerpts.
+// Receipts without a digest-bearing marker are read as plain excerpts.
 func (result Result) LastOutputLine() string {
 	excerpt := result.OutputExcerpt
-	if result.OutputBytes > ExcerptLimit {
-		var marker []int
-		for _, candidate := range outputOmissionMarker.FindAllStringIndex(excerpt, -1) {
-			if candidate[0] > 2<<10 {
-				break
-			}
-			if candidate[1] >= len(excerpt) || excerpt[candidate[1]] != '\n' {
-				continue
-			}
-			candidate[1]++
-			marker = candidate
-		}
+	if result.OutputBytes > ExcerptLimit && result.OutputDigest != "" {
+		// Match the receipt's digest, regardless of how normalization shortened
+		// the head. Marker-shaped child lines with other digests remain output.
+		// Beyond OutputLimit the digest covers only captured bytes, so a
+		// deliberately constructed child line could match it.
+		pattern := `\n\.\.\. [0-9]+ bytes omitted, output ` + regexp.QuoteMeta(result.OutputDigest) + ` \.\.\.\n`
+		marker := regexp.MustCompile(pattern).FindStringIndex(excerpt)
 		if marker != nil {
 			if line := LastOutputLine(excerpt[marker[1]:]); line != "" {
 				return line
