@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
@@ -70,12 +71,14 @@ func TestDeadWriteLockRefusalNamesOwnerAndRecovery(t *testing.T) {
 			// A normal write must receive the same recovery guidance. The
 			// ordinary 30-second wait remains in force for mutation commands.
 			if jsonMode {
-				start := time.Now()
-				got = executeCommandForTest(root, "--json", "issue", "create", "--kind", "task", "--title", "Blocked write", "--actor", "agent:developer", "--idempotency-key", "dead-lock")
-				assertJSONFailureCode(t, got.stderr, "issue.create", "lock-unavailable")
-				if !strings.Contains(got.stderr, "no longer exists") || time.Since(start) < 30*time.Second {
-					t.Fatalf("normal write = %+v, want dead-owner refusal after normal wait", got)
-				}
+				synctest.Test(t, func(t *testing.T) {
+					start := time.Now()
+					got = executeCommandForTest(root, "--json", "issue", "create", "--kind", "task", "--title", "Blocked write", "--actor", "agent:developer", "--idempotency-key", "dead-lock")
+					assertJSONFailureCode(t, got.stderr, "issue.create", "lock-unavailable")
+					if !strings.Contains(got.stderr, "no longer exists") || time.Since(start) != 30*time.Second {
+						t.Fatalf("normal write = %+v, want dead-owner refusal after normal wait", got)
+					}
+				})
 				if !reflect.DeepEqual(before, journalVerifyDigests(t, config.LedgerDir(root))) {
 					t.Fatal("refused write changed ledger files")
 				}

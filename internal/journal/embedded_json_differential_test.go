@@ -50,7 +50,7 @@ func TestEmbeddedJSONDifferential(t *testing.T) {
 					event := probe.Event
 					event.EventID = "EVT-20261110-000001"
 					malformed := appendJSONTestArchive(t, original, event)
-					target := gittest.NewWorkspace(t)
+					target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 					before := jsonTestTree(t, target)
 					_, err := export.Import(export.ImportOptions{ArchivePath: malformed, RepositoryRoot: target, MigrationsFS: migrations, IdempotencyKey: "malformed"})
 					var refusal *export.InvalidArchiveError
@@ -76,7 +76,7 @@ func TestEmbeddedJSONDifferential(t *testing.T) {
 	// case, so exercise its write/export/validate/restore journey once overall.
 	t.Run("accepted", func(t *testing.T) {
 		t.Parallel()
-		target := gittest.NewWorkspace(t)
+		target := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 		if _, err := export.Import(export.ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: migrations, IdempotencyKey: "valid"}); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestEmbeddedJSONDifferential(t *testing.T) {
 		if _, err := export.Validate(export.ValidateOptions{ArchivePath: accepted, MigrationsFS: migrations}); err != nil {
 			t.Fatal(err)
 		}
-		restored := gittest.NewWorkspace(t)
+		restored := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 		if _, err := export.Import(export.ImportOptions{ArchivePath: accepted, RepositoryRoot: restored, MigrationsFS: migrations, IdempotencyKey: "round-trip"}); err != nil {
 			t.Fatal(err)
 		}

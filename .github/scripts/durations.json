@@ -250,9 +250,6 @@
   "TestInitializeRefusesIdentityChangedWhileStaging": 2.3
  },
  "github.com/mbell-nzl/fid/internal/db": {
-  "TestApprovalMigrationPreservesQuestionsAndFindingDecisions": 0.6,
-  "TestClosureMigrationPreservesAnsweredQuestion": 0.8,
-  "TestEpicCloseMigrationPreservesDecisionsAndReferences": 0.6,
   "TestEpicReferenceKindGuardTriggersRejectWrongKindsAndAllowValidRows": 0.5,
   "TestFinalSchemaHasNoEscalationsOrEscalationReferences": 0.8,
   "TestFinalSchemaResetsThroughZeroWithoutRetiredAuthority": 2.2,
@@ -270,30 +267,6 @@
   "TestMigrateUpCreatesRetainedAndGenericTables": 0.8,
   "TestMigrateUpIsIdempotentOnReopen": 0.7,
   "TestMigrateUpSeedsTaskDefaultWorkflowStates": 0.6,
-  "TestMigration0002DownLeavesPhaseOneSchemaAndUpRestoresPhaseTwoTables": 2.2,
-  "TestMigration0006DownRemovesSequenceSchedulingBackstopOnly": 1.6,
-  "TestMigration0007CreatesWorkflowSchema": 0.7,
-  "TestMigration0007DownAndUpRestoresWorkflowTables": 1.8,
-  "TestMigration0007ReservesGateObligationShapeWithoutSeedingReservedRules": 0.6,
-  "TestMigration0007SeedsFrozenV01WorkflowDefinitions": 0.6,
-  "TestMigration0008EnforcesWorkflowAndStateForeignKeys": 0.7,
-  "TestMigration0008PreservesIssueGetAndListRenderedBytes": 0.9,
-  "TestMigration0018CurrentReferenceGuards": 0.5,
-  "TestMigration0018DeletesOnlyLegacyNonIssueReferences": 0.5,
-  "TestMigration0018DownMatchesFreshSchema17": 0.9,
-  "TestMigration0018DownPreservesAgentRunAndFullRollback": 0.8,
-  "TestMigration0018RoundTripIntegrity": 0.5,
-  "TestMigration0020HoldsAllowOneOpenHoldPerTaskAndWorktree": 0.5,
-  "TestMigration0022KeepsHistoryAndReservesParkedWork": 0.5,
-  "TestMigration0023KeepsLifecycleHistoryAndOneOpenQuestion": 0.6,
-  "TestMigration0024PreservesAllowedStatesAndConstrainsTaskLanes": 0.6,
-  "TestMigration0026PreservesHistoryAndReviewReservation": 0.6,
-  "TestMigration0027DropsPopulatedKernelAndKeepsSharedArtifacts": 0.6,
-  "TestMigration0027RoundTripPreservesRetainedState": 0.6,
-  "TestMigration0028AddsMergeAndCIStorageToExistingProjection": 0.7,
-  "TestReviewClaimsMigrationAndVersions": 0.6,
-  "TestReviewMigrationsPreserveExistingHolds": 0.8,
-  "TestReworkMigrationPreservesHoldHistory": 0.6,
   "TestValidJournalProjectedIssueStillAppliesWithKindTriggersActive": 0.6
  },
  "github.com/mbell-nzl/fid/internal/donework": {
@@ -349,7 +322,6 @@
   "TestRetiredArchiveMemberCaseVariantsRefusedWithoutMutation": 1.6,
   "TestReviewArchiveImportRefusesForgedBindingWithoutPublication": 2.4,
   "TestReviewExportImportRebuildPreservesCanonicalReview": 5.0,
-  "TestSchema37ArchiveImportsAndSchema18ManifestFailsClosed": 3.8,
   "TestSemanticValidatorRejectsNestedDuplicateJSONKey": 0.5,
   "TestValidateHasNoSourceOrDestinationEffects": 2.9,
   "TestValidateRecoveryManifestClosedConfigurationAndInventory": 2.9,
@@ -434,8 +406,7 @@
  "github.com/mbell-nzl/fid/internal/issuestate": {
   "TestLoadImplementsProjectDecisionRuleWithoutRetiredSeed": 0.8,
   "TestLoadReleasesWorkflowRowsBeforeNestedQueries": 0.8,
-  "TestLoadSurfacesReservedRulesAsUnimplementedWithoutWriting": 0.8,
-  "TestRegistryNextStates": 0.8
+  "TestLoadSurfacesReservedRulesAsUnimplementedWithoutWriting": 0.8
  },
  "github.com/mbell-nzl/fid/internal/journal": {
   "TestArtifactAvailabilityRejectsLegacyWire": 0.9,
