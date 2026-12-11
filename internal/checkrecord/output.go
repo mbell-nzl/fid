@@ -1,6 +1,33 @@
 package checkrecord
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+var outputOmissionMarker = regexp.MustCompile(`\n\.\.\. [0-9]+ bytes omitted \.\.\.\n`)
+
+// LastOutputLine excludes the inserted omission marker from retained output.
+// Historical receipts without that marker are still read as plain excerpts.
+func (result Result) LastOutputLine() string {
+	excerpt := result.OutputExcerpt
+	if result.OutputBytes > ExcerptLimit {
+		var marker []int
+		for _, candidate := range outputOmissionMarker.FindAllStringIndex(excerpt, -1) {
+			if candidate[0] > 2<<10 {
+				break
+			}
+			marker = candidate
+		}
+		if marker != nil {
+			if line := LastOutputLine(excerpt[marker[1]:]); line != "" {
+				return line
+			}
+			return LastOutputLine(excerpt[:marker[0]])
+		}
+	}
+	return LastOutputLine(excerpt)
+}
 
 // LastOutputLine returns the last non-blank line of the retained output.
 // Preserve whitespace on that line, apart from a CR in a CRLF line ending.

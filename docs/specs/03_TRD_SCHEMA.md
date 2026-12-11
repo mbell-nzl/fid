@@ -70,10 +70,12 @@ Their fields and `checkrecord.ExcerptLimit` (16 KiB) are unchanged.
 
 `fid --json check` adds `last_output_line` to each success summary, derived
 from the receipt's last non-blank retained line (`""` when none). It skips
-trailing blank lines, removes a CR in a CRLF ending and preserves other line
-content. For `check-unsuccessful` and `check-not-qualified`, the failure's
-`error.details.checks` lists every completed check with `id`, `name`, `outcome`
-and `last_output_line`. Failure envelopes still have no `result`.
+trailing blank lines and the inserted omission marker, removes a CR in a CRLF
+ending and preserves other line content. If the retained tail is blank, it
+uses the last non-blank line in the retained head. For `check-unsuccessful`
+and `check-not-qualified`, the failure's `error.details.checks` lists every
+completed check with `id`, `name`, `outcome` and `last_output_line`. Failure
+envelopes still have no `result`.
 The CLI derives these fields on both initial execution and same-key retry;
 the persisted request summaries and receipt fields do not change. No migration
 or contract version bump is needed (`fid-cli.v2`). Historical excerpts remain

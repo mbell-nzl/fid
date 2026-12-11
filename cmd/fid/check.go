@@ -45,7 +45,7 @@ func newCheckCommand() *cobra.Command {
 		if jsonMode {
 			// After also receives the original receipts on a same-key retry.
 			options.After = func(record checkrecord.Record) error {
-				lines[record.Start.ID] = checkrecord.LastOutputLine(record.Result.OutputExcerpt)
+				lines[record.Start.ID] = record.Result.LastOutputLine()
 				return nil
 			}
 		} else {

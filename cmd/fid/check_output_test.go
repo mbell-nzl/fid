@@ -18,6 +18,8 @@ func TestCheckJSONReportsLastOutputLine(t *testing.T) {
 		{"pass", "pass", "check output\x1b[31m", 0},
 		{"fail", "fail", "check failed", 8},
 		{"large-fail", "large-fail", "FAIL final package", 8},
+		{"blank-tail", "blank-tail", "", 8},
+		{"failure-blank-tail", "failure-blank-tail", "FAIL package", 8},
 		{"silent", "pause", "", 0},
 		{"unqualified", "pass", "check output\x1b[31m", 4},
 	} {

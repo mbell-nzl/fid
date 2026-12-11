@@ -2669,9 +2669,10 @@ Ordinary unsuccessful checks do not stop later names. All passing and counting
 returns 0; any unsuccessful outcome returns 8; all passed but some do not count
 returns 4. Failure envelopes have no `result`, and name the relevant check IDs.
 Success summaries include `last_output_line`, the last non-blank retained line
-or `""` for empty or blank output. For `check-unsuccessful` and
-`check-not-qualified`, `error.details.checks` includes every completed check's
-`id`, `name`, `outcome` and `last_output_line`. These fields are additive in
+or `""` for empty or blank output. It skips the inserted omission marker and
+falls back to the retained head when the tail is blank. For `check-unsuccessful`
+and `check-not-qualified`, `error.details.checks` includes every completed
+check's `id`, `name`, `outcome` and `last_output_line`. These fields are additive in
 `fid-cli.v2`; same-key retries derive them from the original receipts.
 The [loop contract](LOOP_CONTRACT.md) describes the bounded excerpt's head,
 omission marker and tail.

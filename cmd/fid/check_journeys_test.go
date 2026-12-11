@@ -48,6 +48,12 @@ func TestLeanCheckChild(t *testing.T) {
 	case "large-fail":
 		largeFailedCheckOutput()
 		os.Exit(3)
+	case "blank-tail", "failure-blank-tail":
+		if mode == "failure-blank-tail" {
+			fmt.Println("FAIL package")
+		}
+		fmt.Print(strings.Repeat("\n", 20000))
+		os.Exit(3)
 	case "signal":
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		time.Sleep(time.Hour)

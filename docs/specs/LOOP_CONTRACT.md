@@ -238,8 +238,10 @@ is restored. Unscoped selection is unchanged.
 - `check`: `task_id`, `checks[]`, each with `id`, `name`, `outcome`, `exit_code`, `counts`,
   `reasons`, `artifact_ids` and `last_output_line`. `last_output_line` is the
   last non-blank line of the retained output, or `""` for no non-blank output.
-  Trailing blank lines are skipped; a CRLF ending loses its CR. Other
-  whitespace and control characters on the line are preserved as JSON text.
+  Trailing blank lines and the inserted omission marker are skipped; if the
+  retained tail is blank, the last non-blank retained head line is used.
+  A CRLF ending loses its CR. Other whitespace and control characters on the
+  line are preserved as JSON text.
   A counting pass
   has outcome `passed`, exit code 0 and counts true. A failing command
   emits the failure envelope rather than a partial success. For

@@ -64,6 +64,40 @@ func TestProcessOutputExcerptRemainsValidUTF8(t *testing.T) {
 	}
 }
 
+func TestProcessOutputOmissionDigitBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		name, raw string
+		omitted   int
+	}{
+		{"ascii-99", strings.Repeat("h", 2<<10) + strings.Repeat("x", 14395) + "\nFAIL package\n", 99},
+		{"ascii-101", strings.Repeat("h", 2<<10) + strings.Repeat("x", 14396) + "\nFAIL package\n", 101},
+		{"unicode-99-100-cycle", strings.Repeat("h", 2048) + strings.Repeat("🙂x", 2878) + "xxxx\nFAIL package\n", 99},
+		{"ascii-999", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15294) + "\nFAIL package\n", 999},
+		{"ascii-1001", strings.Repeat("h", 2<<10) + strings.Repeat("x", 15295) + "\nFAIL package\n", 1001},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			got := executeOutputCheck(t, row.raw)
+			marker := fmt.Sprintf("\n... %d bytes omitted ...\n", row.omitted)
+			head, tail, ok := strings.Cut(got.OutputExcerpt, marker)
+			if !ok || head != row.raw[:2<<10] || !utf8.ValidString(got.OutputExcerpt) || len(got.OutputExcerpt) > checkrecord.ExcerptLimit {
+				t.Fatalf("excerpt missing expected head or marker, invalid or oversized: bytes=%d", len(got.OutputExcerpt))
+			}
+			// These inputs are valid UTF-8. Any replacement rune at the tail's
+			// cut stands for one omitted leading continuation byte.
+			originalTail := len(tail)
+			if strings.HasPrefix(tail, "�") {
+				originalTail -= len("�") - 1
+				tail = strings.TrimPrefix(tail, "�")
+			}
+			if row.omitted != len(row.raw)-len(head)-originalTail || !strings.HasSuffix(row.raw, tail) || !strings.HasSuffix(tail, "\nFAIL package\n") || got.ExitCode == nil || *got.ExitCode != 3 {
+				t.Fatalf("excerpt lost output or miscounted omitted bytes: omitted=%d, tail bytes=%d, exit=%v", row.omitted, originalTail, got.ExitCode)
+			}
+		})
+	}
+}
+
 func executeOutputCheck(t *testing.T, raw string) ProcessResult {
 	t.Helper()
 	root := t.TempDir()
