@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 func TestCheckSlotsWaitingOutput(t *testing.T) {
@@ -68,7 +70,7 @@ func TestCheckSlotsWaitingOutput(t *testing.T) {
 				return
 			}
 			line := strings.SplitN(p.stderr.String(), "\n", 2)[0]
-			for _, want := range []string{"waiting for a check slot", j.tasks[0], "check sleep", j.roots[0], "since "} {
+			for _, want := range []string{"waiting for a check slot", j.tasks[0], "check sleep", gittest.ResolvedPath(t, j.roots[0]), "since "} {
 				if !strings.Contains(line, want) {
 					t.Fatalf("wait line lacks %q: %q", want, line)
 				}

@@ -291,7 +291,7 @@ func TestFirstLoopReviewWorktreeLocation(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("Go VCS stamping in review worktree %s: %v\n%s", review, err, out)
 			}
-			if review != want {
+			if review != gittest.ResolvedPath(t, want) {
 				t.Fatalf("review worktree = %q, want %q", review, want)
 			}
 		})
