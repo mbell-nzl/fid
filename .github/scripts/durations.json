@@ -69,8 +69,6 @@
   "TestGrammarBuiltBinaryCorpus": 51.4,
   "TestGrammarGroupHelpWithoutWord": 1.5,
   "TestGrammarMessageBoundaries": 0.6,
-  "TestGrammarWholeTreeClasses": 14.3,
-  "TestGrammarWholeTreeFlagDomains": 13.8,
   "TestHandoffAfterWaitingTakeoverKeepsReviewReservation": 2.8,
   "TestHandoffEventSizeBudget": 4.3,
   "TestHandoffFloorRefusalDoesNotRaiseLane": 2.6,
