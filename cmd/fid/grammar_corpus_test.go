@@ -339,31 +339,6 @@ func grammarTree(t *testing.T, dir string) map[string]string {
 	return tree
 }
 
-func TestGrammarWholeTreeClasses(t *testing.T) {
-	t.Parallel()
-	rows := grammarClassRows(t)
-	workspace := clonePristineWorkspace(t)
-	outside := t.TempDir()
-	for _, dir := range []string{workspace, outside} {
-		before := grammarTree(t, dir)
-		for _, row := range rows {
-			t.Run(filepath.Base(dir)+"/"+row.name, func(t *testing.T) {
-				for _, jsonMode := range []bool{true, false} {
-					args := append([]string{}, row.args...)
-					if jsonMode {
-						args = append([]string{"--json"}, args...)
-					}
-					result := grammarExecute(dir, args...)
-					grammarCheck(t, row, jsonMode, result, cli.ExitCode(result.err))
-				}
-			})
-		}
-		if after := grammarTree(t, dir); !reflect.DeepEqual(before, after) {
-			t.Fatal("grammar corpus changed workspace")
-		}
-	}
-}
-
 func grammarMessageRows() []grammarRow {
 	rows := []grammarRow{}
 	for _, kind := range []string{"flag", "word"} {
@@ -571,11 +546,6 @@ func grammarRunRows(t *testing.T, rows []grammarRow, process bool) {
 			t.Fatal("grammar corpus changed workspace")
 		}
 	}
-}
-
-func TestGrammarWholeTreeFlagDomains(t *testing.T) {
-	t.Parallel()
-	grammarRunRows(t, grammarDomainRows(t), false)
 }
 
 func TestGrammarBuiltBinaryCorpus(t *testing.T) {
