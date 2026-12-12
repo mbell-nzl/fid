@@ -1,6 +1,7 @@
 package export
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/config"
@@ -15,21 +16,21 @@ type archiveProjectConfig struct {
 	Storage struct {
 		ArtifactRoot string `json:"artifact_root"`
 	} `json:"storage"`
-	ExecutorLimits struct {
-		MaxOutputBytes  int64 `json:"max_output_bytes"`
-		MaxExcerptBytes int64 `json:"max_excerpt_bytes"`
-	} `json:"executor_limits"`
-	Maintenance struct {
-		AbandonedAttemptGraceSeconds int64 `json:"abandoned_attempt_grace_seconds"`
-	} `json:"maintenance"`
+	// Decode-only compatibility fields preserve canonical historical manifests.
+	// New exports omit them, and importing never applies their values.
+	ExecutorLimits *struct {
+		MaxOutputBytes  json.RawMessage `json:"max_output_bytes,omitempty"`
+		MaxExcerptBytes json.RawMessage `json:"max_excerpt_bytes,omitempty"`
+	} `json:"executor_limits,omitempty"`
+	Maintenance *struct {
+		AbandonedAttemptGraceSeconds json.RawMessage `json:"abandoned_attempt_grace_seconds,omitempty"`
+	} `json:"maintenance,omitempty"`
 }
 
 func archiveConfig(project config.ProjectConfig) *archiveProjectConfig {
 	c := &archiveProjectConfig{ConfigVersion: config.ConfigVersion}
 	c.Project.ID, c.Project.IssuePrefix = project.ProjectID, project.IssuePrefix
 	c.Storage.ArtifactRoot = project.ArtifactRoot
-	c.ExecutorLimits.MaxOutputBytes, c.ExecutorLimits.MaxExcerptBytes = project.MaxOutputBytes, project.MaxExcerptBytes
-	c.Maintenance.AbandonedAttemptGraceSeconds = project.AbandonedAttemptGraceSeconds
 	return c
 }
 
@@ -37,7 +38,7 @@ func (c *archiveProjectConfig) projectConfig(projectID string) (config.ProjectCo
 	if c == nil {
 		return config.ProjectConfig{}, fmt.Errorf("project configuration is required")
 	}
-	p := config.ProjectConfig{ProjectID: c.Project.ID, IssuePrefix: c.Project.IssuePrefix, ArtifactRoot: c.Storage.ArtifactRoot, MaxOutputBytes: c.ExecutorLimits.MaxOutputBytes, MaxExcerptBytes: c.ExecutorLimits.MaxExcerptBytes, AbandonedAttemptGraceSeconds: c.Maintenance.AbandonedAttemptGraceSeconds}
+	p := config.ProjectConfig{ProjectID: c.Project.ID, IssuePrefix: c.Project.IssuePrefix, ArtifactRoot: c.Storage.ArtifactRoot}
 	if c.ConfigVersion != config.ConfigVersion || p.ProjectID != projectID || !safeArchivePath(p.ArtifactRoot) {
 		return config.ProjectConfig{}, fmt.Errorf("configuration identity, version or Artifact root is invalid")
 	}

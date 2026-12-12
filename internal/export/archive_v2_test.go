@@ -126,8 +126,14 @@ func TestValidateRecoveryManifestClosedConfigurationAndInventory(t *testing.T) {
 		{"configuration escaping storage", "configuration-invalid", func(m map[string]any, _ map[string][]byte) {
 			m["project_config"].(map[string]any)["storage"].(map[string]any)["artifact_root"] = "../escape"
 		}},
-		{"configuration invalid limits", "configuration-invalid", func(m map[string]any, _ map[string][]byte) {
-			m["project_config"].(map[string]any)["executor_limits"].(map[string]any)["max_output_bytes"] = 0
+		{"configuration invalid prefix", "configuration-invalid", func(m map[string]any, _ map[string][]byte) {
+			m["project_config"].(map[string]any)["project"].(map[string]any)["issue_prefix"] = "fid"
+		}},
+		{"unknown executor limits key", "manifest-invalid", func(m map[string]any, _ map[string][]byte) {
+			m["project_config"].(map[string]any)["executor_limits"] = map[string]any{"unknown": 1}
+		}},
+		{"unknown maintenance key", "manifest-invalid", func(m map[string]any, _ map[string][]byte) {
+			m["project_config"].(map[string]any)["maintenance"] = map[string]any{"unknown": 1}
 		}},
 		{"unsupported projection", "archive-from-newer-fid", func(m map[string]any, _ map[string][]byte) { m["projection_schema"] = 999 }},
 		{"journal ordinal gap", "journal-invalid", func(m map[string]any, c map[string][]byte) {

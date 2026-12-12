@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,20 +13,12 @@ import (
 	"unicode/utf8"
 )
 
-const (
-	ConfigVersion                       = 1
-	DefaultMaxOutputBytes               = int64(10485760)
-	DefaultMaxExcerptBytes              = int64(16384)
-	DefaultAbandonedAttemptGraceSeconds = int64(300)
-)
+const ConfigVersion = 1
 
 type ProjectConfig struct {
-	ProjectID                    string
-	IssuePrefix                  string
-	ArtifactRoot                 string
-	MaxOutputBytes               int64
-	MaxExcerptBytes              int64
-	AbandonedAttemptGraceSeconds int64
+	ProjectID    string
+	IssuePrefix  string
+	ArtifactRoot string
 }
 
 func NewDefaultProjectConfig(prefix string) (ProjectConfig, error) {
@@ -36,12 +27,9 @@ func NewDefaultProjectConfig(prefix string) (ProjectConfig, error) {
 		return ProjectConfig{}, err
 	}
 	return ProjectConfig{
-		ProjectID:                    id,
-		IssuePrefix:                  prefix,
-		ArtifactRoot:                 "artifacts",
-		MaxOutputBytes:               DefaultMaxOutputBytes,
-		MaxExcerptBytes:              DefaultMaxExcerptBytes,
-		AbandonedAttemptGraceSeconds: DefaultAbandonedAttemptGraceSeconds,
+		ProjectID:    id,
+		IssuePrefix:  prefix,
+		ArtifactRoot: "artifacts",
 	}, nil
 }
 
@@ -107,14 +95,7 @@ issue_prefix = %q
 
 [storage]
 artifact_root = %q
-
-[executor_limits]
-max_output_bytes = %d
-max_excerpt_bytes = %d
-
-[maintenance]
-abandoned_attempt_grace_seconds = %d
-`, project.ProjectID, project.IssuePrefix, project.ArtifactRoot, project.MaxOutputBytes, project.MaxExcerptBytes, project.AbandonedAttemptGraceSeconds)
+`, project.ProjectID, project.IssuePrefix, project.ArtifactRoot)
 }
 
 func newProjectID() (string, error) {
@@ -137,6 +118,8 @@ func isAllowedConfigKey(section, key string) bool {
 		return key == "id" || key == "issue_prefix"
 	case "storage":
 		return key == "artifact_root"
+	// Retired keys remain readable for configs written since v0.2.0. Their
+	// values are deliberately neither parsed nor used by ProjectConfig.
 	case "executor_limits":
 		return key == "max_output_bytes" || key == "max_excerpt_bytes"
 	case "maintenance":
@@ -163,19 +146,7 @@ func parseProjectConfigValues(values map[string]string) (ProjectConfig, error) {
 	if err != nil {
 		return ProjectConfig{}, err
 	}
-	maxOutput, err := parseRequiredInt(values, "executor_limits.max_output_bytes", 1, math.MaxInt64)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	maxExcerpt, err := parseRequiredInt(values, "executor_limits.max_excerpt_bytes", 1, math.MaxInt64)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	grace, err := parseRequiredInt(values, "maintenance.abandoned_attempt_grace_seconds", 0, math.MaxInt64)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	return ProjectConfig{id, prefix, artifactRoot, maxOutput, maxExcerpt, grace}, nil
+	return ProjectConfig{id, prefix, artifactRoot}, nil
 }
 
 func parseRequiredString(values map[string]string, key string) (string, error) {
@@ -216,12 +187,6 @@ func ValidatePortableProjectConfig(project ProjectConfig) error {
 	}
 	if err := ValidateIssuePrefix(project.IssuePrefix); err != nil {
 		return err
-	}
-	if project.MaxOutputBytes < 1 || project.MaxExcerptBytes < 1 || project.MaxExcerptBytes > project.MaxOutputBytes {
-		return fmt.Errorf("executor_limits require positive values with max_excerpt_bytes no greater than max_output_bytes")
-	}
-	if project.AbandonedAttemptGraceSeconds < 0 {
-		return fmt.Errorf("maintenance.abandoned_attempt_grace_seconds must be non-negative")
 	}
 	return nil
 }

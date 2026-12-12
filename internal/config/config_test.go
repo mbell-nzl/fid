@@ -1,7 +1,6 @@
 package config
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,27 +14,24 @@ func TestProjectConfigRoundTripsStrictTargetSchema(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), ConfigFileName)
 	project := ProjectConfig{
-		ProjectID:                    "opaque-project-identity",
-		IssuePrefix:                  "FID",
-		ArtifactRoot:                 "artifacts",
-		MaxOutputBytes:               10485760,
-		MaxExcerptBytes:              16384,
-		AbandonedAttemptGraceSeconds: 300,
+		ProjectID:    "opaque-project-identity",
+		IssuePrefix:  "FID",
+		ArtifactRoot: "artifacts",
 	}
 	contents := projectConfigContents(project)
 	for _, want := range []string{
 		"config_version = 1",
 		"[project]\nid = \"opaque-project-identity\"\nissue_prefix = \"FID\"",
 		"[storage]\nartifact_root = \"artifacts\"",
-		"[executor_limits]\nmax_output_bytes = 10485760\nmax_excerpt_bytes = 16384",
-		"[maintenance]\nabandoned_attempt_grace_seconds = 300",
 	} {
 		if !strings.Contains(contents, want) {
 			t.Fatalf("project config contents = %q, want %q", contents, want)
 		}
 	}
-	if strings.Contains(contents, "\nprefix =") || strings.Contains(contents, "started_without_claim") {
-		t.Fatalf("project config contents = %q, contains retired key", contents)
+	for _, retired := range []string{"\nprefix =", "started_without_claim", "executor_limits", "maintenance"} {
+		if strings.Contains(contents, retired) {
+			t.Fatalf("project config contents = %q, contains retired key %q", contents, retired)
+		}
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
@@ -69,14 +65,14 @@ max_excerpt_bytes = 10
 abandoned_attempt_grace_seconds = 0
 `
 	for name, contents := range map[string]string{
-		"unknown key":         strings.Replace(valid, "issue_prefix", "prefix", 1),
-		"duplicate key":       strings.Replace(valid, "issue_prefix = \"FID\"", "issue_prefix = \"FID\"\nissue_prefix = \"ABC\"", 1),
-		"missing version":     strings.Replace(valid, "config_version = 1\n\n", "", 1),
-		"unsupported version": strings.Replace(valid, "config_version = 1", "config_version = 2", 1),
-		"escaping artifact":   strings.Replace(valid, "artifact_root = \"artifacts\"", "artifact_root = \"../artifacts\"", 1),
-		"invalid prefix":      strings.Replace(valid, "issue_prefix = \"FID\"", "issue_prefix = \"fid\"", 1),
-		"invalid limits":      strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 11", 1),
-		"negative grace":      strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = -1", 1),
+		"unknown key":              strings.Replace(valid, "issue_prefix", "prefix", 1),
+		"duplicate key":            strings.Replace(valid, "issue_prefix = \"FID\"", "issue_prefix = \"FID\"\nissue_prefix = \"ABC\"", 1),
+		"missing version":          strings.Replace(valid, "config_version = 1\n\n", "", 1),
+		"unsupported version":      strings.Replace(valid, "config_version = 1", "config_version = 2", 1),
+		"escaping artifact":        strings.Replace(valid, "artifact_root = \"artifacts\"", "artifact_root = \"../artifacts\"", 1),
+		"invalid prefix":           strings.Replace(valid, "issue_prefix = \"FID\"", "issue_prefix = \"fid\"", 1),
+		"duplicate legacy key":     strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 10\nmax_excerpt_bytes = 11", 1),
+		"duplicate legacy section": valid + "\n[maintenance]\nabandoned_attempt_grace_seconds = -1\n",
 	} {
 		name, contents := name, contents
 		t.Run(name, func(t *testing.T) {
@@ -98,13 +94,17 @@ abandoned_attempt_grace_seconds = 0
 func TestParseProjectConfigBoundaryDomains(t *testing.T) {
 	t.Parallel()
 	valid := strictProjectConfig(ProjectConfig{
-		ProjectID:                    "opaque-project-identity",
-		IssuePrefix:                  "FID",
-		ArtifactRoot:                 "artifacts",
-		MaxOutputBytes:               10,
-		MaxExcerptBytes:              10,
-		AbandonedAttemptGraceSeconds: 0,
-	})
+		ProjectID:    "opaque-project-identity",
+		IssuePrefix:  "FID",
+		ArtifactRoot: "artifacts",
+	}) + `
+[executor_limits]
+max_output_bytes = 10
+max_excerpt_bytes = 10
+
+[maintenance]
+abandoned_attempt_grace_seconds = 0
+`
 
 	for _, test := range []struct {
 		name     string
@@ -112,7 +112,7 @@ func TestParseProjectConfigBoundaryDomains(t *testing.T) {
 		want     ProjectConfig
 		valid    bool
 	}{
-		{name: "exact schema", contents: valid, want: ProjectConfig{"opaque-project-identity", "FID", "artifacts", 10, 10, 0}, valid: true},
+		{name: "exact schema", contents: valid, want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
 		{name: "missing version", contents: strings.Replace(valid, "config_version = 1\n\n", "", 1)},
 		{name: "unsupported version", contents: strings.Replace(valid, "config_version = 1", "config_version = 2", 1)},
 		{name: "non-integer version", contents: strings.Replace(valid, "config_version = 1", "config_version = 1.0", 1)},
@@ -124,16 +124,16 @@ func TestParseProjectConfigBoundaryDomains(t *testing.T) {
 		{name: "unknown maintenance key", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = 0\nunknown = 1", 1)},
 		{name: "duplicate key", contents: strings.Replace(valid, "issue_prefix = \"FID\"", "issue_prefix = \"FID\"\nissue_prefix = \"ABC\"", 1)},
 		{name: "duplicate section", contents: valid + "\n[project]\nid = \"another\"\nissue_prefix = \"ABC\"\n"},
-		{name: "missing required section", contents: strings.Replace(valid, "\n[maintenance]\nabandoned_attempt_grace_seconds = 0\n", "\n", 1)},
+		{name: "missing required section", contents: strings.Replace(valid, "\n[storage]\nartifact_root = \"artifacts\"\n", "\n", 1)},
 		{name: "missing required key", contents: strings.Replace(valid, "id = \"opaque-project-identity\"\n", "", 1)},
-		{name: "project id one byte", contents: strings.Replace(valid, "opaque-project-identity", "x", 1), want: ProjectConfig{"x", "FID", "artifacts", 10, 10, 0}, valid: true},
-		{name: "project id 128 bytes", contents: strings.Replace(valid, "opaque-project-identity", strings.Repeat("x", 128), 1), want: ProjectConfig{strings.Repeat("x", 128), "FID", "artifacts", 10, 10, 0}, valid: true},
+		{name: "project id one byte", contents: strings.Replace(valid, "opaque-project-identity", "x", 1), want: ProjectConfig{"x", "FID", "artifacts"}, valid: true},
+		{name: "project id 128 bytes", contents: strings.Replace(valid, "opaque-project-identity", strings.Repeat("x", 128), 1), want: ProjectConfig{strings.Repeat("x", 128), "FID", "artifacts"}, valid: true},
 		{name: "project id empty", contents: strings.Replace(valid, "opaque-project-identity", "", 1)},
 		{name: "project id 129 bytes", contents: strings.Replace(valid, "opaque-project-identity", strings.Repeat("x", 129), 1)},
 		{name: "project id non-ASCII", contents: strings.Replace(valid, "opaque-project-identity", "é", 1)},
 		{name: "project id control character", contents: strings.Replace(valid, "opaque-project-identity", "id\x01", 1)},
-		{name: "prefix one character", contents: strings.Replace(valid, "\"FID\"", "\"A\"", 1), want: ProjectConfig{"opaque-project-identity", "A", "artifacts", 10, 10, 0}, valid: true},
-		{name: "prefix 16 characters", contents: strings.Replace(valid, "\"FID\"", "\"A123456789012345\"", 1), want: ProjectConfig{"opaque-project-identity", "A123456789012345", "artifacts", 10, 10, 0}, valid: true},
+		{name: "prefix one character", contents: strings.Replace(valid, "\"FID\"", "\"A\"", 1), want: ProjectConfig{"opaque-project-identity", "A", "artifacts"}, valid: true},
+		{name: "prefix 16 characters", contents: strings.Replace(valid, "\"FID\"", "\"A123456789012345\"", 1), want: ProjectConfig{"opaque-project-identity", "A123456789012345", "artifacts"}, valid: true},
 		{name: "prefix empty", contents: strings.Replace(valid, "\"FID\"", "\"\"", 1)},
 		{name: "prefix 17 characters", contents: strings.Replace(valid, "\"FID\"", "\"A1234567890123456\"", 1)},
 		{name: "prefix lowercase", contents: strings.Replace(valid, "\"FID\"", "\"fid\"", 1)},
@@ -142,32 +142,32 @@ func TestParseProjectConfigBoundaryDomains(t *testing.T) {
 		{name: "prefix underscore", contents: strings.Replace(valid, "\"FID\"", "\"FI_D\"", 1)},
 		{name: "prefix non-ASCII", contents: strings.Replace(valid, "\"FID\"", "\"FÍD\"", 1)},
 		{name: "legacy prefix key", contents: strings.Replace(valid, "issue_prefix", "prefix", 1)},
-		{name: "artifact root one byte", contents: strings.Replace(valid, "\"artifacts\"", "\"a\"", 1), want: ProjectConfig{"opaque-project-identity", "FID", "a", 10, 10, 0}, valid: true},
-		{name: "artifact root 4096 bytes", contents: strings.Replace(valid, "\"artifacts\"", "\""+maxArtifactRoot()+"\"", 1), want: ProjectConfig{"opaque-project-identity", "FID", maxArtifactRoot(), 10, 10, 0}, valid: true},
+		{name: "artifact root one byte", contents: strings.Replace(valid, "\"artifacts\"", "\"a\"", 1), want: ProjectConfig{"opaque-project-identity", "FID", "a"}, valid: true},
+		{name: "artifact root 4096 bytes", contents: strings.Replace(valid, "\"artifacts\"", "\""+maxArtifactRoot()+"\"", 1), want: ProjectConfig{"opaque-project-identity", "FID", maxArtifactRoot()}, valid: true},
 		{name: "artifact root empty", contents: strings.Replace(valid, "\"artifacts\"", "\"\"", 1)},
 		{name: "artifact root 4097 bytes", contents: strings.Replace(valid, "\"artifacts\"", "\""+maxArtifactRoot()+"a\"", 1)},
 		{name: "artifact root absolute", contents: strings.Replace(valid, "\"artifacts\"", "\"/artifacts\"", 1)},
 		{name: "artifact root dot", contents: strings.Replace(valid, "\"artifacts\"", "\".\"", 1)},
 		{name: "artifact root lexical escape", contents: strings.Replace(valid, "\"artifacts\"", "\"../artifacts\"", 1)},
 		{name: "artifact root invalid UTF-8", contents: strings.Replace(valid, "\"artifacts\"", "\"\xff\"", 1)},
-		{name: "executor limits minimum", contents: strings.Replace(strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 1", 1), "max_excerpt_bytes = 10", "max_excerpt_bytes = 1", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts", 1, 1, 0}, valid: true},
-		{name: "executor limits maximum", contents: strings.Replace(strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 9223372036854775807", 1), "max_excerpt_bytes = 10", "max_excerpt_bytes = 9223372036854775807", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts", math.MaxInt64, math.MaxInt64, 0}, valid: true},
-		{name: "executor output zero", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 0", 1)},
-		{name: "executor output negative", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = -1", 1)},
-		{name: "executor output overflow", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 9223372036854775808", 1)},
-		{name: "executor output float", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 1.0", 1)},
-		{name: "executor output quoted", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = \"1\"", 1)},
-		{name: "executor excerpt zero", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 0", 1)},
-		{name: "executor excerpt negative", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = -1", 1)},
-		{name: "executor excerpt overflow", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 9223372036854775808", 1)},
-		{name: "executor excerpt float", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 1.0", 1)},
-		{name: "executor excerpt quoted", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = \"1\"", 1)},
-		{name: "executor excerpt exceeds output", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 11", 1)},
-		{name: "maintenance minimum", contents: valid, want: ProjectConfig{"opaque-project-identity", "FID", "artifacts", 10, 10, 0}, valid: true},
-		{name: "maintenance maximum", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = 9223372036854775807", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts", 10, 10, math.MaxInt64}, valid: true},
-		{name: "maintenance negative", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = -1", 1)},
-		{name: "maintenance overflow", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = 9223372036854775808", 1)},
-		{name: "maintenance non-integer", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = 1.0", 1)},
+		{name: "executor limits minimum", contents: strings.Replace(strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 1", 1), "max_excerpt_bytes = 10", "max_excerpt_bytes = 1", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor limits maximum", contents: strings.Replace(strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 9223372036854775807", 1), "max_excerpt_bytes = 10", "max_excerpt_bytes = 9223372036854775807", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor output zero", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 0", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor output negative", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = -1", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor output overflow", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 9223372036854775808", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor output float", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = 1.0", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor output quoted", contents: strings.Replace(valid, "max_output_bytes = 10", "max_output_bytes = \"1\"", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor excerpt zero", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 0", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor excerpt negative", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = -1", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor excerpt overflow", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 9223372036854775808", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor excerpt float", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 1.0", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor excerpt quoted", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = \"1\"", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "executor excerpt exceeds output", contents: strings.Replace(valid, "max_excerpt_bytes = 10", "max_excerpt_bytes = 11", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "maintenance minimum", contents: valid, want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "maintenance maximum", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = 9223372036854775807", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "maintenance negative", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = -1", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "maintenance overflow", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = 9223372036854775808", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
+		{name: "maintenance non-integer", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds = 0", "abandoned_attempt_grace_seconds = 1.0", 1), want: ProjectConfig{"opaque-project-identity", "FID", "artifacts"}, valid: true},
 		{name: "retired maintenance key", contents: strings.Replace(valid, "abandoned_attempt_grace_seconds", "started_without_claim_grace_seconds", 1)},
 	} {
 		test := test
@@ -193,11 +193,11 @@ func TestParseProjectConfigBoundaryDomains(t *testing.T) {
 	}
 }
 
-func TestProjectConfigWriterRoundTripsByteStableAtInt64Boundaries(t *testing.T) {
+func TestProjectConfigWriterRoundTripsByteStableAtDomainBoundaries(t *testing.T) {
 	t.Parallel()
 	for _, project := range []ProjectConfig{
-		{ProjectID: "opaque-project-identity", IssuePrefix: "FID", ArtifactRoot: "artifacts", MaxOutputBytes: 10, MaxExcerptBytes: 10, AbandonedAttemptGraceSeconds: 0},
-		{ProjectID: strings.Repeat("x", 128), IssuePrefix: "A123456789012345", ArtifactRoot: maxArtifactRoot(), MaxOutputBytes: math.MaxInt64, MaxExcerptBytes: math.MaxInt64, AbandonedAttemptGraceSeconds: math.MaxInt64},
+		{ProjectID: "opaque-project-identity", IssuePrefix: "FID", ArtifactRoot: "artifacts"},
+		{ProjectID: strings.Repeat("x", 128), IssuePrefix: "A123456789012345", ArtifactRoot: maxArtifactRoot()},
 	} {
 		project := project
 		t.Run(project.IssuePrefix, func(t *testing.T) {
@@ -229,7 +229,7 @@ func TestReadProjectConfigRejectsArtifactRootSymlinkComponentEscape(t *testing.T
 	}
 	path := filepath.Join(fidRoot, ConfigFileName)
 	if err := os.WriteFile(path, []byte(strictProjectConfig(ProjectConfig{
-		ProjectID: "opaque-project-identity", IssuePrefix: "FID", ArtifactRoot: "nested/artifacts", MaxOutputBytes: 1, MaxExcerptBytes: 1,
+		ProjectID: "opaque-project-identity", IssuePrefix: "FID", ArtifactRoot: "nested/artifacts",
 	})), 0o644); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
@@ -261,12 +261,9 @@ func TestReadProjectConfigRejectsArtifactRootSymlinkEscape(t *testing.T) {
 		t.Fatalf("Symlink() error = %v", err)
 	}
 	project := ProjectConfig{
-		ProjectID:                    "opaque-project-identity",
-		IssuePrefix:                  "FID",
-		ArtifactRoot:                 "artifacts",
-		MaxOutputBytes:               10,
-		MaxExcerptBytes:              10,
-		AbandonedAttemptGraceSeconds: 0,
+		ProjectID:    "opaque-project-identity",
+		IssuePrefix:  "FID",
+		ArtifactRoot: "artifacts",
 	}
 	path := filepath.Join(fidRoot, ConfigFileName)
 	if err := os.WriteFile(path, []byte(projectConfigContents(project)), 0o644); err != nil {
