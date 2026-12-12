@@ -46,9 +46,10 @@ func TestFirstLoopAgentChangesBranch(t *testing.T) {
 			j := newFirstLoop(t, "approve")
 			before, _ := closureRun(t, j.root, "git", "ls-remote", "origin", "refs/heads/*")
 			args := "['git', 'switch', '-c', " + strconv.Quote(branch) + ", 'origin/trunk']"
-			if branch == "main" {
+			switch branch {
+			case "main":
 				args = "['git', 'switch', 'main']"
-			} else if branch == "detached" {
+			case "detached":
 				args = "['git', 'checkout', '--detach', 'origin/trunk']"
 			}
 			firstLoopReplaceStub(t, j, "agent", "    merging = subprocess.run",

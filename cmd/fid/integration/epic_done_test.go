@@ -79,9 +79,10 @@ func epicDoneCodePair(code string) func(*testing.T) {
 		if code != "done-epic-evidence-required" {
 			approveJourneyEpic(t, root, epic)
 		}
-		if code == "done-epic-not-open" {
+		switch code {
+		case "done-epic-not-open":
 			p21Run(t, binary, root, "--json", "done", epic, "--actor", "human:mark", "--reason", "Finished")
-		} else if code == "done-epic-open-tasks" {
+		case "done-epic-open-tasks":
 			p21Run(t, binary, root, "--json", "issue", "create", "--kind", "task", "--epic", epic, "--title", "Open task", "--actor", "human:mark", "--idempotency-key", "child")
 		}
 		args := []string{"done", epic, "--actor", "human:mark", "--reason", "Finished"}

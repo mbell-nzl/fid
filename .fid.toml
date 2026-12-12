@@ -151,4 +151,4 @@ rework_cap = 5
 
 # Changes to these paths need a test-adequacy review in every lane.
 [review]
-test_adequacy = ["**/*_test.go", "**/testdata/**"]
+test_adequacy = ["**/*_test.go", "**/testdata/**", "loops/selftest*.py", ".github/scripts/test_*.py"]

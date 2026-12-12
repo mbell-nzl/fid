@@ -148,20 +148,6 @@ func p21StringSlice(t *testing.T, value any, label string) []string {
 	return stringsOnly
 }
 
-func p21Missing(expected, observed []string) []string {
-	present := map[string]bool{}
-	for _, value := range observed {
-		present[value] = true
-	}
-	var missing []string
-	for _, value := range expected {
-		if !present[value] {
-			missing = append(missing, value)
-		}
-	}
-	return missing
-}
-
 func readP21File(t *testing.T, path string) []byte {
 	t.Helper()
 	contents, err := os.ReadFile(path)
@@ -178,37 +164,6 @@ func p23Envelope(t *testing.T, stdout string) map[string]any {
 		t.Fatalf("decode Review response: %v; stdout=%q", err, stdout)
 	}
 	return result
-}
-
-func p23Number(t *testing.T, value any) int {
-	t.Helper()
-	number, ok := value.(float64)
-	if !ok {
-		t.Fatalf("number = %#v, want float64 JSON number", value)
-	}
-	return int(number)
-}
-
-func p23NumberValue(value any) int {
-	switch n := value.(type) {
-	case int:
-		return n
-	case float64:
-		return int(n)
-	}
-	return 0
-}
-
-func p23Clone(value map[string]any) map[string]any {
-	payload, err := json.Marshal(value)
-	if err != nil {
-		panic(err)
-	}
-	var clone map[string]any
-	if err := json.Unmarshal(payload, &clone); err != nil {
-		panic(err)
-	}
-	return clone
 }
 
 func p22Write(t *testing.T, workspace, name, contents string) {

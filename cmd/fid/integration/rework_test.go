@@ -4,10 +4,11 @@ package integration
 
 import (
 	"encoding/json"
-	"github.com/mbell-nzl/fid/internal/gittest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 func TestPublicReviewReworkJourney(t *testing.T) {
