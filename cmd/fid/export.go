@@ -123,7 +123,7 @@ func renderExportError(cmd *cobra.Command, operation, archivePath string, cause 
 		}
 		return writeHumanFailure(cmd, operation, failure, cause)
 	}
-	if failure, handled, err := journalReplayStoppedFailure(cause); err != nil {
+	if failure, handled, err := journalReplayFailure(cause); err != nil {
 		return err
 	} else if handled {
 		if jsonMode {

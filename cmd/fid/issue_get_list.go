@@ -117,7 +117,7 @@ func issueReadFailure(operation string, readErr error) (cli.Failure, error) {
 	if errors.As(readErr, &limit) {
 		return cli.NewFailure(cli.CodeResultLimitExceeded, "read result exceeds its collection limit", nil, map[string]any{"collection": limit.Collection, "limit": limit.Limit, "observed": limit.Observed})
 	}
-	if failure, handled, err := journalReplayStoppedFailure(readErr); err != nil {
+	if failure, handled, err := journalReplayFailure(readErr); err != nil {
 		return cli.Failure{}, err
 	} else if handled {
 		return failure, nil

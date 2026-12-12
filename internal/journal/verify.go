@@ -76,12 +76,7 @@ func validateJournalLine(conn *sql.DB, tracker *aggregateSequenceTracker, path s
 		return fmt.Errorf("upgrade event %q from %s:%d: %w", stored.EventID, filepath.Base(path), line, err)
 	}
 	if err := ProjectEvent(conn, ProjectionInput{Event: upgraded, EventHash: checkpoint.EventHash, File: filepath.Base(path), Line: line, Offset: offset}); err != nil {
-		var conflict *PreconditionConflictError
-		if errors.As(err, &conflict) {
-			conflict.File = filepath.ToSlash(path)
-			return err
-		}
-		return fmt.Errorf("project event %q: %w", upgraded.EventID, err)
+		return locatedProjectionError(upgraded.EventID, path, line, err)
 	}
 	return tracker.add(stored)
 }

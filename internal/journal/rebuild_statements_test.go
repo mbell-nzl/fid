@@ -31,8 +31,8 @@ func TestRebuildReplayRollsBackFailedEventAndReleasesConnection(t *testing.T) {
 	}
 	writeReplayEvents(t, filepath.Join(config.LedgerDir(workspace), "journal", "2026-06-05.jsonl"), first, second)
 	_, err := replayRebuild(conn, filepath.Join(config.LedgerDir(workspace), "journal"))
-	var corrupt *CorruptJournalError
-	if !errors.As(err, &corrupt) || corrupt.Line != 2 {
+	var failed *ProjectionError
+	if !errors.As(err, &failed) || failed.Line != 2 || failed.EventID != second.EventID || failed.Unwrap() == nil {
 		t.Fatalf("replay error = %v, want second-Event constraint failure", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

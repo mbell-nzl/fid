@@ -225,7 +225,7 @@ func maintenanceCheckFailure(cmd *cobra.Command, cause error) (cli.Failure, erro
 		}
 		return cli.NewFailure(cli.CodeProjectNotFound, "fid project was not found", &cli.Subject{Type: cli.SubjectProject, ID: projectPath}, map[string]any{"path": projectPath})
 	}
-	if failure, handled, err := journalReplayStoppedFailure(cause); err != nil {
+	if failure, handled, err := journalReplayFailure(cause); err != nil {
 		return cli.Failure{}, err
 	} else if handled {
 		return failure, nil

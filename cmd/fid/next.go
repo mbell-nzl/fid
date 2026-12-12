@@ -174,7 +174,7 @@ func nextFailure(cmd *cobra.Command, operation string, cause error) (cli.Failure
 	if failure, handled, err := lockUnavailableFailure(cause); err != nil || handled {
 		return failure, err
 	}
-	if failure, handled, err := journalReplayStoppedFailure(cause); err != nil || handled {
+	if failure, handled, err := journalReplayFailure(cause); err != nil || handled {
 		return failure, err
 	}
 	return cli.NewFailure(cli.CodeInternalError, cli.BoundedMessage("next failed: "+cause.Error()), nil, map[string]any{})

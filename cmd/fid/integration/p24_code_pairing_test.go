@@ -36,6 +36,7 @@ var p24CodeRows = map[string]p24CodeFactory{
 	"unsupported-kind":       p24LifecycleCodePair,
 	"internal-error":         p24InternalPair,
 	"journal-replay-stopped": p24JournalPair,
+	"projection-failed":      p24ProjectionFailedPair,
 	"lock-unavailable":       p24LockPair,
 	"projection-divergence":  p24ProjectionPair,
 	"import-target-conflict": p24ImportPair,

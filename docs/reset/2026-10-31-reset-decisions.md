@@ -4292,6 +4292,9 @@ such a task waits for Mark to accept it; until then the epic's wait for
   (Mark, 11 November 2026, item 8).
 - Replay reports `line: 0` for a current-event prior conflict (found in
   1.1d2, #39). Fix it after the trial.
+  Addressed by FID-6ee460 (2026-12-13): replay supplies the physical line
+  and absolute file for current and legacy conflicts. Mark's 2026-12-12
+  decision below gives these projection failures their own code.
 - yoyu migration (after the trial).
 - CI test time, from #36 (1.1c1), 4 November 2026. #44 (0.7) dropped the
   race detector outside goroutine packages (G), cut the shards from four
@@ -4345,6 +4348,15 @@ such a task waits for Mark to accept it; until then the epic's wait for
     a non-empty fragment at the end of the file at once. Not seen in about
     3,600 concurrent reads; telling a live append from a damaged tail needs
     a design, not a one-line fix.
+  Resolved by FID-6ee460 (2026-12-13): projection failures use the distinct
+  code decided below. ADR-0015 already closed the half-written-last-line
+  concern: `internal/journal/projection.go`'s `readProjectionFreshness`
+  calls `journalHasPendingBytes` in `internal/journal/checkpoint.go`, which
+  scans bytes after the checkpoint without parsing pending Events.
+  `ensureProjectionFreshForBuild` acquires `WithLedgerLock` and rechecks
+  freshness before validation, rebuild or catch-up. Only then does
+  `internal/journal/catch_up.go`'s `inspectPendingJournal` parse those lines.
+  The builder found no unlocked freshness path that parses pending lines.
 - From #72 (1.5c3): deleting the kernel's domains left these `internal/project`
   helpers with no production caller, only their own tests:
   `ObserveRecordedRepository` and `ResolveSourceInput` (`source.go`),
@@ -4916,3 +4928,22 @@ the original report and publishes an annotated `pr-body.md`. No migration,
 dependency or contract-version change is needed; the three command replies
 are added to `fid-cli.v2`'s declaration and golden tests. `RESET.md` stays
 unchanged because this task has no reset row.
+
+## Decided 2026-12-12 (FID-6ee460, including FID-6195cb)
+
+Mark decided that an error while projecting a well-formed Event uses
+`projection-failed`, category `integrity`, exit 6, not retryable. Its closed
+details name the Event ID, absolute journal file and physical line.
+`journal-replay-stopped` remains for lines that do not parse or fail the
+pre-scan. This supersedes the earlier task wording that called a current
+prior conflict `journal-replay-stopped`; current and legacy conflicts are
+projection failures. The code joins `cli.RegisteredCodes` and the CLI spec
+without changing `fid-cli.v2`.
+
+Implemented 2026-12-13 in lane Assured: replay and verification attach
+location at the shared projection boundary and preserve the underlying
+typed error. Replay, rebuild and incremental catch-up report the same
+location, including blank lines. SQL projection failures retain their Event
+ID instead of being labeled as malformed lines. No journal, projection or
+archive schema changes. The #67 note above records the ADR-0015 code trace
+that closed the half-written-last-line concern.

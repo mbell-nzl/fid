@@ -74,7 +74,7 @@ func showFailure(cmd *cobra.Command, cause error) (cli.Failure, error) {
 	if errors.As(cause, &notFound) {
 		return cli.NewFailure(cli.CodeIssueNotFound, "issue was not found", &cli.Subject{Type: cli.SubjectIssue, ID: notFound.IssueID}, map[string]any{"id": notFound.IssueID})
 	}
-	if failure, handled, err := journalReplayStoppedFailure(cause); err != nil || handled {
+	if failure, handled, err := journalReplayFailure(cause); err != nil || handled {
 		return failure, err
 	}
 	return cli.NewFailure(cli.CodeInternalError, cli.BoundedMessage("show failed: "+cause.Error()), nil, map[string]any{})

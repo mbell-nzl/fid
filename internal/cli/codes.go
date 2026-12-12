@@ -53,6 +53,7 @@ const (
 	CodeTransitionNotPermitted  Code = "transition-not-permitted"
 	CodeAuthorityDenied         Code = "authority-denied"
 	CodeJournalReplayStopped    Code = "journal-replay-stopped"
+	CodeProjectionFailed        Code = "projection-failed"
 	CodeProjectionDivergence    Code = "projection-divergence"
 	CodeResultLimitExceeded     Code = "result-limit-exceeded"
 	CodeInternalError           Code = "internal-error"
@@ -207,6 +208,8 @@ var failureCodeDefinitions = map[Code]reasonDefinition{
 		nullableStringField("actor_id"), stringField("operation"), stringsField("required_actions"), stringsField("required_capabilities")),
 	CodeJournalReplayStopped: definition(CategoryIntegrity, false, nil,
 		stringField("journal_file"), nullableIntegerField("line"), nullableStringField("event_id")),
+	CodeProjectionFailed: definition(CategoryIntegrity, false, nil,
+		stringField("journal_file"), integerField("line"), stringField("event_id")),
 	CodeProjectionDivergence: definition(CategoryIntegrity, false, nil,
 		stringField("status"), objectsField("errors", findingFields()...), objectsField("warnings", findingFields()...), objectField("info", infoFields()...)),
 	CodeResultLimitExceeded: definition(CategoryIntegrity, false, nil, stringField("collection"), integerField("limit"), integerField("observed")),
@@ -225,7 +228,7 @@ var registeredCodes = []Code{CodeTreeDirty, CodeTestPathsNotConfigured, CodeComp
 	CodeInvalidArgument, CodePolicyUnavailable, CodeOperationUnavailable, CodeUnsupportedKind, CodeUnsupportedRelation, CodeProjectNotFound, CodeProjectAlreadyInit,
 	CodeIssueNotFound, CodeLabelNotFound, CodeLinkNotFound, CodeDuplicateEntity, CodeStateConflict, CodeLockUnavailable, CodeHierarchyInvalid, CodeDependencyCycle,
 	CodeTransitionNotPermitted, CodeAuthorityDenied,
-	CodeJournalReplayStopped, CodeProjectionDivergence, CodeResultLimitExceeded, CodeInternalError,
+	CodeJournalReplayStopped, CodeProjectionFailed, CodeProjectionDivergence, CodeResultLimitExceeded, CodeInternalError,
 	CodeCapabilityUnavailable, CodeArchiveInvalid,
 	CodeImportTargetConflict,
 	CodeRepositoryUnavailable, CodeIdempotencyConflict}

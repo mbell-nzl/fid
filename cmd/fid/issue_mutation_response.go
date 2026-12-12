@@ -149,7 +149,7 @@ func issueMutationFailure(cmd *cobra.Command, operation, issueID string, mutatio
 	} else if handled {
 		return failure, nil
 	}
-	if failure, handled, err := journalReplayStoppedFailure(mutationErr); err != nil {
+	if failure, handled, err := journalReplayFailure(mutationErr); err != nil {
 		return cli.Failure{}, err
 	} else if handled {
 		return failure, nil

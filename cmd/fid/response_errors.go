@@ -23,7 +23,17 @@ func lockUnavailableFailure(err error) (cli.Failure, bool, error) {
 	return failure, true, failureErr
 }
 
-func journalReplayStoppedFailure(err error) (cli.Failure, bool, error) {
+func journalReplayFailure(err error) (cli.Failure, bool, error) {
+	var projectionErr *journal.ProjectionError
+	if errors.As(err, &projectionErr) {
+		failure, failureErr := cli.NewFailure(cli.CodeProjectionFailed, "projection failed", nil, map[string]any{
+			"journal_file": projectionErr.File,
+			"line":         projectionErr.Line,
+			"event_id":     projectionErr.EventID,
+		})
+		return failure, true, failureErr
+	}
+
 	var corruptErr *journal.CorruptJournalError
 	if errors.As(err, &corruptErr) {
 		details := map[string]any{"journal_file": corruptErr.File, "line": corruptErr.Line, "event_id": nil}

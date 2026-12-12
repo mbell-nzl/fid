@@ -29,6 +29,22 @@ func p24JournalPair(t *testing.T, _ string) p24CodePair {
 	return p24CodePair{root, "project.rebuild", []string{"rebuild"}}
 }
 
+func p24ProjectionFailedPair(t *testing.T, _ string) p24CodePair {
+	t.Helper()
+	root := gittest.NewWorkspace(t)
+	p21Run(t, integrationFIDBinary(t), root, "init", "--prefix", "P24", "--json")
+	// This line parses and passes pre-scan, but its Issue's workflow is
+	// absent. Replay must identify a projection failure with its Event ID.
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "journal", "projection-failure.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config.LedgerDir(root), "journal", "2026-06-05.jsonl"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return p24CodePair{root, "project.rebuild", []string{"rebuild"}}
+}
+
 func p24LockPair(t *testing.T, _ string) p24CodePair {
 	t.Helper()
 	root := gittest.NewWorkspace(t)

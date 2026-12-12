@@ -2792,6 +2792,7 @@ policy-unavailable
 project-already-initialized
 project-not-found
 projection-divergence
+projection-failed
 repository-unavailable
 result-limit-exceeded
 state-conflict
@@ -2809,6 +2810,22 @@ by the registered-code process pairs. It retains category `conflict`, exit 4,
 `retryable: false`, a null subject and the closed details `operation_scope`,
 `idempotency_key`, `stored_request_digest`, `supplied_request_digest` and
 `differing_fields`.
+
+Replay, rebuild and catch-up distinguish journal pre-scan failures from
+projection failures. Lines that do not parse or fail the pre-scan keep
+`journal-replay-stopped`. An error while projecting a well-formed Event,
+including a current or legacy prior/precondition conflict, returns
+`projection-failed`: category `integrity`, exit 6, `retryable: false`,
+null subject, and exactly `{journal_file, line, event_id}`. The file is the
+absolute journal path, the line is its physical one-based line (including
+blank lines), and the Event ID is non-null. The underlying projection error
+is preserved as the diagnostic cause. This addition keeps `fid-cli.v2`.
+Human output follows the shared failure format, for example:
+
+```text
+error: projection failed
+reason: projection-failed; event_id=EVT-20260605-000002, journal_file=/tmp/project/.git/fid/journal/2026-06-05.jsonl, line=4
+```
 
 RESET 1.5a2 adds these closed conflict codes, exit 4, all
 `retryable: false`, with subject type `issue` naming the task:

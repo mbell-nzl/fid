@@ -768,8 +768,8 @@ func TestIssueGetStopsOnJournalCatchUpErrors(t *testing.T) {
 		if stdout != "" {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
-		if !strings.Contains(stderr, `"code":"journal-replay-stopped"`) {
-			t.Fatalf("stderr = %q, want journal-replay-stopped envelope", stderr)
+		if !strings.Contains(stderr, `"code":"projection-failed"`) {
+			t.Fatalf("stderr = %q, want projection-failed envelope", stderr)
 		}
 		assertStoppedJournalFile(t, stderr, workspace)
 	})
