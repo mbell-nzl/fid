@@ -170,7 +170,7 @@ func renderRebuildOperationError(cmd *cobra.Command, jsonMode bool, rebuildErr e
 		}
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), "project.rebuild", failure, rebuildErr)
 	}
-	if failure, handled, err := journalReplayStoppedFailure(rebuildErr); err != nil {
+	if failure, handled, err := journalReplayFailure(rebuildErr); err != nil {
 		return err
 	} else if handled {
 		if !jsonMode {

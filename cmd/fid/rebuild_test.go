@@ -481,7 +481,7 @@ func TestRebuildCommandReportsPreconditionConflict(t *testing.T) {
 	}
 
 	journalFile := rebuildJournalFile(t, workspace, "2026-06-05.jsonl")
-	if got, want := stderr.String(), "error: journal replay stopped\n"+p24ExpectedReason("reason: journal-replay-stopped; event_id=EVT-20260605-000002, journal_file="+journalFile+", line=2")+"\n"; got != want {
+	if got, want := stderr.String(), "error: projection failed\n"+p24ExpectedReason("reason: projection-failed; event_id=EVT-20260605-000002, journal_file="+journalFile+", line=2")+"\n"; got != want {
 		t.Fatalf("stderr = %q, want %q", got, want)
 	}
 	for _, want := range []string{"replay precondition conflict at " + journalFile + ":2", "event EVT-20260605-000002 (issue.transitioned)", "on issues pk=map[id:FID-a1b2c3]", "expected=map[status:in_progress]", "actual=map[status:todo]"} {

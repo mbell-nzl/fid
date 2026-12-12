@@ -127,7 +127,7 @@ func reviewFailure(cmd *cobra.Command, operation string, cause error, actor stri
 		}
 		common = &failure
 	}
-	for _, classify := range []func(error) (cli.Failure, bool, error){lockUnavailableFailure, journalReplayStoppedFailure} {
+	for _, classify := range []func(error) (cli.Failure, bool, error){lockUnavailableFailure, journalReplayFailure} {
 		failure, handled, err := classify(cause)
 		if err != nil {
 			return err

@@ -84,7 +84,7 @@ func statusFailure(cmd *cobra.Command, cause error) (cli.Failure, error) {
 	if errors.Is(cause, project.ErrNotFound) {
 		return issueMutationFailure(cmd, "project.status", "", cause)
 	}
-	if failure, handled, err := journalReplayStoppedFailure(cause); err != nil || handled {
+	if failure, handled, err := journalReplayFailure(cause); err != nil || handled {
 		return failure, err
 	}
 	return cli.NewFailure(cli.CodeInternalError, cli.BoundedMessage("status failed: "+cause.Error()), nil, map[string]any{})

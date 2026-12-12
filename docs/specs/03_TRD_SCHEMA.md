@@ -946,7 +946,10 @@ Journal replay and catch-up refuse newly admitted unsupported history before
 changing projection state. Applied history is trusted under ADR-0015 until
 changed-file detection, a checkpoint mismatch or full validation. The failure is `journal-replay-stopped` (integrity,
 exit 6), with `journal_file`, `line`, `event_id`, `reason: "schema-unsupported"`
-and `event_type`. Other replay failures retain their existing three fields.
+and `event_type`. Other pre-scan failures retain their existing three fields.
+Errors projecting a well-formed Event, including prior/precondition conflicts,
+use `projection-failed` (integrity, exit 6, not retryable), with the Event's
+non-null `event_id`, absolute `journal_file` and physical one-based `line`.
 Generic version-1 Issue history is not rejected solely for its wire version.
 
 Archives keep manifest v2 and require the active projection schema. Manifest

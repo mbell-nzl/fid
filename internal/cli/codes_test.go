@@ -88,6 +88,9 @@ func TestReasonCodeDetailSchemaIsExactForEveryCode(t *testing.T) {
 		{CodeJournalReplayStopped, CategoryIntegrity, false, nil, []detailExpectation{
 			stringDetail("journal_file"), nullableIntegerDetail("line"), nullableStringDetail("event_id"),
 		}},
+		{CodeProjectionFailed, CategoryIntegrity, false, nil, []detailExpectation{
+			stringDetail("journal_file"), integerDetail("line"), stringDetail("event_id"),
+		}},
 		{CodeProjectionDivergence, CategoryIntegrity, false, nil, []detailExpectation{
 			stringDetail("status"),
 			{name: "errors", kind: detailObjectsKind, children: findingDetails()},

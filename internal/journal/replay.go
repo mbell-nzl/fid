@@ -215,16 +215,7 @@ func replayJournalFile(project func(ProjectionInput) error, journalDir, fileName
 			Offset:      offset,
 			ReplayMode:  fiddb.ReplayStatusClean,
 		}); err != nil {
-			var conflictErr *PreconditionConflictError
-			if errors.As(err, &conflictErr) {
-				conflictErr.File = filepath.ToSlash(path)
-				return false, err
-			}
-			return false, &CorruptJournalError{
-				File: filepath.ToSlash(path),
-				Line: lineNumber,
-				Err:  fmt.Errorf("project event %q: %w", upgraded.EventID, err),
-			}
+			return false, locatedProjectionError(upgraded.EventID, path, lineNumber, err)
 		}
 
 		stats.EventsReplayed++

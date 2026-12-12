@@ -165,15 +165,16 @@ func TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI(t *te
 	cases := []struct {
 		name, eventType string
 		mutate          func(*journal.Effect)
+		wantCode        string
 		wantExit        int
 	}{
-		{"valid-check-result", "", nil, 0},
-		{"missing-insert-map", "check.started", func(e *journal.Effect) { delete(e.Values, "request_field_digests_json") }, 6},
-		{"array-insert-map", "check.started", func(e *journal.Effect) { e.Values["request_field_digests_json"] = `[]` }, 6},
-		{"non-digest-insert-map", "check.started", func(e *journal.Effect) { e.Values["request_field_digests_json"] = `{"--actor":"plain"}` }, 6},
+		{"valid-check-result", "", nil, "", 0},
+		{"missing-insert-map", "check.started", func(e *journal.Effect) { delete(e.Values, "request_field_digests_json") }, "journal-replay-stopped", 6},
+		{"array-insert-map", "check.started", func(e *journal.Effect) { e.Values["request_field_digests_json"] = `[]` }, "journal-replay-stopped", 6},
+		{"non-digest-insert-map", "check.started", func(e *journal.Effect) { e.Values["request_field_digests_json"] = `{"--actor":"plain"}` }, "journal-replay-stopped", 6},
 		{"mismatched-result-guard", "check.result-recorded", func(e *journal.Effect) {
 			e.Preconditions["request_field_digests_json"] = `{"different-field":"sha256:` + strings.Repeat("a", 64) + `"}`
-		}, 6},
+		}, "projection-failed", 6},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -219,8 +220,8 @@ func TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI(t *te
 			if err := json.Unmarshal(stderr.Bytes(), &failure); err != nil {
 				t.Fatalf("decode rebuild failure: %v: %s", err, stderr.String())
 			}
-			if failure.Operation != "project.rebuild" || failure.Error.Code != "journal-replay-stopped" || failure.Error.Category != "integrity" || failure.Error.Details.JournalFile != journalFile || failure.Error.Details.Line != line {
-				t.Fatalf("rebuild failure = %+v, want journal-replay-stopped at %s:%d", failure, journalFile, line)
+			if failure.Operation != "project.rebuild" || failure.Error.Code != tc.wantCode || failure.Error.Category != "integrity" || failure.Error.Details.JournalFile != journalFile || failure.Error.Details.Line != line {
+				t.Fatalf("rebuild failure = %+v, want %s at %s:%d", failure, tc.wantCode, journalFile, line)
 			}
 			if after := workspaceTreeDigestForBuild(t, workspace, validatedBuild); after != before {
 				t.Fatalf("rejected rebuild changed target tree: %s to %s", before, after)
