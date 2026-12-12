@@ -235,10 +235,37 @@ is restored. Unscoped selection is unchanged.
   the waiting form includes `question_id`, `question`. Parking ends the
   session. Started work remains kept for this worktree.
 - `answer`: `task_id`, `question_id`, `decision_id`, `answer` (text).
-- `check`: `task_id`, `checks[]`, each with `id`, `name`, `outcome`, `exit_code`, `counts`. A counting pass
+- `check`: `task_id`, `checks[]`, each with `id`, `name`, `outcome`, `exit_code`, `counts`,
+  `reasons`, `artifact_ids` and `last_output_line`. `last_output_line` is the
+  last non-blank line of the retained output, or `""` for no non-blank output.
+  Trailing blank lines and the inserted omission marker are skipped; if the
+  retained tail is blank, the last non-blank retained head line is used.
+  A CRLF ending loses its CR. Other whitespace and control characters on the
+  line are preserved as JSON text.
+  A counting pass
   has outcome `passed`, exit code 0 and counts true. A failing command
-  emits the failure envelope rather than a partial success. Exit 0 with
-  an empty checks array means the lane requires no checks.
+  emits the failure envelope rather than a partial success. For
+  `check-unsuccessful` and `check-not-qualified`, `error.details.checks[]`
+  adds `id`, `name`, `outcome` and `last_output_line` for every completed
+  check, including counting passes in the same request. The existing
+  `check_ids`/`outcomes` or `check_ids`/`reasons` details and exits remain.
+  Exit 0 with an empty checks array means the lane requires no checks.
+  These output fields are additive; the contract stays `fid-cli.v2`.
+
+  The receipt's `output_excerpt` keeps output up to 16 KiB whole. For
+  larger output it keeps the first 2 KiB and the end in the remaining
+  14 KiB budget, including a separating marker line
+  `... <N> bytes omitted, output sha256:<hex> ...`, whose digest is exactly
+  the receipt's `output_digest`. The reader identifies this marker by its
+  digest-bearing text, independent of its byte offset; marker-shaped child
+  lines with other digests remain output. The marker counts toward the
+  16 KiB limit; `N` is the number of original output bytes omitted. The end
+  continues updating beyond the separate 10 MiB digest cap. Text is normalized to
+  valid UTF-8 within the byte budget. An unusually long final line may
+  therefore appear as its retained suffix. Same-key retries derive the
+  line from the original receipt without rerunning the check. Receipts
+  without a digest-bearing marker (all receipts written before this change)
+  are read as plain excerpts.
 - `handoff`: `task_id`, `status` (`in_review`), `handoff_id`, `pr`, `head`,
   `base`, `required_checks`, `result_ids`. It freezes the evidence and
   returns the task to review; it does not merge.

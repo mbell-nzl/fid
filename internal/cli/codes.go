@@ -280,6 +280,11 @@ func validateFailure(failure Failure, definition reasonDefinition) error {
 		}
 		fields = append(append([]detailField{}, fields...), stringField("reason"), stringField("event_type"))
 	}
+	// Check execution may add per-check output evidence. The older detail
+	// shape remains valid for retained responses and other producers.
+	if (failure.Code == CodeCheckUnsuccessful || failure.Code == CodeCheckNotQualified) && failure.Details["checks"] != nil {
+		fields = append(append([]detailField{}, fields...), objectsField("checks", stringField("id"), stringField("name"), stringField("outcome"), stringField("last_output_line")))
+	}
 	if err := validateDetails(failure.Details, fields); err != nil {
 		return err
 	}

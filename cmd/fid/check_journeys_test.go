@@ -45,6 +45,21 @@ func TestLeanCheckChild(t *testing.T) {
 	case "fail":
 		fmt.Fprintln(os.Stderr, "check failed")
 		os.Exit(3)
+	case "large-fail":
+		largeFailedCheckOutput()
+		os.Exit(3)
+	case "normalized-head-9", "normalized-head-7", "marker-in-head", "wrong-digest":
+		fmt.Print(markerShapedCheckOutput(mode))
+		os.Exit(3)
+	case "blank-tail", "failure-blank-tail", "marker-boundary":
+		if mode == "failure-blank-tail" {
+			fmt.Println("FAIL package")
+		}
+		if mode == "marker-boundary" {
+			fmt.Print(strings.Repeat("\n", 2024) + "\n... 9 bytes omitted ...")
+		}
+		fmt.Print(strings.Repeat("\n", 20000))
+		os.Exit(3)
 	case "signal":
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		time.Sleep(time.Hour)

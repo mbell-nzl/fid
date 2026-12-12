@@ -7,6 +7,14 @@
       "check_ids": [
         "CHK-<new>"
       ],
+      "checks": [
+        {
+          "id": "CHK-<new>",
+          "last_output_line": "",
+          "name": "lean",
+          "outcome": "passed"
+        }
+      ],
       "reasons": [
         "tree-changed"
       ]

@@ -27,6 +27,13 @@ func TestCheckProcessHelper(t *testing.T) {
 			os.Exit(0)
 		case "fail":
 			os.Exit(3)
+		case "output":
+			data, err := os.ReadFile("output")
+			if err != nil {
+				os.Exit(2)
+			}
+			_, _ = os.Stdout.Write(data)
+			os.Exit(3)
 		case "sleep":
 			time.Sleep(time.Hour)
 		case "signal":

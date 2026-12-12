@@ -17,7 +17,8 @@
         "reasons": [],
         "artifact_ids": [
           "ART-<new>"
-        ]
+        ],
+        "last_output_line": "check output\u001b[31m"
       }
     ],
     "task_id": "FID-9f13aa"
