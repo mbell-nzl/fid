@@ -364,13 +364,6 @@ issue_prefix = "FID"
 
 [storage]
 artifact_root = "artifacts"
-
-[executor_limits]
-max_output_bytes = 10485760
-max_excerpt_bytes = 16384
-
-[maintenance]
-abandoned_attempt_grace_seconds = 300
 ```
 
 Rules:
@@ -384,18 +377,12 @@ Rules:
 - Paths are relative to the ledger directory, normalized, and cannot escape
   it unless an explicit later security decision authorizes an external
   artifact store.
-- Executor limits are absolute backend safety ceilings. Gate-specific timeout,
-  environment, sandbox, network, write, credential, success, and retention
-  policy comes only from the immutable Gate Definition Registration.
 - `artifact_root` is valid UTF-8 of `1..4096` bytes, relative, not `.`, and has
   no lexical `..` escape. An existing symlink component must resolve within
   the ledger directory when the path is used.
 - Phase 21 accepts Gate values only within `timeout_ms:1..600000`,
   `output_bytes:1..10485760`, `excerpt_bytes:0..min(output_bytes,16384)`, and
-  `artifact_bytes:1..1073741824`. Configured executor ceilings are base-10
-  integers in `1..9223372036854775807`, and
-  `max_excerpt_bytes` cannot exceed `max_output_bytes`; maintenance grace is a
-  base-10 integer in `0..9223372036854775807`.
+  `artifact_bytes:1..1073741824`.
 - Phase 21 `inherit` environment entries name only `CI`, `GOCACHE`,
   `GOMODCACHE`, `GOPATH`, `HOME`, `LANG`, `LC_ALL`, `PATH`, `TMPDIR`, or
   `XDG_CACHE_HOME`. Credential entry `NAME` reads only the parent variable
@@ -406,6 +393,24 @@ Rules:
   prompts, gate commands, credentials, or provider routing.
 - Unknown keys and unsupported config versions reject rather than being
   silently ignored.
+
+**Withdrawn keys (Mark, 2026-12-12; FID-4ba4ff).**
+`executor_limits.max_output_bytes`, `executor_limits.max_excerpt_bytes` and
+`maintenance.abandoned_attempt_grace_seconds` are no longer written by
+`fid init` or export. Reading an existing ledger config still accepts these
+names and ignores their values; neither table nor any of its retired keys
+is required. Reading does not rewrite the existing file. Unknown keys and
+duplicate keys or tables remain refused, including in the retired tables.
+The lean check runner's fixed output limits in section 2.1 are unchanged.
+
+The export manifest's `project_config` likewise omits `executor_limits` and
+`maintenance`. Import accepts archives from v0.2.0 or later containing the
+retired keys, ignores their values, and also accepts archives without them.
+The imported config and any subsequent export omit them. Config version `1`,
+manifest schema `fid.export-manifest.v2` and the journal are unchanged.
+**Re-pin the installed fid to a build containing this change before restoring
+a backup made without these keys:** older binaries require them and cannot
+restore such a backup.
 
 ### 2.4. Backups
 

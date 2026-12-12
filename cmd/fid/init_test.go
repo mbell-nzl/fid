@@ -75,14 +75,15 @@ func TestInitCommandCreatesWorkspaceFiles(t *testing.T) {
 		"[project]\nid = ",
 		"issue_prefix = ",
 		"[storage]\nartifact_root = \"artifacts\"",
-		"[maintenance]\nabandoned_attempt_grace_seconds = 300",
 	} {
 		if !strings.Contains(string(configPayload), want) {
 			t.Fatalf("config.toml = %q, want %q", configPayload, want)
 		}
 	}
-	if strings.Contains(string(configPayload), "\nprefix =") || strings.Contains(string(configPayload), "started_without_claim") {
-		t.Fatalf("config.toml = %q, contains retired key", configPayload)
+	for _, retired := range []string{"\nprefix =", "started_without_claim", "executor_limits", "max_output_bytes", "max_excerpt_bytes", "maintenance", "abandoned_attempt_grace_seconds"} {
+		if strings.Contains(string(configPayload), retired) {
+			t.Fatalf("config.toml = %q, contains retired key %q", configPayload, retired)
+		}
 	}
 
 	gitignorePath := filepath.Join(config.LedgerDir(workspace), ".gitignore")
@@ -103,9 +104,6 @@ func TestInitCommandCreatesWorkspaceFiles(t *testing.T) {
 	}
 	if projectConfig.ProjectID == "" {
 		t.Fatal("project identity is empty")
-	}
-	if projectConfig.AbandonedAttemptGraceSeconds != config.DefaultAbandonedAttemptGraceSeconds {
-		t.Fatalf("abandoned-attempt grace = %d, want %d", projectConfig.AbandonedAttemptGraceSeconds, config.DefaultAbandonedAttemptGraceSeconds)
 	}
 }
 
@@ -623,14 +621,7 @@ issue_prefix = %q
 
 [storage]
 artifact_root = "artifacts"
-
-[executor_limits]
-max_output_bytes = %d
-max_excerpt_bytes = %d
-
-[maintenance]
-abandoned_attempt_grace_seconds = %d
-`, project.ProjectID, project.IssuePrefix, config.DefaultMaxOutputBytes, config.DefaultMaxExcerptBytes, config.DefaultAbandonedAttemptGraceSeconds)
+`, project.ProjectID, project.IssuePrefix)
 	if string(payload) != want {
 		t.Fatalf("activated config contents = %q, want exact target keys %q", payload, want)
 	}
