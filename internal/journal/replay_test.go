@@ -31,7 +31,7 @@ func TestReplayJournalRejectsNilConnection(t *testing.T) {
 	}
 }
 
-func TestReplayJournalClassifiesRetiredIssueEffectKeyAsStopped(t *testing.T) {
+func TestReplayJournalClassifiesRetiredIssueEffectKeyAsProjectionFailure(t *testing.T) {
 	t.Parallel()
 	workspace := newReplayWorkspace(t)
 	journalPath := filepath.Join(config.LedgerDir(workspace), "journal", "2026-08-11.jsonl")
@@ -60,12 +60,12 @@ func TestReplayJournalClassifiesRetiredIssueEffectKeyAsStopped(t *testing.T) {
 	defer closeProjectDB(t, conn)
 
 	_, err := ReplayJournal(conn, filepath.Join(config.LedgerDir(workspace), "journal"), nil)
-	var corruptErr *CorruptJournalError
-	if !errors.As(err, &corruptErr) {
-		t.Fatalf("ReplayJournal() error = %T %v, want *CorruptJournalError", err, err)
+	var projectionErr *ProjectionError
+	if !errors.As(err, &projectionErr) || projectionErr.EventID != "EVT-retired-effect-key" {
+		t.Fatalf("ReplayJournal() error = %T %v, want *ProjectionError naming the Event", err, err)
 	}
-	if want := filepath.ToSlash(filepath.Join(config.LedgerDir(workspace), "journal", "2026-08-11.jsonl")); corruptErr.File != want || corruptErr.Line != 1 {
-		t.Fatalf("replay stop location = %s:%d, want %s:1", corruptErr.File, corruptErr.Line, want)
+	if want := filepath.ToSlash(filepath.Join(config.LedgerDir(workspace), "journal", "2026-08-11.jsonl")); projectionErr.File != want || projectionErr.Line != 1 {
+		t.Fatalf("projection failure location = %s:%d, want %s:1", projectionErr.File, projectionErr.Line, want)
 	}
 }
 
