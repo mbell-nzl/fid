@@ -234,9 +234,12 @@ go test -bench . -benchmem ./...
 go build -o /tmp/fid ./cmd/fid
 ```
 
-`make fmt-check` runs `gofmt -l cmd internal .github/scripts` and fails when it
-lists a file. `make lint` runs `golangci-lint` on `./...` and on
-`.github/scripts/race_packages.go`. `make test` runs `go test` with
+`make fmt-check` runs `gofmt -l cmd internal migrations loops .github/scripts`
+and fails when it lists a file. `make lint` runs `golangci-lint` on `./...`,
+on `./cmd/fid/integration/...` with `--build-tags integration`, and on
+`.github/scripts/race_packages.go`. fid's own `.fid.toml` requires test-adequacy
+review for Go tests and testdata, `loops/selftest*.py` (including its test
+helpers), and `.github/scripts/test_*.py`. `make test` runs `go test` with
 `-race -gcflags=modernc.org/...=-d=checkptr=0` in the packages whose non-test
 code starts goroutines (today `internal/evidence`) and without the race detector
 everywhere else. The integration tests have no such code and run fid as a binary

@@ -212,10 +212,11 @@ func TestFirstLoopBuildReviewRework(t *testing.T) {
 				}
 			}
 			wantBuilds, wantReviews, wantComments := 1, 1, 1
-			if scenario == "changes" {
+			switch scenario {
+			case "changes":
 				wantBuilds, wantReviews = 2, 2
 				wantComments = 3 // Two rounds and the fixer's answer.
-			} else if scenario == "assured" {
+			case "assured":
 				wantReviews = 2
 				wantComments = 2
 			}

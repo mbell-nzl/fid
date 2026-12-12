@@ -265,18 +265,6 @@ func closureAddAcceptanceCriterion(t *testing.T, binary, workspace, issueID stri
 	return closureIDAfterWord(t, stdout, "AC")
 }
 
-func closureCompleteIssue(t *testing.T, binary, workspace, issueID string) string {
-	t.Helper()
-	_, stderr := closureRunFID(t, binary, workspace, "issue", "complete", issueID, "--by", "developer")
-	for _, line := range strings.Split(stderr, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "completion: ") {
-			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "completion: "))
-		}
-	}
-	t.Fatalf("completion stderr = %q, want completion ID", stderr)
-	return ""
-}
-
 func assertClosureConcernMutationsUnavailable(t *testing.T, binary, workspace, issueID, completionID string) {
 	t.Helper()
 	for _, leaf := range []string{"raise", "address"} {

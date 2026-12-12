@@ -33,7 +33,7 @@ func p22FaultDB(t *testing.T, root string) *sql.DB {
 func p22FaultProjection(t *testing.T, root string) map[string][]string {
 	t.Helper()
 	conn := p22FaultDB(t, root)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	return p22FaultProjectionFromDB(t, conn)
 }
 

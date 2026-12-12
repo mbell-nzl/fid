@@ -71,7 +71,8 @@ func TestFirstLoopFindingAnswers(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			j := newFirstLoop(t, "answers")
-			if scenario == "restart" {
+			switch scenario {
+			case "restart":
 				firstLoopReplaceStub(t, j, "gh", `if Path(sys.argv[0]).name == "gh":`, `if Path(sys.argv[0]).name == "gh":
     if args[:2] == ["pr", "edit"] and not (state / "edit-failed").exists():
         (state / "edit-failed").touch()
@@ -80,7 +81,7 @@ func TestFirstLoopFindingAnswers(t *testing.T) {
 				if out := j.run(t, 1); !strings.Contains(out, "temporary edit failure after answers") {
 					t.Fatal(out)
 				}
-			} else if scenario == "pending" {
+			case "pending":
 				firstLoopReplaceStub(t, j, "gh", `        log(kind="comment",`, `        if "## Review:" not in Path(args[args.index("--body-file") + 1]).read_text():
             print("offline answer delivery", file=sys.stderr)
             sys.exit(1)

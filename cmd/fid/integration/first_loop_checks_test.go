@@ -32,15 +32,16 @@ func TestFirstLoopReusesBuilderChecks(t *testing.T) {
 			firstLoopLogChecks(t, &j)
 			if tt.name == "missing-required" || tt.name == "latest-failed" || tt.name == "optional-failed" || tt.name == "no-required" {
 				policy := string(readP21File(t, filepath.Join(j.root, ".fid.toml")))
-				if tt.name == "missing-required" {
+				switch tt.name {
+				case "missing-required":
 					policy = strings.Replace(policy, "checks=['test']", "checks=['test','extra']", 1)
 					policy += "\n[checks.extra]\nrun=['true']\ntimeout='1m'\n"
-				} else if tt.name == "latest-failed" {
+				case "latest-failed":
 					code := "from pathlib import Path; import sys; sys.exit(Path(" + strconv.Quote(filepath.Join(j.state, "fail-check")) + ").exists())"
 					policy = strings.Replace(policy, "run=['true']", "run=['python3','-c','"+code+"']", 1)
-				} else if tt.name == "optional-failed" {
+				case "optional-failed":
 					policy += "\n[checks.extra]\nrun=['false']\ntimeout='1m'\n"
-				} else {
+				default:
 					policy = strings.Replace(policy, "checks=['test']", "checks=[]", 1)
 				}
 				p22Write(t, j.root, ".fid.toml", policy)

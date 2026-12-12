@@ -1,6 +1,6 @@
 .PHONY: fmt-check lint test coverage build check-restore check-two-worktree check-policy-from-main check-leak-test check-approval-binding check-done-refusals check-loop-selftest check-interrupt-scenario check-concurrency check-check-slots
 
-FMT_DIRS = cmd internal loops .github/scripts
+FMT_DIRS = cmd internal migrations loops .github/scripts
 
 # Require a run and pass event for every named test, even if go test exits 0.
 NAMED_TEST = python3 .github/scripts/named_test.py
@@ -19,6 +19,7 @@ lint: export GOLANGCI_LINT_CACHE = $(CURDIR)/.golangci-cache
 lint:
 	go mod tidy -diff
 	golangci-lint run ./...
+	golangci-lint run --build-tags integration ./cmd/fid/integration/...
 	golangci-lint run .github/scripts/race_packages.go
 
 # Decision G (task 0.7): the race detector runs only in packages whose non-test
