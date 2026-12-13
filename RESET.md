@@ -131,8 +131,10 @@ criteria below.
 | **3.2a** | Backups that last: restore rebuilds the projection from the archive's journal, so an archive from an older fid restores and one from a newer fid is refused (decisions record, 11 November 2026, item 10); restore checks each member against the manifest's digests instead of rebuilt ZIP bytes; each kept Artifact is capped at 50 MiB (2026-11-29) | Assured | A backup made by an older fid restores with today's fid, one from a newer fid is refused, restore no longer depends on reproducing ZIP bytes, and no kept Artifact exceeds 50 MiB (done 2026-12-01) |
 | **3.2b** | Squash the 45 migrations into one baseline that a fresh ledger and every existing projection reach; an archive made before the baseline restores after it; tidy `go.mod` | Assured | The migrations are one baseline, older projections rebuild to it, a pre-baseline archive restores, and `go mod tidy -diff` reports nothing (done 2026-12-02) |
 | **3.2c** | Release v0.2.0: the CHANGELOG (the loop), then the tag and release (Mark), the permanent ledger (today's, 2026-11-29) and a restore drill (Mark and the orchestrator, from the brief's runbook) | Routine | CHANGELOG.md covers v0.2.0; v0.2.0 is tagged and released; today's ledger is the permanent one, and a restore drill from backup into a fresh clone matches (done 2026-12-02) |
-| **3.3** | Kit: plain-copy install, `plan`, `tdd`, builder habit; the default loop promoted from 2.5 | kit | Installed in kauri; the loop self-test passes |
-| **3.4** | kauri: archive its V1 docs, one-page AGENTS.md, `.fid.toml`, install the kit, pre-register and randomly assign 10 trial tasks | Mark | Ready for the trial |
+| **3.3** | Kit, jig v0.1.0: eleven skills (`grill`, `own-words`, `plan-work`, `create-verify`, `maintain-verify`, `setup-checks`, `build`, `diagnose`, `catch-up`, `orchestrate`, `retro`), the reviewer with the `review-code`, `review-test-adequacy` and `review-skill` profiles, the plain-copy install, and the default loop moved from fid (jig skills review, 2026-12-13) | kit | jig v0.1.0 is tagged with a release note, installed in kauri, and the loop self-test passes there |
+| **3.4** | kauri: archive its V1 docs and delete V1's skill folders, a one-page AGENTS.md, `.fid.toml`, install jig | Mark | kauri's first epic is ready for Mark's approval |
+| **3.5** | hearth: a one-page AGENTS.md, `.fid.toml`, install the newest jig tag (nothing to archive). Starts once kauri's first epic is running in the loop | Mark | hearth's first epic is ready for Mark's approval |
+| **3.6** | yoyu: archive its V1 docs and delete V1's skill folders, a one-page AGENTS.md, `.fid.toml`, install the newest jig tag. Starts after kauri's first epic closes and its `retro` fixes land | Mark | yoyu's first epic is ready for Mark's approval |
 
 Rows are in run order. Since 10 November 2026 (ADR-0014), 2.2a runs between
 1.4b and 1.5a, and the kernel's removal (1.5b–1.5d) runs right after 1.5a.
@@ -158,7 +160,9 @@ On 2026-11-29 Mark folded 3.1b's digest into `fid status` and `fid show` instead
 The same day he added 3.1d, so phase 3's epic carries RESET's validations as named checks (V2 retired, V10 moved to the
 trial, V11 added), and split 3.2 into 3.2a–3.2c.
 
-Weeks 4–6 run the trial; it may slip to week 7.
+On 2026-12-13 Mark replaced the trial with the evaluation below.
+kauri, hearth and yoyu start in turn, each on an event rather than a
+date (3.4–3.6).
 
 ## Validations
 
@@ -173,34 +177,49 @@ Weeks 4–6 run the trial; it may slip to week 7.
 | V7 | Working-tree edits to `.fid.toml` change nothing until merged | `check:policy-from-main` |
 | V8 | Back up, wipe and restore yields identical state | `check:restore` |
 | V9 | The loop refuses to start on a contract mismatch and stops loudly on an unknown `next.kind` | `check:loop-selftest` |
-| V10 | Review catches the seeded defects | `review:test-adequacy`, seeded defects; moved to the trial (2026-11-29) |
+| V10 | Review catches the seeded defects | `review:test-adequacy`, seeded defects; moved to the trial (2026-11-29); part of the evaluation since 2026-12-13 |
 | V11 | The loop, a person and the orchestrator use fid at the same time without `lock-unavailable` refusals (2026-11-29) | `check:concurrency` |
 
-## Trial (kauri)
+## Evaluation
 
-- **Tasks:** ten, pre-registered and randomly assigned, about five per arm.
-- **Arm 1:** fid, the kit and the loop.
-- **Arm 2:** the kit only, with the same skills and reviewer, run as
-  interactive sessions with PRs and a short task note.
-- **What it measures:** the whole system against the manual path.
-- **Per task, record:**
-  - Mark's active minutes;
-  - tokens;
-  - rework cycles;
-  - workflow words;
-  - defects found later;
-  - "would you choose this again?"
-- **Seeded defects:** about three per arm.
+All work on kauri, hearth and yoyu runs with fid, the kit and the loop.
+There is no second arm. Before 3.4 starts, Mark sets the thresholds below
+and a decision date, for example after the first ten tasks across the three
+projects.
+
+**Evidence:**
+
+- A **catch audit**: a fresh session classifies each fid intervention
+  (refusals, stale or missing bindings, holds, judge disagreements, rework
+  rounds) on fid's own tasks and the projects' tasks, by whether the kit
+  alone (the same reviewer, CI and AGENTS.md, without fid) would have caught
+  it; Mark spot-checks a sample.
+- **Seeded defects** in the projects' tasks, each recorded with the layer
+  that caught it (reviewer, check or fid gate) and whether the kit's layers
+  alone would have caught it.
+- The **resume and take-control drills**.
+- **Per task:** Mark's active minutes, tokens, rework cycles, workflow words
+  and defects found later, against rough baselines (V1's archived figures,
+  and fid's own weeks before the loop).
+- **Mark's verdict:** "would you choose this again?"
+
+If the catch audit is ambiguous on the decision date, two or three tasks
+run without fid then, as the comparison.
+
+Mark now works through an orchestrator on every project, so a kit-only arm
+run by hand no longer represents his alternative to fid, and five tasks per
+arm could not measure catches or seeded defects.
 
 ## Kill criteria
 
 1. Workflow words per task are at least 70% below V1's (Phase 24: about 17k
    per task).
-2. fid catches at least two false, stale or inadequate claims that kit-only
-   misses.
-3. The seeded-defect catch rate is at least equal to kit-only, and no Assured
-   defect escapes.
-4. Mark's minutes and tokens are no worse than kit-only.
+2. The catch audit finds fid catching false, stale or inadequate claims
+   that the kit alone would have missed (how many: set before 3.4).
+3. Seeded defects are caught before merge and no Assured defect escapes
+   (the catch rate required: set before 3.4).
+4. Mark's minutes and tokens per task stay within bounds set before 3.4,
+   against the baselines.
 5. A fresh agent resumes an interrupted task from fid alone, and Mark takes
    control of a stuck task in under five minutes, unaided.
 6. Mark would choose fid again.
