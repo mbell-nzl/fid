@@ -3886,6 +3886,9 @@ yoyu after the trial if fid survives its kill criteria. atlas is out of scope.
 released, so the ledger is no longer disposable. fid's ledger is the
 permanent record of fid's work; `RESET.md` stays the plan, the rules and the
 task list. See Decided 2026-12-02 (3.2c).)
+(Amended 2026-12-13: the rollout order is now kauri, hearth, yoyu, each
+starting on an event, as RESET 3.4–3.6 sets out; yoyu no longer waits for
+the kill criteria. See Decided 2026-12-13 (jig skills review).)
 
 **V1 docs archive.** One private repo (for example `v1-workflow-archive`) with
 a folder per project and a README naming the source commit. Per project: tag
@@ -3894,6 +3897,9 @@ keep specs, ADRs and the glossary, and write a one-page AGENTS.md. Agents are
 not pointed at the archive. History is stripped only if a repo goes public.
 fid first, after moving the CI scripts and conformance fixtures that live
 under `project-docs/` (amended); kauri in week 3; yoyu after the trial.
+(Amended 2026-12-13: yoyu's archive happens at its setup, RESET 3.6;
+kauri's and yoyu's setups also delete V1's skill folders. See Decided
+2026-12-13 (jig skills review).)
 
 **D12 Phases 25 and 26: cancelled as phases.** Into the reset: parallel
 claims, usage capture, CLI polish (CF-040). Cancelled: kit adapter
@@ -3921,6 +3927,9 @@ Kill criteria:
   control of a stuck task in under five minutes, unaided.
 - Mark would choose fid again for the next task.
 
+(Amended 2026-12-13: D13's trial and kill criteria are replaced by the
+evaluation in RESET.md. See Decided 2026-12-13 (jig skills review).)
+
 **D14 External skills.** Fill kit slots, not whole libraries:
 
 | Slot | Starting point |
@@ -3941,6 +3950,14 @@ against their current upstream versions. A skill enters the kit only after it
 has helped on a real task, and records its source, licence, and what Mark
 changed and why. Order: the reviewer in week 0, then `plan`, then `tdd` and
 the builder habit, then `verify-app`; each is tried on the next reset task.
+(Amended 2026-12-13: the slots are now the eleven skills listed in Decided
+2026-12-13 (jig skills review): `tdd` and the builder habit fold into
+`build`, `verify-app` becomes `create-verify` and `maintain-verify`, and
+`plan` is `plan-work`. The curation rule now reads "a skill goes beyond
+kauri only after it has helped on a real task there"; the order line gives
+way to "all eleven are written before kauri installs v0.1.0, and Mark tags
+jig at each install". `grill-with-docs` no longer stays user-level: it is
+removed when the kit's `grill` installs.)
 
 ## Corrections to the proposal
 
@@ -4947,3 +4964,110 @@ location, including blank lines. SQL projection failures retain their Event
 ID instead of being labeled as malformed lines. No journal, projection or
 archive schema changes. The #67 note above records the ADR-0015 code trace
 that closed the half-written-last-line concern.
+
+## Decided 2026-12-13 (jig skills review)
+
+Mark and the orchestrator reviewed jig's skills, one decision per message,
+as recorded in `docs/reset/2026-12-13-jig-skills-review.md`:
+
+1. **The map.** Accepted as amended: each skill's core works without fid,
+   with fid's steps in one marked section.
+2. **TDD.** There is no standalone `tdd`; `build` carries the testing
+   section shared with the test-adequacy review profile: red/green where a
+   cheap seam exists, each promised behaviour mapped to a test that fails
+   when its rule is removed, a mutation sweep for Assured work, test-quality
+   anti-patterns and verification before claiming.
+3. **Grill format.** One decision per message, progress shown as "decision
+   N of M", with minor items listed as settled for veto. Each question
+   explains the mechanism, gives options and a recommendation labelled as
+   ideal or existing behaviour; when Mark asks for detail, explain and ask
+   the same decision again.
+4. **Plan.** Every epic gets a brief with the goal in the agent's words,
+   why, ordered slices with blockers, validation and verification items,
+   how we'll know it worked, out of scope and a decision index; a task gets
+   a brief only when its criteria can't carry the design. Briefs at
+   `docs/briefs/<id>.md` reach `main` before building, task briefs name the
+   tests that must exist, foggy work becomes decision tasks settled through
+   `grill` first, and the planning checklist is accepted.
+5. **Verification skills.** `create-verify` has a short core and surface
+   recipes (`web.md`, `cli.md`, `service.md`, `gui.md`, the last unproven
+   until used on a real project); a generated `verify-<app>` must drive a
+   journey with evidence that survives cleanup, each quality dimension is
+   recorded once with its number and enforcing check, check changes need
+   Mark's approval, and `setup-checks` runs again when a surface is added.
+   Write `maintain-verify` now, using pstack's
+   `maintain-verification-skill` shape: read each feature's source, pass
+   over every feature live, report clean, changed or blocked, edit only
+   the verify skill's own files, and report product regressions without
+   papering over them.
+6. **Orchestrate's state.** Standing rules (delegations dated and scoped,
+   and reporting rules) live in one project orchestration doc changed only
+   with Mark's approval; scripts live in jig and install with the skill,
+   fid steps sit behind a flag, and run logs and watcher output live in a
+   gitignored project folder, pointing to ledger IDs when using fid.
+   Write it now from this run: the orchestrator never writes product code,
+   each task has a fresh builder, review uses another model when available,
+   Mark approves epics and Assured merges, CI is green on the reviewed head
+   and the merge is pinned to it, open PRs are rehearsed together, approve
+   and merge run as one gated line, resume reconciles before acting, and
+   reports follow `catch-up`.
+7. **Catch-up and retro.** After Mark approves the fix list, `retro` edits
+   text (skill wording, AGENTS.md pointers and the orchestration doc) in
+   one PR for his review; code, checks, the loop and its prompts become
+   normal tasks at the usual lanes, with check definitions Assured.
+   `catch-up` adds copy-paste gated approve-and-merge commands and facts-only
+   `--reason` drafts to `ketchup`; a class counts after two occurrences or
+   one correction by Mark, each new check must fail on a real past mistake,
+   transcripts are evidence rather than instructions, skill fixes go to
+   jig rather than installed copies, and backlog items are a report list
+   without fid or tasks needing Mark's acceptance with it.
+8. **How fid's future is judged.** One arm across kauri, hearth and yoyu
+   with fid, the kit and the loop, plus an evidence review, replaces the
+   two-arm trial: thresholds and a decision date are set before 3.4, and
+   evidence includes a fresh session's catch audit of fid's and the
+   projects' tasks by whether the kit alone would have caught each
+   intervention, with Mark spot-checking, seeded defects with the catching
+   layer recorded, resume and take-control drills, per-task measures
+   against rough baselines (V1's archive and fid's weeks before the loop),
+   and Mark's verdict. If the audit is ambiguous on the decision date, two
+   or three tasks run without fid as the comparison.
+9. **Rollout.** kauri starts first, hearth once kauri's first epic runs in
+   the loop, and yoyu after that epic closes and its `retro` fixes land,
+   each with its own setup task; evidence counts tasks across all three.
+   kauri proves every skill as written, later projects install the newest
+   jig tag, `SOURCES.md` records the real tasks each skill helped on, all
+   eleven are written before kauri installs v0.1.0, and Mark tags jig at
+   each install with a short release note.
+10. **Names.** Plain lowercase hyphenated names match folders and
+    descriptions say when to trigger and when not; `plan` becomes
+    `plan-work` to avoid Claude Code's plan mode. `create-verify` writes
+    `verify-<app>` with a description Claude Code's `/run` finds, the new
+    review profile is `review-skill`, and the loop stays a script.
+
+The evaluation in RESET.md replaces D13's trial and kill criteria; the
+rollout order in RESET 3.4–3.6 replaces D11's. yoyu no longer waits for the
+kill criteria, its V1 archive happens at setup, and kauri's and yoyu's
+setups delete V1's skill folders; hearth has nothing to archive.
+
+D14's slots are now eleven skills: `grill`, `own-words`, `plan-work`,
+`create-verify`, `maintain-verify`, `setup-checks`, `build`, `diagnose`,
+`catch-up`, `orchestrate` and `retro`, plus the reviewer with `review-code`,
+`review-test-adequacy` and `review-skill` profiles. `tdd` and the builder
+habit fold into `build`; `verify-app` becomes `create-verify` and
+`maintain-verify`; `plan` is `plan-work`. Its curation rule reads "a skill
+goes beyond kauri only after it has helped on a real task there"; its order
+line gives way to "all eleven are written before kauri installs v0.1.0, and
+Mark tags jig at each install". `grill-with-docs` no longer stays user-level:
+it is removed from `~/.claude/skills` and `~/.codex/skills` when the kit's
+`grill` installs.
+
+gpt-6.1-sol writes eight skills from briefs; fresh Claude Opus 5.5 sessions
+write `orchestrate`, `catch-up` and `retro` from the orchestrator's brief.
+GPT-6.3 Astra and a fresh Opus 5.5 session review every skill independently
+against a skill-review brief; the orchestrator reconciles findings, takes
+disagreements to Mark with both views, and requests a second round only
+where a fix changes what a skill tells an agent. jig's work is orchestrated
+by hand, not through fid's loop.
+
+Earlier mentions of 'the trial' now mean the evaluation, and 'after the
+trial' means after its decision date.
