@@ -183,9 +183,9 @@ date (3.4–3.6).
 ## Evaluation
 
 All work on kauri, hearth and yoyu runs with fid, the kit and the loop.
-There is no second arm. Before 3.4 starts, Mark sets the thresholds below
-and a decision date, for example after the first ten tasks across the three
-projects.
+There is no second arm. Mark set the thresholds (see the kill criteria)
+and the decision date on 2026-12-16. The decision date comes when ten tasks
+are done in the projects' ledgers, or on 2027-01-31, whichever is first.
 
 **Evidence:**
 
@@ -193,15 +193,22 @@ projects.
   (refusals, stale or missing bindings, holds, judge disagreements, rework
   rounds) on fid's own tasks and the projects' tasks, by whether the kit
   alone (the same reviewer, CI and AGENTS.md, without fid) would have caught
-  it; Mark spot-checks a sample.
-- **Seeded defects** in the projects' tasks, each recorded with the layer
-  that caught it (reviewer, check or fid gate) and whether the kit's layers
-  alone would have caught it.
+  it. It runs through jig's `retro` skill on an isolated copy of each
+  ledger. Mark checks every row that says the kit alone would have missed
+  the intervention, plus a few others.
+- **Seeded defects** in the projects' tasks: three or four, planted by the
+  orchestrator and written down beforehand in a note the agents can't see,
+  each recorded with the layer that caught it (reviewer, check or fid gate)
+  and whether the kit's layers alone would have caught it.
 - The **resume and take-control drills**.
-- **Per task:** Mark's active minutes, tokens, rework cycles, workflow words
-  and defects found later, against rough baselines (V1's archived figures,
-  and fid's own weeks before the loop).
+- **Per task:** Mark's ledger calls, fresh tokens, rework cycles, workflow
+  words and defects found later, against rough baselines (V1's archived
+  figures and fid's own records). Fresh tokens means uncached input plus
+  output.
 - **Mark's verdict:** "would you choose this again?"
+
+After kauri's first three done tasks, a practice catch audit checks that the
+evidence exists; its rows don't count.
 
 If the catch audit is ambiguous on the decision date, two or three tasks
 run without fid then, as the comparison.
@@ -215,11 +222,14 @@ arm could not measure catches or seeded defects.
 1. Workflow words per task are at least 70% below V1's (Phase 24: about 17k
    per task).
 2. The catch audit finds fid catching false, stale or inadequate claims
-   that the kit alone would have missed (how many: set before 3.4).
-3. Seeded defects are caught before merge and no Assured defect escapes
-   (the catch rate required: set before 3.4).
-4. Mark's minutes and tokens per task stay within bounds set before 3.4,
-   against the baselines.
+   that the kit alone would have missed: at least two that hold up in
+   Mark's spot-check, at least one of them on a project task.
+3. At least three in four seeded defects are caught before merge, and
+   none escapes an Assured task.
+4. On project tasks at the median, Mark makes at most three ledger calls
+   per task (fid's baseline: about 1.6). Fresh tokens per task stay at
+   most three times fid's median for the task's lane (about 1.4M for
+   Standard, 2.3M for Assured).
 5. A fresh agent resumes an interrupted task from fid alone, and Mark takes
    control of a stuck task in under five minutes, unaided.
 6. Mark would choose fid again.

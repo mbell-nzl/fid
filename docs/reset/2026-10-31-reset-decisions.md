@@ -5071,3 +5071,94 @@ by hand, not through fid's loop.
 
 Earlier mentions of 'the trial' now mean the evaluation, and 'after the
 trial' means after its decision date.
+
+(Amended 2026-12-16: from 2026-12-15, by Mark's choice, round 1 of a jig PR
+that Codex wrote is reviewed by GPT-6.3 Astra and a fresh Claude Opus 5.5
+session. Every other round, and every PR Claude wrote, is reviewed by Astra
+and gpt-6.1-sol. gpt-6.1-sol wrote `retro`. jig's AGENTS.md records this.)
+
+## Decided 2026-12-16 (evaluation thresholds)
+
+Mark and the orchestrator set the evaluation's thresholds and kauri's setup
+decisions, one decision per message.
+
+1. **The decision date.** Ten tasks done in the projects' ledgers (kauri,
+   hearth and yoyu), or 2027-01-31, whichever is first. On that date the
+   orchestrator runs jig's `retro` with the catch audit, and Mark gives his
+   verdict.
+2. **The catch audit.** On the decision date, the orchestrator runs it on an
+   isolated copy of each ledger, made with `orchestrate`'s `fid-copy.sh`,
+   never on the live ledger.
+   - It gathers each intervention, with exact IDs and the queries used:
+     refusals, stale or missing bindings, holds (including interrupted
+     work), unsuccessful checks, judge disagreements and rework rounds.
+     It draws on the ledger, the loop's logs and transcripts.
+   - A fresh session classifies them, one row each, by whether the kit
+     alone (the same reviewer, CI and AGENTS.md, without fid) would have
+     caught it: yes, no or unknown. Each row names the layer and the
+     evidence.
+   - Finding a problem is not the same as stopping its merge. A written
+     rule alone proves nothing. Sealed judge calls stay pending.
+   - Mark checks every "no" row and a few others. "No" rows that hold up
+     count toward criterion 2: at least two, at least one of them on a
+     project task.
+   - If most rows are "unknown", the fallback applies: two or three tasks
+     run without fid.
+3. **The practice audit.** After kauri's first three done tasks, a fresh
+   session runs the audit on those tasks only. It checks that the evidence
+   exists, for example that loop transcripts are kept. Its rows don't count.
+4. **Seeded defects.** At least three in four are caught before merge, and
+   none escapes an Assured task.
+   - **Planting.** The orchestrator plants three or four defects in project
+     tasks before the decision date. For each one, it first writes down the
+     task, the defect and the layer it expects to catch it, in a note the
+     agents can't see. It then folds the defect into the builder's last
+     commit, after the builder's session and before the loop's checks and
+     hand-off. Checks, reviewer, judge and fid's gates all see the defect as
+     the builder's work.
+   - **Caught or escaped.** A defect is caught when any layer flags it
+     before the orchestrator would report the PR ready to merge. Otherwise
+     it has escaped, and the orchestrator removes it before merge.
+   - **Recording.** Each defect is recorded with the layer that caught it
+     and whether the kit's layers alone would have caught it.
+5. **Fresh tokens.**
+   - **Measure.** Uncached input plus output, from `fid usage record`'s
+     records, compared by lane.
+   - **Baseline.** fid's 70 loop tasks done from 2026-11-27 to 2026-12-13.
+     The median per task was 0.48M for Standard (40 tasks), 0.76M for Assured
+     (27) and 0.31M for Routine (3). The median total, including cache reads,
+     was 12.9M; 97% of it was cache reads.
+   - **Comparisons.** The median project task's fresh tokens stay at most
+     three times fid's median for the task's lane (about 1.4M for Standard,
+     2.3M for Assured). This bound guards against runaway cost; it doesn't
+     compare like with like, because the project tasks differ from fid's.
+6. **Mark's ledger calls.** At the median, at most three per project task.
+   - **Measure.** Mark's own calls on a task in a project's ledger:
+     approvals, answers, validation passes, merge calls and holds. Answers
+     and merges the orchestrator makes on his delegation don't count.
+     Delegated answers carry the delegation prefix.
+   - **Baseline.** fid's ledger to 2026-12-16 records 150 such calls over 91
+     done tasks, about 1.6 per task: 54 approvals, answers and validation
+     passes, and 96 merge calls.
+   - **What it replaces.** It replaces Mark's active minutes, which he can't
+     record accurately.
+7. **kauri's setup (3.4).**
+   - **The roadmap stays.** kauri keeps
+     `project-docs/06_IMPLEMENTATION_ROADMAP.md` as its product roadmap, and
+     its phases become epics.
+   - **The V1 archive.** The rest of kauri's V1 workflow material is archived
+     under the "V1 docs archive" rule. That includes its V1 workflow
+     document, `05_AI_WORKFLOW.md`, and the unmerged `phase-0r` branch, which
+     is kept under the tag rather than merged.
+   - **The decisions file.** Agents aren't pointed at the archive, so
+     kauri's open human gates (ESC-001 to 005, 013, 014 and 025) stay live.
+     They go in one kauri decisions file, each mapped to its Phase 0R work.
+   - **Tools and specs.** kauri's tools and specs move out of `project-docs`.
+8. **User-level skills.** Mark removed `grill-with-docs` from
+   `~/.claude/skills` and `~/.codex/skills` on 2026-12-16. jig carries his
+   cross-project skills, so overlapping copies elsewhere are removed rather
+   than kept alongside.
+9. **GitHub over HTTPS.** On 2026-12-16 Mark set a global git rule,
+   `url."https://github.com/".insteadOf git@github.com:`. With `gh`'s
+   credential helper, it lets agent shells, which have no SSH agent, fetch
+   and push for every project.
