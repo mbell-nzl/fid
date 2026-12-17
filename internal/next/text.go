@@ -157,18 +157,21 @@ func (text textWriter) nothing(result Result, explain bool) []string {
 		}
 		counts[kind]++
 	}
-	// Each count stays whole on a line, as the words of one item.
+	// Keep each count whole when it fits; otherwise wrap at words, keeping
+	// the worktree directory whole, including spaces within its name.
+	width := text.rowWidth - len(proseIndent)
 	units := []string{"Nothing", "ready", "here:"}
 	for index, kind := range order {
 		unit := cli.EscapeControlText(countText(kind, counts[kind]))
 		if index < len(order)-1 {
 			unit += ","
 		}
-		units = append(units, unit)
+		_, directory, _ := strings.Cut(kind, " ")
+		units = append(units, display.Wrap(unit, width, width, cli.EscapeControlText(directory))...)
 	}
 	lines := []string{}
 	for _, unit := range units {
-		if last := len(lines) - 1; last >= 0 && display.VisibleWidth(lines[last])+1+display.VisibleWidth(unit) <= text.rowWidth-len(proseIndent) {
+		if last := len(lines) - 1; last >= 0 && display.VisibleWidth(lines[last])+1+display.VisibleWidth(unit) <= width {
 			lines[last] += " " + unit
 			continue
 		}

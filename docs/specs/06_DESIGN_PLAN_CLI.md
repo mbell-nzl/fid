@@ -1262,9 +1262,13 @@ included, and doesn't page:
 - When nothing is ready: `○ Nothing ready here:` and a count for each kind
   of reason, in the order each first appears (`1 blocked`, `1 being worked
   in fid-wt2`, `1 interrupted in fid-wt2`, `2 not next in their epic's
-  sequence`, `1 in a blocked epic`, `1 in a closed epic`), each count kept
-  whole when the line wraps, then `→ fid next --explain`. With no tasks at
-  all, `○ Nothing ready here: no tasks to do`.
+  sequence`, `1 in a blocked epic`, `1 in a closed epic`). A count stays
+  whole when it fits a summary row. A count wider than the row wraps at
+  spaces, its continuation lines at the summary's four-column indent;
+  worktree directory names stay whole, including spaces. A directory name
+  longer than the line stands whole past the edge. Then
+  `→ fid next --explain`. With no tasks at all,
+  `○ Nothing ready here: no tasks to do`.
 - `--explain` adds `IN ORDER`, eligible tasks (null `reason`) before
   skipped tasks, preserving the queue order within each group, with each
   verdict (shared with task 1.4b's READY): `next`, `ready`, `blocked by <ID>` (and
