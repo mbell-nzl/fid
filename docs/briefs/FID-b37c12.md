@@ -4,8 +4,8 @@ Mark asked for this on 2026-12-18. He approves this brief with epic
 FID-78f082, the CLI polish epic. The task has no RESET row, so commits use
 the footer `Refs: RESET FID-b37c12`. fid's loop builds and reviews it. Its
 only output is one document, a Routine path; the orchestrator raised it to
-Standard so that a reviewer checks the document against this brief. Where this brief and the repo disagree, park
-with the question rather than guess.
+Standard so that a reviewer checks the document against this brief. Where
+this brief and the repo disagree, park with the question rather than guess.
 
 ## Why
 
