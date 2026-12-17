@@ -2952,6 +2952,132 @@ replaces `ready`. `sql` and `journal inspect` remain diagnostics.
 result, using fid's display package. `status` and `show` alone use the
 terminal pager described above.
 
+### Human output house style
+
+Mark decided this shared contract on **2026-12-18** for
+[the CLI house-style epic](../briefs/FID-03f1aa.md), adopting the
+[output audit's proposed house style](../audits/cli-output.md#proposed-house-style)
+with the decisions below. The epic applies it command by command; the
+per-command sections and examples describe the existing output until their
+respective tasks update them.
+
+Human presentation preserves JSON, exit codes, output streams, gate results,
+evidence selection and ordering, and action authority. It must retain the
+evidence a command shows. Escape controls before layout and colour, including
+in user titles, paths, reasons and child output, using section 8's escaping
+rules. Use the shared `internal/display` helpers and semantic roles.
+
+#### Boxes, receipts and headings
+
+- **Boxes.** Views combining several sections use a rounded box: `status`,
+  `show`, `next`, `review list`, and the decision previews of `approve`,
+  `waive` and `epic approve`. Simple lists use aligned rows without a frame.
+- **Receipts.** A successful write has one summary line,
+  `✓ <Verb> <ID> · <useful result>`, with a capitalised past-tense verb and
+  the success role. Multiple objects get one receipt each. Include what the
+  caller needs: a validation's ID and claim, a new task's ID, a review's
+  verdict or a hand-off's PR. Keep changed fields, before/after values and
+  exact recorded values as indented detail lines when needed, including
+  exact token integers and full recorded references. Receipts are unboxed
+  and have no routine next command.
+- **Headings.** Use the header role for the view title, uppercase section
+  headings and the label role for row labels. Sections and body text have
+  two-space indentation; continuations align under their own text. Separate
+  sections with blank lines. Put today's local `YYYY-MM-DD` in the border
+  when useful; `show` keeps the ID and kind in its border.
+
+#### IDs, values, times, roles and symbols
+
+- **IDs and values.** Identifiers use the ID role wherever they appear.
+  Never cut an ID, fingerprint, command argument or structured path. Human
+  states use `display.StateText`: `to do`, `in progress`, `in review`.
+  Lanes read `Routine`, `Standard`, `Assured`. Separate facts with `·` and
+  changed states or objects with `→`. Quote user titles embedded in receipts.
+- **Times.** Use `display.Clock`: local `HH:MM` today and
+  `YYYY-MM-DD HH:MM` on other days. Keep a date and its time together when
+  wrapping. View dates use `YYYY-MM-DD`. Keep relative backup ages and the
+  merged detail's explicit full date/time in their existing useful forms.
+- **Roles.** Header is bold, ID cyan, error red, warning yellow, success
+  green, muted dim and label magenta; normal text is uncoloured. Use semantic
+  roles rather than literal ANSI. Label names use the semantic label role;
+  a label's stored colour stays data and does not override that role.
+- **Symbols.** `✓` means succeeded or completed; `✗` means refusal, error
+  or a cancelled state; `⚠` warning; `●` started; `○` unstarted or empty;
+  `◆` epic; `→` next action. Cancelled-state rows are muted; successful
+  cancellation receipts use success, and refusals use error. Keep words
+  alongside marks so colour alone never carries meaning.
+
+#### Refusals, warnings and next steps
+
+- **Refusals.** Use an unboxed block on stderr, in the error role on a
+  terminal, with an indented reason and an indented action when known:
+
+  ```text
+  ✗ error: <summary>
+    reason: <code>; <evidence>
+    → <action>
+  ```
+
+  Keep typed reason codes visible. Preserve the existing message and reason
+  budgets from section 8 before wrapping; wrapping adds no further cut.
+  The silent missing-positional failures of `sql` and `journal inspect`
+  become visible refusals, keeping their exit status.
+- **Warnings.** Use unboxed `⚠ <summary>` in the warning role, with an
+  optional indented `→ <action>`. Use the same shape for a warning inside
+  a box. Preserve its current stream, including stderr for journal-change
+  warnings. Pending delivery remains a warning on a successful canonical
+  write.
+- **Next steps.** Give each independent action one first-line `→`, indented
+  under its item; continuations align with the command text. Use public CLI
+  spellings and concrete IDs when available. Explain alternatives in prose
+  and show each command separately, so alternatives do not become one
+  copyable shell command.
+- **Cancelled confirmations.** A declined prompt prints muted
+  `○ … cancelled; nothing recorded` on stderr, exits 0 and records nothing.
+
+#### Width, wrapping, colour and paging
+
+- **Width.** Each destination uses its own terminal: stdout for stdout
+  output, stderr for refusals, warnings and previews written there. Reuse
+  FID-cb1a65's resolved width and **53-column floor**, with no upper cap.
+  A nonterminal destination or unknown size uses the **72-column** default.
+  Command adapters resolve width and pass it to renderers.
+- **Wrapping.** Prose wraps at spaces with `display.Wrap`. Keep structured
+  paths whole, including spaces, by supplying literal spans. Commands use
+  `display.WrapCommand`, keeping flags with their values and ending each
+  broken line with ` \` so it remains a shell continuation. Titles in list
+  or reference rows may end in `…`; a detail heading's title wraps in full.
+  Long indivisible words and paths may exceed the width. Never silently cut
+  evidence; retain the existing bounded refusal construction above.
+- **Nonterminal and `NO_COLOR`.** Emit no ANSI when the destination is not
+  a terminal or `NO_COLOR` is nonempty. An empty `NO_COLOR` keeps automatic
+  terminal colour. Keep Unicode symbols, borders and useful text in pipes;
+  `NO_COLOR` removes colour only. There is no pager off terminal.
+- **Pager.** Long reads taller than the terminal page, including lists and
+  `review list`, as `status` and `show` do. Use `$PAGER` when set and `less`
+  otherwise; an empty `$PAGER` or `cat` disables paging. Set `LESS=FRX` only
+  when `LESS` is unset, and print directly if the pager is unavailable.
+  Receipts and check progress stay unpaged. Confirmation previews never
+  page, keeping the typed-ID prompt visible.
+
+Display width currently counts one column per rune, excluding ANSI, rather
+than Unicode grapheme or terminal-cell width. FID-e48398 owns wide-character
+support; this style adds no width dependency.
+
+#### Help, empty lists and data output
+
+- **Help.** One-line command and flag descriptions are imperative, sentence
+  case and have no final full stop. Long help uses full sentences and
+  punctuation. Actions, inputs and examples use actual command spellings.
+  Preserve the settled root help groups and Cobra layout.
+- **Empty lists.** An empty successful human list prints one muted `○`
+  line naming what is empty, such as `○ No labels` or
+  `○ No matching issues`. Add an action only when one is useful.
+- **Data exceptions.** `sql` and `journal inspect` keep raw JSON for this
+  series; their refusals adopt the style above. Completion scripts, input
+  templates (`--example`) and `--version` keep their existing form, without
+  decorative receipts, wrapping or paging.
+
 ## 8. Input, grammar and failure rendering
 
 The retained command tree, descriptors and failure registry define the
