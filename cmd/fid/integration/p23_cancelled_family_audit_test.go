@@ -85,15 +85,21 @@ func TestP23CancelledFamiliesAbsentFromProduct(t *testing.T) {
 }
 
 func p23HelpCommandNames(help string) []string {
-	section := strings.SplitN(help, "Available Commands:\n", 2)
-	if len(section) != 2 {
-		return nil
-	}
-	section[1] = strings.SplitN(section[1], "\n\n", 2)[0]
 	var names []string
-	for _, match := range regexp.MustCompile(`(?m)^  ([a-z][a-z-]+)(?:\s|$)`).FindAllStringSubmatch(section[1], -1) {
-		if match[1] != "help" {
-			names = append(names, match[1])
+	for _, section := range strings.Split(help, "\n\n") {
+		heading, body, ok := strings.Cut(section, "\n")
+		if !ok || !strings.HasSuffix(heading, ":") {
+			continue
+		}
+		// Cobra uses the same command rows beneath default and custom headings.
+		switch heading {
+		case "Usage:", "Aliases:", "Examples:", "Flags:", "Global Flags:", "Additional help topics:":
+			continue
+		}
+		for _, match := range regexp.MustCompile(`(?m)^  ([a-z][a-z-]+)(?:\s|$)`).FindAllStringSubmatch(body, -1) {
+			if match[1] != "help" {
+				names = append(names, match[1])
+			}
 		}
 	}
 	return names

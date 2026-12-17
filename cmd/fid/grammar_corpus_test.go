@@ -577,7 +577,11 @@ func TestGrammarGroupHelpWithoutWord(t *testing.T) {
 	for _, cmd := range groups {
 		args := strings.Fields(strings.TrimPrefix(cmd.CommandPath(), "fid"))
 		result := grammarExecute(t.TempDir(), args...)
-		if result.err != nil || result.stderr != "" || !strings.Contains(result.stdout, "Available Commands:") {
+		heading := "Available Commands:"
+		if cmd == root {
+			heading = "See where things stand:"
+		}
+		if result.err != nil || result.stderr != "" || !strings.Contains(result.stdout, heading) {
 			t.Fatalf("%s help: %#v", cmd.CommandPath(), result)
 		}
 		out, errout, exit := runAdoptedFID(t, binary, t.TempDir(), args...)

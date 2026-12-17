@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,8 +44,8 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "fid",
 		Version:       buildVersion(),
-		Short:         "Local-first, agent-first issue tracker for AI-assisted software development.",
-		Long:          "fid is a local-first, agent-first issue tracker for AI-assisted software development.",
+		Short:         "A local-first work ledger with receipts for agent-written code.",
+		Long:          "fid is a local-first work ledger with receipts for agent-written code.\n\nStart with `fid status`: what needs you, recent merges, work in progress and what's ready.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -102,10 +103,31 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd.AddCommand(newCheckCommand())
 	cmd.AddCommand(newUsageCommand())
 
+	configureRootHelpGroups(cmd)
 	installCommandGroups(cmd)
 	installLeafGrammar(cmd)
 
 	return cmd
+}
+
+func configureRootHelpGroups(cmd *cobra.Command) {
+	for _, group := range []struct {
+		id, title string
+		commands  []string
+	}{
+		{"observe", "See where things stand:", []string{"activity", "artifact", "journal", "show", "sql", "status"}},
+		{"plan", "Plan work:", []string{"issue", "label", "link"}},
+		{"work", "Work a task (agents and the loop):", []string{"check", "done", "handoff", "heartbeat", "next", "park", "review", "start", "usage"}},
+		{"decide", "Decide as a person:", []string{"accept", "answer", "approve", "epic", "finding", "hold", "rework", "takeover", "waive"}},
+		{"ledger", "Look after the ledger:", []string{"backup", "export", "init", "maintenance", "rebuild", "restore"}},
+	} {
+		cmd.AddGroup(&cobra.Group{ID: group.id, Title: group.title})
+		for _, child := range cmd.Commands() {
+			if slices.Contains(group.commands, child.Name()) {
+				child.GroupID = group.id
+			}
+		}
+	}
 }
 
 func commandWorkingDirectory(cmd *cobra.Command) (string, error) {
