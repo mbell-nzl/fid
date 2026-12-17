@@ -20,6 +20,12 @@ fid [--project <path>] [--json] <command> ...
 fid --version
 ```
 
+Root help groups commands, in order, under **See where things stand**,
+**Plan work**, **Work a task (agents and the loop)**, **Decide as a person**
+and **Look after the ledger**. Every new top-level command joins one of these
+groups. Cobra's `help` and `completion` remain under **Additional Commands**;
+subcommand help keeps its existing layout.
+
 - `--version` prints one line from the binary's embedded Go build information:
   `fid revision <12 hex characters>, commit <RFC3339 time>, modified=<true|false>`.
   The time is the VCS commit time; `modified=true` means the build's source
