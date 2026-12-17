@@ -280,14 +280,14 @@ func TestIssueCreateRejectsInvalidFlagsAndConstraintViolations(t *testing.T) {
 				epicID := parseCreatedIssueID(t, stderr)
 				return []string{"issue", "create", "--kind", "task", "--title", "Prioritised sequence", "--epic", epicID, "--sequence", "1", "--actor", "agent:developer"}
 			},
-			wantErr: "issues: task under prioritised epic must not have sequence",
+			wantErr: "takes a priority, not a sequence; drop --sequence",
 		},
 		{
 			name: "unattached task must not set sequence",
 			args: func(t *testing.T, workspace string) []string {
 				return []string{"issue", "create", "--kind", "task", "--title", "Unattached sequence", "--sequence", "1", "--actor", "agent:developer"}
 			},
-			wantErr: "issues: unattached task must not have sequence",
+			wantErr: "sequence 1 is invalid: a task outside an epic has no sequence; drop --sequence or add --epic <sequential-epic>",
 		},
 		{
 			name: "task under epic without metadata is rejected",

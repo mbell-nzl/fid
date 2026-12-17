@@ -34,11 +34,13 @@ func validateTaskSequenceScheduling(conn *sql.DB, epicID *string, sequence int) 
 	if epicID == nil {
 		return &SequenceSchedulingError{Sequence: sequence}
 	}
-	var scheduling string
-	if err := conn.QueryRow(`SELECT scheduling FROM epic_metadata WHERE issue_id = ?`, *epicID).Scan(&scheduling); err != nil {
+	var prioritised bool
+	if err := conn.QueryRow(`SELECT EXISTS (
+		SELECT 1 FROM epic_metadata WHERE issue_id = ? AND scheduling = 'prioritised'
+	)`, *epicID).Scan(&prioritised); err != nil {
 		return fmt.Errorf("read epic scheduling: %w", err)
 	}
-	if scheduling == "prioritised" {
+	if prioritised {
 		return &SequenceSchedulingError{EpicID: *epicID, Sequence: sequence}
 	}
 	return nil
