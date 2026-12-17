@@ -13,9 +13,6 @@ import (
 )
 
 const (
-	boxWidth = 72
-	// rowWidth is how far a row runs: to two columns inside the box.
-	rowWidth    = boxWidth - 2
 	minTitle    = 10
 	progressBar = 10
 	indent      = "  "
@@ -30,8 +27,9 @@ const (
 // the heading, the labelled rows that have something to show, the
 // acceptance criteria and the children. Text fid didn't write has its
 // control characters escaped before it is fitted to a column or coloured.
-func WriteText(w io.Writer, result Result, renderer display.Renderer) error {
-	text := textWriter{renderer: renderer, idWidth: idWidth(result), paths: result.wrappingPaths()}
+// Width is the box's width, supplied by the command.
+func WriteText(w io.Writer, result Result, renderer display.Renderer, width int) error {
+	text := textWriter{renderer: renderer, rowWidth: width - 2, idWidth: idWidth(result), paths: result.wrappingPaths()}
 	blocks := [][]string{text.heading(result)}
 	if rows := text.rows(result); len(rows) > 0 {
 		blocks = append(blocks, rows)
@@ -51,11 +49,11 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer) error {
 	if len(result.Children) > 0 {
 		blocks = append(blocks, text.children(result))
 	}
-	lines := []string{display.TopBorder(renderer.Colorize(display.RoleID, cli.EscapeControlText(result.Issue.ID)), result.Issue.Kind, boxWidth)}
+	lines := []string{display.TopBorder(renderer.Colorize(display.RoleID, cli.EscapeControlText(result.Issue.ID)), result.Issue.Kind, width)}
 	for _, block := range blocks {
 		lines = append(append(lines, ""), block...)
 	}
-	lines = append(lines, display.BottomBorder(boxWidth))
+	lines = append(lines, display.BottomBorder(width))
 	if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n"); err != nil {
 		return fmt.Errorf("write show: %w", err)
 	}
@@ -63,6 +61,8 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer) error {
 }
 
 type textWriter struct {
+	// rowWidth runs to two columns inside the box.
+	rowWidth int
 	renderer display.Renderer
 	idWidth  int
 	paths    []string
@@ -75,7 +75,7 @@ type textWriter struct {
 func (text textWriter) heading(result Result) []string {
 	symbol, role := mark(result.Issue.Kind, result.Issue.StatusCategory)
 	title, state := cli.EscapeControlText(result.Issue.Title), cli.EscapeControlText(headingState(result))
-	width := rowWidth - len(headingIndent)
+	width := text.rowWidth - len(headingIndent)
 	first := width - 2 - display.VisibleWidth(state)
 	titles := display.Wrap(title, first, width, text.paths...)
 	beside := first >= minTitle && display.VisibleWidth(titles[0]) <= first
@@ -95,7 +95,7 @@ func (text textWriter) heading(result Result) []string {
 		lines = append(lines, prefix+line)
 	}
 	if !beside {
-		lines = append(lines, strings.Repeat(" ", max(rowWidth-display.VisibleWidth(state), 0))+text.renderer.Colorize(display.RoleMuted, state))
+		lines = append(lines, strings.Repeat(" ", max(text.rowWidth-display.VisibleWidth(state), 0))+text.renderer.Colorize(display.RoleMuted, state))
 	}
 	return lines
 }
@@ -197,7 +197,7 @@ func (text textWriter) label(name string) string {
 // value is a labelled row's text, wrapped under the value column.
 func (text textWriter) value(name, value string) []string {
 	lines := []string{}
-	for index, line := range display.Wrap(cli.EscapeControlText(value), rowWidth-len(valueIndent), rowWidth-len(valueIndent), text.paths...) {
+	for index, line := range display.Wrap(cli.EscapeControlText(value), text.rowWidth-len(valueIndent), text.rowWidth-len(valueIndent), text.paths...) {
 		prefix := valueIndent
 		if index == 0 {
 			prefix = text.label(name)
@@ -229,7 +229,7 @@ func (text textWriter) criteria(criteria []issues.ReadAcceptanceCriterion) []str
 	}
 	start := len(indent) + width + 2
 	for _, criterion := range criteria {
-		for index, line := range display.Wrap(cli.EscapeControlText(criterion.Text), rowWidth-start, rowWidth-start, text.paths...) {
+		for index, line := range display.Wrap(cli.EscapeControlText(criterion.Text), text.rowWidth-start, text.rowWidth-start, text.paths...) {
 			prefix := strings.Repeat(" ", start)
 			if index == 0 {
 				prefix = fmt.Sprintf("%s%*d  ", indent, width, criterion.Ordinal)
@@ -247,7 +247,7 @@ func (text textWriter) children(result Result) []string {
 	if result.Issue.Kind == "task" {
 		count := progressText(*result.Progress)
 		header = text.renderer.Colorize(display.RoleHeader, "SUBTASKS") +
-			strings.Repeat(" ", rowWidth-len(indent)-len("SUBTASKS")-len(count)) + text.renderer.Colorize(display.RoleMuted, count)
+			strings.Repeat(" ", text.rowWidth-len(indent)-len("SUBTASKS")-len(count)) + text.renderer.Colorize(display.RoleMuted, count)
 	}
 	lines := []string{indent + header}
 	for _, child := range result.Children {
@@ -264,7 +264,7 @@ func (text textWriter) reference(prefix string, ref issues.IssueReference, right
 	symbol, symbolRole := mark(ref.Kind, ref.StatusCategory)
 	return text.renderer.ReferenceRow(display.ReferenceRow{
 		Prefix: prefix, Symbol: symbol, SymbolRole: symbolRole, ID: ref.ID, Title: ref.Title, Right: right,
-		IDWidth: text.idWidth, Width: rowWidth, RightRole: role,
+		IDWidth: text.idWidth, Width: text.rowWidth, RightRole: role,
 	})
 }
 

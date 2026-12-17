@@ -75,7 +75,8 @@ func newNextCommand() *cobra.Command {
 				return cli.WriteSuccess(cmd.OutOrStdout(), operation, result.Fields(), event)
 			}
 			renderer := display.NewRenderer(display.IsTerminal(cmd.OutOrStdout()), environmentValue(environment.environ, "NO_COLOR"))
-			return next.WriteText(cmd.OutOrStdout(), result, renderer, explain)
+			width := humanBoxWidth(environment.screen(cmd.OutOrStdout()))
+			return next.WriteText(cmd.OutOrStdout(), result, renderer, explain, width)
 		},
 	}
 	cmd.Flags().BoolVar(&claim, "claim", false, "Take the task as a hold for this worktree")

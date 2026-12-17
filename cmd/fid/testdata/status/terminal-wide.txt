@@ -1,0 +1,16 @@
+╭ fid status ────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 2026-11-08 ╮
+
+  NEEDS YOU
+  ✗ No backup for 4 days: none since the ledger began 2026-11-04 18:00; no backup target is set
+      → add [backup] target to
+        <CONFIG>/fid/config.toml,
+        then fid backup
+
+  IN PROGRESS
+  ◆ A123456789012345-abcdef  Read longer issue descriptions while keeping every section easy to scan                  ░░░░░░░░░░  0/2 done
+      ● FID-71a0c2               Draw status, show and next at the terminal's width with the existing formatting               in progress
+
+  READY
+  ◆ A123456789012345-abcdef  Read longer issue descriptions while keeping every section easy to scan                               1 to do
+      ○ FID-9f13aa               Use all the available room for this task's description before cutting it with an ellipsis            next
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

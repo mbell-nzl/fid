@@ -1,0 +1,17 @@
+╭ FID-71a0c2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── task ╮
+
+  ● Draw status, show and next at the terminal's width with the existing formatting                                            in progress
+
+  Epic        ◆ A123456789012345-abcdef  Read longer issue descriptions while keeping every section easy to scan                  0/2 done
+  Priority    P1
+  Labels      display, terminal, wrapping
+  Spec        docs/briefs/CLI polish with preserved spaces.md
+  Lane        not set
+
+  ACCEPTANCE CRITERIA
+  1  A criterion wraps at words and keeps its indentation while using every available column inside the box
+  2  A terminal narrower than the floor still leaves ten columns for a title beside the longest generated ID
+
+  SUBTASKS                                                                                                                        0/1 done
+  ○ FID-aa01b2               Keep the existing colours, spacing and symbols when more room is available                              to do
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -62,7 +62,7 @@ func writeText(t *testing.T, result Result, renderer display.Renderer, all bool)
 		}
 	}
 	var output bytes.Buffer
-	if err := WriteText(&output, result, renderer, all); err != nil {
+	if err := WriteText(&output, result, renderer, all, display.DefaultBoxWidth); err != nil {
 		t.Fatalf("WriteText() error = %v", err)
 	}
 	return output.String()
