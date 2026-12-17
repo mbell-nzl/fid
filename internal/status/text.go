@@ -187,7 +187,7 @@ func (text textWriter) row(indent string, symbol display.Symbol, id, title, righ
 	return text.renderer.ReferenceRow(display.ReferenceRow{
 		Prefix: indent, Symbol: symbol, ID: id, Title: title, Right: right,
 		IDWidth: text.idWidth, Width: text.rowWidth, RightRole: role,
-	})
+	}, text.paths...)
 }
 
 // idWidth is how wide the longest ID shown is, once escaped.

@@ -177,12 +177,19 @@ func TestTerminalWidthPagerCountsPhysicalRows(t *testing.T) {
 			if _, err := os.Stat(record); fits.err != nil || fits.stdout != wide.stdout || !os.IsNotExist(err) {
 				t.Fatalf("wide output that fits was paged: %#v, record %v", fits, err)
 			}
-			// The floor is wider than this terminal: count the rows the
-			// terminal wraps, rather than treating each printed line as one.
+			// The floor is wider than this terminal. Fit even the paths
+			// that wrap at the floor, then require paging only because the
+			// actual terminal wraps the output into more physical rows.
 			f.screen = &display.Screen{Width: 20, Height: 200}
 			f.environ = []string{"PAGER=cat"}
 			narrow := f.run(args...)
-			f.screen.Height = strings.Count(narrow.stdout, "\n")
+			if narrow.err != nil || narrow.stderr != "" {
+				t.Fatalf("%v on a narrow terminal = %#v", args, narrow)
+			}
+			f.screen.Height = terminalRows(narrow.stdout, terminalFloor)
+			if actual := terminalRows(narrow.stdout, f.screen.Width); actual <= f.screen.Height {
+				t.Fatalf("fixture needs %d rows at terminal width %d, want more than %d at box width %d", actual, f.screen.Width, f.screen.Height, terminalFloor)
+			}
 			f.environ = []string{"PAGER=cat > " + record}
 			paged := f.run(args...)
 			contents, err := os.ReadFile(record)

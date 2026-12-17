@@ -262,7 +262,14 @@ func (text textWriter) inOrder(result Result) []string {
 		for index, entry := range result.Queue {
 			if (entry.Reason != nil) == skipped {
 				verdict, role := Verdict(entry, index == result.Served)
-				lines = append(lines, text.row(indent, entry.OverviewTask, width, verdict, role)...)
+				paths := []string{}
+				if entry.Working != nil {
+					paths = append(paths, cli.EscapeControlText(filepath.Base(entry.Working.Worktree)))
+				}
+				if entry.Kept != nil {
+					paths = append(paths, cli.EscapeControlText(filepath.Base(entry.Kept.Worktree)))
+				}
+				lines = append(lines, text.row(indent, entry.OverviewTask, width, verdict, role, paths...)...)
 			}
 		}
 	}
@@ -379,20 +386,20 @@ func (text textWriter) step(command string) []string {
 
 // row is a task's mark, its ID padded to idWidth and its title, with right
 // set flush to the row's end.
-func (text textWriter) row(prefix string, task issues.OverviewTask, idWidth int, right string, role display.Role) []string {
+func (text textWriter) row(prefix string, task issues.OverviewTask, idWidth int, right string, role display.Role, keep ...string) []string {
 	symbol := display.SymbolUnstarted
 	if task.StatusCategory == "started" {
 		symbol = display.SymbolStarted
 	}
-	return text.markedRow(prefix, symbol, task, idWidth, right, role)
+	return text.markedRow(prefix, symbol, task, idWidth, right, role, keep...)
 }
 
 // markedRow is row with its mark given.
-func (text textWriter) markedRow(prefix string, symbol display.Symbol, task issues.OverviewTask, idWidth int, right string, role display.Role) []string {
+func (text textWriter) markedRow(prefix string, symbol display.Symbol, task issues.OverviewTask, idWidth int, right string, role display.Role, keep ...string) []string {
 	return text.renderer.ReferenceRow(display.ReferenceRow{
 		Prefix: prefix, Symbol: symbol, ID: task.ID, Title: task.Title, Right: right,
 		IDWidth: idWidth, Width: text.rowWidth, RightRole: role,
-	})
+	}, keep...)
 }
 
 func interruptedDirectory(entry Entry) string {

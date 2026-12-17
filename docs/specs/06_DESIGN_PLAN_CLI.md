@@ -542,7 +542,8 @@ columns takes its own line under the existing rule. The box is headed
   cross the cut, as failure messages do. When the right-hand text would
   leave a title fewer than 10 columns, as the longest IDs and workflow
   states can, it takes a line of its own beneath the row, still flush
-  right.
+  right. If that text is wider than the row, it wraps at words, each line
+  flush right; worktree directory names stay whole, including spaces.
 - Summaries, next steps and paths are never cut. Prose wraps at
   spaces to two columns inside the box, its continuation lines indented
   to where it began, and never breaks inside a word. Paths supplied by `status` and `show`
