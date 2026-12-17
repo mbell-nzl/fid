@@ -64,13 +64,21 @@ func splitWords(text string, keep []string) []string {
 // WrapCommand breaks a shell command between its arguments, never between a
 // flag and its value, into lines the first at most first columns wide and
 // the rest at most rest. Each broken line ends in " \", so the lines run as
-// one command; copying only the first leaves the shell waiting.
-func WrapCommand(command string, first, rest int) []string {
+// one command; copying only the first leaves the shell waiting. Optional
+// keep spans are escaped literals (including any shell quotes), as in Wrap.
+func WrapCommand(command string, first, rest int, keep ...string) []string {
 	if VisibleWidth(command) <= first {
 		return []string{command}
 	}
 	arguments := []string{}
-	for _, word := range strings.Fields(command) {
+	words := strings.Fields(command)
+	if len(keep) > 0 {
+		words = splitWords(command, keep)
+	}
+	for _, word := range words {
+		if word == "" {
+			continue
+		}
 		if last := len(arguments) - 1; last >= 0 && isFlag(arguments[last]) && !isFlag(word) {
 			arguments[last] += " " + word
 			continue
