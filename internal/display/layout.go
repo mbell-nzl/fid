@@ -5,6 +5,13 @@ import (
 	"strings"
 )
 
+// DefaultBoxWidth is the box width when stdout has no known terminal size.
+const DefaultBoxWidth = 72
+
+// MinBoxWidth leaves ten title columns in a labelled reference with the
+// longest generated issue ID (16 prefix characters, a dash and six hex).
+const MinBoxWidth = 53
+
 // TopBorder is a rounded box's top edge, width columns wide, with a label at
 // each end. Labels may be coloured: their escape sequences take no width.
 // Labels too wide to fit are left out.

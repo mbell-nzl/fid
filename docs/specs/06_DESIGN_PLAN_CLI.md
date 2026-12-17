@@ -412,7 +412,14 @@ ready, recent merges, and how current the ledger's backup is (decisions
 record D4 / F1, D5 and D8, tasks 1.3, 1.4b and 3.1b). It takes no arguments
 and accepts `--all` and `--since <date-or-duration>`. It reads the
 projection, local git objects, the backup record and user config, and
-writes nothing. Text output is a rounded box 72 columns wide, headed
+writes nothing. Text output is a rounded box at stdout's terminal width,
+with a floor of 53 columns and no upper cap. When stdout isn't a terminal
+or its size can't be read, the named default is 72 columns. The floor
+leaves 10 title columns in the tightest reference row: `show`'s 14-column
+label area, a symbol and space (2), the longest generated issue ID (23:
+a 16-character prefix, dash and six hex characters), two spaces, and the
+two-column right inset. A right-hand state that leaves fewer than 10 title
+columns takes its own line under the existing rule. The box is headed
 `fid status` and today's local date:
 
 ```text
@@ -535,15 +542,17 @@ writes nothing. Text output is a rounded box 72 columns wide, headed
   tasks at all shows `○ No tasks yet` and the command that creates a task,
   `fid issue create --kind task --title <title> --actor human:<name>
   --idempotency-key <key>`.
-- Rows run to column 70, the right-hand text flush right. A title too long
-  for its column ends in `…`, dropping whole an escape (below) that would
+- Rows run to two columns inside the box (column 70 at the default width),
+  the right-hand text flush right. A title too long for its column ends
+  in `…`, dropping whole an escape (below) that would
   cross the cut, as failure messages do. When the right-hand text would
   leave a title fewer than 10 columns, as the longest IDs and workflow
   states can, it takes a line of its own beneath the row, still flush
-  right.
+  right. If that text is wider than the row, it wraps at words, each line
+  flush right; worktree directory names stay whole, including spaces.
 - Summaries, next steps and paths are never cut. Prose wraps at
-  spaces to column 70, its continuation lines indented to where it began,
-  and never breaks inside a word. Paths supplied by `status` and `show`
+  spaces to two columns inside the box, its continuation lines indented
+  to where it began, and never breaks inside a word. Paths supplied by `status` and `show`
   stay whole, including spaces within a path: user config and backup record
   paths, worktree paths, `Spec`, lane-floor paths and validation recipes.
   A word or path longer than the line stands whole past the edge. Paths
@@ -745,7 +754,8 @@ commands do; no other command pages.
 for task 1.3). It takes the issue's ID, matched exactly, with no prefix or
 case matching, and no flags. It is a read: it refreshes the projection like
 every read, records no Event and makes no network calls. Text output is
-`status`'s 72-column box, its top border naming the issue's ID and kind:
+`status`'s box at the terminal's width (floor 53, no upper cap; default 72
+without a known terminal size), its top border naming the issue's ID and kind:
 
 ```text
 ╭ FID-71a0c2 ──────────────────────────────────────────────────── task ╮
@@ -817,8 +827,8 @@ every read, records no Event and makes no network calls. Text output is
   and validations.
 - **Reference lines**, in rows and lists, follow `status`'s row rules: a
   mark, the ID, two spaces, the title cut with `…`, and the right-hand
-  text flush to column 70, or on a line of its own beneath when it would
-  leave the title fewer than 10 columns.
+  text flush to two columns inside the box, or on a line of its own beneath
+  when it would leave the title fewer than 10 columns.
 - **Blockers** are read from either link, the blocker's `blocks` or this
   issue's `blocked_by`, any issue kind; `Blocks` is the reverse. The text
   lists only issues that aren't completed or cancelled, so `Blocked by`
@@ -1219,7 +1229,8 @@ The loop-facing subset is declared and versioned in
   the holds as the Event left them. Task 1.4b reuses these fields, `epic`
   included, for READY in `fid status`.
 
-Text output is `status`'s 72-column box, headed `fid next` and today's
+Text output is `status`'s box at the terminal's width (floor 53, no upper
+cap; default 72 without a known terminal size), headed `fid next` and today's
 local date. It never names the kernel's words, `claim` and `--claim`
 included, and doesn't page:
 
@@ -1257,9 +1268,13 @@ included, and doesn't page:
 - When nothing is ready: `○ Nothing ready here:` and a count for each kind
   of reason, in the order each first appears (`1 blocked`, `1 being worked
   in fid-wt2`, `1 interrupted in fid-wt2`, `2 not next in their epic's
-  sequence`, `1 in a blocked epic`, `1 in a closed epic`), each count kept
-  whole when the line wraps, then `→ fid next --explain`. With no tasks at
-  all, `○ Nothing ready here: no tasks to do`.
+  sequence`, `1 in a blocked epic`, `1 in a closed epic`). A count stays
+  whole when it fits a summary row. A count wider than the row wraps at
+  spaces, its continuation lines at the summary's four-column indent;
+  worktree directory names stay whole, including spaces. A directory name
+  longer than the line stands whole past the edge. Then
+  `→ fid next --explain`. With no tasks at all,
+  `○ Nothing ready here: no tasks to do`.
 - `--explain` adds `IN ORDER`, eligible tasks (null `reason`) before
   skipped tasks, preserving the queue order within each group, with each
   verdict (shared with task 1.4b's READY): `next`, `ready`, `blocked by <ID>` (and

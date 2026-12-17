@@ -71,7 +71,7 @@ func TestShowHumanRecipes(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := WriteText(&out, r, display.Renderer{}); err != nil {
+	if err := WriteText(&out, r, display.Renderer{}, display.DefaultBoxWidth); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()

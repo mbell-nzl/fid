@@ -41,8 +41,8 @@ func newShowCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.show", result.Fields(), nil)
 			}
-			return writeHuman(cmd, environment, func(w io.Writer, renderer display.Renderer) error {
-				return show.WriteText(w, result, renderer)
+			return writeHuman(cmd, environment, func(w io.Writer, renderer display.Renderer, width int) error {
+				return show.WriteText(w, result, renderer, width)
 			})
 		},
 	}

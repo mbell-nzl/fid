@@ -47,8 +47,8 @@ func newStatusCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "project.status", result.Fields(), nil)
 			}
-			return writeHuman(cmd, environment, func(w io.Writer, renderer display.Renderer) error {
-				return status.WriteText(w, result, renderer, all)
+			return writeHuman(cmd, environment, func(w io.Writer, renderer display.Renderer, width int) error {
+				return status.WriteText(w, result, renderer, all, width)
 			})
 		},
 	}

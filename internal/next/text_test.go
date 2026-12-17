@@ -158,7 +158,7 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			var text strings.Builder
-			if err := WriteText(&text, test.result, display.Renderer{}, test.explain); err != nil {
+			if err := WriteText(&text, test.result, display.Renderer{}, test.explain, display.DefaultBoxWidth); err != nil {
 				t.Fatal(err)
 			}
 			if got := text.String(); got != strings.TrimPrefix(test.want, "\n") {

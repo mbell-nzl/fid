@@ -14,10 +14,7 @@ import (
 )
 
 const (
-	boxWidth = 72
-	// rowWidth is how far a row runs: to two columns inside the box.
-	rowWidth = boxWidth - 2
-	indent   = "  "
+	indent = "  "
 	// proseIndent is where an item's text begins after its symbol, and where
 	// it continues.
 	proseIndent = "    "
@@ -35,8 +32,9 @@ const (
 // eligible ones first, with its verdict. Text fid didn't write has its control
 // characters escaped before it is fitted to a column or coloured. It never
 // names the kernel's words, the flag that takes a task included.
-func WriteText(w io.Writer, result Result, renderer display.Renderer, explain bool) error {
-	text := textWriter{renderer: renderer, now: result.Now}
+// Width is the box's width, supplied by the command.
+func WriteText(w io.Writer, result Result, renderer display.Renderer, explain bool, width int) error {
+	text := textWriter{renderer: renderer, rowWidth: width - 2, now: result.Now}
 	blocks := [][]string{}
 	if result.Served >= 0 {
 		served := result.Queue[result.Served]
@@ -57,11 +55,11 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, explain bo
 	if explain && len(result.Queue) > 0 {
 		blocks = append(blocks, text.inOrder(result))
 	}
-	lines := []string{display.TopBorder(renderer.Colorize(display.RoleHeader, "fid next"), result.Now.Format("2006-01-02"), boxWidth)}
+	lines := []string{display.TopBorder(renderer.Colorize(display.RoleHeader, "fid next"), result.Now.Format("2006-01-02"), width)}
 	for _, block := range blocks {
 		lines = append(append(lines, ""), block...)
 	}
-	lines = append(lines, display.BottomBorder(boxWidth))
+	lines = append(lines, display.BottomBorder(width))
 	if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n"); err != nil {
 		return fmt.Errorf("write next: %w", err)
 	}
@@ -69,6 +67,8 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, explain bo
 }
 
 type textWriter struct {
+	// rowWidth runs to two columns inside the box.
+	rowWidth int
 	renderer display.Renderer
 	now      time.Time
 }
@@ -86,7 +86,7 @@ func (text textWriter) rows(result Result, served Entry) []string {
 		lines = append(lines, text.label("Priority")+"P"+strconv.Itoa(*served.Priority))
 	}
 	if hold := served.Working; hold != nil && hold.Here && !hold.Lapsed {
-		lines = append(lines, text.label("Working")+fmt.Sprintf("here, since %s, until %s", text.clock(hold.Since), text.clock(hold.ExpiresAt)))
+		lines = append(lines, text.value("Working", fmt.Sprintf("here, since %s, until %s", text.clock(hold.Since), text.clock(hold.ExpiresAt)))...)
 	}
 	return lines
 }
@@ -157,18 +157,21 @@ func (text textWriter) nothing(result Result, explain bool) []string {
 		}
 		counts[kind]++
 	}
-	// Each count stays whole on a line, as the words of one item.
+	// Keep each count whole when it fits; otherwise wrap at words, keeping
+	// the worktree directory whole, including spaces within its name.
+	width := text.rowWidth - len(proseIndent)
 	units := []string{"Nothing", "ready", "here:"}
 	for index, kind := range order {
 		unit := cli.EscapeControlText(countText(kind, counts[kind]))
 		if index < len(order)-1 {
 			unit += ","
 		}
-		units = append(units, unit)
+		_, directory, _ := strings.Cut(kind, " ")
+		units = append(units, display.Wrap(unit, width, width, cli.EscapeControlText(directory))...)
 	}
 	lines := []string{}
 	for _, unit := range units {
-		if last := len(lines) - 1; last >= 0 && display.VisibleWidth(lines[last])+1+display.VisibleWidth(unit) <= rowWidth-len(proseIndent) {
+		if last := len(lines) - 1; last >= 0 && display.VisibleWidth(lines[last])+1+display.VisibleWidth(unit) <= width {
 			lines[last] += " " + unit
 			continue
 		}
@@ -262,7 +265,14 @@ func (text textWriter) inOrder(result Result) []string {
 		for index, entry := range result.Queue {
 			if (entry.Reason != nil) == skipped {
 				verdict, role := Verdict(entry, index == result.Served)
-				lines = append(lines, text.row(indent, entry.OverviewTask, width, verdict, role)...)
+				paths := []string{}
+				if entry.Working != nil {
+					paths = append(paths, cli.EscapeControlText(filepath.Base(entry.Working.Worktree)))
+				}
+				if entry.Kept != nil {
+					paths = append(paths, cli.EscapeControlText(filepath.Base(entry.Kept.Worktree)))
+				}
+				lines = append(lines, text.row(indent, entry.OverviewTask, width, verdict, role, paths...)...)
 			}
 		}
 	}
@@ -327,10 +337,24 @@ func (text textWriter) label(name string) string {
 	return indent + text.renderer.Colorize(display.RoleLabel, display.PadRight(name, labelWidth)) + "  "
 }
 
+// value wraps a labelled row's prose under its value column.
+func (text textWriter) value(name, value string) []string {
+	continuation := strings.Repeat(" ", len(indent)+labelWidth+2)
+	lines := []string{}
+	for index, line := range display.Wrap(cli.EscapeControlText(value), text.rowWidth-len(continuation), text.rowWidth-len(continuation)) {
+		prefix := continuation
+		if index == 0 {
+			prefix = text.label(name)
+		}
+		lines = append(lines, prefix+line)
+	}
+	return lines
+}
+
 // item is a symbol and its text, wrapped under the text.
 func (text textWriter) item(role display.Role, symbol display.Symbol, summary string) []string {
 	lines := []string{}
-	for index, line := range display.Wrap(cli.EscapeControlText(summary), rowWidth-len(proseIndent), rowWidth-len(proseIndent)) {
+	for index, line := range display.Wrap(cli.EscapeControlText(summary), text.rowWidth-len(proseIndent), text.rowWidth-len(proseIndent)) {
 		if index == 0 {
 			lines = append(lines, indent+text.renderer.Line(role, symbol, line))
 			continue
@@ -343,7 +367,7 @@ func (text textWriter) item(role display.Role, symbol display.Symbol, summary st
 // prose is text wrapped at prefix.
 func (text textWriter) prose(prefix, summary string) []string {
 	lines := []string{}
-	for _, line := range display.Wrap(cli.EscapeControlText(summary), rowWidth-len(prefix), rowWidth-len(prefix)) {
+	for _, line := range display.Wrap(cli.EscapeControlText(summary), text.rowWidth-len(prefix), text.rowWidth-len(prefix)) {
 		lines = append(lines, prefix+line)
 	}
 	return lines
@@ -353,7 +377,7 @@ func (text textWriter) prose(prefix, summary string) []string {
 // continuation.
 func (text textWriter) step(command string) []string {
 	lines := []string{}
-	for index, line := range display.WrapCommand(cli.EscapeControlText(command), rowWidth-len(stepIndent)-2, rowWidth-len(commandIndent)) {
+	for index, line := range display.WrapCommand(cli.EscapeControlText(command), text.rowWidth-len(stepIndent)-2, text.rowWidth-len(commandIndent)) {
 		if index == 0 {
 			lines = append(lines, stepIndent+string(display.SymbolNext)+" "+line)
 			continue
@@ -365,20 +389,20 @@ func (text textWriter) step(command string) []string {
 
 // row is a task's mark, its ID padded to idWidth and its title, with right
 // set flush to the row's end.
-func (text textWriter) row(prefix string, task issues.OverviewTask, idWidth int, right string, role display.Role) []string {
+func (text textWriter) row(prefix string, task issues.OverviewTask, idWidth int, right string, role display.Role, keep ...string) []string {
 	symbol := display.SymbolUnstarted
 	if task.StatusCategory == "started" {
 		symbol = display.SymbolStarted
 	}
-	return text.markedRow(prefix, symbol, task, idWidth, right, role)
+	return text.markedRow(prefix, symbol, task, idWidth, right, role, keep...)
 }
 
 // markedRow is row with its mark given.
-func (text textWriter) markedRow(prefix string, symbol display.Symbol, task issues.OverviewTask, idWidth int, right string, role display.Role) []string {
+func (text textWriter) markedRow(prefix string, symbol display.Symbol, task issues.OverviewTask, idWidth int, right string, role display.Role, keep ...string) []string {
 	return text.renderer.ReferenceRow(display.ReferenceRow{
 		Prefix: prefix, Symbol: symbol, ID: task.ID, Title: task.Title, Right: right,
-		IDWidth: idWidth, Width: rowWidth, RightRole: role,
-	})
+		IDWidth: idWidth, Width: text.rowWidth, RightRole: role,
+	}, keep...)
 }
 
 func interruptedDirectory(entry Entry) string {

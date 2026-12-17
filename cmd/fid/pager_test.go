@@ -47,13 +47,17 @@ func TestStatusAndShowPageLongTextOnATerminal(t *testing.T) {
 		{"show piped", []string{"show", "FID-e3a1c0"}, nil, false},
 		{"status JSON", []string{"--json", "status"}, short, false},
 		{"show JSON", []string{"--json", "show", "FID-e3a1c0"}, short, false},
+		{"next never pages", []string{"next", "--explain"}, short, false},
 		{"another command", []string{"issue", "list"}, short, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			fixture, record := newPagerFixture(t)
-			printed := fixture.run(test.args...)
 			fixture.screen = test.screen
+			environ := fixture.environ
+			fixture.environ = append(append([]string{}, environ...), "PAGER=cat")
+			printed := fixture.run(test.args...)
+			fixture.environ = environ
 			result := fixture.run(test.args...)
 			paged, err := os.ReadFile(record)
 			if result.err != nil || result.stderr != "" || printed.err != nil || (err == nil) != test.paged {
@@ -65,9 +69,9 @@ func TestStatusAndShowPageLongTextOnATerminal(t *testing.T) {
 				}
 				return
 			}
-			environ, err := os.ReadFile(record + ".env")
-			if err != nil || result.stdout != "" || string(paged) != printed.stdout || !slices.Contains(strings.Split(string(environ), "\n"), "LESS=FRX") {
-				t.Fatalf("%v printed %q and paged %q with environment %q (%v), want %q paged with LESS=FRX", test.args, result.stdout, paged, environ, err, printed.stdout)
+			pagerEnviron, err := os.ReadFile(record + ".env")
+			if err != nil || result.stdout != "" || string(paged) != printed.stdout || !slices.Contains(strings.Split(string(pagerEnviron), "\n"), "LESS=FRX") {
+				t.Fatalf("%v printed %q and paged %q with environment %q (%v), want %q paged with LESS=FRX", test.args, result.stdout, paged, pagerEnviron, err, printed.stdout)
 			}
 		})
 	}

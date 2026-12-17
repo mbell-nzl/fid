@@ -41,7 +41,7 @@ func (text textWriter) merged(result Result) []string {
 		if task.Tokens != nil {
 			parts = append(parts, roundedTokens(*task.Tokens)+" tokens")
 		}
-		for _, line := range display.Wrap(cli.EscapeControlText(strings.Join(parts, " · ")), rowWidth-len(taskIndent), rowWidth-len(taskIndent)) {
+		for _, line := range display.Wrap(cli.EscapeControlText(strings.Join(parts, " · ")), text.rowWidth-len(taskIndent), text.rowWidth-len(taskIndent)) {
 			lines = append(lines, taskIndent+line)
 		}
 	}

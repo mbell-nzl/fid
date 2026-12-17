@@ -32,8 +32,8 @@ type fidProcess struct {
 }
 
 // On a real terminal, fid measures the screen itself: status and show page
-// text taller than the terminal, and print text that fits, as they do
-// through a pipe. The commands run as fid, with fid's own environment.
+// text taller than the terminal, and print text that fits at its width.
+// The commands run as fid, with fid's own environment.
 func TestStatusAndShowPageOnARealTerminal(t *testing.T) {
 	t.Parallel()
 	fixture, record := newPagerFixture(t)
@@ -56,18 +56,19 @@ func TestStatusAndShowPageOnARealTerminal(t *testing.T) {
 		if piped.pagerRan || piped.stdout == "" || strings.Contains(piped.stdout, "\033") {
 			t.Fatalf("%v piped printed %q, pager ran %v; want plain text printed", args, piped.stdout, piped.pagerRan)
 		}
+		assertTerminalBox(t, piped.stdout, display.DefaultBoxWidth)
 		short, tall := display.Screen{Width: 80, Height: 8}, display.Screen{Width: 80, Height: 60}
+		fits := runFIDProcess(t, fixture, record, &tall, args...)
+		if fits.pagerRan || !colour.MatchString(fits.stdout) {
+			t.Fatalf("%v on an 80x60 terminal printed %q, pager ran %v; want the text in colour printed", args, fits.stdout, fits.pagerRan)
+		}
+		assertTerminalBox(t, fits.stdout, tall.Width)
 		paged := runFIDProcess(t, fixture, record, &short, args...)
 		environ := strings.Split(paged.pagerEnviron, "\n")
-		if !paged.pagerRan || paged.stdout != "" || comparable(paged.paged, paged) != comparable(piped.stdout, piped) ||
+		if !paged.pagerRan || paged.stdout != "" || comparable(paged.paged, paged) != comparable(fits.stdout, fits) ||
 			!colour.MatchString(paged.paged) || !slices.Contains(environ, "LESS=FRX") {
-			t.Fatalf("%v on an 80x8 terminal printed %q and paged %q (pager ran %v) with environment %q; want the text in colour paged with LESS=FRX, as piped:\n%s",
-				args, paged.stdout, paged.paged, paged.pagerRan, environ, piped.stdout)
-		}
-		fits := runFIDProcess(t, fixture, record, &tall, args...)
-		if fits.pagerRan || comparable(fits.stdout, fits) != comparable(piped.stdout, piped) || !colour.MatchString(fits.stdout) {
-			t.Fatalf("%v on an 80x60 terminal printed %q, pager ran %v; want the text in colour printed, as piped:\n%s",
-				args, fits.stdout, fits.pagerRan, piped.stdout)
+			t.Fatalf("%v on an 80x8 terminal printed %q and paged %q (pager ran %v) with environment %q; want the text in colour paged with LESS=FRX, as on the taller terminal:\n%s",
+				args, paged.stdout, paged.paged, paged.pagerRan, environ, fits.stdout)
 		}
 	}
 }

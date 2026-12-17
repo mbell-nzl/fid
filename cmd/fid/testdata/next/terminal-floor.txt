@@ -1,0 +1,11 @@
+╭ fid next ───────────────────────────── 2026-11-08 ╮
+
+  ○ FID-9f13aa  Use all the available room …  to do
+
+  Epic        ◆ A123456789012345-abcdef  Read long…
+                                           0/2 done
+  Priority    P2
+
+  IN ORDER
+  ○ FID-9f13aa  Use all the available room f…  next
+╰───────────────────────────────────────────────────╯

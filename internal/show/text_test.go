@@ -42,7 +42,7 @@ func textTask() Result {
 func writeText(t *testing.T, result Result, renderer display.Renderer) string {
 	t.Helper()
 	var output bytes.Buffer
-	if err := WriteText(&output, result, renderer); err != nil {
+	if err := WriteText(&output, result, renderer, display.DefaultBoxWidth); err != nil {
 		t.Fatalf("WriteText() error = %v", err)
 	}
 	return output.String()

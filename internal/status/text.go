@@ -13,9 +13,6 @@ import (
 )
 
 const (
-	boxWidth = 72
-	// rowWidth is how far a row runs: to two columns inside the box.
-	rowWidth = boxWidth - 2
 	// readyRows caps the text's task rows in READY, unless --all.
 	readyRows   = 10
 	progressBar = 10
@@ -30,13 +27,13 @@ const (
 
 // WriteText writes the result as a box: what needs a person, the work in
 // progress and to do, policy warnings, and the backup's line, leaving out
-// empty sections.
+// empty sections. Width is the box's width, supplied by the command.
 // READY shows at most ten task rows unless all is set. The result's text,
 // which holds titles, paths and record values fid didn't write, has its
 // control characters escaped before it is fitted to a column or coloured;
 // JSON keeps it as it is.
-func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool) error {
-	text := textWriter{renderer: renderer, idWidth: idWidth(result), paths: result.wrappingPaths()}
+func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool, width int) error {
+	text := textWriter{renderer: renderer, rowWidth: width - 2, idWidth: idWidth(result), paths: result.wrappingPaths()}
 	blocks := [][]string{}
 	if len(result.NeedsYou) > 0 {
 		block := []string{text.header("NEEDS YOU")}
@@ -71,11 +68,11 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool) 
 		role, symbol := backupMark(result.Backup.State)
 		blocks = append(blocks, text.item(role, symbol, result.Backup.Summary, result.Backup.NextAction))
 	}
-	lines := []string{display.TopBorder(renderer.Colorize(display.RoleHeader, "fid status"), result.GeneratedAt.Format("2006-01-02"), boxWidth)}
+	lines := []string{display.TopBorder(renderer.Colorize(display.RoleHeader, "fid status"), result.GeneratedAt.Format("2006-01-02"), width)}
 	for _, block := range blocks {
 		lines = append(append(lines, ""), block...)
 	}
-	lines = append(lines, display.BottomBorder(boxWidth))
+	lines = append(lines, display.BottomBorder(width))
 	if _, err := io.WriteString(w, strings.Join(lines, "\n")+"\n"); err != nil {
 		return fmt.Errorf("write status: %w", err)
 	}
@@ -93,6 +90,8 @@ func backupMark(state string) (display.Role, display.Symbol) {
 }
 
 type textWriter struct {
+	// rowWidth runs to two columns inside the box.
+	rowWidth int
 	renderer display.Renderer
 	idWidth  int
 	paths    []string
@@ -106,7 +105,7 @@ func (text textWriter) header(name string) string {
 // next step that is a fid command wraps with a shell continuation.
 func (text textWriter) item(role display.Role, symbol display.Symbol, summary string, next *string) []string {
 	lines := []string{}
-	for index, line := range display.Wrap(cli.EscapeControlText(summary), rowWidth-len(summaryIndent), rowWidth-len(summaryIndent), text.paths...) {
+	for index, line := range display.Wrap(cli.EscapeControlText(summary), text.rowWidth-len(summaryIndent), text.rowWidth-len(summaryIndent), text.paths...) {
 		if index == 0 {
 			lines = append(lines, topIndent+text.renderer.Line(role, symbol, line))
 			continue
@@ -117,9 +116,9 @@ func (text textWriter) item(role display.Role, symbol display.Symbol, summary st
 		return lines
 	}
 	step, indent := cli.EscapeControlText(*next), nextIndent
-	steps := display.Wrap(step, rowWidth-len(nextIndent), rowWidth-len(nextIndent), text.paths...)
+	steps := display.Wrap(step, text.rowWidth-len(nextIndent), text.rowWidth-len(nextIndent), text.paths...)
 	if strings.HasPrefix(step, "fid ") {
-		steps, indent = display.WrapCommand(step, rowWidth-len(nextIndent), rowWidth-len(commandIndent)), commandIndent
+		steps, indent = display.WrapCommand(step, text.rowWidth-len(nextIndent), text.rowWidth-len(commandIndent)), commandIndent
 	}
 	for index, line := range steps {
 		if index == 0 {
@@ -187,8 +186,8 @@ func (text textWriter) ready(result Result, all bool) []string {
 func (text textWriter) row(indent string, symbol display.Symbol, id, title, right string, role display.Role) []string {
 	return text.renderer.ReferenceRow(display.ReferenceRow{
 		Prefix: indent, Symbol: symbol, ID: id, Title: title, Right: right,
-		IDWidth: text.idWidth, Width: rowWidth, RightRole: role,
-	})
+		IDWidth: text.idWidth, Width: text.rowWidth, RightRole: role,
+	}, text.paths...)
 }
 
 // idWidth is how wide the longest ID shown is, once escaped.
@@ -233,7 +232,7 @@ func (text textWriter) judgeLines(result Result, task string) []string {
 		if !r.Current {
 			continue
 		}
-		for _, line := range display.Wrap(cli.EscapeControlText(r.JudgeText()), rowWidth-len(taskIndent), rowWidth-len(taskIndent)) {
+		for _, line := range display.Wrap(cli.EscapeControlText(r.JudgeText()), text.rowWidth-len(taskIndent), text.rowWidth-len(taskIndent)) {
 			lines = append(lines, taskIndent+line)
 		}
 	}
