@@ -19,8 +19,11 @@ func (err *SequenceTakenError) Error() string {
 }
 
 func validateCreateSequence(conn *sql.DB, options CreateOptions, request createRequest) error {
-	if request.kind != "task" || request.parentID == nil || options.Sequence == nil {
+	if request.kind != "task" || options.Sequence == nil {
 		return nil
+	}
+	if err := validateTaskSequenceScheduling(conn, request.parentID, *options.Sequence); err != nil {
+		return err
 	}
 	var holder string
 	err := conn.QueryRow(`SELECT id FROM issues WHERE parent_id = ? AND sequence = ?`, *request.parentID, *options.Sequence).Scan(&holder)

@@ -196,6 +196,10 @@ func issueMutationFailure(cmd *cobra.Command, operation, issueID string, mutatio
 	if errors.As(mutationErr, &labelNotFound) {
 		return cli.NewFailure(cli.CodeLabelNotFound, "label was not found", &cli.Subject{Type: cli.SubjectLabel, ID: labelNotFound.Label}, map[string]any{"id": labelNotFound.Label})
 	}
+	var sequenceScheduling *issues.SequenceSchedulingError
+	if errors.As(mutationErr, &sequenceScheduling) {
+		return cli.NewFailure(cli.CodeInvalidArgument, sequenceScheduling.Error(), nil, map[string]any{"argument": "sequence", "value": strconv.Itoa(sequenceScheduling.Sequence), "allowed": []string{"sequence only for tasks under a sequential epic"}})
+	}
 	var sequenceTaken *issues.SequenceTakenError
 	if errors.As(mutationErr, &sequenceTaken) {
 		failure, err := cli.NewFailure(cli.CodeDuplicateEntity, sequenceTaken.Error(), &cli.Subject{Type: cli.SubjectIssue, ID: sequenceTaken.IssueID}, map[string]any{"entity_type": "issue", "identity": map[string]any{"fields": []string{"parent_id", "sequence"}, "values": []string{sequenceTaken.EpicID, strconv.Itoa(sequenceTaken.Sequence)}}})

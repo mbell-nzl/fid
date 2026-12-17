@@ -66,7 +66,7 @@ func Move(o MoveOptions) (MoveResult, error) {
 		}
 		state, err := journal.ResolveIssueMove(conn, o.TaskID, o.EpicID, o.Actor, o.Reason, o.Sequence, loaded.Effective.Orchestrators)
 		if err != nil {
-			return err
+			return moveSequenceError(o, err)
 		}
 		now := time.Now().UTC().Truncate(time.Second)
 		if err := policysnapshot.Ensure(lock, conn, loaded, now); err != nil {

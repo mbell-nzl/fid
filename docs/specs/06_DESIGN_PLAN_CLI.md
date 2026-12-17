@@ -1016,6 +1016,14 @@ attribution. No execution-chain authority is required for an Issue transition.
 points at `fid done`; subtasks retain their plain transitions. Cancelling
 tasks and epics is a person's decision, with the contract below.
 
+Creating a task with `issue create --sequence <n>` outside an epic, or
+under a prioritised epic, refuses before writing with `invalid-argument`
+(invalid-input, exit 2, non-retryable). Details name `argument: "sequence"`
+and the supplied value as a string. Text and JSON explain the scheduling
+rule and suggest dropping `--sequence`; outside an epic they also suggest
+adding `--epic <sequential-epic>`. A refusal changes neither journal nor
+projection and does not bind the idempotency key.
+
 Creating a task with `issue create --epic <epic> --sequence <n>` refuses
 an occupied sequence, including one held by a cancelled task, with
 `duplicate-entity` (conflict, exit 4, non-retryable). Its message names the
@@ -1044,8 +1052,10 @@ In a sequential target, `--sequence` selects a positive position. Omitted,
 it appends after the largest occupied sequence (or takes 1 in an empty
 epic). A taken position refuses and names its holder. Other source positions
 stay unchanged, including gaps. In a prioritised target the sequence is
-cleared and priority is preserved; `--sequence` is refused. Subtask parent
-IDs and blocks links stay unchanged; `next` honours blocks across epics.
+cleared and priority is preserved; an explicit `--sequence` is refused
+before writing with the same argument, value and repair as `issue create`.
+Subtask parent IDs and blocks links stay unchanged; `next` honours blocks
+across epics.
 
 A `human:*` actor may move any task meeting these rules. An `agent:*` must
 be named in trusted `[actors] orchestrators`, and its task must have no

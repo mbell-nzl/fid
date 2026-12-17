@@ -453,7 +453,7 @@ func TestCreateRejectsInvalidHierarchyAndUnknownLabels(t *testing.T) {
 	}
 }
 
-func TestCreateRejectsProjectionFailingWriteBeforeAppend(t *testing.T) {
+func TestCreateRejectsForbiddenSequenceBeforeAppend(t *testing.T) {
 	t.Parallel()
 
 	workspace := newIssueWorkspace(t)
@@ -495,10 +495,11 @@ func TestCreateRejectsProjectionFailingWriteBeforeAppend(t *testing.T) {
 		Sequence: intPointer(1),
 	})
 	if err == nil {
-		t.Fatal("Create(invalid task) error = nil, want projection failure")
+		t.Fatal("Create(invalid task) error = nil, want scheduling refusal")
 	}
-	if !strings.Contains(err.Error(), "issues: task under prioritised epic must not have sequence") {
-		t.Fatalf("Create(invalid task) error = %q, want prioritised-epic sequence rejection", err.Error())
+	var scheduling *SequenceSchedulingError
+	if !errors.As(err, &scheduling) || scheduling.EpicID != epicCreated.ID || scheduling.Sequence != 1 {
+		t.Fatalf("Create(invalid task) error = %#v, want supplied sequence and prioritised epic", err)
 	}
 
 	if got := countJournalLines(journalPath); got != linesBefore {
