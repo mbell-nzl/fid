@@ -149,19 +149,19 @@ func TestRetainedInventoryRequiredActorHumanErrorsRemainProse(t *testing.T) {
 		args   []string
 		stderr string
 	}{
-		{"issue ac add missing actor", []string{"issue", "ac", "add", "FID-any", "--text", "criterion", "--ordinal", "1", "--idempotency-key", "human-missing-actor"}, houseFailureText("error: --actor is required\n")},
-		{"issue ac add malformed actor", []string{"issue", "ac", "add", "FID-any", "--text", "criterion", "--ordinal", "1", "--actor", " ", "--idempotency-key", "human-malformed-actor"}, houseFailureText(`error: invalid argument " " for "--actor" flag` + "\n")},
-		{"label add missing actor", []string{"label", "add", "core", "--idempotency-key", "human-missing-label-actor"}, houseFailureText("error: --actor is required\n")},
-		{"label add malformed actor", []string{"label", "add", "core", "--actor", " ", "--idempotency-key", "human-malformed-label-actor"}, houseFailureText(`error: invalid argument " " for "--actor" flag` + "\n")},
-		{"issue label add missing actor", []string{"issue", "label", "add", "FID-any", "core", "--idempotency-key", "human-missing-issue-label-add-actor"}, houseFailureText("error: --actor is required\n")},
-		{"issue label add malformed actor", []string{"issue", "label", "add", "FID-any", "core", "--actor", " ", "--idempotency-key", "human-malformed-issue-label-add-actor"}, houseFailureText(`error: invalid argument " " for "--actor" flag` + "\n")},
-		{"issue label remove missing actor", []string{"issue", "label", "remove", "FID-any", "core", "--idempotency-key", "human-missing-issue-label-remove-actor"}, houseFailureText("error: --actor is required\n")},
-		{"issue label remove malformed actor", []string{"issue", "label", "remove", "FID-any", "core", "--actor", " ", "--idempotency-key", "human-malformed-issue-label-remove-actor"}, houseFailureText(`error: invalid argument " " for "--actor" flag` + "\n")},
+		{"issue ac add missing actor", []string{"issue", "ac", "add", "FID-any", "--text", "criterion", "--ordinal", "1", "--idempotency-key", "human-missing-actor"}, "error: --actor is required\n"},
+		{"issue ac add malformed actor", []string{"issue", "ac", "add", "FID-any", "--text", "criterion", "--ordinal", "1", "--actor", " ", "--idempotency-key", "human-malformed-actor"}, `error: invalid argument " " for "--actor" flag` + "\n"},
+		{"label add missing actor", []string{"label", "add", "core", "--idempotency-key", "human-missing-label-actor"}, "error: --actor is required\n"},
+		{"label add malformed actor", []string{"label", "add", "core", "--actor", " ", "--idempotency-key", "human-malformed-label-actor"}, `error: invalid argument " " for "--actor" flag` + "\n"},
+		{"issue label add missing actor", []string{"issue", "label", "add", "FID-any", "core", "--idempotency-key", "human-missing-issue-label-add-actor"}, "error: --actor is required\n"},
+		{"issue label add malformed actor", []string{"issue", "label", "add", "FID-any", "core", "--actor", " ", "--idempotency-key", "human-malformed-issue-label-add-actor"}, `error: invalid argument " " for "--actor" flag` + "\n"},
+		{"issue label remove missing actor", []string{"issue", "label", "remove", "FID-any", "core", "--idempotency-key", "human-missing-issue-label-remove-actor"}, "error: --actor is required\n"},
+		{"issue label remove malformed actor", []string{"issue", "label", "remove", "FID-any", "core", "--actor", " ", "--idempotency-key", "human-malformed-issue-label-remove-actor"}, `error: invalid argument " " for "--actor" flag` + "\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			before := len(splitJournalLines(mustReadJournal(t, workspace)))
 			result := executeCommandForTest(workspace, tt.args...)
-			if result.err == nil || result.stdout != "" || result.stderr != tt.stderr+"reason: invalid-argument; argument=--actor, allowed="+map[bool]string{true: "--actor", false: "^(agent|human|service):[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}[strings.Contains(tt.name, "missing")]+"\n" {
+			if result.err == nil || result.stdout != "" || result.stderr != houseFailureText(tt.stderr+"reason: invalid-argument; argument=--actor, allowed="+map[bool]string{true: "--actor", false: "^(agent|human|service):[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}[strings.Contains(tt.name, "missing")]+"\n") {
 				t.Fatalf("result = %#v, want concise Human required-actor error", result)
 			}
 			if got := len(splitJournalLines(mustReadJournal(t, workspace))); got != before {

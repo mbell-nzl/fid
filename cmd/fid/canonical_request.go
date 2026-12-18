@@ -222,7 +222,7 @@ func writeGrammarFailure(cmd *cobra.Command, operation string, code cli.Code, me
 
 // writeHumanFailure supplies live leaf context to the single shared renderer.
 func writeHumanFailure(cmd *cobra.Command, operation string, failure cli.Failure, cause error) error {
-	if err := renderHumanFailure(cmd, operation, failure); err != nil {
+	if err := renderHumanFailure(cmd, operation, failure, cause); err != nil {
 		return err
 	}
 	return cli.NewFailureError(failure, cause)

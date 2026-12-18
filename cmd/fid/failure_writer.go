@@ -24,13 +24,21 @@ func writeFailure(cmd *cobra.Command, jsonMode bool, operation string, cause err
 	return writeHumanFailure(cmd, operation, failure, cause)
 }
 
-func renderHumanFailure(cmd *cobra.Command, operation string, failure cli.Failure) error {
+func renderHumanFailure(cmd *cobra.Command, operation string, failure cli.Failure, causes ...error) error {
 	parts := cli.HumanFailureParts(operation, cmd.CommandPath(), failure, cmd.Flags().Lookup("input") != nil)
 	keep := []string{}
 	for name, value := range failure.Details {
 		if text, ok := value.(string); ok && (name == "path" || name == "id" || name == "ref" ||
 			strings.HasSuffix(name, "_path") || strings.HasSuffix(name, "_file") || strings.HasSuffix(name, "_id") || name == "worktree") {
 			keep = append(keep, text)
+		}
+	}
+	for _, cause := range causes {
+		var unavailable *journal.LockUnavailableError
+		if errors.As(cause, &unavailable) && unavailable.RecoveryGuidance != "" {
+			// This typed span includes a copyable shell command, with quoted
+			// substitutions for unsafe path bytes. Prose wrapping would break it.
+			keep = append(keep, unavailable.RecoveryGuidance)
 		}
 	}
 	return renderHumanFailureParts(cmd, parts, keep...)

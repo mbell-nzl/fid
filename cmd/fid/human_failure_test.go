@@ -69,7 +69,7 @@ func houseFailureText(text string, keep ...string) string {
 			line = strings.TrimSuffix(line, "\n")
 			ending = "\n"
 		}
-		first, rest, value := "", "", line
+		first, rest, value := "", "", ""
 		command := false
 		switch {
 		case strings.HasPrefix(line, "error: "):

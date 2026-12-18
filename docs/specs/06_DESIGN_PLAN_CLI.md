@@ -3081,6 +3081,8 @@ rules. Use the shared `internal/display` helpers and semantic roles.
   or reference rows may end in `…`; a detail heading's title wraps in full.
   Long indivisible words and paths may exceed the width. Never silently cut
   evidence; retain the existing bounded refusal construction above.
+  Dead-lock recovery guidance is a typed literal span: keep its embedded
+  quoted shell command intact, including substitutions for unsafe path bytes.
 - **Nonterminal and `NO_COLOR`.** Emit no ANSI when the destination is not
   a terminal or `NO_COLOR` is nonempty. An empty `NO_COLOR` keeps automatic
   terminal colour. Keep Unicode symbols, borders and useful text in pipes;

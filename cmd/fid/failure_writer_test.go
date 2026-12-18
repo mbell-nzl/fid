@@ -230,3 +230,18 @@ func TestHouseDiagnosticReplayEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestHouseLockRecoveryGuidanceStaysLiteral(t *testing.T) {
+	t.Parallel()
+	cmd := newRootCommandAt(t.TempDir())
+	var stderr bytes.Buffer
+	cmd.SetErr(&stderr)
+	guidance := "Inspect the journal before running: rm -- \"$(printf '%b' '" + strings.Repeat(`\0001`, 30) + "')\". Then run fid maintenance check"
+	cause := &journal.LockUnavailableError{LockPath: "/ledger/write.lock", RecoveryGuidance: guidance}
+	failure := cli.Failure{Code: cli.CodeLockUnavailable, Message: "project write lock is unavailable: " + guidance, Details: map[string]any{"lock_path": cause.LockPath}}
+	_ = writeHumanFailure(cmd, "project.rebuild", failure, cause)
+	want := "✗ error: project write lock is unavailable:\n         " + guidance + "\n  reason: lock-unavailable; lock_path=/ledger/write.lock\n"
+	if stderr.String() != want {
+		t.Fatalf("recovery shell syntax was broken by layout: %q; want %q", stderr.String(), want)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -117,6 +118,10 @@ func waiverCodePair(code string) func(*testing.T) {
 		status := processExitCode(t, err)
 		out, stderr, err = approvalCorpusCommand(t, root, binary, args...)
 		want := p24ExpectedFailureText(t, payload, "task.waive", false)
+		// approvalCorpusCommand connects stderr to a real terminal.
+		if os.Getenv("NO_COLOR") == "" {
+			want = "\033[31m" + strings.ReplaceAll(strings.TrimSuffix(want, "\n"), "\n", "\033[0m\n\033[31m") + "\033[0m\n"
+		}
 		if err == nil || processExitCode(t, err) != status || out != "" || stderr != want {
 			t.Fatalf("human refusal: %v %q want %q", err, stderr, want)
 		}

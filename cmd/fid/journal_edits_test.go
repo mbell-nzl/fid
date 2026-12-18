@@ -80,7 +80,7 @@ func TestJournalEditsCommandWarning(t *testing.T) {
 					if response.stderr != "" && !malformed {
 						t.Fatalf("JSON stderr = %s", response.stderr)
 					}
-				} else if !strings.Contains(response.stderr, changed) || !strings.Contains(response.stderr, "warning") {
+				} else if !strings.Contains(response.stderr, houseFailureText("warning: applied journal file "+changed+" changed; rebuilding projection\n", changed)) {
 					t.Fatalf("stderr = %q, want warning naming %s", response.stderr, changed)
 				}
 			})
