@@ -32,7 +32,7 @@ func newInitCommandWithTerminalCheck(isTerminal func(uintptr) bool) *cobra.Comma
 
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Initialize a fid workspace.",
+		Short: "Initialize a fid workspace",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspaceRoot, err := initWorkspaceRoot(cmd)
 			if err != nil {
@@ -70,7 +70,7 @@ func newInitCommandWithTerminalCheck(isTerminal func(uintptr) bool) *cobra.Comma
 		},
 	}
 
-	cmd.Flags().StringVar(&prefix, "prefix", "", "Issue ID prefix")
+	cmd.Flags().StringVar(&prefix, "prefix", "", "Set the issue ID prefix")
 	return cmd
 }
 

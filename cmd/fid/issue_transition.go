@@ -21,7 +21,7 @@ func newIssueTransitionCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "transition <id>",
-		Short: "Transition an issue.",
+		Short: "Transition an issue",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireCanonicalFlag(cmd, "issue.transition", "actor"); err != nil {
@@ -62,11 +62,11 @@ func newIssueTransitionCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&reason, "reason", "", "Why a person cancels this task or epic")
-	cmd.Flags().StringVar(&toState, "to", "", "Target workflow state")
-	cmd.Flags().StringVar(&expectedRevision, "expected-revision", "", "Required current Issue revision; fid issue get <issue-id> shows it")
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone actor attribution")
-	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Idempotency key")
+	cmd.Flags().StringVar(&reason, "reason", "", "Explain why a person cancels this task or epic")
+	cmd.Flags().StringVar(&toState, "to", "", "Move the issue to this workflow state")
+	cmd.Flags().StringVar(&expectedRevision, "expected-revision", "", "Require this current issue revision; fid issue get <issue-id> shows it")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Use this idempotency key")
 	cmd.SetFlagErrorFunc(issueMutationFlagError("issue.transition"))
 	return cmd
 }

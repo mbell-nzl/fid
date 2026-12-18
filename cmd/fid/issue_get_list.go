@@ -22,7 +22,7 @@ func init() {
 func newIssueGetCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <id>",
-		Short: "Get an issue by ID.",
+		Short: "Get an issue by ID",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonMode, err := readJSONMode(cmd)
@@ -49,7 +49,7 @@ func newIssueListCommand() *cobra.Command {
 	var kind, status, statusCategory, epicID, label, priorityFilter, order string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List issues.",
+		Short: "List issues",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonMode, err := readJSONMode(cmd)
@@ -81,7 +81,7 @@ func newIssueListCommand() *cobra.Command {
 	cmd.Flags().StringVar(&epicID, "epic", "", "Filter by parent epic ID")
 	cmd.Flags().StringVar(&label, "label", "", "Filter by label")
 	cmd.Flags().StringVar(&priorityFilter, "priority", "", "Filter by priority list")
-	cmd.Flags().StringVar(&order, "order", "", "Ordering")
+	cmd.Flags().StringVar(&order, "order", "", "Order the issues by this field")
 	return cmd
 }
 

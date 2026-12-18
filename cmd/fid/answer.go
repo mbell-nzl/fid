@@ -14,7 +14,7 @@ func init() { rootFlagCapabilities["answer"] = rootFlagCapability{Project: true,
 
 func newAnswerCommand() *cobra.Command {
 	var actor, key string
-	cmd := &cobra.Command{Use: "answer <task> <text>", Short: "Answer a task's open question as a person.", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "answer <task> <text>", Short: "Answer a task's open question as a person", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		const operation = "task.answer"
 		if err := requireCanonicalFlag(cmd, operation, "actor"); err != nil {
 			return err
@@ -40,7 +40,7 @@ func newAnswerCommand() *cobra.Command {
 
 		return writePersonReceipt(cmd, "Answered", args[0], "it resumes in "+result.Worktree, nil, result.Worktree)
 	}}
-	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	return cmd
 }

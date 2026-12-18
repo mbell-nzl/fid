@@ -14,7 +14,7 @@ func init() { rootFlagCapabilities["handoff"] = rootFlagCapability{Project: true
 
 func newHandoffCommand() *cobra.Command {
 	var hold, actor, pr, key string
-	cmd := &cobra.Command{Use: "handoff", Short: "Hand the held task to review with its recorded checks.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "handoff", Short: "Hand the held task to review with its recorded checks", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, flag := range []string{"hold", "actor", "pr", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "task.handoff", flag); err != nil {
 				return err
@@ -47,9 +47,9 @@ func newHandoffCommand() *cobra.Command {
 		}
 		return writeSessionReceipt(cmd, "Handed", result.Fields["task_id"].(string), " to review · "+checks+" · PR #"+handoffrecord.PRNumber(result.Fields["pr"].(string)))
 	}}
-	cmd.Flags().StringVar(&hold, "hold", "", "The hold ID for this session")
-	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
-	cmd.Flags().StringVar(&pr, "pr", "", "GitHub pull request URL")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&hold, "hold", "", "Use this session's hold ID")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")
+	cmd.Flags().StringVar(&pr, "pr", "", "Use this GitHub pull request URL")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	return cmd
 }

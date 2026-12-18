@@ -26,7 +26,7 @@ func init() { rootFlagCapabilities["check"] = rootFlagCapability{Project: true, 
 
 func newCheckCommand() *cobra.Command {
 	var hold, actor, key string
-	cmd := &cobra.Command{Use: "check [name]...", Short: "Execute checks for the held task; defaults to the lane's required checks.", RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "check [name]...", Short: "Execute checks for the held task; defaults to the lane's required checks", RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"hold", "actor", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "check.execute", flag); err != nil {
 				return err
@@ -72,9 +72,9 @@ func newCheckCommand() *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().StringVar(&hold, "hold", "", "The hold ID for this session")
-	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&hold, "hold", "", "Use this session's hold ID")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	return cmd
 }
 

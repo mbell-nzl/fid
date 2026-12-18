@@ -18,7 +18,7 @@ import (
 func init() { rootFlagCapabilities["done"] = rootFlagCapability{Project: true, JSON: true} }
 func newDoneCommand(run github.Runner) *cobra.Command {
 	var actor, key, reason string
-	cmd := &cobra.Command{Use: "done [issue]", Short: "Complete a reviewed task, close an epic, or reconcile tasks in review.", Args: doneArgs, RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "done [issue]", Short: "Complete a reviewed task, close an epic, or reconcile tasks in review", Args: doneArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		if err := requireCanonicalFlag(cmd, "task.done", "actor"); err != nil {
 			return err
 		}
@@ -60,9 +60,9 @@ func newDoneCommand(run github.Runner) *cobra.Command {
 		}
 		return writePersonReceipt(cmd, "Completed", result.Completion.TaskID, "merged with CI green", nil)
 	}}
-	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
-	cmd.Flags().StringVar(&reason, "reason", "", "Reason for closing an epic")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")
+	cmd.Flags().StringVar(&reason, "reason", "", "Explain why the epic is closing")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	return cmd
 }
 func renderDoneFailure(cmd *cobra.Command, task string, cause error) error {

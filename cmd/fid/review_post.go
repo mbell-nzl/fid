@@ -16,7 +16,7 @@ import (
 func init() { rootFlagCapabilities["review post"] = rootFlagCapability{Project: true, JSON: true} }
 
 func newReviewPostCommand() *cobra.Command {
-	return &cobra.Command{Use: "post <round>", Short: "Post pending canonical review comments.", Args: canonicalExactArgs("review.post", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	return &cobra.Command{Use: "post <round>", Short: "Post pending canonical review comments", Args: canonicalExactArgs("review.post", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		root, err := rebuildWorkspaceRoot(cmd)
 		if err != nil {
 			return reviewFailure(cmd, "review.post", err, "")

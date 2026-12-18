@@ -12,10 +12,10 @@ import (
 func init() { rootFlagCapabilities["rework allow"] = rootFlagCapability{Project: true, JSON: true} }
 
 func newReworkCommand() *cobra.Command {
-	parent := &cobra.Command{Use: "rework", Short: "Record a person's rework allowance."}
+	parent := &cobra.Command{Use: "rework", Short: "Record a person's rework allowance"}
 	var actor, reason string
 	var rounds int64
-	cmd := &cobra.Command{Use: "allow <task>", Short: "Allow more rework rounds for one task.", RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "allow <task>", Short: "Allow more rework rounds for one task", RunE: func(cmd *cobra.Command, args []string) error {
 		const operation = "task.rework-allow"
 		for _, flag := range []string{"actor", "reason", "rounds"} {
 			if err := requireCanonicalFlag(cmd, operation, flag); err != nil {
@@ -39,9 +39,9 @@ func newReworkCommand() *cobra.Command {
 		}
 		return writePersonReceipt(cmd, fmt.Sprintf("Allowed %d more rework rounds for", rounds), args[0], reason, nil)
 	}}
-	cmd.Flags().StringVar(&actor, "actor", "", "Person allowing more rounds")
-	cmd.Flags().StringVar(&reason, "reason", "", "Guidance for the builder")
-	cmd.Flags().Int64Var(&rounds, "rounds", 0, "Additional rounds (at least 1)")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the allowance to this person")
+	cmd.Flags().StringVar(&reason, "reason", "", "Give the builder this guidance")
+	cmd.Flags().Int64Var(&rounds, "rounds", 0, "Allow this many additional rounds (at least 1)")
 	parent.AddCommand(cmd)
 	return parent
 }

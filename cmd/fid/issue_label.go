@@ -13,7 +13,7 @@ import (
 func newIssueLabelCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "label",
-		Short: "Manage issue labels.",
+		Short: "Manage issue labels",
 	}
 
 	cmd.AddCommand(newIssueLabelAddCommand())
@@ -26,7 +26,7 @@ func newIssueLabelAddCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "add <issue-id> <label>",
-		Short: "Add one label to an issue without replacing the rest.",
+		Short: "Add one label to an issue without replacing the rest",
 		Args:  canonicalExactArgs("issue.label.add", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, flag := range []string{"actor", "idempotency-key"} {
@@ -61,8 +61,8 @@ func newIssueLabelAddCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Idempotency key")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this idempotency key")
 	cmd.SetFlagErrorFunc(canonicalFlagError("issue.label.add"))
 	return cmd
 }
@@ -72,7 +72,7 @@ func newIssueLabelRemoveCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "remove <issue-id> <label>",
-		Short: "Remove one label from an issue without changing the rest.",
+		Short: "Remove one label from an issue without changing the rest",
 		Args:  canonicalExactArgs("issue.label.remove", 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, flag := range []string{"actor", "idempotency-key"} {
@@ -107,8 +107,8 @@ func newIssueLabelRemoveCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Idempotency key")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this idempotency key")
 	cmd.SetFlagErrorFunc(canonicalFlagError("issue.label.remove"))
 	return cmd
 }

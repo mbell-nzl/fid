@@ -16,7 +16,7 @@ import (
 func newActivityCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "activity",
-		Short: "Inspect the projected activity timeline.",
+		Short: "Inspect the projected activity timeline",
 	}
 
 	cmd.AddCommand(newActivityListCommand())
@@ -32,7 +32,7 @@ func newActivityListCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List projected activity entries.",
+		Short: "List projected activity entries",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonMode, err := readJSONMode(cmd)

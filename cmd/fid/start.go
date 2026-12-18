@@ -16,7 +16,7 @@ func init() { rootFlagCapabilities["start"] = rootFlagCapability{Project: true, 
 
 func newStartCommand() *cobra.Command {
 	var hold, actor, key string
-	cmd := &cobra.Command{Use: "start", Short: "Start the task held by this session.", RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "start", Short: "Start the task held by this session", RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, flag := range []string{"hold", "actor", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "task.start", flag); err != nil {
 				return err
@@ -47,9 +47,9 @@ func newStartCommand() *cobra.Command {
 		}
 		return writeSessionReceipt(cmd, verb, result.Fields["task_id"].(string), suffix)
 	}}
-	cmd.Flags().StringVar(&hold, "hold", "", "The hold ID for this session")
-	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&hold, "hold", "", "Use this session's hold ID")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	return cmd
 }
 

@@ -728,7 +728,7 @@ func TestAdoptedInputHelpAndExamples(t *testing.T) {
 				t.Fatalf("help for %s = %#v", key, help)
 			}
 			if key == "artifact verify" {
-				const fullHelpSHA256 = "3610096eac0d72d7a106a0f0299ab3e51561b3c58ca72b4c2160b629a664b240"
+				const fullHelpSHA256 = "db3ce80bfbfa53545a46df75527a9697b8db53cfc21dc5d44f74059488c06a9d"
 				if got := fmt.Sprintf("%x", sha256.Sum256([]byte(help.stdout))); got != fullHelpSHA256 {
 					t.Fatalf("full artifact verify help changed: SHA-256 %s, want %s; help=%s", got, fullHelpSHA256, help.stdout)
 				}

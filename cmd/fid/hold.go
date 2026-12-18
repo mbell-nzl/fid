@@ -15,7 +15,7 @@ import (
 func init() { rootFlagCapabilities["hold"] = rootFlagCapability{Project: true, JSON: true} }
 func newMergeHoldCommand() *cobra.Command {
 	var actor, reason, key string
-	cmd := &cobra.Command{Use: "hold <task>", Short: "Record a person's HOLD call on a hand-off.", Args: canonicalExactArgs("task.hold", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "hold <task>", Short: "Record a person's HOLD call on a hand-off", Args: canonicalExactArgs("task.hold", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"actor", "reason"} {
 			if err := requireCanonicalFlag(cmd, "task.hold", flag); err != nil {
 				return err
@@ -45,8 +45,8 @@ func newMergeHoldCommand() *cobra.Command {
 		}
 		return writePersonReceipt(cmd, "Held", args[0], reason, nil)
 	}}
-	cmd.Flags().StringVar(&actor, "actor", "", "Person making the call")
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the task should wait")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the call to this person")
+	cmd.Flags().StringVar(&reason, "reason", "", "Explain why the task should wait")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	return cmd
 }

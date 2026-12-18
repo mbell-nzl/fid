@@ -14,7 +14,7 @@ import (
 func newLinkCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "link",
-		Short: "Manage typed links.",
+		Short: "Manage typed links",
 	}
 
 	cmd.AddCommand(newLinkAddCommand())
@@ -28,7 +28,7 @@ func newLinkAddCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "add <from-id> <relation> <to-id>",
-		Short: "Add a typed link and its inverse.",
+		Short: "Add a typed link and its inverse",
 		Args:  canonicalExactArgs("link.add", 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, flag := range []string{"actor", "idempotency-key"} {
@@ -78,10 +78,10 @@ func newLinkAddCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Idempotency key")
-	cmd.Flags().StringVar(&fromType, "from-type", "", "Type of the source endpoint")
-	cmd.Flags().StringVar(&toType, "to-type", "", "Type of the destination endpoint")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this idempotency key")
+	cmd.Flags().StringVar(&fromType, "from-type", "", "Specify the source endpoint type")
+	cmd.Flags().StringVar(&toType, "to-type", "", "Specify the destination endpoint type")
 	cmd.SetFlagErrorFunc(canonicalFlagError("link.add"))
 	return cmd
 }
@@ -91,7 +91,7 @@ func newLinkRemoveCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "remove <from-id> <relation> <to-id>",
-		Short: "Remove a typed link and its inverse.",
+		Short: "Remove a typed link and its inverse",
 		Args:  canonicalExactArgs("link.remove", 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, flag := range []string{"actor", "idempotency-key"} {
@@ -141,10 +141,10 @@ func newLinkRemoveCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Idempotency key")
-	cmd.Flags().StringVar(&fromType, "from-type", "", "Type of the source endpoint")
-	cmd.Flags().StringVar(&toType, "to-type", "", "Type of the destination endpoint")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this idempotency key")
+	cmd.Flags().StringVar(&fromType, "from-type", "", "Specify the source endpoint type")
+	cmd.Flags().StringVar(&toType, "to-type", "", "Specify the destination endpoint type")
 	cmd.SetFlagErrorFunc(canonicalFlagError("link.remove"))
 	return cmd
 }
@@ -154,7 +154,7 @@ func newLinkListCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "list <id>",
-		Short: "List outgoing and incoming links for an entity.",
+		Short: "List outgoing and incoming links for an entity",
 		Args:  canonicalExactArgs("link.list", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireCanonicalFlag(cmd, "link.list", "type"); err != nil {
@@ -193,7 +193,7 @@ func newLinkListCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&entityType, "type", "", "Type of the linked entity")
+	cmd.Flags().StringVar(&entityType, "type", "", "Specify the linked entity type")
 	cmd.SetFlagErrorFunc(canonicalFlagError("link.list"))
 	return cmd
 }

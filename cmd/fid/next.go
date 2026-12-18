@@ -39,7 +39,7 @@ func newNextCommand() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "next",
-		Short: "Show the task to work on next in this worktree, or take it.",
+		Short: "Show the task to work on next in this worktree, or take it",
 		Long: "Show the task fid would hand this worktree next: the one it already holds, then work others wait on, " +
 			"then unstarted tasks in fid status's order, passing over held, blocked and out-of-sequence tasks.\n\n" +
 			"--claim --actor <actor> takes the task as a hold for this worktree, in one Event; repeating it returns the " +
@@ -80,8 +80,8 @@ func newNextCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&claim, "claim", false, "Take the task as a hold for this worktree")
-	cmd.Flags().StringVar(&actor, "actor", "", "Whose eligible work to preview or take, agent:<id> or human:<id>")
-	cmd.Flags().StringVar(&model, "model", "", "Builder model as <family>/<model>; required for agents taking work")
+	cmd.Flags().StringVar(&actor, "actor", "", "Preview or take work for this actor, agent:<id> or human:<id>")
+	cmd.Flags().StringVar(&model, "model", "", "Identify the builder model as <family>/<model>; required for agents taking work")
 	cmd.Flags().BoolVar(&explain, "explain", false, "List eligible tasks before skipped tasks, with a verdict for each")
 	cmd.Flags().StringVar(&epic, "epic", "", "Serve only this epic's tasks, including review work")
 	return cmd

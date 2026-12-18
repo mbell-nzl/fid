@@ -35,7 +35,7 @@ func commandBackupEnvironment(cmd *cobra.Command) backupEnvironment {
 func newBackupCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "backup",
-		Short: "Push the ledger's export to the backup repository.",
+		Short: "Push the ledger's export to the backup repository",
 		Long: "Export the ledger into the project's folder in the backup repository, commit and push.\n\n" +
 			"The target is [backup] target in $XDG_CONFIG_HOME/fid/config.toml; the folder is the project ID in .fid.toml.\n" +
 			"fid works in its own clone under $XDG_CACHE_HOME/fid/backup and records each backup's outcome in the ledger's backups.jsonl.",

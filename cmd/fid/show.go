@@ -20,7 +20,7 @@ func init() {
 func newShowCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id>",
-		Short: "Show an issue: its state, what blocks it, its criteria and its children.",
+		Short: "Show an issue: its state, what blocks it, its criteria and its children",
 		Long: "Show an issue by its exact ID: its state, its epic and task, what blocks it and what it blocks, " +
 			"its acceptance criteria, and its tasks or subtasks.\n\n" +
 			"The text lists only blockers that aren't completed or cancelled; --json lists every link.",

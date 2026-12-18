@@ -21,7 +21,7 @@ func newStatusCommand() *cobra.Command {
 	var since string
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show what needs you, recent merges, work in progress and ready.",
+		Short: "Show what needs you, recent merges, work in progress and ready",
 		Long: "Show what needs you, merges in the last 24 hours, the epics and tasks in progress and ready, and how current the ledger's backup is.\n\n" +
 			"--since changes the merge window: a local date (YYYY-MM-DD) or whole hours or days ago (36h, 7d).\n" +
 			"READY excludes tasks in blocked epics and shows at most 10 tasks; --all shows every remaining task. --json is always uncapped.",

@@ -17,7 +17,7 @@ func init() {
 func newRestoreCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "restore",
-		Short: "Restore the ledger from the backup repository.",
+		Short: "Restore the ledger from the backup repository",
 		Long: "Fetch the project's folder from the backup repository and import it as this repository's ledger.\n\n" +
 			"The target is [backup] target in $XDG_CONFIG_HOME/fid/config.toml; the folder is the project ID in .fid.toml.\n" +
 			"fid restores only into a repository with no ledger, and never replaces one.",

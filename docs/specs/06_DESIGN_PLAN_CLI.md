@@ -26,6 +26,13 @@ and **Look after the ledger**. Every new top-level command joins one of these
 groups. Cobra's `help` and `completion` remain under **Additional Commands**;
 subcommand help keeps its existing layout.
 
+Hand-written command summaries and flag descriptions use imperative sentence
+case without a final full stop, for example `List issues` and
+`Set the issue title`. Long help uses full sentences with punctuation,
+including explanations of descriptor input fields. Descriptor-backed
+`--input` flags say `Read JSON input from a file (or - for stdin)`;
+`--example` templates and generated completion scripts keep their form.
+
 - `--version` prints one line from the binary's embedded Go build information:
   `fid revision <12 hex characters>, commit <RFC3339 time>, modified=<true|false>`.
   The time is the VCS commit time; `modified=true` means the build's source
