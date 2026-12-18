@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -107,6 +109,7 @@ func TestRecoveryArchiveFailureKeepsEveryCheck(t *testing.T) {
 	invalid := &export.InvalidArchiveError{ArchivePath: "/archive with spaces/recovery.zip", Checks: []export.Check{
 		{Code: "member-digest-mismatch", Entry: &entry, Detail: "expected sha256:" + strings.Repeat("a", 64) + "; got sha256:" + strings.Repeat("b", 64)},
 		{Code: "manifest-invalid", Detail: "invalid\nmanifest\x1b[2J"},
+		{Code: "schema-unsupported", Entry: &entry, Detail: "unsupported event family claim.released"},
 	}}
 	for _, operation := range []string{"export.create", "export.import", "export.validate", "project.restore"} {
 		t.Run(operation, func(t *testing.T) {
@@ -126,14 +129,59 @@ func TestRecoveryArchiveFailureKeepsEveryCheck(t *testing.T) {
 				t.Fatalf("refusal = %v, stdout=%q, stderr=%q", err, out.String(), text)
 			}
 			for _, check := range invalid.Checks {
-				for _, value := range []string{check.Code, check.Detail} {
-					if !strings.Contains(strings.Join(strings.Fields(text), " "), cli.EscapeControlText(value)) {
-						t.Fatalf("refusal omitted check evidence %q: %q", value, text)
-					}
+				if !strings.Contains(text, "check: "+check.Code) {
+					t.Fatalf("refusal omitted check code %q: %q", check.Code, text)
+				}
+				if strings.Contains(strings.Join(strings.Fields(text), " "), cli.EscapeControlText(check.Detail)) {
+					t.Fatalf("refusal exposed recorded detail %q: %q", check.Detail, text)
 				}
 			}
 			if !strings.Contains(text, cli.EscapeControlText(entry)) || strings.ContainsRune(text, '\x1b') {
 				t.Fatalf("unsafe or split entry: %q", text)
+			}
+		})
+	}
+}
+
+func TestRecoveryArchiveJSONKeepsRecordedDetails(t *testing.T) {
+	t.Parallel()
+	entry := "journal/entry with spaces.jsonl"
+	checks := []export.Check{
+		{Code: "schema-unsupported", Entry: &entry, Detail: "unsupported event family claim.released"},
+		{Code: "manifest-invalid", Detail: "invalid\nmanifest\x1b[2J"},
+	}
+	invalid := &export.InvalidArchiveError{ArchivePath: "/archive.zip", Checks: checks}
+	for _, operation := range []string{"export.create", "export.import", "export.validate", "project.restore"} {
+		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
+			cmd := newRootCommandAt(t.TempDir())
+			if err := cmd.PersistentFlags().Set("json", "true"); err != nil {
+				t.Fatal(err)
+			}
+			var out, diagnostics bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&diagnostics)
+			var err error
+			if operation == "project.restore" {
+				err = renderRestoreFailure(cmd, "/repository", &backup.Error{Kind: backup.KindArchiveInvalid, Path: invalid.ArchivePath, Message: "export archive is invalid", Err: invalid})
+			} else {
+				err = renderExportError(cmd, operation, invalid.ArchivePath, invalid)
+			}
+			var envelope struct {
+				Operation string `json:"operation"`
+				Error     struct {
+					Code    string `json:"code"`
+					Details struct {
+						ArchivePath string         `json:"archive_path"`
+						Checks      []export.Check `json:"checks"`
+					} `json:"details"`
+				} `json:"error"`
+			}
+			if decodeErr := json.Unmarshal(diagnostics.Bytes(), &envelope); decodeErr != nil {
+				t.Fatal(decodeErr)
+			}
+			if cli.ExitCode(err) != 6 || out.Len() != 0 || envelope.Operation != operation || envelope.Error.Code != "archive-invalid" || envelope.Error.Details.ArchivePath != invalid.ArchivePath || !reflect.DeepEqual(envelope.Error.Details.Checks, checks) {
+				t.Fatalf("JSON refusal = %v, stdout=%q, stderr=%q", err, out.String(), diagnostics.String())
 			}
 		})
 	}

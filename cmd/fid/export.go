@@ -162,8 +162,9 @@ func renderExportError(cmd *cobra.Command, operation, archivePath string, cause 
 	return writeHumanFailure(cmd, operation, failure, cause)
 }
 
-// Keep the canonical refusal's budgets and typed error, then show every
-// archive check already present in JSON. Entry paths remain literal spans.
+// Keep the canonical refusal's safe summary, budgets and typed error, then
+// show each check's code and entry. Recorded detail can name removed families
+// and stays in JSON. Entry paths remain literal spans.
 func writeArchiveFailure(cmd *cobra.Command, operation string, failure cli.Failure, invalid *export.InvalidArchiveError, cause error) error {
 	if err := renderHumanFailure(cmd, operation, failure, cause); err != nil {
 		return err
@@ -177,7 +178,6 @@ func writeArchiveFailure(cmd *cobra.Command, operation string, failure cli.Failu
 				text += "; entry=" + *check.Entry
 				keep = []string{cli.EscapeControlText(*check.Entry)}
 			}
-			text += "; " + check.Detail
 			for _, line := range display.Wrap(cli.EscapeControlText(text), width-2, width-2, keep...) {
 				if _, err := fmt.Fprintln(w, r.Colorize(display.RoleError, "  "+line)); err != nil {
 					return err

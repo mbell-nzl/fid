@@ -442,12 +442,13 @@ the width. Controls are escaped before layout and colour. Receipts never
 page; nonterminal output and nonempty `NO_COLOR` omit ANSI only.
 
 An `archive-invalid` human refusal retains its summary and bounded typed
-reason on stderr, followed by one indented `check: <code>; entry=<path>;
-<detail>` item per failing archive check, in recorded order. An absent entry
-omits `entry=<path>;`. These details wrap to stderr's own width, keep entry
-paths whole, escape controls, and use the error role. Export validation,
-import and restore retain the same check evidence as JSON; JSON, exits and
-archive validation rules are unchanged.
+reason on stderr, followed by one indented `check: <code>; entry=<path>` item
+per failing archive check, in recorded order. An absent entry omits
+`; entry=<path>`. These lines wrap to stderr's own width, keep entry paths
+whole, escape controls, and use the error role. Export validation, import
+and restore show every check's code and entry with the existing safe summary;
+recorded detail text can name removed families and appears only in JSON.
+JSON, exits and archive validation rules are unchanged.
 
 Outside a repository and at an unsafe
 ledger location, `restore` refuses as every project command does

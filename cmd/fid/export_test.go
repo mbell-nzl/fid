@@ -122,7 +122,7 @@ func TestExportValidateRendersInvalidArchiveChecks(t *testing.T) {
 			}
 			for _, item := range checks {
 				check := item.(map[string]any)
-				for _, key := range []string{"code", "entry", "detail"} {
+				for _, key := range []string{"code", "entry"} {
 					if value, ok := check[key].(string); ok && !strings.Contains(strings.Join(strings.Fields(human.stderr), " "), cli.EscapeControlText(value)) {
 						t.Fatalf("human refusal omitted JSON check %s=%q: %q", key, value, human.stderr)
 					}
