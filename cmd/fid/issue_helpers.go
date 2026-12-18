@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -12,27 +11,6 @@ import (
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/spf13/cobra"
 )
-
-func renderIssueError(writer io.Writer, err error) error {
-	handled, renderErr := renderJournalReplayError(func(format string, args ...any) error {
-		return writeIssueLine(writer, format, args...)
-	}, err, "read stopped - manual repair required")
-	if handled {
-		return renderErr
-	}
-
-	var unsupportedKindErr *issues.UnsupportedKindError
-	if errors.As(err, &unsupportedKindErr) {
-		return writeIssueLine(writer, "error: %s\n", unsupportedKindErr.Error())
-	}
-
-	var notFoundErr *issues.NotFoundError
-	if errors.As(err, &notFoundErr) {
-		return writeIssueLine(writer, "error: %s\n", notFoundErr.Error())
-	}
-
-	return writeIssueLine(writer, "error: %s\n", cli.EscapeControlText(err.Error()))
-}
 
 func writeIssueLine(writer io.Writer, format string, args ...any) error {
 	if _, err := fmt.Fprintf(writer, format, args...); err != nil {

@@ -135,11 +135,17 @@ func TestHumanDiagnosticPathsEscapeControlsAndFormats(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			var output bytes.Buffer
-			if err := renderIssueError(&output, test.err); err != nil {
+			cmd := newRootCommandAt(t.TempDir())
+			var stdout, stderr bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+			if err := renderDiagnosticError(cmd, test.err); err != nil {
 				t.Fatal(err)
 			}
-			assertTerminalLiteral(t, output.String(), path)
+			if stdout.Len() != 0 {
+				t.Fatalf("diagnostic wrote to stdout: %q", stdout.String())
+			}
+			assertTerminalLiteral(t, stderr.String(), path)
 		})
 	}
 }
