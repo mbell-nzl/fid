@@ -16,7 +16,7 @@ import (
 func newIssueACCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ac",
-		Short: "Manage issue acceptance criteria.",
+		Short: "Manage issue acceptance criteria",
 		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 
@@ -35,7 +35,7 @@ func newIssueACAddCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "add <issue-id>",
-		Short: "Add an acceptance criterion to a task or subtask.",
+		Short: "Add an acceptance criterion to a task or subtask",
 		Args:  canonicalExactArgs("issue.ac.add", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireCanonicalFlag(cmd, "issue.ac.add", "text"); err != nil {
@@ -85,10 +85,10 @@ func newIssueACAddCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&text, "text", "", "Acceptance criterion text")
-	cmd.Flags().IntVar(&ordinal, "ordinal", 0, "Acceptance criterion display order")
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Idempotency key")
+	cmd.Flags().StringVar(&text, "text", "", "Set the acceptance criterion text")
+	cmd.Flags().IntVar(&ordinal, "ordinal", 0, "Set the acceptance criterion display order")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this idempotency key")
 	cmd.SetFlagErrorFunc(canonicalFlagError("issue.ac.add"))
 	return cmd
 }
@@ -101,7 +101,7 @@ func init() {
 func newIssueACListCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list <issue-id>",
-		Short: "List acceptance criteria for an issue.",
+		Short: "List acceptance criteria for an issue",
 		Args:  canonicalExactArgs("issue.ac.list", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonMode, err := readJSONMode(cmd)

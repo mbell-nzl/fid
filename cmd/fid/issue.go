@@ -7,7 +7,7 @@ import (
 func newIssueCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "issue",
-		Short: "Manage issues.",
+		Short: "Manage issues",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},

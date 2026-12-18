@@ -26,7 +26,7 @@ func newIssueCreateCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "create",
-		Short: "Create an issue.",
+		Short: "Create an issue",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireCanonicalFlag(cmd, "issue.create", "actor"); err != nil {
 				return err
@@ -71,18 +71,18 @@ func newIssueCreateCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&lane, "lane", "", "Task lane: routine, standard or assured")
-	cmd.Flags().StringVar(&kind, "kind", "", "Issue kind")
-	cmd.Flags().StringVar(&title, "title", "", "Issue title")
-	cmd.Flags().StringVar(&epicID, "epic", "", "Parent epic ID")
-	cmd.Flags().StringVar(&parentID, "parent", "", "Parent task ID")
-	cmd.Flags().IntVar(&priority, "priority", 0, "Issue priority")
-	cmd.Flags().IntVar(&sequence, "sequence", 0, "Issue sequence")
-	cmd.Flags().StringVar(&specMDPath, "spec-md", "", "Spec markdown path")
-	cmd.Flags().StringSliceVar(&labels, "label", nil, "Issue label")
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone actor attribution")
-	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Idempotency key")
-	cmd.Flags().StringVar(&scheduling, "scheduling", "", "Epic scheduling")
+	cmd.Flags().StringVar(&lane, "lane", "", "Set the task lane: routine, standard or assured")
+	cmd.Flags().StringVar(&kind, "kind", "", "Set the issue kind")
+	cmd.Flags().StringVar(&title, "title", "", "Set the issue title")
+	cmd.Flags().StringVar(&epicID, "epic", "", "Set the parent epic ID")
+	cmd.Flags().StringVar(&parentID, "parent", "", "Set the parent task ID")
+	cmd.Flags().IntVar(&priority, "priority", 0, "Set the issue priority")
+	cmd.Flags().IntVar(&sequence, "sequence", 0, "Set the issue sequence")
+	cmd.Flags().StringVar(&specMDPath, "spec-md", "", "Set the spec Markdown path")
+	cmd.Flags().StringSliceVar(&labels, "label", nil, "Add this issue label")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Use this idempotency key")
+	cmd.Flags().StringVar(&scheduling, "scheduling", "", "Set the epic scheduling")
 	cmd.SetFlagErrorFunc(issueMutationFlagError("issue.create"))
 	return cmd
 }

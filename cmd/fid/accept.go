@@ -16,7 +16,7 @@ func init() { rootFlagCapabilities["accept"] = rootFlagCapability{Project: true,
 
 func newAcceptCommand() *cobra.Command {
 	var actor, reason string
-	cmd := &cobra.Command{Use: "accept <issue>...", Short: "Accept discovered work as a person.", Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "accept <issue>...", Short: "Accept discovered work as a person", Args: cobra.MinimumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		const operation = "task.accept"
 		if err := requireCanonicalFlag(cmd, operation, "actor"); err != nil {
 			return err
@@ -48,8 +48,8 @@ func newAcceptCommand() *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().StringVar(&actor, "actor", "", "Person accepting work")
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the work is accepted")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute acceptance to this person")
+	cmd.Flags().StringVar(&reason, "reason", "", "Explain why the work is accepted")
 	return cmd
 }
 

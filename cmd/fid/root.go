@@ -44,7 +44,7 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "fid",
 		Version:       buildVersion(),
-		Short:         "A local-first work ledger with receipts for agent-written code.",
+		Short:         "Track local-first work with receipts for agent-written code",
 		Long:          "fid is a local-first work ledger with receipts for agent-written code.\n\nStart with `fid status`: what needs you, recent merges, work in progress and what's ready.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -56,8 +56,8 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd.SetVersionTemplate("fid {{.Version}}\n")
 	cmd.SetContext(context.WithValue(context.Background(), commandWorkingDirectoryKey{}, workingDirectory))
 	cmd.PersistentPreRunE = rejectUnavailableRootFlags(cmd)
-	cmd.PersistentFlags().String("project", "", "fid project root")
-	cmd.PersistentFlags().Bool("json", false, "emit fid-cli.v2 JSON")
+	cmd.PersistentFlags().String("project", "", "Use this fid project root")
+	cmd.PersistentFlags().Bool("json", false, "Emit fid-cli.v2 JSON")
 
 	cmd.SetOut(os.Stdout)
 	cmd.SetErr(os.Stderr)

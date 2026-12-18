@@ -27,7 +27,7 @@ func newRebuildCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "rebuild",
-		Short: "Rebuild the SQLite projection from the journal.",
+		Short: "Rebuild the SQLite projection from the journal",
 		Args:  validateRebuildArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			jsonMode, err := cmd.Root().PersistentFlags().GetBool("json")

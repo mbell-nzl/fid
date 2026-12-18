@@ -14,7 +14,7 @@ import (
 func newLabelCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "label",
-		Short: "Manage labels.",
+		Short: "Manage labels",
 	}
 
 	cmd.AddCommand(newLabelAddCommand())
@@ -32,7 +32,7 @@ func newLabelAddCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "add <name>",
-		Short: "Create a label.",
+		Short: "Create a label",
 		Args:  canonicalExactArgs("label.add", 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, flag := range []string{"actor", "idempotency-key"} {
@@ -68,10 +68,10 @@ func newLabelAddCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&colour, "colour", "", "Label colour")
-	cmd.Flags().StringVar(&description, "description", "", "Label description")
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone attribution")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Idempotency key")
+	cmd.Flags().StringVar(&colour, "colour", "", "Set the label colour")
+	cmd.Flags().StringVar(&description, "description", "", "Set the label description")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this idempotency key")
 	cmd.SetFlagErrorFunc(canonicalFlagError("label.add"))
 	return cmd
 }
@@ -86,7 +86,7 @@ func optionalStringFlag(cmd *cobra.Command, name, value string) *string {
 func newLabelListCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List labels.",
+		Short: "List labels",
 		Args:  canonicalNoArgs("label.list"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspaceRoot, err := issueMutationWorkspaceRoot(cmd)

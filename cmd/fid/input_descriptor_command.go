@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/spf13/cobra"
@@ -15,7 +14,7 @@ func installInputDescriptor(cmd *cobra.Command, descriptor cli.InputDescriptor) 
 	cmd.Long = cli.InputHelp(descriptor)
 	cmd.Flags().Bool("example", false, "Print an editable JSON input template")
 	if flag := cmd.Flags().Lookup("input"); flag != nil {
-		flag.Usage = strings.TrimSuffix(cmd.Short, ".") + " JSON input file (or - for stdin)"
+		flag.Usage = "Read JSON input from a file (or - for stdin)"
 	}
 	originalArgs := cmd.Args
 	cmd.Args = func(cmd *cobra.Command, args []string) error {

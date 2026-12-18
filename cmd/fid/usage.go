@@ -13,8 +13,8 @@ import (
 func init() { rootFlagCapabilities["usage record"] = rootFlagCapability{Project: true, JSON: true} }
 func newUsageCommand() *cobra.Command {
 	var o usagework.Options
-	cmd := &cobra.Command{Use: "usage", Short: "Record agent session token usage."}
-	record := &cobra.Command{Use: "record", Short: "Read tokens from a session's agent output.", RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "usage", Short: "Record agent session token usage"}
+	record := &cobra.Command{Use: "record", Short: "Read tokens from a session's agent output", RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, flag := range []string{"hold", "actor", "tool", "tool-output", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "usage.record", flag); err != nil {
 				return err
@@ -42,12 +42,12 @@ func newUsageCommand() *cobra.Command {
 		}
 		return writeSessionReceipt(cmd, fmt.Sprintf("Recorded %d tokens for", result.Usage.Counts.Total), result.Usage.TaskID, " ("+result.Usage.Role+")")
 	}}
-	record.Flags().StringVar(&o.HoldID, "hold", "", "The build or review session ID")
-	record.Flags().StringVar(&o.Actor, "actor", "", "The session's actor")
-	record.Flags().StringVar(&o.Format, "tool", "", "Agent tool parser: codex or claude")
-	record.Flags().StringVar(&o.Input, "tool-output", "", "Agent stdout file")
-	record.Flags().StringVar(&o.ToolVersion, "tool-version", "", "Caller-reported tool version when output has none")
-	record.Flags().StringVar(&o.IdempotencyKey, "idempotency-key", "", "Retry key")
+	record.Flags().StringVar(&o.HoldID, "hold", "", "Use this build or review session ID")
+	record.Flags().StringVar(&o.Actor, "actor", "", "Identify the session's actor")
+	record.Flags().StringVar(&o.Format, "tool", "", "Select the agent tool parser: codex or claude")
+	record.Flags().StringVar(&o.Input, "tool-output", "", "Read the agent's stdout from this file")
+	record.Flags().StringVar(&o.ToolVersion, "tool-version", "", "Supply the tool version when the output has none")
+	record.Flags().StringVar(&o.IdempotencyKey, "idempotency-key", "", "Use this retry key")
 	cmd.AddCommand(record)
 	return cmd
 }

@@ -12,9 +12,9 @@ import (
 func init() { rootFlagCapabilities["finding close"] = rootFlagCapability{Project: true, JSON: true} }
 
 func newFindingCommand() *cobra.Command {
-	parent := &cobra.Command{Use: "finding", Short: "Record a person's finding decision."}
+	parent := &cobra.Command{Use: "finding", Short: "Record finding responses and decisions"}
 	var actor, reason, key string
-	cmd := &cobra.Command{Use: "close <finding>", Short: "Close a finding as a person, with a reason.", Args: canonicalExactArgs("finding.close", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "close <finding>", Short: "Close a finding as a person, with a reason", Args: canonicalExactArgs("finding.close", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"actor", "reason"} {
 			if err := requireCanonicalFlag(cmd, "finding.close", flag); err != nil {
 				return err
@@ -38,9 +38,9 @@ func newFindingCommand() *cobra.Command {
 		decision := fmt.Sprint(result.Fields["decision_id"])
 		return writePersonReceipt(cmd, "Closed", args[0], "decision "+decision+" · "+reason, []string{decision})
 	}}
-	cmd.Flags().StringVar(&actor, "actor", "", "Person making the decision")
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the finding is closed")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the decision to this person")
+	cmd.Flags().StringVar(&reason, "reason", "", "Explain why the finding is closed")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	parent.AddCommand(cmd, newFindingResponseCommand(false), newFindingResponseCommand(true))
 	return parent
 }

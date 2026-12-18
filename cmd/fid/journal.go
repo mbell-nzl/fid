@@ -27,7 +27,7 @@ type journalInspectOutput struct {
 func newJournalCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "journal",
-		Short: "Inspect journal events.",
+		Short: "Inspect journal events",
 	}
 
 	cmd.AddCommand(newJournalInspectCommand())
@@ -37,7 +37,7 @@ func newJournalCommand() *cobra.Command {
 func newJournalInspectCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "inspect <event-id>",
-		Short: "Inspect one journal event by id.",
+		Short: "Inspect one journal event by ID",
 		Args:  diagnosticExactArg("event-id"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspaceRoot, err := discoverWorkspaceRoot(cmd)

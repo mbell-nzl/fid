@@ -32,7 +32,7 @@ func newHoldCommand(name string) *cobra.Command {
 	if name == "takeover" {
 		use += " <task>"
 	}
-	cmd := &cobra.Command{Use: use, Short: map[string]string{"heartbeat": "Keep this session's hold alive.", "park": "Park work as interrupted or waiting.", "takeover": "Take over a task as a person."}[name], RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: use, Short: map[string]string{"heartbeat": "Keep this session's hold alive", "park": "Park work as interrupted or waiting", "takeover": "Take over a task as a person"}[name], RunE: func(cmd *cobra.Command, args []string) error {
 		if name == "park" && (interrupted == cmd.Flags().Changed("waiting") || (cmd.Flags().Changed("waiting") && cmd.Flags().Changed("reason"))) {
 			return writeGrammarFailure(cmd, operation, cli.CodeInvalidArgument, "park requires either --interrupted --reason <text> or --waiting <question>", map[string]any{"argument": "request", "value": nil, "allowed": []string{"--interrupted --reason <text>", "--waiting <question>"}})
 		}
@@ -98,18 +98,18 @@ func newHoldCommand(name string) *cobra.Command {
 	}}
 	if name == "takeover" {
 		cmd.Args = cobra.ExactArgs(1)
-		cmd.Flags().StringVar(&model, "model", "", "Builder model as <family>/<model>; omit for work by hand")
+		cmd.Flags().StringVar(&model, "model", "", "Identify the builder model as <family>/<model>; omit for work by hand")
 	} else {
 		cmd.Args = cobra.NoArgs
-		cmd.Flags().StringVar(&hold, "hold", "", "The hold ID for this session")
+		cmd.Flags().StringVar(&hold, "hold", "", "Use this session's hold ID")
 	}
-	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")
 	if name != "heartbeat" {
-		cmd.Flags().StringVar(&reason, "reason", "", "Why the work is parked or taken over")
-		cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+		cmd.Flags().StringVar(&reason, "reason", "", "Explain why the work is parked or taken over")
+		cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	}
 	if name == "park" {
-		cmd.Flags().StringVar(&waiting, "waiting", "", "The question for a person")
+		cmd.Flags().StringVar(&waiting, "waiting", "", "Ask a person this question")
 		cmd.Flags().BoolVar(&interrupted, "interrupted", false, "Park as interrupted")
 	}
 	return cmd

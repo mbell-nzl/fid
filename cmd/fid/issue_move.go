@@ -13,7 +13,7 @@ func init() { rootFlagCapabilities["issue move"] = rootFlagCapability{Project: t
 func newIssueMoveCommand() *cobra.Command {
 	var o issues.MoveOptions
 	var sequence int
-	cmd := &cobra.Command{Use: "move <task>", Short: "Move a task to another epic, with a reason.", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "move <task>", Short: "Move a task to another epic, with a reason", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"epic", "reason", "actor"} {
 			if err := requireCanonicalFlag(cmd, "issue.move", flag); err != nil {
 				return err
@@ -38,11 +38,11 @@ func newIssueMoveCommand() *cobra.Command {
 		}
 		return writeIssueReceipt(cmd, "Moved", result.TaskID, result.FromEpic+" → "+result.ToEpic+" · "+result.Actor+" · "+result.Reason, display.RoleSuccess)
 	}}
-	cmd.Flags().StringVar(&o.EpicID, "epic", "", "Target epic")
-	cmd.Flags().StringVar(&o.Reason, "reason", "", "Reason for moving")
-	cmd.Flags().StringVar(&o.Actor, "actor", "", "Standalone actor attribution")
-	cmd.Flags().StringVar(&o.IdempotencyKey, "idempotency-key", "", "Idempotency key")
-	cmd.Flags().IntVar(&sequence, "sequence", 0, "Position in a sequential target epic (default: next free)")
+	cmd.Flags().StringVar(&o.EpicID, "epic", "", "Move the task to this epic")
+	cmd.Flags().StringVar(&o.Reason, "reason", "", "Explain why the task is moving")
+	cmd.Flags().StringVar(&o.Actor, "actor", "", "Attribute the change to this actor")
+	cmd.Flags().StringVar(&o.IdempotencyKey, "idempotency-key", "", "Use this idempotency key")
+	cmd.Flags().IntVar(&sequence, "sequence", 0, "Set the position in a sequential target epic (default: next free)")
 	cmd.SetFlagErrorFunc(issueMutationFlagError("issue.move"))
 	return cmd
 }

@@ -34,7 +34,7 @@ func init() {
 func newMaintenanceCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "maintenance",
-		Short: "Inspect and maintain the derived projection.",
+		Short: "Inspect and maintain the derived projection",
 	}
 	cmd.AddCommand(newMaintenanceCheckCommand())
 	cmd.AddCommand(newMaintenanceVacuumCommand())
@@ -46,13 +46,13 @@ func newMaintenanceVacuumCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "vacuum",
-		Short: "Compact the derived SQLite projection without changing the journal.",
+		Short: "Compact the derived SQLite projection without changing the journal",
 		Args:  canonicalNoArgs("maintenance.vacuum"),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return renderMaintenanceVacuumUnavailable(cmd)
 		},
 	}
-	cmd.Flags().StringVar(&actor, "actor", "", "Standalone attribution")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
 	cmd.SetFlagErrorFunc(canonicalFlagError("maintenance.vacuum"))
 	return cmd
 }
@@ -84,7 +84,7 @@ func newMaintenanceCheckCommand() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Validate the journal and audit projected workspace integrity.",
+		Short: "Validate the journal and audit projected workspace integrity",
 		Args:  canonicalNoArgs("maintenance.check"),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			jsonMode, err := readJSONMode(cmd)

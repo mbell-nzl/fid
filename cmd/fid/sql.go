@@ -18,7 +18,7 @@ import (
 func newSQLCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sql <query>",
-		Short: "Execute a read-only SQL query against the projected database.",
+		Short: "Execute a read-only SQL query against the projected database",
 		Args:  diagnosticExactArg("query"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspaceRoot, err := discoverWorkspaceRoot(cmd)

@@ -19,14 +19,14 @@ func init() {
 }
 
 func newArtifactCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "artifact", Short: "Inspect retained check Artifacts."}
+	cmd := &cobra.Command{Use: "artifact", Short: "Inspect retained check Artifacts"}
 	cmd.AddCommand(newArtifactVerifyCommand())
 	return cmd
 }
 
 func newArtifactVerifyCommand() *cobra.Command {
 	var inputPath, actor, key string
-	cmd := &cobra.Command{Use: "verify", Short: "Observe retained Artifact availability.", Args: canonicalNoArgs("artifact.verify"), RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "verify", Short: "Observe retained Artifact availability", Args: canonicalNoArgs("artifact.verify"), RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, flag := range []string{"input", "actor", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "artifact.verify", flag); err != nil {
 				return err
@@ -53,9 +53,9 @@ func newArtifactVerifyCommand() *cobra.Command {
 		}
 		return renderArtifactSuccess(cmd, result.Artifact)
 	}}
-	cmd.Flags().StringVar(&inputPath, "input", "", "Artifact verify JSON input")
-	cmd.Flags().StringVar(&actor, "actor", "", "Who verifies, agent:<id> or human:<id>")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Idempotency key")
+	cmd.Flags().StringVar(&inputPath, "input", "", "Read Artifact verification JSON input")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute verification to this actor, agent:<id> or human:<id>")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this idempotency key")
 	cmd.SetFlagErrorFunc(canonicalFlagError("artifact.verify"))
 	installInputDescriptor(cmd, inputDescriptorRegistry["artifact verify"])
 	return cmd

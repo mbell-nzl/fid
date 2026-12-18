@@ -25,7 +25,7 @@ func newFindingResponseCommand(deferFinding bool) *cobra.Command {
 		verb, flag = "defer", "title"
 	}
 	operation := "finding." + verb
-	cmd := &cobra.Command{Use: verb + " <finding>", Short: "Record a builder's or person's finding response.", Args: canonicalExactArgs(operation, 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: verb + " <finding>", Short: "Record a builder's or person's finding response", Args: canonicalExactArgs(operation, 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, required := range []string{"actor", flag} {
 			if err := requireCanonicalFlag(cmd, operation, required); err != nil {
 				return err
@@ -53,13 +53,13 @@ func newFindingResponseCommand(deferFinding bool) *cobra.Command {
 		}
 		return writePersonReceipt(cmd, "Answered", args[0], result.Response.Text, nil)
 	}}
-	cmd.Flags().StringVar(&o.Actor, "actor", "", "Builder or person recording the response")
+	cmd.Flags().StringVar(&o.Actor, "actor", "", "Attribute the response to this builder or person")
 	if deferFinding {
-		cmd.Flags().StringVar(&o.Title, "title", "", "Title of the discovered task")
-		cmd.Flags().StringVar(&o.EpicID, "epic", "", "Epic for the discovered task (defaults to the reviewed task's epic)")
-		cmd.Flags().StringVar(&o.Lane, "lane", "", "Lane for the discovered task (at least Standard)")
+		cmd.Flags().StringVar(&o.Title, "title", "", "Set the discovered task's title")
+		cmd.Flags().StringVar(&o.EpicID, "epic", "", "Set the discovered task's epic (defaults to the reviewed task's epic)")
+		cmd.Flags().StringVar(&o.Lane, "lane", "", "Set the discovered task's lane (at least Standard)")
 	} else {
-		cmd.Flags().StringVar(&o.Text, "text", "", "Answer to the finding")
+		cmd.Flags().StringVar(&o.Text, "text", "", "Answer the finding with this text")
 	}
 	return cmd
 }

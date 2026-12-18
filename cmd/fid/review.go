@@ -23,14 +23,14 @@ func init() {
 }
 
 func newReviewCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "review", Short: "Record and read attributed reviews."}
+	cmd := &cobra.Command{Use: "review", Short: "Record and read attributed reviews"}
 	cmd.AddCommand(newReviewRecordCommand(), newReviewListCommand(), newReviewPostCommand())
 	return cmd
 }
 
 func newReviewRecordCommand() *cobra.Command {
 	var input, actor, key string
-	cmd := &cobra.Command{Use: "record <task>", Short: "Record a review session and its findings.", Args: canonicalExactArgs("review.record", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "record <task>", Short: "Record a review session and its findings", Args: canonicalExactArgs("review.record", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"input", "actor", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "review.record", flag); err != nil {
 				return err
@@ -77,15 +77,15 @@ func newReviewRecordCommand() *cobra.Command {
 		}
 		return writePersonReceipt(cmd, "Recorded review", result.Round.ID, result.Round.Stream+" · "+result.Round.Verdict, nil)
 	}}
-	cmd.Flags().StringVar(&input, "input", "", "Review JSON input")
-	cmd.Flags().StringVar(&actor, "actor", "", "Who records the attributed review")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
+	cmd.Flags().StringVar(&input, "input", "", "Read review JSON input")
+	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the review record to this actor")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
 	installInputDescriptor(cmd, inputDescriptorRegistry["review record"])
 	return cmd
 }
 
 func newReviewListCommand() *cobra.Command {
-	return &cobra.Command{Use: "list <task>", Short: "Read recorded reviews and their findings.", RunE: func(cmd *cobra.Command, args []string) error {
+	return &cobra.Command{Use: "list <task>", Short: "Read recorded reviews and their findings", RunE: func(cmd *cobra.Command, args []string) error {
 		root, err := rebuildWorkspaceRoot(cmd)
 		if err != nil {
 			return reviewFailure(cmd, "review.list", err, "")

@@ -84,7 +84,7 @@ func TestRootDescription(t *testing.T) {
 		got  string
 		want string
 	}{
-		{"Short", cmd.Short, "A local-first work ledger with receipts for agent-written code."},
+		{"Short", cmd.Short, "Track local-first work with receipts for agent-written code"},
 		{"Long", cmd.Long, "fid is a local-first work ledger with receipts for agent-written code.\n\nStart with `fid status`: what needs you, recent merges, work in progress and what's ready."},
 	} {
 		if description.got != description.want {

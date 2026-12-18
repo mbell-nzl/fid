@@ -22,7 +22,7 @@ func init() {
 }
 
 func newExportCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "export", Short: "Create and validate portable recovery archives.", RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "export", Short: "Create and validate portable recovery archives", RunE: func(cmd *cobra.Command, args []string) error {
 		return cmd.Help()
 	}}
 	cmd.AddCommand(newExportCreateCommand(), newExportValidateCommand(), newExportImportCommand())
@@ -31,7 +31,7 @@ func newExportCommand() *cobra.Command {
 
 func newExportImportCommand() *cobra.Command {
 	var repository, key string
-	cmd := &cobra.Command{Use: "import <archive-path>", Short: "Import a portable recovery archive.", Args: canonicalExactArgs("export.import", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "import <archive-path>", Short: "Import a portable recovery archive", Args: canonicalExactArgs("export.import", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"repository", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "export.import", flag); err != nil {
 				return err
@@ -54,15 +54,15 @@ func newExportImportCommand() *cobra.Command {
 		}
 		return writePersonReceipt(cmd, "Imported", result.ProjectID, "repository "+result.TargetRoot, nil, result.TargetRoot)
 	}}
-	cmd.Flags().StringVar(&repository, "repository", "", "Existing empty target repository directory")
-	cmd.Flags().StringVar(&key, "idempotency-key", "", "Import idempotency key")
+	cmd.Flags().StringVar(&repository, "repository", "", "Import into this existing empty repository directory")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this import idempotency key")
 	cmd.SetFlagErrorFunc(canonicalFlagError("export.import"))
 	return cmd
 }
 
 func newExportCreateCommand() *cobra.Command {
 	var repository string
-	cmd := &cobra.Command{Use: "create <archive-path>", Short: "Create a deterministic export archive.", Args: canonicalExactArgs("export.create", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "create <archive-path>", Short: "Create a deterministic export archive", Args: canonicalExactArgs("export.create", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		workspace, err := issueMutationWorkspaceRoot(cmd)
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
@@ -82,13 +82,13 @@ func newExportCreateCommand() *cobra.Command {
 		}
 		return writePersonReceipt(cmd, "Created export", result.ArchivePath, "digest "+result.ArchiveDigest, []string{result.ArchiveDigest})
 	}}
-	cmd.Flags().StringVar(&repository, "repository", "", "Repository path for the export observation")
+	cmd.Flags().StringVar(&repository, "repository", "", "Use this repository for the export observation")
 	cmd.SetFlagErrorFunc(canonicalFlagError("export.create"))
 	return cmd
 }
 
 func newExportValidateCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "validate <archive-path>", Short: "Validate an export archive without mutation.", Args: canonicalExactArgs("export.validate", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "validate <archive-path>", Short: "Validate an export archive without mutation", Args: canonicalExactArgs("export.validate", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		result, err := export.Validate(export.ValidateOptions{ArchivePath: args[0], MigrationsFS: fidmigrations.FS})
 		if err != nil {
 			return renderExportError(cmd, "export.validate", args[0], err)
