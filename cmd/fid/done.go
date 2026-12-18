@@ -3,8 +3,11 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/donework"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/persondecision"
@@ -55,8 +58,7 @@ func newDoneCommand(run github.Runner) *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "task.done", map[string]any{"status": "done", "completion": result.Completion}, &cli.Event{ID: result.EventID, OccurredAt: result.Completion.At})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Completed %s · merged with CI green\n", cli.EscapeControlText(result.Completion.TaskID))
-		return err
+		return writePersonReceipt(cmd, "Completed", result.Completion.TaskID, "merged with CI green", nil)
 	}}
 	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
 	cmd.Flags().StringVar(&reason, "reason", "", "Reason for closing an epic")
@@ -109,23 +111,56 @@ func reconcileDone(cmd *cobra.Command, options donework.Options) error {
 	if jsonMode {
 		return cli.WriteSuccess(cmd.OutOrStdout(), "task.done", map[string]any{"outcomes": outcomes}, nil)
 	}
+	return writeDoneOutcomes(cmd, outcomes)
+}
+
+func writeDoneOutcomes(cmd *cobra.Command, outcomes []donework.TaskOutcome) error {
+	output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout())
 	if len(outcomes) == 0 {
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), "No tasks in review to reconcile.")
-		return err
+		return output.write(func(w io.Writer, r display.Renderer, width int) error {
+			_, err := fmt.Fprintln(w, strings.Join(r.Muted("No tasks in review to reconcile", width), "\n"))
+			return err
+		})
 	}
 	for _, o := range outcomes {
-		label, message := "Completed", "merged with CI green"
-		if o.Refusal != nil {
-			message = o.Refusal.Message
-			label = map[string]string{"waiting": "Waiting", "refused": "Refused", "github-unavailable": "GitHub unavailable"}[o.Status]
+		if o.Refusal == nil {
+			if err := writePersonReceipt(cmd, "Completed", o.TaskID, "merged with CI green", nil); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := output.write(func(w io.Writer, r display.Renderer, width int) error {
+			label := map[string]string{"waiting": "Waiting", "refused": "Refused", "github-unavailable": "GitHub unavailable"}[o.Status]
+			symbol, role := display.SymbolWarning, display.RoleWarning
+			if o.Status == "refused" {
+				symbol, role = display.SymbolError, display.RoleError
+			}
+			message := o.Refusal.Message
 			if gate, ok := o.Refusal.Details["gate"].(string); ok {
 				message += " (" + gate + ")"
 			}
-			if o.Refusal.Next != "" {
-				message += "; " + o.Refusal.Next
+			id := cli.EscapeControlText(o.TaskID)
+			text := string(symbol) + " " + label + " " + id + " · " + cli.EscapeControlText(message)
+			for index, line := range display.Wrap(text, width, width-2, id) {
+				before, after, found := strings.Cut(line, id)
+				if found {
+					line = r.Colorize(role, before) + r.Colorize(display.RoleID, id) + r.Colorize(role, after)
+				} else {
+					line = r.Colorize(role, line)
+				}
+				if index > 0 {
+					line = "  " + line
+				}
+				if _, err := fmt.Fprintln(w, line); err != nil {
+					return err
+				}
 			}
-		}
-		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s %s · %s\n", label, cli.EscapeControlText(o.TaskID), cli.EscapeControlText(message)); err != nil {
+			if o.Refusal.Next != "" {
+				_, err := fmt.Fprintln(w, strings.Join(r.NextStep(role, o.Refusal.Next, width), "\n"))
+				return err
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 	}
@@ -148,8 +183,7 @@ func finishEpic(cmd *cobra.Command, o donework.Options) error {
 	if jsonMode {
 		return cli.WriteSuccess(cmd.OutOrStdout(), "task.done", map[string]any{"status": result.Status, "decision": result.Decision, "revision": result.Revision}, &cli.Event{ID: result.EventID, OccurredAt: result.Decision.At})
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Closed %s · %s\n", cli.EscapeControlText(o.TaskID), cli.EscapeControlText(o.Reason))
-	return err
+	return writePersonReceipt(cmd, "Closed", o.TaskID, o.Reason, nil)
 }
 
 func doneReasonUsage(cmd *cobra.Command, reason string) error {
