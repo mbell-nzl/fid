@@ -1989,7 +1989,15 @@ fid review list <task>
 Both commands accept `--project` and `--json`. Their operations are
 `review.record` and `review.list`. `review record --example` prints an
 editable template outside a project; help describes the closed input
-schema. The input is a single UTF-8 JSON object of at most 1 MiB. The complete
+schema. For primary and separate rounds, human success is
+`✓ Recorded review <round> · <stream> · <verdict>` on stdout, in the success
+role with the round in the ID role. Receipts wrap at stdout's resolved width
+with two-space continuations, without paging. Nonterminal output and nonempty
+`NO_COLOR` omit colour. Judge receipts use the same verb, round ID and roles,
+with only the sealed/revealed text described under shadow merge calls below
+as the result.
+
+The input is a single UTF-8 JSON object of at most 1 MiB. The complete
 encoded Event, including retry and finding copies, must also remain below
 the existing journal scanners' 1 MiB line budget; an oversized round refuses
 before append and changes nothing. Unknown
@@ -2223,6 +2231,11 @@ reason}` and the original Event. Text success is:
 ✓ Closed RND-a1b2c3-1 · decision PDN-d4e5f6 · Accepted risk
 ```
 
+The human receipt uses the success role with the finding and decision in
+the ID role. It keeps the full escaped reason, wraps at stdout's resolved
+width with two-space continuations, and never pages. Nonterminal output and
+nonempty `NO_COLOR` omit colour without changing the text or layout.
+
 An identical keyed retry returns the original decision and Event; a changed
 finding, actor or reason with that key is `idempotency-conflict` (exit 4).
 Corrupt stored retry results refuse. A second close without the original
@@ -2268,7 +2281,11 @@ Both mutations return `{response}` and the Event. A response has `id` (`FRS-`),
 `finding_id`, `task_id`, latest `handoff_id`, `actor`, `text`, `at`, and optional
 `deferred_task: {id, title, epic_id, lane}`. Answers retain supplied text;
 deferrals retain the generated criterion. Text success is `✓ Answered <finding>
-· <text>` or `✓ Deferred <finding> → <task> · <title>`. These commands have no
+· <text>` or `✓ Deferred <finding> → <task> · "<title>"`. Both use the success
+role, with finding and discovered-task IDs in the ID role, on stdout without
+paging. Full escaped answers and quoted titles wrap at stdout's resolved
+width with two-space continuations; IDs stay whole. Nonterminal output and
+nonempty `NO_COLOR` omit colour. These commands have no
 request retry key. Unknown/closed findings, invalid actors, blank text/titles,
 invalid parent/lane and major deferrals use `invalid-argument` (exit 2), changing
 nothing. Their error details name argument `finding`, with allowed input
@@ -2305,7 +2322,16 @@ recovered comment retains its original render version, digest and URL in the
 receipt. A receipt makes subsequent retries entirely local. `review post`
 retries a round plus all responses to its findings, returning `{posted: [ids],
 pending: [ids]}` without a single Event in the response (each successful post
-has its own receipt Event). Text prints each posted or pending ID. An unknown
+has its own receipt Event). Human text prints `✓ Posted <id>` for each posted
+ID in the success role, or `⚠ Pending PR comment for <id>` in the warning
+role followed by an indented `→ fid review post <round>` retry command.
+Pending responses name their containing round in that command. IDs use the
+ID role. An empty result prints a muted `○ No pending PR comments for <round>`
+line, including when a judge round is still sealed; no judge payload is shown.
+Already receipted IDs remain in `posted` on a retry and keep their posted
+receipts without another network call. All delivery receipts stay on stdout,
+wrap at its resolved width, keep IDs and command arguments whole, and never
+page. Nonterminal output and nonempty `NO_COLOR` omit colour. An unknown
 round is `invalid-argument`, with argument `round` and allowed input
 `a recorded review round`; transport failures return pending IDs.
 If committing a receipt fails, delivery stops with that record and the remaining
@@ -2450,6 +2476,11 @@ journal and archives remain raw. After the person's call, those surfaces
 reveal both calls and `agrees`, and fid posts the judge round through its
 existing delivery receipts. Rebuild, replay and export/import derive the
 same result. A new hand-off can earn another judge round.
+Human `review record` prints `✓ Recorded review <round> · Judge call recorded
+and sealed` before the person's call. After reveal, the result retains the
+judge verdict and reason, the person's call and reason, agreement and any
+shadow lane recommendation. It uses the same success/ID roles, control
+escaping, width and no-paging rules as ordinary review receipts.
 
 ### Approval (RESET 1.6g)
 
