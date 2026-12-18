@@ -97,7 +97,8 @@ func TestStatusAndShowPageLongTextOnATerminal(t *testing.T) {
 		cmd.SetIn(strings.NewReader("no\n"))
 		cmd.SetArgs([]string{"epic", "approve", "FID-e3a1c0", "--actor", "human:mark", "--reason", "Inspect the preview"})
 		if err := cmd.Execute(); err != nil || out.Len() != 0 ||
-			!strings.Contains(prompt.String(), "Plan:\n") ||
+			!strings.HasPrefix(prompt.String(), "╭ fid epic approve ") ||
+			!strings.Contains(prompt.String(), "  PLAN\n") ||
 			!strings.Contains(prompt.String(), "Type FID-e3a1c0 to approve: ") ||
 			strings.Count(prompt.String(), "\n") <= short.Height {
 			t.Fatalf("preview = %v, stdout %q, stderr %q; want long preview and prompt on stderr", err, out.String(), prompt.String())

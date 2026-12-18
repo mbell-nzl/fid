@@ -2602,12 +2602,35 @@ Agents and people may maintain the list; services cannot.
 Epic approval is person-only. Both input and error streams must be terminals,
 including keyed retries. The preview lists tasks and subtasks, states, task
 lanes, validations and verifiers, recipes, and every agent-created issue
-that approval will accept. The person types the exact epic ID. A different
+that approval will accept. Human output puts the preview in a rounded
+`fid epic approve` box on stderr, with PLAN and VALIDATIONS sections. States
+use human wording and lanes use sentence case; rows retain every title,
+claim, verifier, recipe and `will accept` annotation. Empty sections say
+`○ No tasks` and `○ No validations`. The preview uses stderr's width and
+colour settings, wraps prose while keeping IDs and recipe paths whole, and
+never pages. The `Type <epic> to approve:` prompt follows the bottom border.
+The person types the exact epic ID. A different
 line or EOF cancels with exit 0, no success envelope and no Event. There is
-no `--yes`. The journal write lock is taken only after confirmation. Under
+no `--yes`. Cancellation prints muted `○ Epic approval cancelled; nothing
+recorded` on stderr. The journal write lock is taken only after confirmation. Under
 that lock fid refreshes and compares the complete preview; any changed plan
 refuses with a retry message and no approval or acceptance. A keyed identical
 retry returns the original decision and Event without prompting again.
+
+Human write receipts use verbs and include the validation's ID and claim:
+
+```text
+✓ Approved epic FID-123456
+✓ Added validation FID-123456 · V1 · The fixture produces a receipt
+✓ Updated validation FID-123456 · V1 · The fixture keeps every receipt
+✓ Removed validation FID-123456 · V1 · The fixture keeps every receipt
+✓ Passed validation FID-123456 · V2 · A person reviewed the fixture
+```
+
+Receipts stay unboxed on stdout, use its width and semantic success/ID roles,
+and wrap long claims without cutting them. Soft-cap warnings follow in the
+warning role. Generic human refusal advice names epic approval or validation
+requirements; canonical JSON details, exit codes and streams are unchanged.
 
 One immutable `approve-epic` person decision binds to the validation list's
 digest (IDs, claims, verifiers and recipe paths) and revision. The same Event
@@ -2648,7 +2671,13 @@ results without executing again. The reply is the batch result: `epic_id`
 and `checks[]`, each with `id`, `validation_id`, `generation`, `commit`,
 `merges`, `actor`, `at`, `outcome`, definition and execution evidence. A
 completed batch exits 0 even if individual checks failed; callers inspect
-every outcome. Admission/execution errors use failure envelopes.
+every outcome. Human output says `✓ Recorded verification <epic>` to describe
+the successful recording, then shows each validation's ID, `passed` or
+`failed` outcome, complete commit and claim with the corresponding `✓` or
+`✗` role. A batch with no check validations says `○ No check validations`.
+Pass and verification receipts use the recorded validation revision's claim,
+including on keyed retries after an edit or removal. Admission/execution
+errors use failure envelopes.
 
 A person's pass is only for `review:` and `human` validations. It records
 one person decision and validation result, with the local default-branch
