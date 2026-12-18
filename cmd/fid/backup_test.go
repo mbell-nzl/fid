@@ -319,11 +319,11 @@ func TestBackupTextOutputNamesFolderAndCommit(t *testing.T) {
 		t.Fatalf("backup = %#v", pushed)
 	}
 	main := fixture.targetMain()
-	if want := "backup pushed: " + id + "/ at commit " + main + "\n"; pushed.stdout != want {
+	if want := "✓ Pushed backup " + id + "/ · commit " + main; strings.Join(strings.Fields(pushed.stdout), " ") != want {
 		t.Fatalf("text output = %q, want %q", pushed.stdout, want)
 	}
 	unchanged := fixture.backup(workspace)
-	if want := "backup unchanged: " + id + "/ is current at commit " + main + "\n"; unchanged.err != nil || unchanged.stdout != want {
+	if want := "✓ Kept backup " + id + "/ · unchanged at commit " + main; unchanged.err != nil || unchanged.stderr != "" || strings.Join(strings.Fields(unchanged.stdout), " ") != want {
 		t.Fatalf("unchanged text output = %#v, want %q", unchanged, want)
 	}
 }

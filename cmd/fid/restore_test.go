@@ -607,7 +607,7 @@ func TestRestoreTextOutputNamesFolderCommitAndLedger(t *testing.T) {
 	workspace := fixture.restoreWorkspace(id)
 
 	result := fixture.restore(workspace)
-	if want := "restored " + id + "/ from commit " + *pushed.Commit + " into " + gittest.ResolvedPath(t, config.LedgerDir(workspace)) + "/\n"; result.err != nil || result.stderr != "" || result.stdout != want {
+	if want := "✓ Restored " + id + "/ · commit " + *pushed.Commit + " · ledger " + gittest.ResolvedPath(t, config.LedgerDir(workspace)) + "/"; result.err != nil || result.stderr != "" || strings.Join(strings.Fields(result.stdout), " ") != want {
 		t.Fatalf("text restore = %#v, want %q", result, want)
 	}
 	if listed := executeCommandForTest(workspace, "--json", "issue", "list"); listed.err != nil {

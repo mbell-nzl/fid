@@ -326,6 +326,16 @@ func p24ExpectedFailureText(t *testing.T, payload map[string]any, operation stri
 	if next != "" {
 		text += houseFailureText("next: " + next + "\n")
 	}
+	if code == "archive-invalid" {
+		for _, value := range d["checks"].([]any) {
+			check := value.(map[string]any)
+			line := "  check: " + check["code"].(string)
+			if entry, ok := check["entry"].(string); ok {
+				line += "; entry=" + entry
+			}
+			text += line + "\n"
+		}
+	}
 	return text
 }
 

@@ -3,9 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/artifactverify"
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/journal"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -48,8 +51,7 @@ func newArtifactVerifyCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "artifact.verify", map[string]any{"artifact": result.Artifact, "changed": result.Changed, "idempotency_key": result.IdempotencyKey, "replayed": result.Replayed}, &cli.Event{ID: result.EventID, OccurredAt: result.EventOccurredAt})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", result.Artifact.ID, result.Artifact.Availability)
-		return err
+		return renderArtifactSuccess(cmd, result.Artifact)
 	}}
 	cmd.Flags().StringVar(&inputPath, "input", "", "Artifact verify JSON input")
 	cmd.Flags().StringVar(&actor, "actor", "", "Who verifies, agent:<id> or human:<id>")
@@ -57,6 +59,30 @@ func newArtifactVerifyCommand() *cobra.Command {
 	cmd.SetFlagErrorFunc(canonicalFlagError("artifact.verify"))
 	installInputDescriptor(cmd, inputDescriptorRegistry["artifact verify"])
 	return cmd
+}
+
+func renderArtifactSuccess(cmd *cobra.Command, artifact artifactverify.Artifact) error {
+	result := "availability: " + artifact.Availability
+	if artifact.Availability != "missing" {
+		return writePersonReceipt(cmd, "Verified", artifact.ID, result, nil)
+	}
+	// A missing retained file is an observation, not a failed command.
+	return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout()).write(func(w io.Writer, r display.Renderer, width int) error {
+		plain := display.Renderer{}
+		id := cli.EscapeControlText(artifact.ID)
+		for _, line := range plain.Warning("Verified "+artifact.ID+" · "+result, width, artifact.ID) {
+			before, after, found := strings.Cut(line, id)
+			if found {
+				line = r.Colorize(display.RoleWarning, before) + r.Colorize(display.RoleID, id) + r.Colorize(display.RoleWarning, after)
+			} else {
+				line = r.Colorize(display.RoleWarning, line)
+			}
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func renderArtifactError(cmd *cobra.Command, operation string, cause error) error {

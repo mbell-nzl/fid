@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/backup"
 	"github.com/mbell-nzl/fid/internal/cli"
@@ -46,10 +45,7 @@ func renderRestoreSuccess(cmd *cobra.Command, restored backup.Restored, ledgerPa
 	if jsonMode {
 		return cli.WriteSuccess(cmd.OutOrStdout(), "project.restore", map[string]any{"restore": restored, "ledger_path": ledgerPath}, nil)
 	}
-	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "restored %s/ from commit %s into %s/\n", restored.ProjectID, restored.Commit, cli.EscapeControlText(ledgerPath)); err != nil {
-		return fmt.Errorf("write restore output: %w", err)
-	}
-	return nil
+	return writePersonReceipt(cmd, "Restored", restored.ProjectID+"/", "commit "+restored.Commit+" · ledger "+ledgerPath+"/", []string{restored.Commit}, ledgerPath+"/")
 }
 
 func renderRestoreFailure(cmd *cobra.Command, root string, cause error) error {
@@ -66,6 +62,10 @@ func renderRestoreFailure(cmd *cobra.Command, root string, cause error) error {
 	}
 	if jsonMode {
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), "project.restore", failure, cause)
+	}
+	var invalid *export.InvalidArchiveError
+	if errors.As(cause, &invalid) {
+		return writeArchiveFailure(cmd, "project.restore", failure, invalid, cause)
 	}
 	return writeHumanFailure(cmd, "project.restore", failure, cause)
 }
