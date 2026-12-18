@@ -1,7 +1,13 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/issues"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -129,15 +135,34 @@ func newIssueACListCommand() *cobra.Command {
 				}
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.ac.list", map[string]any{"issue_id": result.IssueID, "acceptance_criteria": criteria}, nil)
 			}
-			for _, criterion := range result.Criteria {
-				if err := writeIssueLine(cmd.OutOrStdout(), "%d. %s\n", criterion.Ordinal, criterion.Text); err != nil {
-					return err
-				}
-			}
-			return nil
+			return writeHuman(cmd, commandDisplayEnvironment(cmd), func(w io.Writer, renderer display.Renderer, width int) error {
+				return writeAcceptanceCriterionRows(w, result.Criteria, renderer, width)
+			})
 		},
 	}
 	cmd.SetFlagErrorFunc(canonicalFlagError("issue.ac.list"))
 
 	return cmd
+}
+
+func writeAcceptanceCriterionRows(w io.Writer, criteria []issues.AcceptanceCriterion, renderer display.Renderer, width int) error {
+	if len(criteria) == 0 {
+		_, err := fmt.Fprintln(w, strings.Join(renderer.Muted("No acceptance criteria", width), "\n"))
+		return err
+	}
+	ordinalWidth := 0
+	for _, criterion := range criteria {
+		ordinalWidth = max(ordinalWidth, len(strconv.Itoa(criterion.Ordinal)))
+	}
+	indent := strings.Repeat(" ", ordinalWidth+2)
+	for _, criterion := range criteria {
+		prefix := renderer.Colorize(display.RoleLabel, fmt.Sprintf("%*d. ", ordinalWidth, criterion.Ordinal))
+		for _, line := range display.Wrap(cli.EscapeControlText(criterion.Text), width-len(indent), width-len(indent)) {
+			if _, err := fmt.Fprintln(w, prefix+line); err != nil {
+				return err
+			}
+			prefix = indent
+		}
+	}
+	return nil
 }

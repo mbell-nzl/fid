@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,9 +32,9 @@ func newPagerFixture(t *testing.T) (fixture *statusFixture, record string) {
 	return fixture, record
 }
 
-// On a terminal, status and show page text taller than the screen, as it
-// would be printed; JSON, text that fits, piped output and other commands
-// never page.
+// On a terminal, status, show and issue list page text taller than the screen,
+// as it would be printed; JSON, text that fits and piped output never page.
+// Confirmation previews keep their prompt visible without a pager.
 func TestStatusAndShowPageLongTextOnATerminal(t *testing.T) {
 	t.Parallel()
 	short, tall := &display.Screen{Width: 80, Height: 8}, &display.Screen{Width: 80, Height: 60}
@@ -48,7 +51,7 @@ func TestStatusAndShowPageLongTextOnATerminal(t *testing.T) {
 		{"status JSON", []string{"--json", "status"}, short, false},
 		{"show JSON", []string{"--json", "show", "FID-e3a1c0"}, short, false},
 		{"next never pages", []string{"next", "--explain"}, short, false},
-		{"another command", []string{"issue", "list"}, short, false},
+		{"issue list taller than the screen", []string{"issue", "list"}, short, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -75,4 +78,35 @@ func TestStatusAndShowPageLongTextOnATerminal(t *testing.T) {
 			}
 		})
 	}
+	t.Run("confirmation preview never pages", func(t *testing.T) {
+		t.Parallel()
+		fixture, record := newPagerFixture(t)
+		before := reviewProjection(t, fixture)
+		cmd := newRootCommandAt(fixture.workspace)
+		old, _, _ := cmd.Find([]string{"epic"})
+		cmd.RemoveCommand(old)
+		cmd.AddCommand(newEpicCommandWithTerminal(func(any) bool { return true }))
+		cmd.SetContext(context.WithValue(cmd.Context(), displayEnvironmentKey{}, displayEnvironment{
+			environ: append(fixture.environ, "XDG_CONFIG_HOME="+fixture.configHome),
+			now:     func() time.Time { return statusNow },
+			screen:  func(io.Writer) *display.Screen { return short },
+		}))
+		var out, prompt bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&prompt)
+		cmd.SetIn(strings.NewReader("no\n"))
+		cmd.SetArgs([]string{"epic", "approve", "FID-e3a1c0", "--actor", "human:mark", "--reason", "Inspect the preview"})
+		if err := cmd.Execute(); err != nil || out.Len() != 0 ||
+			!strings.Contains(prompt.String(), "Plan:\n") ||
+			!strings.Contains(prompt.String(), "Type FID-e3a1c0 to approve: ") ||
+			strings.Count(prompt.String(), "\n") <= short.Height {
+			t.Fatalf("preview = %v, stdout %q, stderr %q; want long preview and prompt on stderr", err, out.String(), prompt.String())
+		}
+		if _, err := os.Stat(record); !os.IsNotExist(err) {
+			t.Fatalf("confirmation preview invoked pager: %v", err)
+		}
+		if reviewProjection(t, fixture) != before {
+			t.Fatal("declining the preview changed state")
+		}
+	})
 }

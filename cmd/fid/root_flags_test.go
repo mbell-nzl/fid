@@ -80,8 +80,8 @@ func TestRootCommandUsesInjectedWorkingDirectoryWithoutChangingProcess(t *testin
 	if stderr.Len() != 0 {
 		t.Fatalf("stderr = %q, want empty", stderr.String())
 	}
-	if stdout.String() != "" {
-		t.Fatalf("stdout = %q, want empty human issue list", stdout.String())
+	if want := "○ No matching issues\n"; stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
 	}
 	afterDirectory, err := os.Getwd()
 	if err != nil {
