@@ -5143,8 +5143,9 @@ decisions, one decision per message.
    - **What it replaces.** It replaces Mark's active minutes, which he can't
      record accurately.
 7. **kauri's setup (3.4).**
-   - **The roadmap stays.** kauri keeps
-     `project-docs/06_IMPLEMENTATION_ROADMAP.md` as its product roadmap, and
+   - **The roadmap stays.** kauri keeps its product roadmap,
+     `project-docs/specs/06_IMPLEMENTATION_ROADMAP.md` (now
+     `docs/specs/06_IMPLEMENTATION_ROADMAP.md` after kauri's setup PR), and
      its phases become epics.
    - **The V1 archive.** The rest of kauri's V1 workflow material is archived
      under the "V1 docs archive" rule. That includes its V1 workflow
