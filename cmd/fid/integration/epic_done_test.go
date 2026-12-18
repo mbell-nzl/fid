@@ -95,7 +95,7 @@ func epicDoneCodePair(code string) func(*testing.T) {
 			t.Fatalf("refusal=%v", envelope)
 		}
 		out, stderr, err = closureRunCommand(root, binary, args...)
-		want := p24ExpectedFailureText(t, envelope, "task.done", false) + "next: fid show " + epic + "\n"
+		want := p24ExpectedFailureText(t, envelope, "task.done", false) + houseFailureText("next: fid show "+epic+"\n")
 		if err == nil || out != "" || processExitCode(t, err) != 4 || stderr != want {
 			t.Fatalf("text %s=%v %s %q want %q", code, err, out, stderr, want)
 		}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
 
 	"github.com/mbell-nzl/fid/internal/cli"
@@ -39,7 +38,7 @@ func newJournalInspectCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "inspect <event-id>",
 		Short: "Inspect one journal event by id.",
-		Args:  cobra.ExactArgs(1),
+		Args:  diagnosticExactArg("event-id"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspaceRoot, err := discoverWorkspaceRoot(cmd)
 			if refused := renderRepositoryRefusal(cmd, err); refused != nil {
@@ -51,7 +50,7 @@ func newJournalInspectCommand() *cobra.Command {
 			journalDir := filepath.Join(config.LedgerDir(workspaceRoot), config.JournalDirName)
 			found, err := journal.FindEvent(journalDir, args[0])
 			if err != nil {
-				if renderErr := renderJournalInspectError(cmd.ErrOrStderr(), journalDir, err); renderErr != nil {
+				if renderErr := renderJournalInspectError(cmd, journalDir, err); renderErr != nil {
 					return renderErr
 				}
 				return err
@@ -71,7 +70,7 @@ func newJournalInspectCommand() *cobra.Command {
 			encoder := json.NewEncoder(cmd.OutOrStdout())
 			encoder.SetEscapeHTML(false)
 			if err := encoder.Encode(output); err != nil {
-				if renderErr := renderIssueError(cmd.ErrOrStderr(), err); renderErr != nil {
+				if renderErr := renderDiagnosticError(cmd, err); renderErr != nil {
 					return renderErr
 				}
 				return err
@@ -83,13 +82,13 @@ func newJournalInspectCommand() *cobra.Command {
 	return cmd
 }
 
-func renderJournalInspectError(writer io.Writer, journalDir string, err error) error {
+func renderJournalInspectError(cmd *cobra.Command, journalDir string, err error) error {
 	var notFoundErr *journal.EventNotFoundError
 	if errors.As(err, &notFoundErr) {
-		if writeErr := writeIssueLine(writer, "error: %s\n", notFoundErr.Error()); writeErr != nil {
-			return writeErr
-		}
-		return writeIssueLine(writer, "  check the event id and confirm it exists under %s/\n", cli.EscapeControlText(filepath.ToSlash(journalDir)))
+		path := filepath.ToSlash(journalDir) + "/"
+		return renderDiagnosticFailure(cmd, err, cli.CodeInvalidArgument, map[string]any{
+			"argument": "event-id", "allowed": []string{"an existing journal event ID"},
+		}, "check the event id and confirm it exists under "+path, path)
 	}
-	return renderIssueError(writer, err)
+	return renderDiagnosticError(cmd, err)
 }

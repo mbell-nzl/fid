@@ -413,7 +413,7 @@ func TestInitCommandRequiresExplicitPrefixForInvalidDirectoryBasename(t *testing
 	if err == nil {
 		t.Fatal("Execute() error = nil, want explicit-prefix rejection")
 	}
-	if got, want := stderr.String(), "error: invalid project initialization argument\nreason: invalid-argument; argument=prefix, allowed=valid project.init input\n"; got != want {
+	if got, want := stderr.String(), houseFailureText("error: invalid project initialization argument\nreason: invalid-argument; argument=prefix, allowed=valid project.init input\n"); got != want {
 		t.Fatalf("stderr = %q, want %q", got, want)
 	}
 	if _, statErr := os.Stat(config.LedgerDir(workspace)); !os.IsNotExist(statErr) {
@@ -485,7 +485,7 @@ func TestInitCommandRejectsReinitWithoutChanges(t *testing.T) {
 	if err == nil {
 		t.Fatal("Execute() error = nil, want re-init rejection")
 	}
-	if got, want := stderr.String(), "error: project is already initialized\n"+p24ExpectedReason("reason: project-already-initialized; path="+gittest.ResolvedPath(t, workspace))+"\n"; got != want {
+	if got, want := stderr.String(), houseFailureText("error: project is already initialized\n"+p24ExpectedReason("reason: project-already-initialized; path="+gittest.ResolvedPath(t, workspace))+"\n"); got != want {
 		t.Fatalf("stderr = %q, want %q", got, want)
 	}
 	if stdout.Len() != 0 {

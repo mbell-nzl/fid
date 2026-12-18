@@ -607,7 +607,7 @@ func TestIssueTransitionRejectsInvalidEdgeAndLeavesStateUnchanged(t *testing.T) 
 	if stdout != "" {
 		t.Fatalf("stdout = %q, want empty", stdout)
 	}
-	if stderr != "error: Issue transition is not permitted\nreason: transition-not-permitted\n" {
+	if stderr != houseFailureText("error: Issue transition is not permitted\nreason: transition-not-permitted\n") {
 		t.Fatalf("stderr = %q, want canonical transition refusal", stderr)
 	}
 	for _, want := range []string{`"todo"`, `"done"`} {
@@ -659,7 +659,7 @@ func TestIssueTransitionRequiresTargetStateAndKnownByRole(t *testing.T) {
 		if stdout != "" {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
-		if !strings.Contains(stderr, "error: --to is required") {
+		if !strings.Contains(stderr, houseFailureText("error: --to is required")) {
 			t.Fatalf("stderr = %q, want missing --to error", stderr)
 		}
 	})
@@ -672,7 +672,7 @@ func TestIssueTransitionRequiresTargetStateAndKnownByRole(t *testing.T) {
 		if stdout != "" {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
-		if !strings.Contains(stderr, "error: --actor is required") {
+		if !strings.Contains(stderr, houseFailureText("error: --actor is required")) {
 			t.Fatalf("stderr = %q, want missing --actor error", stderr)
 		}
 	})

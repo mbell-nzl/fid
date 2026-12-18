@@ -1,2 +1,2 @@
-error: start the task before checking it
-reason: transition-not-permitted; task-in-progress
+✗ error: start the task before checking it
+  reason: transition-not-permitted; task-in-progress

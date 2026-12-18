@@ -156,7 +156,7 @@ func assertHumanJournalVerifyFailure(t *testing.T, root string, response map[str
 	if got.err == nil || got.stdout != "" {
 		t.Fatalf("human check = %+v, want stderr-only failure", got)
 	}
-	if !strings.HasPrefix(got.stderr, "error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n") {
+	if !strings.HasPrefix(got.stderr, houseFailureText("error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n")) {
 		t.Fatalf("human failure lost its summary: %s", got.stderr)
 	}
 	if strings.ContainsAny(got.stderr, "\t\r\x1b") {

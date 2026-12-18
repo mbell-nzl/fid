@@ -154,8 +154,10 @@ func rejectUnavailableRootFlags(root *cobra.Command) func(*cobra.Command, []stri
 			if root.PersistentFlags().Changed(flag.name) && !flag.enabled {
 				if diagnosticLeaf(command) {
 					err := fmt.Errorf("--%s is not available for %s until its fid-cli.v2 transport is migrated", flag.name, rootCommandKey(command))
-					if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "error: %v\n", err); writeErr != nil {
-						return fmt.Errorf("write root-flag rejection: %w", writeErr)
+					if writeErr := renderDiagnosticFailure(command, err, cli.CodeInvalidArgument, map[string]any{
+						"argument": "--" + flag.name, "allowed": allowedLocalFlags(command),
+					}, ""); writeErr != nil {
+						return writeErr
 					}
 					return err
 				}

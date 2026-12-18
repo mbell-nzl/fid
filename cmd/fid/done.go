@@ -84,10 +84,7 @@ func renderDoneFailure(cmd *cobra.Command, task string, cause error) error {
 	if jsonMode {
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), "task.done", f, cause)
 	}
-	if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), "task.done", cmd.CommandPath(), f, false); err != nil {
-		return err
-	}
-	return cli.NewFailureError(f, cause)
+	return writeHumanFailure(cmd, "task.done", f, cause)
 }
 
 func doneArgs(cmd *cobra.Command, args []string) error {

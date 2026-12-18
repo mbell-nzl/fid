@@ -48,7 +48,7 @@ func TestMaintenanceCheckHumanFindingsEscapeControls(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Code != cli.CodeProjectionDivergence || cli.ExitCode(err) != 6 || stdout.Len() != 0 {
 		t.Fatalf("human failure = (%v, %q), want stderr-only divergence", err, stdout.String())
 	}
-	want := "error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n" +
+	want := "✗ error: maintenance check found integrity divergence\n  reason: projection-divergence; status=fail\n" +
 		"error: /journal\\tname.jsonl:7: invalid field\\nwith\\rcontrols\\u001b\n" +
 		"warning: /journal\\tdir: projection checks were skipped\\nreason\n"
 	if stderr.String() != want {

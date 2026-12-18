@@ -131,7 +131,7 @@ func assertHumanCommand(t *testing.T, got commandExecutionResult, exit int) {
 	if code != exit {
 		t.Fatalf("command = %#v, want exit %d (got %d)", got, exit, code)
 	}
-	if exit != 0 && !strings.HasPrefix(got.stderr, "error: ") {
+	if exit != 0 && !strings.HasPrefix(got.stderr, "✗ error: ") {
 		t.Fatalf("refusal has no human error: %#v", got)
 	}
 }

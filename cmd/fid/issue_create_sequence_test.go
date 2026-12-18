@@ -51,7 +51,7 @@ func TestIssueCreateTakenSequenceRefusal(t *testing.T) {
 			}
 			if tc.json {
 				assertSequenceConflictJSON(t, got.stderr, epic, holder)
-			} else if !strings.Contains(got.stderr, "next: retry with --sequence 9") {
+			} else if !strings.Contains(got.stderr, "  → retry with --sequence 9") {
 				t.Fatalf("human refusal lacks repair: %s", got.stderr)
 			}
 			if !before.equal(snapshotWorkspacePersistence(t, f.workspace)) {

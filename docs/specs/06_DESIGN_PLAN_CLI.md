@@ -126,7 +126,8 @@ Success:
 
 When a command detects changed bytes in an applied journal file, it warns
 `applied journal file <absolute-path> changed; rebuilding projection`.
-Text mode writes `warning: ` plus that message to stderr. JSON mode adds a
+Text mode writes `⚠ ` plus that message to stderr in the warning role,
+wrapped at stderr's width with the absolute path kept whole. JSON mode adds a
 top-level `warnings` array of messages to the success or failure envelope;
 it emits no separate text warning. The member is absent when no applied-file
 change was detected. It is separate from command-specific `result.warnings`.
@@ -194,6 +195,27 @@ fid rebuild
 fid maintenance check
 fid journal inspect <event-id>
 ```
+
+`fid sql <query>` and `fid journal inspect <event-id>` retain their raw JSON
+successes (an array for SQL, including `[]`, and an object for inspection).
+Their human refusals use section 7's shared display style on stderr. A wrong
+positional count names `<query>` or `<event-id>` in the reason, including
+when the argument is missing. Missing/extra arguments, unavailable root flags,
+rejected SQL statements and missing event IDs use the existing
+`invalid-argument` reason vocabulary; these diagnostic adapters retain their
+original errors and exit 7. Other diagnostic errors use `internal-error`, or
+`journal-replay-stopped` for corrupt or conflicting journal history, also
+retaining their original exit status. Grammar flag failures keep their
+existing typed code and exit status.
+
+SQL refusals retain the complete `rejected:` statement detail. Journal
+inspection retains the advice to check the event ID and journal directory,
+as an indented `→` action. Diagnostic replay refusals retain parse errors,
+event and entity identities, expected/actual values and the manual-repair
+advice. Controls are escaped before layout; structured paths and rejected
+statements stay whole, even when they exceed the destination's width. Existing
+unbounded diagnostic evidence, including a long missing event ID, remains
+complete; this presentation change adds no diagnostic message cut.
 
 RESET 1.5d2: `maintenance check` returns `{status, errors, warnings, info}`,
 with `info: {issue_count, recent_activity_7d}`. The removed kernel count and
@@ -3059,6 +3081,8 @@ rules. Use the shared `internal/display` helpers and semantic roles.
   or reference rows may end in `…`; a detail heading's title wraps in full.
   Long indivisible words and paths may exceed the width. Never silently cut
   evidence; retain the existing bounded refusal construction above.
+  Dead-lock recovery guidance is a typed literal span: keep its embedded
+  quoted shell command intact, including substitutions for unsafe path bytes.
 - **Nonterminal and `NO_COLOR`.** Emit no ANSI when the destination is not
   a terminal or `NO_COLOR` is nonempty. An empty `NO_COLOR` keeps automatic
   terminal colour. Keep Unicode symbols, borders and useful text in pipes;
@@ -3143,12 +3167,14 @@ Up to 512 scalars remains intact; longer text retains the first 511 plus `…`,
 dropping any escape crossing the cut whole, without padding. Count before JSON
 serialization and without the Human label or terminator. This precedence can
 shorten the specified source text; details always preserve the full spelling
-or value. Human stderr starts with `error: <final JSON message>` plus a newline,
-with exit 2 and no second escape or cut. It then prints `reason: <code>` with
-key details, followed by `blocked by:` only for nonempty Stop/Attention IDs
-and `next:` only for section 9's closed table. The reason line counts its
-label and escaped detail toward 200 scalars; a longer line retains 200 plus
-`…`, dropping an escape crossing the cut whole. Grammar `invalid-argument`
+or value. Human stderr uses `✗ error: <final JSON message>` and an indented
+`reason: <code>` with key details, followed by an indented `→` action only
+when the shared failure hint table supplies one. Grammar failures retain
+exit 2. The reason's `reason: ` label and escaped detail count toward 200
+scalars; a longer reason retains 200 plus `…`, dropping an escape crossing
+the cut whole. The mark, indentation, ANSI and wrapping do not count toward
+these existing budgets. Layout uses stderr's own width and colour settings,
+without another cut. Grammar `invalid-argument`
 failures on `--input` leaves include the help/template hint; unknown commands
 and failures on leaves without `--input` omit it.
 
@@ -3162,9 +3188,11 @@ names from the live command tree and checks text goldens and human refusal
 journeys.
 
 ```text
-error: unknown flag: --bogus
-reason: invalid-argument; argument=--bogus, allowed=--actor|--example|--idempotency-key|--input
-next: see fid artifact verify --help; template: fid artifact verify --example
+✗ error: unknown flag: --bogus
+  reason: invalid-argument; argument=--bogus,
+          allowed=--actor|--example|--idempotency-key|--input
+  → see fid artifact verify --help; template: fid artifact verify
+    --example
 ```
 
 Generic fallback messages use the escaped, bounded domain cause.
@@ -3176,13 +3204,16 @@ with `invalid-argument`, exit 2 (DEC-286). For `export import --project`, both
 help and root flags. Human stderr is exactly:
 
 ```text
-error: --project is not available for export import
-reason: invalid-argument; argument=--project, allowed=--idempotency-key|--repository
+✗ error: --project is not available for export import
+  reason: invalid-argument; argument=--project,
+          allowed=--idempotency-key|--repository
 ```
 
-This leaf has no `--input`, so it prints no `next:`. The same refusal applies
+This leaf has no `--input`, so it prints no action. The same refusal applies
 outside a project and for a nonexistent project path. The `sql` and
-`journal inspect` diagnostics retain their raw root-flag refusals.
+`journal inspect` diagnostics use the same human refusal style for root flags,
+while retaining their original exit 7 and rejecting the flags before workspace
+access, including when `--json` was supplied.
 
 Flag combinations and disagreements between accepted rows and live flag sets
 retain their existing behavior (CF-047); task 9a records them in its completion

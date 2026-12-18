@@ -1,2 +1,4 @@
-error: park requires either --interrupted --reason <text> or --waiting <question>
-reason: invalid-argument; argument=request, allowed=--interrupted --reason <text>|--waiting <question>
+✗ error: park requires either --interrupted --reason <text> or --waiting
+         <question>
+  reason: invalid-argument; argument=request, allowed=--interrupted
+          --reason <text>|--waiting <question>

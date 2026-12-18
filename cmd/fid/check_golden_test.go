@@ -18,7 +18,7 @@ func checkGolden(t *testing.T, f *statusFixture, name, output string) {
 	t.Helper()
 	output = regexp.MustCompile(`\b[0-9a-f]{40}\b`).ReplaceAllString(output, "<commit-or-tree>")
 	output = checkGoldenID.ReplaceAllStringFunc(output, func(id string) string { return id[:3] + "-<new>" })
-	output = regexp.MustCompile(`pid [0-9]+|pid=[0-9]+|"pid":[0-9]+`).ReplaceAllStringFunc(output, func(value string) string { return regexp.MustCompile(`[0-9]+`).ReplaceAllString(value, "10001") })
+	output = regexp.MustCompile(`pid\s+[0-9]+|pid=[0-9]+|"pid":[0-9]+`).ReplaceAllStringFunc(output, func(value string) string { return regexp.MustCompile(`[0-9]+`).ReplaceAllString(value, "10001") })
 	lifecycleGolden(t, f, filepath.Join("..", "check", name), output)
 }
 

@@ -108,8 +108,12 @@ func assertForbiddenSequence(t *testing.T, got commandExecutionResult, operation
 	if got.err == nil || cli.ExitCode(got.err) != 2 || got.stdout != "" {
 		t.Fatalf("forbidden sequence = %#v, want invalid input on stderr with exit 2", got)
 	}
+	text := got.stderr
+	if !jsonMode {
+		text = strings.Join(strings.Fields(text), " ")
+	}
 	for _, want := range []string{"sequence " + strconv.Itoa(sequence), why, next, "invalid-argument"} {
-		if !strings.Contains(got.stderr, want) {
+		if !strings.Contains(text, want) {
 			t.Fatalf("refusal missing %q: %s", want, got.stderr)
 		}
 	}
@@ -126,7 +130,7 @@ func assertForbiddenSequence(t *testing.T, got commandExecutionResult, operation
 			t.Fatalf("forbidden sequence failure = %#v", failure)
 		}
 	} else {
-		want := fmt.Sprintf("error: sequence %d is invalid: %s; %s\nreason: invalid-argument; argument=sequence, allowed=sequence only for tasks under a sequential epic\n", sequence, why, next)
+		want := houseFailureText(fmt.Sprintf("error: sequence %d is invalid: %s; %s\nreason: invalid-argument; argument=sequence, allowed=sequence only for tasks under a sequential epic\n", sequence, why, next))
 		if got.stderr != want {
 			t.Fatalf("text refusal = %q, want %q", got.stderr, want)
 		}

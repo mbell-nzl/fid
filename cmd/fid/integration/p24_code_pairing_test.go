@@ -309,7 +309,7 @@ func p24ExpectedFailureText(t *testing.T, payload map[string]any, operation stri
 		reason += "; " + detail
 	}
 	reason = p24PairReasonCut(reason)
-	text := "error: " + f["message"].(string) + "\n" + reason + "\n"
+	text := houseFailureText("error: " + f["message"].(string) + "\n" + reason + "\n")
 	next := map[string]string{
 		"test-paths-not-configured": "add [review] test_adequacy, then merge .fid.toml and git fetch",
 		"checks-not-configured":     "add checks to [lanes." + fmt.Sprint(d["lane"]) + "], then merge .fid.toml and git fetch",
@@ -324,7 +324,7 @@ func p24ExpectedFailureText(t *testing.T, payload map[string]any, operation stri
 		next = "see " + leaf + " --help; template: " + leaf + " --example"
 	}
 	if next != "" {
-		text += "next: " + next + "\n"
+		text += houseFailureText("next: " + next + "\n")
 	}
 	return text
 }

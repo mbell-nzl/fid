@@ -167,10 +167,7 @@ func renderCheckOperationFailure(cmd *cobra.Command, operation string, cause err
 	if jsonMode {
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), operation, failure, cause)
 	}
-	if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), operation, cmd.CommandPath(), failure, false); err != nil {
-		return err
-	}
-	return cli.NewFailureError(failure, cause)
+	return writeHumanFailure(cmd, operation, failure, cause)
 }
 
 var checkReasonText = map[string]string{"tree-dirty": "the tree had uncommitted changes", "tree-changed": "the tree changed", "ownership-lost": "ownership was lost", "artifact-not-kept": "a listed file wasn't kept"}

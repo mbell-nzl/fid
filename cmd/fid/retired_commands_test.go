@@ -25,7 +25,7 @@ func TestRetiredCommandsAreUnknown(t *testing.T) {
 				}
 				message := fmt.Sprintf("unknown command %q for %q", name, "fid")
 				if !jsonMode {
-					if !strings.Contains(result.stderr, "error: "+message+"\n") {
+					if !strings.Contains(result.stderr, houseFailureText("error: "+message+"\n")) {
 						t.Fatalf("%s: %s", name, result.stderr)
 					}
 					continue

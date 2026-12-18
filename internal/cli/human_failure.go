@@ -2,31 +2,30 @@ package cli
 
 import (
 	"fmt"
-	"io"
 	"reflect"
 	"sort"
 	"strings"
 )
 
-// WriteHumanFailure renders the section 9 lines from the same failure as JSON.
-// hasInput comes from the live leaf's flags; operation identifies the producer.
-func WriteHumanFailure(writer io.Writer, operation, leaf string, failure Failure, hasInput bool) error {
-	if writer == nil {
-		return fmt.Errorf("write Human failure for %s: writer is nil", operation)
-	}
-	lines := []string{"error: " + failure.Message}
+// HumanFailureText contains escaped text without display styling. Canonical
+// producers bound Summary; diagnostics retain their existing message evidence.
+// Reason includes its label, which counts toward the existing 200-scalar budget.
+type HumanFailureText struct {
+	Summary, Reason, Next string
+}
+
+// HumanFailureParts selects evidence and guidance from the same failure as JSON.
+// The command boundary adds display roles and layout without another cut.
+func HumanFailureParts(operation, leaf string, failure Failure, hasInput bool) HumanFailureText {
 	reason := "reason: " + string(failure.Code)
 	if detail := humanKeyDetail(failure, operation, leaf); detail != "" {
 		reason += "; " + detail
 	}
-	lines = append(lines, cutHumanReason(EscapeControlText(reason)))
-	if next := humanNext(failure, operation, leaf, hasInput); next != "" {
-		lines = append(lines, "next: "+EscapeControlText(next))
+	return HumanFailureText{
+		Summary: EscapeControlText(failure.Message),
+		Reason:  cutHumanReason(EscapeControlText(reason)),
+		Next:    EscapeControlText(humanNext(failure, operation, leaf, hasInput)),
 	}
-	if _, err := fmt.Fprintln(writer, strings.Join(lines, "\n")); err != nil {
-		return fmt.Errorf("write Human failure for %s: %w", operation, err)
-	}
-	return nil
 }
 
 func cutHumanReason(text string) string {

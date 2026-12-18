@@ -161,7 +161,7 @@ func TestRetainedInventoryRequiredActorHumanErrorsRemainProse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			before := len(splitJournalLines(mustReadJournal(t, workspace)))
 			result := executeCommandForTest(workspace, tt.args...)
-			if result.err == nil || result.stdout != "" || result.stderr != tt.stderr+"reason: invalid-argument; argument=--actor, allowed="+map[bool]string{true: "--actor", false: "^(agent|human|service):[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}[strings.Contains(tt.name, "missing")]+"\n" {
+			if result.err == nil || result.stdout != "" || result.stderr != houseFailureText(tt.stderr+"reason: invalid-argument; argument=--actor, allowed="+map[bool]string{true: "--actor", false: "^(agent|human|service):[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}[strings.Contains(tt.name, "missing")]+"\n") {
 				t.Fatalf("result = %#v, want concise Human required-actor error", result)
 			}
 			if got := len(splitJournalLines(mustReadJournal(t, workspace))); got != before {

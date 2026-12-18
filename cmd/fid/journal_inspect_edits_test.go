@@ -61,7 +61,7 @@ func TestJournalInspectEditedHistoryWarningMatchesProjection(t *testing.T) {
 			if description != "Journal fixture" {
 				t.Fatalf("projection description = %q, want original value after direct journal inspection", description)
 			}
-			warning := "warning: applied journal file " + changed + " changed; projection needs rebuilding\n"
+			warning := houseFailureText("warning: applied journal file "+changed+" changed; projection needs rebuilding\n", changed)
 			if !strings.HasPrefix(response.stderr, warning) || (!tc.missing && response.stderr != warning) {
 				t.Fatalf("stderr = %q, want warning %q matching unchanged projection", response.stderr, warning)
 			}

@@ -361,7 +361,7 @@ func TestIssueCreateRejectsInvalidFlagsAndConstraintViolations(t *testing.T) {
 			if stdout != "" {
 				t.Fatalf("stdout = %q, want empty", stdout)
 			}
-			if !strings.Contains(stderr, tt.wantErr) {
+			if !strings.Contains(strings.Join(strings.Fields(stderr), " "), tt.wantErr) {
 				t.Fatalf("stderr = %q, want substring %q", stderr, tt.wantErr)
 			}
 			if tt.verify != nil {
@@ -667,7 +667,7 @@ func TestIssueCreateStandaloneActorIsAttributionOnly(t *testing.T) {
 		if stdout != "" {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
-		if !strings.Contains(stderr, "error: --actor is required") {
+		if !strings.Contains(stderr, houseFailureText("error: --actor is required")) {
 			t.Fatalf("stderr = %q, want missing --actor error", stderr)
 		}
 	})

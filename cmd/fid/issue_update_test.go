@@ -110,7 +110,7 @@ func TestIssueUpdateRejectsInvalidInputAndLeavesStateUnchanged(t *testing.T) {
 	if stdout != "" {
 		t.Fatalf("stdout = %q, want empty", stdout)
 	}
-	if !strings.Contains(stderr, `error: invalid argument "8" for "--priority" flag`) {
+	if !strings.Contains(stderr, houseFailureText(`error: invalid argument "8" for "--priority" flag`)) {
 		t.Fatalf("stderr = %q, want invalid priority error", stderr)
 	}
 
@@ -494,7 +494,7 @@ func TestIssueUpdateUsesStandaloneActorAttribution(t *testing.T) {
 		if stdout != "" {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
-		if !strings.Contains(stderr, "error: --actor is required") {
+		if !strings.Contains(stderr, houseFailureText("error: --actor is required")) {
 			t.Fatalf("stderr = %q, want missing --actor error", stderr)
 		}
 	})

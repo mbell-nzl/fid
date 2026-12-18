@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -115,10 +116,20 @@ func TestJournalInspectCommandRejectsMissingEventIDs(t *testing.T) {
 	}
 
 	journalDir := filepath.ToSlash(filepath.Join(config.LedgerDir(gittest.ResolvedPath(t, workspace)), config.JournalDirName))
-	want := `error: journal event "EVT-20260606-999999" not found` + "\n" +
-		"  check the event id and confirm it exists under " + journalDir + "/\n"
+	want := "✗ error: journal event \"EVT-20260606-999999\" not found\n" +
+		"  reason: invalid-argument; argument=event-id, allowed=an existing\n          journal event ID\n" +
+		"  → check the event id and confirm it exists under\n    " + journalDir + "/\n"
 	if stderr != want {
 		t.Fatalf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+func TestJournalInspectCommandRetainsLongMissingEventIDs(t *testing.T) {
+	t.Parallel()
+	eventID := "EVT-" + strings.Repeat("event", 160)
+	result := executeCommandForTest(clonePristineWorkspace(t), "journal", "inspect", eventID)
+	if result.err == nil || cli.ExitCode(result.err) != 7 || result.stdout != "" || !strings.Contains(result.stderr, eventID) {
+		t.Fatalf("missing event evidence was cut: %#v", result)
 	}
 }
 

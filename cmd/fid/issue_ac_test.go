@@ -234,7 +234,7 @@ func TestIssueACAddCommandRejectsBeforeAppend(t *testing.T) {
 				issueID := parseCreatedIssueID(t, createStderr)
 				return []string{"issue", "ac", "add", issueID, "--text", "Missing role", "--ordinal", "1"}
 			},
-			wantErr: "error: --actor is required",
+			wantErr: houseFailureText("error: --actor is required"),
 		},
 		{
 			name: "missing text flag",
@@ -243,7 +243,7 @@ func TestIssueACAddCommandRejectsBeforeAppend(t *testing.T) {
 				issueID := parseCreatedIssueID(t, createStderr)
 				return []string{"issue", "ac", "add", issueID, "--ordinal", "1", "--by", "developer"}
 			},
-			wantErr: "error: --text is required",
+			wantErr: houseFailureText("error: --text is required"),
 		},
 		{
 			name: "missing ordinal flag",
@@ -252,7 +252,7 @@ func TestIssueACAddCommandRejectsBeforeAppend(t *testing.T) {
 				issueID := parseCreatedIssueID(t, createStderr)
 				return []string{"issue", "ac", "add", issueID, "--text", "Missing ordinal", "--by", "developer"}
 			},
-			wantErr: "error: --ordinal is required",
+			wantErr: houseFailureText("error: --ordinal is required"),
 		},
 		{
 			name: "invalid ordinal",
@@ -261,7 +261,7 @@ func TestIssueACAddCommandRejectsBeforeAppend(t *testing.T) {
 				issueID := parseCreatedIssueID(t, createStderr)
 				return []string{"issue", "ac", "add", issueID, "--text", "Bad ordinal", "--ordinal", "0", "--by", "developer"}
 			},
-			wantErr: `error: invalid argument "0" for "--ordinal" flag`,
+			wantErr: houseFailureText(`error: invalid argument "0" for "--ordinal" flag`),
 		},
 		{
 			name: "invalid actor",
@@ -270,14 +270,14 @@ func TestIssueACAddCommandRejectsBeforeAppend(t *testing.T) {
 				issueID := parseCreatedIssueID(t, createStderr)
 				return []string{"issue", "ac", "add", issueID, "--text", "Invalid actor", "--ordinal", "1", "--actor", "intern"}
 			},
-			wantErr: `error: invalid argument "intern" for "--actor" flag`,
+			wantErr: houseFailureText(`error: invalid argument "intern" for "--actor" flag`),
 		},
 		{
 			name: "missing issue",
 			args: func(t *testing.T, workspace string) []string {
 				return []string{"issue", "ac", "add", "FID-missing", "--text", "Missing issue", "--ordinal", "1", "--by", "developer"}
 			},
-			wantErr: "error: issue was not found\nreason: issue-not-found; id=FID-missing",
+			wantErr: houseFailureText("error: issue was not found\nreason: issue-not-found; id=FID-missing"),
 		},
 		{
 			name: "epic rejection before append",
@@ -286,7 +286,7 @@ func TestIssueACAddCommandRejectsBeforeAppend(t *testing.T) {
 				issueID := parseCreatedIssueID(t, createStderr)
 				return []string{"issue", "ac", "add", issueID, "--text", "Epic AC", "--ordinal", "1", "--by", "developer"}
 			},
-			wantErr: `error: add acceptance criterion: issue "`,
+			wantErr: houseFailureText(`error: add acceptance criterion: issue "`),
 			verify: func(t *testing.T, workspace string) {
 				conn, err := fiddb.Open(filepath.Join(config.LedgerDir(workspace), "fid.sqlite"))
 				if err != nil {
@@ -496,7 +496,7 @@ func TestIssueACListCommandRejectsLegacyFormatsAndHandlesEmptyAndMissingIssues(t
 			if stdout != "" {
 				t.Fatalf("stdout = %q, want empty", stdout)
 			}
-			if stderr != "error: unknown flag: --format\nreason: invalid-argument; argument=--format, allowed=\n" {
+			if stderr != houseFailureText("error: unknown flag: --format\nreason: invalid-argument; argument=--format, allowed=\n") {
 				t.Fatalf("stderr = %q, want concise removed-flag error", stderr)
 			}
 			if !strings.Contains(err.Error(), "unknown flag: --format") {

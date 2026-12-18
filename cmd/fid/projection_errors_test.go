@@ -73,7 +73,7 @@ func assertProjectionFailure(t *testing.T, workspace string, args []string, even
 	if cli.ExitCode(text.err) != 6 || text.stdout != "" {
 		t.Fatalf("human result = %#v, want integrity exit 6", text)
 	}
-	for _, want := range []string{"error: projection failed\n", "reason: projection-failed;", "event_id=" + event, "journal_file=" + file, fmt.Sprintf("line=%d", line)} {
+	for _, want := range []string{houseFailureText("error: projection failed\n"), "reason: projection-failed;", "event_id=" + event, "journal_file=" + file, fmt.Sprintf("line=%d", line)} {
 		if !strings.Contains(text.stderr, want) {
 			t.Errorf("human stderr = %q, want %q", text.stderr, want)
 		}

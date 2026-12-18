@@ -78,7 +78,7 @@ func TestPolicyUnavailableHumanAndJSON(t *testing.T) {
 				sourceCommit = commit.(string)
 			}
 			reason := fmt.Sprintf("reason: policy-unavailable; commit=%s, problem=%s, ref=%s", sourceCommit, problem, sourceRef)
-			want := "error: " + problem + "\n" + p24PairReasonCut(reason) + "\nnext: " + action + "\n"
+			want := houseFailureText("error: " + problem + "\n" + p24PairReasonCut(reason) + "\nnext: " + action + "\n")
 			out, stderr, err = closureRunCommand(root, binary, args...)
 			if err == nil || processExitCode(t, err) != 4 || out != "" || stderr != want {
 				t.Fatalf("human policy refusal: %v stdout=%q stderr=%q want=%q", err, out, stderr, want)

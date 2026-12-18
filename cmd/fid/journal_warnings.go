@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/spf13/cobra"
 )
@@ -42,10 +45,16 @@ func withJournalWarnings(cmd *cobra.Command, root string) (string, error) {
 		cmd.SetOut(&cli.WarningWriter{Writer: cmd.OutOrStdout(), Warnings: warnings})
 		cmd.SetErr(&cli.WarningWriter{Writer: cmd.ErrOrStderr(), Warnings: warnings})
 	} else {
-		for _, warning := range warnings {
-			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+cli.EscapeControlText(warning)); err != nil {
-				return "", fmt.Errorf("write journal warning: %w", err)
+		output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.ErrOrStderr())
+		if err := output.write(func(w io.Writer, r display.Renderer, width int) error {
+			for index, warning := range warnings {
+				if _, err := fmt.Fprintln(w, strings.Join(r.Warning(warning, width, files[index]), "\n")); err != nil {
+					return err
+				}
 			}
+			return nil
+		}); err != nil {
+			return "", fmt.Errorf("write journal warning: %w", err)
 		}
 	}
 	return root, nil

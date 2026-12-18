@@ -169,7 +169,7 @@ func renderMaintenanceDivergence(cmd *cobra.Command, result maintenanceCheckResu
 		return err
 	}
 	if !jsonMode {
-		if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), "maintenance.check", cmd.CommandPath(), failure, false); err != nil {
+		if err := renderHumanFailure(cmd, "maintenance.check", failure); err != nil {
 			return err
 		}
 		if err := writeMaintenanceFindings(cmd.ErrOrStderr(), "error", result.Errors); err != nil {

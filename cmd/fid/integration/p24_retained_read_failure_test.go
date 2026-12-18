@@ -58,7 +58,7 @@ func TestP24RetainedReadFailurePairs(t *testing.T) {
 				t.Fatal("JSON refusal changed filesystem")
 			}
 			out, stderr, err = closureRunCommand(workspace, binary, args...)
-			want := "error: " + f["message"].(string) + "\nreason: " + row.reason + "\n"
+			want := houseFailureText("error: " + f["message"].(string) + "\nreason: " + row.reason + "\n")
 			if err == nil || processExitCode(t, err) != row.exit || out != "" || stderr != want {
 				t.Fatalf("Human refusal: %v stdout=%q stderr=%q want=%q", err, out, stderr, want)
 			}
@@ -116,7 +116,7 @@ func p24FailureFilesystem(t *testing.T, root string) map[string]string {
 func TestP24UnavailableImportRootFlagFailurePair(t *testing.T) {
 	t.Parallel()
 	const jsonFailure = `{"contract_version":"fid-cli.v2","error":{"category":"invalid-input","code":"invalid-argument","details":{"allowed":["--idempotency-key","--repository"],"argument":"--project","value":"--project"},"message":"--project is not available for export import","retryable":false,"subject":null},"ok":false,"operation":"export.import"}` + "\n"
-	const humanFailure = "error: --project is not available for export import\nreason: invalid-argument; argument=--project, allowed=--idempotency-key|--repository\n"
+	var humanFailure = houseFailureText("error: --project is not available for export import\nreason: invalid-argument; argument=--project, allowed=--idempotency-key|--repository\n")
 	for _, missing := range []bool{false, true} {
 		t.Run(fmt.Sprintf("missing-project=%t", missing), func(t *testing.T) {
 			t.Parallel()

@@ -125,7 +125,7 @@ func TestBackupFailuresAreRecordedAndTyped(t *testing.T) {
 
 			text := fixture.backup(workspace)
 			if cli.ExitCode(text.err) != test.exit || text.stdout != "" ||
-				!strings.HasPrefix(text.stderr, "error: ") || !strings.Contains(text.stderr, "\nreason: "+test.code) {
+				!strings.HasPrefix(text.stderr, "✗ error: ") || !strings.Contains(text.stderr, "\n  reason: "+test.code) {
 				t.Fatalf("text backup = %#v, want exit %d and a %s refusal", text, test.exit, test.code)
 			}
 			failure := decodeBackupFailure(t, fixture.backup(workspace, "--json"), test.exit)

@@ -1,3 +1,6 @@
-error: invalid .fid.toml: unknown key checks.empty.unknown
-reason: policy-unavailable; commit=<commit-or-tree>, problem=invalid .fid.toml: unknown key checks.empty.unknown, ref=origin/trunk
-next: fix .fid.toml on the default branch, merge it and git fetch
+✗ error: invalid .fid.toml: unknown key checks.empty.unknown
+  reason: policy-unavailable;
+          commit=<commit-or-tree>,
+          problem=invalid .fid.toml: unknown key checks.empty.unknown,
+          ref=origin/trunk
+  → fix .fid.toml on the default branch, merge it and git fetch

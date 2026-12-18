@@ -30,8 +30,8 @@ func TestBackupRefusesAFolderAnotherLedgerWrote(t *testing.T) {
 	}
 
 	text := fixture.backup(second)
-	if backupExitCode(text.err) != 4 || text.stdout != "" || !strings.HasPrefix(text.stderr, "error: ") ||
-		!strings.Contains(text.stderr, "\nreason: repository-unavailable") || !strings.Contains(text.stderr, "remove "+id+"/") {
+	if backupExitCode(text.err) != 4 || text.stdout != "" || !strings.HasPrefix(text.stderr, "✗ error: ") ||
+		!strings.Contains(text.stderr, "\n  reason: repository-unavailable") || !strings.Contains(text.stderr, "remove "+id+"/") {
 		t.Fatalf("text backup = %#v, want exit 4 and a refusal saying how to clear it", text)
 	}
 	failure := decodeBackupFailure(t, fixture.backup(second, "--json"), 4)

@@ -50,8 +50,9 @@ func TestOldGitRefusalShowsInstalledAndRequiredVersions(t *testing.T) { //nolint
 		if cli.ExitCode(result.err) != 4 || result.stdout != "" {
 			t.Fatalf("old git (json %t) = %#v; want refusal with exit 4", jsonMode, result)
 		}
+		prose := strings.Join(strings.Fields(result.stderr), " ")
 		for _, text := range []string{"git version 2.30.9.vendor", "git 2.31 or later"} {
-			if !strings.Contains(result.stderr, text) {
+			if !strings.Contains(prose, text) {
 				t.Errorf("old git refusal %q does not name %q", result.stderr, text)
 			}
 		}
