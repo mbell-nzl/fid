@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
@@ -106,8 +107,9 @@ func newReviewListCommand() *cobra.Command {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "review.list", map[string]any{"task_id": args[0], "rounds": views}, nil)
 		}
 		environment := commandDisplayEnvironment(cmd)
-		renderer := display.NewRenderer(display.IsTerminal(cmd.OutOrStdout()), environmentValue(environment.environ, "NO_COLOR"))
-		return reviewwork.WriteText(cmd.OutOrStdout(), args[0], views, renderer, environment.now())
+		return writeHuman(cmd, environment, func(w io.Writer, renderer display.Renderer, width int) error {
+			return reviewwork.WriteText(w, args[0], views, renderer, environment.now(), width)
+		})
 	}}
 }
 

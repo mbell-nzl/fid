@@ -1,0 +1,3 @@
+✗ error: review list requires a task
+  reason: invalid-argument; argument=input, allowed=an independent
+          review of the latest hand-off
