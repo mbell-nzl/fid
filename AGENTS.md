@@ -38,16 +38,20 @@ list. Read RESET.md before starting work.
    In the same PR, mark the task done in RESET.md by appending `(done <date>)`
    to its "Done when" cell. It counts as done once merged into `main` with CI
    green on that commit.
-7. **Review.** A fresh session on the other model reviews the PR (Codex
-   reviews Claude's work, Claude reviews Codex's), covering code and test
-   adequacy in one pass. Findings go in a PR comment. Fix each one, or answer
-   it with a reason. A fix round is a fresh session that picks up from the
-   PR, the review and the diff. It changes production code only as the
-   findings need; it may add tests for similar gaps, and anything else goes
-   in the PR as left over. When the other model isn't available (no
-   subscription, or its usage is limited), a fresh session of the same model
-   reviews instead. Either way, the review comment names the model that
-   reviewed.
+7. **Review by lane.** Routine needs no code review, and a test-adequacy
+   review only when test paths change. Standard adds one code review covering
+   code and test adequacy; Assured adds a separate review and Mark's approval.
+   The judge runs in shadow in every lane. With fid's loop, fid schedules
+   exactly these reviews; outside it, follow the same rules by hand. Each
+   review uses a fresh session on the other model by default (Codex reviews
+   Claude's work, Claude reviews Codex's), or the same model when the other
+   isn't available (no subscription, or its usage is limited). Findings go
+   in a PR comment naming the reviewing model. Fix each one, or answer it
+   with a reason. A fix round is a fresh session using the PR, review and
+   diff. It changes production code only as findings need; it may add tests
+   for similar gaps, and anything else goes in the PR as left over. An
+   orchestrator raises a docs-only task to Standard when filing it if its
+   content changes what fid does or how work is done. Only Mark lowers a lane.
 8. **Mark merges.** Agents never merge, push to `main` or force-push.
 
 If you have to stop early, push the branch and open a draft PR that says
