@@ -42,9 +42,9 @@ func TestInitCommandCreatesWorkspaceFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := gittest.ResolvedPath(t, workspace)
-	wantOutput := fmt.Sprintf("initialized fid project in %s/\nproject ID: %s\ncommit %s to keep this identity in clones\n",
-		filepath.ToSlash(config.LedgerDir(root)), identity, filepath.Join(root, config.ProjectIdentityFileName))
-	if got, want := stdout.String(), wantOutput; got != want {
+	wantOutput := fmt.Sprintf("✓ Initialized %s · ledger %s/ → Commit %s to keep this identity in clones",
+		identity, filepath.ToSlash(config.LedgerDir(root)), filepath.Join(root, config.ProjectIdentityFileName))
+	if got, want := strings.Join(strings.Fields(stdout.String()), " "), wantOutput; got != want {
 		t.Fatalf("stdout = %q, want %q", got, want)
 	}
 	if stderr.Len() != 0 {

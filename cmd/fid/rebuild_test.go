@@ -403,11 +403,11 @@ func TestRebuildCommandReplaysJournalAndReportsCounts(t *testing.T) {
 		t.Fatalf("Execute() error = %v", err)
 	}
 
-	if !strings.Contains(stdout.String(), "rebuild complete") {
+	if !strings.Contains(stdout.String(), "✓ Rebuilt ") {
 		t.Fatalf("stdout = %q, want rebuild completion", stdout.String())
 	}
 	database := filepath.ToSlash(filepath.Join(config.LedgerDir(gittest.ResolvedPath(t, workspace)), config.DatabaseFileName))
-	if got, want := strings.SplitAfter(stdout.String(), "\n")[0], "rebuilding "+database+" from journal...\n"; got != want {
+	if got, want := strings.SplitAfter(stdout.String(), "\n")[0], "✓ Rebuilt "+database+" · replayed 2 events from 1 journal files\n"; got != want {
 		t.Fatalf("stdout first line = %q, want %q", got, want)
 	}
 	if stderr.Len() != 0 {

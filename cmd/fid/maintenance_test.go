@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -70,8 +71,15 @@ func TestMaintenanceCheckJSONMatchesContract(t *testing.T) {
 
 	human := executeCommandForTest(workspace, "maintenance", "check")
 	want := houseFailureText("error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n")
-	if human.err == nil || human.stdout != "" || human.stderr != want {
-		t.Fatalf("human structural divergence = %+v, want summary-only failure %q", human, want)
+	if human.err == nil || human.stdout != "" || !strings.HasPrefix(human.stderr, want) {
+		t.Fatalf("human structural divergence = %+v, want failure with findings after summary %q", human, want)
+	}
+	for _, raw := range details["errors"].([]any) {
+		finding := raw.(map[string]any)
+		wantFinding := fmt.Sprintf("✗ error: %s · %s: %s", finding["check"], finding["entity_id"], finding["message"])
+		if !strings.Contains(strings.Join(strings.Fields(human.stderr), " "), strings.Join(strings.Fields(wantFinding), " ")) {
+			t.Fatalf("human output omits structural finding %q: %s", wantFinding, human.stderr)
+		}
 	}
 }
 
@@ -119,7 +127,7 @@ func TestMaintenanceCheckHumanSuccessAndVacuumJSONRejection(t *testing.T) {
 	clonePristineWorkspaceInto(t, workspace)
 
 	human := executeCommandForTest(workspace, "maintenance", "check")
-	if human.err != nil || human.stderr != "" || !strings.Contains(human.stdout, "maintenance check: pass") {
+	if human.err != nil || human.stderr != "" || !strings.Contains(human.stdout, "✓ Checked maintenance · pass") {
 		t.Fatalf("human maintenance.check = %+v, want stdout-only success", human)
 	}
 	vacuum := executeCommandForTest(workspace, "--json", "maintenance", "vacuum")

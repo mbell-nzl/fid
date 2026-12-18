@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
@@ -309,7 +310,11 @@ func p24ExpectedFailureText(t *testing.T, payload map[string]any, operation stri
 		reason += "; " + detail
 	}
 	reason = p24PairReasonCut(reason)
-	text := houseFailureText("error: " + f["message"].(string) + "\n" + reason + "\n")
+	summary := f["message"].(string)
+	if operation == "maintenance.vacuum" && code == "capability-unavailable" {
+		summary = "maintenance vacuum is unavailable; compacting the projection is not implemented"
+	}
+	text := houseFailureText("error: " + summary + "\n" + reason + "\n")
 	next := map[string]string{
 		"test-paths-not-configured": "add [review] test_adequacy, then merge .fid.toml and git fetch",
 		"checks-not-configured":     "add checks to [lanes." + fmt.Sprint(d["lane"]) + "], then merge .fid.toml and git fetch",
@@ -334,6 +339,20 @@ func p24ExpectedFailureText(t *testing.T, payload map[string]any, operation stri
 				line += "; entry=" + entry
 			}
 			text += line + "\n"
+		}
+	}
+	if operation == "maintenance.check" && code == "projection-divergence" {
+		for _, collection := range []string{"errors", "warnings"} {
+			for _, raw := range d[collection].([]any) {
+				finding := raw.(map[string]any)
+				entity := cli.EscapeControlText(finding["entity_id"].(string))
+				line := fmt.Sprintf("%s · %s: %s", cli.EscapeControlText(finding["check"].(string)), entity, cli.EscapeControlText(finding["message"].(string)))
+				if collection == "errors" {
+					text += houseFailureText("error: "+line+"\n", entity)
+				} else {
+					text += "⚠ " + strings.Join(display.Wrap(line, 70, 70, entity), "\n  ") + "\n"
+				}
+			}
 		}
 	}
 	return text

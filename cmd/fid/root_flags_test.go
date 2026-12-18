@@ -185,7 +185,7 @@ func TestRootFlagsRejectBeforeLegacyAndUnmigratedLeafHandlers(t *testing.T) {
 			if !strings.Contains(err.Error(), fixture.flag+" is not available") && !strings.Contains(err.Error(), "is unavailable") {
 				t.Fatalf("Execute() error = %q, want explicit %s rejection", err, fixture.flag)
 			}
-			if got := stderr.String(); !strings.Contains(got, houseFailureText("error: "+fixture.flag+" is not available")) && !strings.Contains(got, houseFailureText("error: capability is unavailable")) {
+			if got := stderr.String(); !strings.Contains(got, houseFailureText("error: "+fixture.flag+" is not available")) && !strings.Contains(got, "✗ error: maintenance vacuum is unavailable;") {
 				t.Fatalf("stderr = %q, want concise explicit %s rejection", got, fixture.flag)
 			}
 		})

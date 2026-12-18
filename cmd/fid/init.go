@@ -13,6 +13,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/bootstrap"
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/display"
 	fidproject "github.com/mbell-nzl/fid/internal/project"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -130,8 +131,15 @@ func renderInitSuccess(cmd *cobra.Command, workspaceRoot string, result bootstra
 			"project_identity_path": filepath.Join(workspaceRoot, config.ProjectIdentityFileName),
 		}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt.UTC().Format(time.RFC3339Nano)})
 	}
-	return writeInitLine(cmd.OutOrStdout(), "initialized fid project in %s/\nproject ID: %s\ncommit %s to keep this identity in clones\n",
-		cli.EscapeControlText(filepath.ToSlash(config.LedgerDir(workspaceRoot))), result.ProjectID, cli.EscapeControlText(filepath.Join(workspaceRoot, config.ProjectIdentityFileName)))
+	output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout())
+	return output.write(func(w io.Writer, r display.Renderer, width int) error {
+		ledger := filepath.ToSlash(config.LedgerDir(workspaceRoot)) + "/"
+		if err := writeInitLine(w, "%s\n", r.Receipt("Initialized", result.ProjectID, "ledger "+ledger)); err != nil {
+			return err
+		}
+		identity := filepath.Join(workspaceRoot, config.ProjectIdentityFileName)
+		return writeInitLine(w, "%s\n", strings.Join(r.NextStep(display.RoleNormal, "Commit "+identity+" to keep this identity in clones", width, identity), "\n"))
+	})
 }
 
 func renderInitFailure(cmd *cobra.Command, workspaceRoot string, initErr error) error {

@@ -163,14 +163,14 @@ func assertHumanJournalVerifyFailure(t *testing.T, root string, response map[str
 		t.Fatalf("human findings contain unescaped control characters: %q", got.stderr)
 	}
 	for _, collection := range []string{"errors", "warnings"} {
-		severity := "error"
+		severity := "✗ error:"
 		if collection == "warnings" {
-			severity = "warning"
+			severity = "⚠"
 		}
 		for _, raw := range response[collection].([]any) {
 			finding := raw.(map[string]any)
-			want := fmt.Sprintf("%s: %s: %s\n", severity, cli.EscapeControlText(finding["entity_id"].(string)), cli.EscapeControlText(finding["message"].(string)))
-			if !strings.Contains(got.stderr, want) {
+			want := fmt.Sprintf("%s journal · %s: %s", severity, cli.EscapeControlText(finding["entity_id"].(string)), cli.EscapeControlText(finding["message"].(string)))
+			if !strings.Contains(strings.Join(strings.Fields(got.stderr), " "), strings.Join(strings.Fields(want), " ")) {
 				t.Fatalf("human output omits %s finding %q: %s", collection, want, got.stderr)
 			}
 		}

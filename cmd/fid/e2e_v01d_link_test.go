@@ -68,7 +68,7 @@ func TestV01DLinkFlowAndRebuildParity(t *testing.T) {
 	}
 
 	rebuildStdout, rebuildStderr := runFIDCommand(t, workspace, "rebuild")
-	if !strings.Contains(rebuildStdout, "rebuild complete") || rebuildStderr != "" {
+	if !strings.Contains(rebuildStdout, "✓ Rebuilt ") || rebuildStderr != "" {
 		t.Fatalf("rebuild stdout/stderr = %q/%q, want stdout completion and empty stderr", rebuildStdout, rebuildStderr)
 	}
 

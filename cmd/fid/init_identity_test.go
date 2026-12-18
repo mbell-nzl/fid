@@ -57,7 +57,7 @@ func TestInitProjectIdentitySurvivesClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, _ := runInitCommand(t, clone, "init", "--prefix", "FID")
-	if !strings.Contains(text, id) || !strings.Contains(text, ".fid.toml") || !strings.Contains(text, "commit") {
+	if !strings.Contains(text, id) || !strings.Contains(text, ".fid.toml") || !strings.Contains(text, "→ Commit") {
 		t.Fatalf("text output = %q, want file, ID and commit instruction", text)
 	}
 	if got, err := os.ReadFile(filepath.Join(clone, ".fid.toml")); err != nil || string(got) != string(payload) {

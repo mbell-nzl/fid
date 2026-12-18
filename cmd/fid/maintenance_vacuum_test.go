@@ -28,7 +28,7 @@ func TestMaintenanceVacuumCommandIsUnavailableAndPreservesState(t *testing.T) {
 		if result.err == nil || result.stdout != "" {
 			t.Fatalf("maintenance vacuum %v = %#v, want rejected without output", args, result)
 		}
-		want := "capability is unavailable"
+		want := "maintenance vacuum is unavailable"
 		if containsTestArgument(args, "--by") {
 			want = "unknown flag: --by"
 		}
@@ -55,7 +55,7 @@ func TestMaintenanceVacuumCommandRejectsUnauthorizedRolesBeforeMutation(t *testi
 		if result.err == nil || result.stdout != "" {
 			t.Fatalf("maintenance vacuum %v = %#v, want rejected without output", args, result)
 		}
-		want := "capability is unavailable"
+		want := "maintenance vacuum is unavailable"
 		if containsTestArgument(args, "--by") {
 			want = "unknown flag: --by"
 		}

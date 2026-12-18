@@ -11,6 +11,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/project"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
@@ -61,34 +62,30 @@ func newRebuildCommand() *cobra.Command {
 				}, nil)
 			}
 
-			database := filepath.Join(config.LedgerDir(workspaceRoot), config.DatabaseFileName)
-			if err := writeRebuildLine(cmd.OutOrStdout(), "rebuilding %s from journal...\n", cli.EscapeControlText(filepath.ToSlash(database))); err != nil {
-				return err
-			}
-			if err := writeRebuildLine(cmd.OutOrStdout(), "  replayed %d events from %d journal files\n", stats.EventsReplayed, stats.FilesReplayed); err != nil {
-				return err
-			}
-			if err := writeRebuildLine(cmd.OutOrStdout(), "  schema version: %d\n", fiddb.ActiveMigrationVersion); err != nil {
-				return err
-			}
-			if verbose || stats.UpgradedEvents > 0 {
-				if err := writeRebuildLine(cmd.OutOrStdout(), "  upgraded %d events\n", stats.UpgradedEvents); err != nil {
-					return err
-				}
-			}
-			if err := writeRebuildLine(cmd.OutOrStdout(), "  elapsed: %s\n", time.Since(startedAt).Round(time.Millisecond)); err != nil {
-				return err
-			}
-			if err := writeRebuildLine(cmd.OutOrStdout(), "rebuild complete\n"); err != nil {
-				return err
-			}
-			return nil
+			return renderRebuildSuccess(cmd, workspaceRoot, stats, verbose, time.Since(startedAt))
 		},
 	}
 
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "Print per-file replay details")
 
 	return cmd
+}
+
+func renderRebuildSuccess(cmd *cobra.Command, workspaceRoot string, stats journal.ReplayStats, verbose bool, elapsed time.Duration) error {
+	output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout())
+	return output.write(func(w io.Writer, r display.Renderer, _ int) error {
+		database := filepath.ToSlash(filepath.Join(config.LedgerDir(workspaceRoot), config.DatabaseFileName))
+		counts := fmt.Sprintf("replayed %d events from %d journal files", stats.EventsReplayed, stats.FilesReplayed)
+		if err := writeRebuildLine(w, "%s\n  schema version: %d\n", r.Receipt("Rebuilt", database, counts), fiddb.ActiveMigrationVersion); err != nil {
+			return err
+		}
+		if verbose || stats.UpgradedEvents > 0 {
+			if err := writeRebuildLine(w, "  upgraded %d events\n", stats.UpgradedEvents); err != nil {
+				return err
+			}
+		}
+		return writeRebuildLine(w, "  elapsed: %s\n", elapsed.Round(time.Millisecond))
+	})
 }
 
 func validateRebuildArgs(cmd *cobra.Command, args []string) error {
