@@ -1031,6 +1031,30 @@ fid link add|remove|list
 fid next [--claim --actor <actor>] [--epic <epic>] [--explain]
 ```
 
+**Human reads (`issue get`, `issue list`, `issue ac list`).** Issue reads
+use aligned, unboxed rows: a state symbol, the complete ID in the ID role,
+a title cut with `…` to fit, and the human state flush right. IDs and title
+starts align across a list. States read `to do`, `in progress`, `in review`,
+`done` and `cancelled`; cancelled rows are muted, retaining the ID role.
+`issue get` keeps this single-row summary rather than repeating `show`.
+Acceptance criteria keep their numbered prose without IDs; ordinal columns
+align, with full text wrapping beneath its own text in the following lines.
+Controls are escaped before layout. Empty lists print `○ No matching issues`
+or `○ No acceptance criteria` in the muted role. These reads use stdout's
+width and page when taller than its terminal, following section 7. JSON,
+filters, ordering, refusal codes and output streams are unchanged.
+
+**`fid activity list [--on <type>/<id>] [--since <date-or-time>]
+[--event <event>]`.** Human output keeps the time and event of each entry,
+in their existing order. Times use `display.Clock`: local `HH:MM` today,
+`YYYY-MM-DD HH:MM` otherwise. The muted time column aligns the events;
+event names read with spaces in place of hyphens, with full text wrapping
+under the event. Escape controls before layout. An empty result prints
+muted `○ No matching activity`. Output uses stdout's width and pages when
+taller than its terminal. JSON retains the recorded timestamps and event
+names, including the same fields and ordering, and filters and refusals
+retain their contracts.
+
 Issues use fixed built-in states for their kind. New issues ignore retired
 workflow assignments. Standalone inventory mutations record typed actor
 attribution. No execution-chain authority is required for an Issue transition.

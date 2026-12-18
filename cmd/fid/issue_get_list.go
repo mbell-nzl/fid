@@ -2,9 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/project"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
@@ -37,7 +40,7 @@ func newIssueGetCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.get", map[string]any{"issue": issue}, nil)
 			}
-			return writeIssueLine(cmd.OutOrStdout(), "%s | %s | %s\n", issue.ID, issue.Status, cli.EscapeControlText(issue.Title))
+			return writeIssueReadRows(cmd, []issues.IssueSummary{issue.IssueSummary})
 		},
 	}
 }
@@ -69,12 +72,7 @@ func newIssueListCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.list", map[string]any{"issues": items, "count": len(items)}, nil)
 			}
-			for _, item := range items {
-				if err := writeIssueLine(cmd.OutOrStdout(), "%s | %s | %s\n", item.ID, item.Status, cli.EscapeControlText(item.Title)); err != nil {
-					return err
-				}
-			}
-			return nil
+			return writeIssueReadRows(cmd, items)
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "Filter by kind")
@@ -85,6 +83,55 @@ func newIssueListCommand() *cobra.Command {
 	cmd.Flags().StringVar(&priorityFilter, "priority", "", "Filter by priority list")
 	cmd.Flags().StringVar(&order, "order", "", "Ordering")
 	return cmd
+}
+
+func writeIssueReadRows(cmd *cobra.Command, items []issues.IssueSummary) error {
+	return writeHuman(cmd, commandDisplayEnvironment(cmd), func(w io.Writer, renderer display.Renderer, width int) error {
+		if len(items) == 0 {
+			_, err := fmt.Fprintln(w, strings.Join(renderer.Muted("No matching issues", width), "\n"))
+			return err
+		}
+		idWidth := 0
+		for _, item := range items {
+			idWidth = max(idWidth, display.VisibleWidth(cli.EscapeControlText(item.ID)))
+		}
+		for _, item := range items {
+			symbol, role := issueReadMark(item)
+			// Lay out plain text first, then colour each span. This keeps the
+			// entire cancelled row muted while its ID retains the ID role.
+			lines := (display.Renderer{}).ReferenceRow(display.ReferenceRow{
+				Symbol: symbol, ID: item.ID, Title: item.Title, Right: display.StateText(item.Status),
+				IDWidth: idWidth, Width: width,
+			})
+			id := cli.EscapeControlText(item.ID)
+			for _, line := range lines {
+				before, after, found := strings.Cut(line, id)
+				coloured := renderer.Colorize(role, line)
+				if found {
+					coloured = renderer.Colorize(role, before) + renderer.Colorize(display.RoleID, id) + renderer.Colorize(role, after)
+				}
+				if _, err := fmt.Fprintln(w, coloured); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func issueReadMark(item issues.IssueSummary) (display.Symbol, display.Role) {
+	switch item.Status {
+	case "done":
+		return display.SymbolSuccess, display.RoleSuccess
+	case "cancelled":
+		return display.SymbolError, display.RoleMuted
+	case "in_progress", "in_review":
+		return display.SymbolStarted, display.RoleNormal
+	}
+	if item.Kind == "epic" {
+		return display.SymbolEpic, display.RoleNormal
+	}
+	return display.SymbolUnstarted, display.RoleNormal
 }
 
 func readJSONMode(cmd *cobra.Command) (bool, error) {
