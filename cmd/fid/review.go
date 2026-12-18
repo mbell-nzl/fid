@@ -69,8 +69,7 @@ func newReviewRecordCommand() *cobra.Command {
 			}
 			round = visible
 			if !jsonMode {
-				_, err = fmt.Fprintln(cmd.OutOrStdout(), visible.JudgeText())
-				return err
+				return writePersonReceipt(cmd, "Recorded review", result.Round.ID, visible.JudgeText(), nil)
 			}
 		}
 		if jsonMode {

@@ -96,7 +96,8 @@ func TestReviewPostSealedNoOp(t *testing.T) {
 			t.Fatalf("sealed no-op: %#v", got)
 		}
 		got = runPersonReceiptTerminal(t, f, []string{"review", "record", task, "--input", path, "--actor", "agent:sol-judge", "--idempotency-key", "sealed"}, &display.Screen{Width: 53, Height: 1}, noColor)
-		if got.err != nil || got.stderr != "" || got.stdout != "Judge call recorded and sealed\n" || reviewProjection(t, f) != before {
+		plain = regexp.MustCompile("\033\\[[0-9;]*m").ReplaceAllString(got.stdout, "")
+		if got.err != nil || got.stderr != "" || strings.Join(strings.Fields(plain), " ") != "✓ Recorded review "+round+" · Judge call recorded and sealed" || reviewProjection(t, f) != before {
 			t.Fatalf("sealed judge receipt changed: %#v", got)
 		}
 	}

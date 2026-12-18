@@ -1993,8 +1993,9 @@ schema. For primary and separate rounds, human success is
 `✓ Recorded review <round> · <stream> · <verdict>` on stdout, in the success
 role with the round in the ID role. Receipts wrap at stdout's resolved width
 with two-space continuations, without paging. Nonterminal output and nonempty
-`NO_COLOR` omit colour. Judge text keeps its sealed/revealed form, described
-under shadow merge calls below.
+`NO_COLOR` omit colour. Judge receipts use the same verb, round ID and roles,
+with only the sealed/revealed text described under shadow merge calls below
+as the result.
 
 The input is a single UTF-8 JSON object of at most 1 MiB. The complete
 encoded Event, including retry and finding copies, must also remain below
@@ -2475,6 +2476,11 @@ journal and archives remain raw. After the person's call, those surfaces
 reveal both calls and `agrees`, and fid posts the judge round through its
 existing delivery receipts. Rebuild, replay and export/import derive the
 same result. A new hand-off can earn another judge round.
+Human `review record` prints `✓ Recorded review <round> · Judge call recorded
+and sealed` before the person's call. After reveal, the result retains the
+judge verdict and reason, the person's call and reason, agreement and any
+shadow lane recommendation. It uses the same success/ID roles, control
+escaping, width and no-paging rules as ordinary review receipts.
 
 ### Approval (RESET 1.6g)
 

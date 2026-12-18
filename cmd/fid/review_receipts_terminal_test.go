@@ -147,3 +147,61 @@ func TestReviewAndFindingHumanRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestJudgeRecordReceiptTransports(t *testing.T) {
+	t.Parallel()
+	for _, revealed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("revealed=%t", revealed), func(t *testing.T) {
+			t.Parallel()
+			f, task := judgeReady(t)
+			in := judgeInput("HOLD")
+			reason := strings.Repeat("Keep the judge evidence ", 5) + "sentinel\n\x1b[2J"
+			in["reason"] = reason
+			fields, _ := lifecycleResult(t, recordReviewTask(t, f, in, "judge-receipt", "agent:sol-judge", task), "review.record")
+			id := fields["round"].(map[string]any)["id"].(string)
+			text := "Judge call recorded and sealed"
+			if revealed {
+				lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Inspect this change"), "task.hold")
+				text = "Judge HOLD: " + reason + "; human:mark: HOLD (Inspect this change); calls agree; recommended lane assured (shadow only): sealed lane sentinel"
+			}
+			raw, err := json.Marshal(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "judge.json")
+			writeBackupTestFile(t, path, string(raw))
+			args := []string{"review", "record", task, "--input", path, "--actor", "agent:sol-judge", "--idempotency-key", "judge-receipt"}
+			for _, transport := range []struct {
+				screen  *display.Screen
+				noColor string
+				colour  bool
+			}{
+				{nil, "", false},
+				{&display.Screen{Width: 53, Height: 1}, "", true},
+				{&display.Screen{Width: 53, Height: 1}, "NO_COLOR=1", false},
+			} {
+				got := runPersonReceiptTerminal(t, f, args, transport.screen, transport.noColor)
+				plain := regexp.MustCompile("\033\\[[0-9;]*m").ReplaceAllString(got.stdout, "")
+				want := "✓ Recorded review " + id + " · " + cli.EscapeControlText(text)
+				if got.err != nil || got.stderr != "" || strings.Join(strings.Fields(plain), " ") != want || strings.ContainsRune(got.stdout, '\x1b') != transport.colour {
+					t.Fatalf("judge receipt: %#v; want %q", got, want)
+				}
+				if transport.colour && (!strings.HasPrefix(got.stdout, "\033[32m✓ ") || !strings.Contains(got.stdout, "\033[36m"+id+"\033[0m")) {
+					t.Fatalf("missing judge success/ID role: %q", got.stdout)
+				}
+				if !revealed && (strings.Contains(plain, "sentinel") || strings.Contains(plain, "HOLD")) {
+					t.Fatalf("sealed payload leaked: %q", got.stdout)
+				}
+				width := 72
+				if transport.screen != nil {
+					width = transport.screen.Width
+				}
+				for _, line := range strings.Split(strings.TrimSuffix(plain, "\n"), "\n") {
+					if display.VisibleWidth(line) > width {
+						t.Errorf("judge receipt exceeds %d: %q", width, line)
+					}
+				}
+			}
+		})
+	}
+}
