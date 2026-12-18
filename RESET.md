@@ -40,11 +40,29 @@ criteria below.
   `fid show` say "no other-model review" (2.3), so Mark approves knowingly.
   An orchestrator raises a docs-only task to Standard when filing it if its
   content changes what fid does or how work is done. Only Mark lowers a lane.
-- **Lanes, by hand until fid computes them.**
-  - Routine: no production code changed.
-  - Standard: any code change.
-  - Assured: the trust boundary, journal format, migrations, `go.mod`,
-    releases, `.fid.toml`, CI workflows and the Makefile.
+- **Lanes.** Set a planned lane on each task before starting it, using
+  `fid issue create --lane` or `fid issue update <task> --lane`. Agents may
+  set or raise a lane, never lower it. fid computes a floor from committed
+  changed paths between HEAD and its merge-base with local `origin/<default>`,
+  using `.fid.toml` from that ref; fid never fetches. The highest path floor
+  applies:
+
+  - Routine: paths configured under `[lanes.routine]` (`docs/**`, `**/*.md`).
+  - Standard: other paths.
+  - Assured: paths configured under `[lanes.assured]` (the trust boundary,
+    journal and migrations, `go.mod` and `go.sum`), any check's `defined_by`
+    paths (including the Makefile), and the built-in `.fid.toml` and
+    `.github/workflows/**` paths. Assured takes precedence over Routine;
+    unsupported Git paths conservatively require Assured.
+
+  `fid check` without check names uses the higher of the planned lane and
+  floor without changing the task. Hand-off raises the task's lane when
+  needed and records the floor and setting paths atomically; `fid show <task>`
+  explains them. A higher planned lane stays in force even for a Routine
+  path change. Only Mark lowers a lane: a `todo` task can be corrected during
+  planning; after hand-off, `fid waive` lowers the gates for that change's
+  fingerprint without editing the task lane. An edit makes the waiver stale.
+  `.fid.toml` and `.github/workflows/**` cannot be waived.
 - **Merging.** Mark merges every PR during the reset. He reads Assured diffs
   in full and skims the rest.
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
