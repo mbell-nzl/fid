@@ -131,9 +131,10 @@ func TestEpicHumanRefusalAdvice(t *testing.T) {
 	for _, action := range []string{"approve", "add", "update", "remove", "pass", "verify"} {
 		t.Run(action, func(t *testing.T) {
 			args := []string{"epic", "validation", action, "FID-missing", "--actor", "human:mark", "--idempotency-key", "missing"}
-			if action == "approve" {
+			switch action {
+			case "approve":
 				args = []string{"epic", "approve", "FID-missing", "--actor", "human:mark", "--reason", "Approve"}
-			} else if action == "pass" || action == "update" || action == "remove" {
+			case "pass", "update", "remove":
 				args = append(args[:4], append([]string{"V1"}, args[4:]...)...)
 			}
 			if action == "pass" {
