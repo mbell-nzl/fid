@@ -2139,11 +2139,23 @@ fingerprint, so imported/restored history is readable without those git
 objects. A later hand-off with new endpoints needs a local computation;
 missing objects refuse the freshness read. A clean rebase with an equal
 fingerprint keeps the earlier round current; edits stale it without closing
-its findings. Reads never use the network. Human output uses the 72-column
-box and escaped, wrapped text, listing stream, reviewer/model/session,
+its findings. Reads never use the network. Human output uses a rounded box
+at stdout's terminal width, with a 53-column floor, no upper cap, and a
+72-column fallback for a nonterminal or unknown size. It lists escaped,
+wrapped text for stream, reviewer/model/session,
 profiles, verdict, other-model, fingerprint, freshness and each finding’s
-open/closed state. Closed findings name the round or decision, disposition
-and reason.
+open/closed state. IDs use the ID role; major severity uses error, minor
+warning and nit muted. Round headings show `✓` for `APPROVE` and `⚠` for
+`CHANGES`; finding headings show `●` for open and `✓` for closed, retaining
+the state words. Closed findings name the round, decision or deferral
+response and task, disposition and reason. Answers retain their actor and
+text. Structured location paths, including spaces and their line number,
+stay whole even when wider than the box; fingerprints and other indivisible
+values are never cut. Judge calls keep their existing sealed/revealed text.
+An empty list shows muted `○ No reviews recorded` inside the box. Colour
+depends on stdout's terminal and nonempty `NO_COLOR` removes colour only.
+Human output taller than the terminal pages through the shared pager;
+nonterminal and JSON output never page.
 
 Semantic admission and fingerprint failures use `invalid-argument` (exit 2)
 with `{argument:"input", value:null,
