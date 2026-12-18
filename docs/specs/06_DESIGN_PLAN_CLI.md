@@ -1648,6 +1648,11 @@ Answer binds to the task's one open question; there is no `--question`
 flag. It takes no hold and changes no workflow state. It records an
 `answer` decision (`PDN-` ID) whose subject is the task and whose binding
 is the question. Text: `✓ Answered FID-9f13aa · it resumes in /w/fid-wt2`.
+The receipt goes directly to stdout in the success role, with the task ID
+in the ID role. It wraps at stdout's resolved width with two-space
+continuations, keeping the full escaped resume worktree path together even
+when it contains spaces or exceeds the width. It never pages. Nonterminal
+output and nonempty `NO_COLOR` omit colour and retain the same text and layout.
 The `task.answer` JSON result has exactly
 `{task_id, question_id, decision_id, answer}`. The answer and question
 text are nonempty, at most 4096 bytes, like the existing free-text reasons.
@@ -1775,6 +1780,10 @@ Several IDs run in argument order in separate Events; a later refusal does
 not undo earlier acceptances. JSON is `{decisions: [{issue_id, accepted: true,
 decision_id, reason?}, ...]}` with no single top-level Event. Text is
 `✓ Accepted <issue> · decision <decision>`. Neither command takes a retry key.
+Each receipt goes directly to stdout in the success role, with both the
+issue and decision IDs in the ID role. It wraps at stdout's resolved width
+with two-space continuations, retaining every ID whole. Repeated acceptance
+prints the existing decision's receipt in the same form without writing.
 
 An allowance applies to an open task, with positive signed 64-bit `rounds`.
 Each invocation creates a new `rework-allowance` person decision, bound to the
@@ -1786,6 +1795,11 @@ worktrees cannot take it. The `rework-cap` item clears when no longer capped.
 Its first next action offers the allowance command, then takeover/cancellation.
 JSON success is `{task_id, decision_id, rounds, reason}` and its Event. Text is
 `✓ Allowed <n> more rework rounds for <task> · <reason>`.
+The allowance receipt goes directly to stdout in the success role with the
+task ID in the ID role. It keeps the exact round count and full escaped
+guidance, wrapping at stdout's resolved width with two-space continuations.
+Acceptance and allowance receipts never page. Nonterminal output and nonempty
+`NO_COLOR` omit colour and retain the same text and layout.
 
 For served work, `next` includes `rework_allowance: {decision_id, rounds,
 reason, actor, at}` when any allowance exists, including on resume. The latest
@@ -2338,6 +2352,12 @@ keyed retry returns the original call; changed input conflicts. Its operation
 is `task.hold` and its response contains `decision_id`, `task_id`, `handoff_id`,
 `actor`, `reason`, `at`, `verdict: HOLD`. `status` shows it as held with the
 person's reason. A later approval or merge remains allowed.
+Its human receipt is `✓ Held <task> · <reason>` on stdout, directly without
+paging, in the success role with the task ID in the ID role. It retains the
+full escaped reason, wrapping at stdout's resolved width with two-space
+continuations. Nonterminal output and nonempty `NO_COLOR` omit colour and
+retain the same text and layout. An identical keyed retry prints the same
+receipt without another decision.
 
 Approval records MERGE for Assured work; an observed confirmed merge records
 MERGE when no earlier call exists for that hand-off. This also reveals an

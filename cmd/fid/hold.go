@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/persondecision"
@@ -44,8 +43,7 @@ func newMergeHoldCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "task.hold", result.Fields, &cli.Event{ID: result.EventID, OccurredAt: result.Fields["at"].(string)})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Held %s · %s\n", cli.EscapeControlText(args[0]), cli.EscapeControlText(reason))
-		return err
+		return writePersonReceipt(cmd, "Held", args[0], reason, nil)
 	}}
 	cmd.Flags().StringVar(&actor, "actor", "", "Person making the call")
 	cmd.Flags().StringVar(&reason, "reason", "", "Why the task should wait")
