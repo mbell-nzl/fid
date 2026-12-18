@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/links"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -72,19 +74,7 @@ func newLinkAddCommand() *cobra.Command {
 					"replayed":        result.Replayed,
 				}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 			}
-			if _, err := fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"linked %s %s %s\n  inverse: %s %s %s\n",
-				result.Declared.FromID,
-				result.Declared.Relation,
-				result.Declared.ToID,
-				result.Inverse.FromID,
-				result.Inverse.Relation,
-				result.Inverse.ToID,
-			); err != nil {
-				return err
-			}
-			return nil
+			return writeLinkReceipt(cmd, "Linked", "inverse:", result.Declared, result.Inverse)
 		},
 	}
 
@@ -147,19 +137,7 @@ func newLinkRemoveCommand() *cobra.Command {
 					"replayed":        result.Replayed,
 				}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 			}
-			if _, err := fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"removed link %s %s %s\n  inverse removed: %s %s %s\n",
-				result.Declared.FromID,
-				result.Declared.Relation,
-				result.Declared.ToID,
-				result.Inverse.FromID,
-				result.Inverse.Relation,
-				result.Inverse.ToID,
-			); err != nil {
-				return err
-			}
-			return nil
+			return writeLinkReceipt(cmd, "Removed link", "inverse removed:", result.Declared, result.Inverse)
 		},
 	}
 
@@ -209,18 +187,72 @@ func newLinkListCommand() *cobra.Command {
 					"count":       len(items),
 				}, nil)
 			}
-			for _, item := range items {
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s\n", item.Direction, item.Relation, item.EntityID); err != nil {
-					return err
-				}
-			}
-			return nil
+			return writeHuman(cmd, commandDisplayEnvironment(cmd), func(w io.Writer, r display.Renderer, width int) error {
+				return writeLinkRows(w, items, r, width)
+			})
 		},
 	}
 
 	cmd.Flags().StringVar(&entityType, "type", "", "Type of the linked entity")
 	cmd.SetFlagErrorFunc(canonicalFlagError("link.list"))
 	return cmd
+}
+
+func writeLinkReceipt(cmd *cobra.Command, verb, inverseLabel string, declared, inverse links.Link) error {
+	return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout()).write(func(w io.Writer, r display.Renderer, width int) error {
+		id := func(value string) string { return r.Colorize(display.RoleID, cli.EscapeControlText(value)) }
+		header := r.Receipt(verb, declared.FromID, "")
+		label := r.Colorize(display.RoleLabel, inverseLabel)
+		summary := header + " " + r.Colorize(display.RoleSuccess, "·") + " " + r.Colorize(display.RoleSuccess, cli.EscapeControlText(declared.Relation)) + " " + id(declared.ToID)
+		detail := label + " " + id(inverse.FromID) + " " + cli.EscapeControlText(inverse.Relation) + " " + id(inverse.ToID)
+		// Each coloured span is a whole token or a kept literal, so wrapping
+		// cannot split a colour sequence or an endpoint containing spaces.
+		keep := []string{header, label, id(declared.FromID), id(declared.ToID), id(inverse.FromID), id(inverse.ToID)}
+		for index, text := range []string{summary, detail} {
+			first := width
+			if index > 0 {
+				first -= 2
+			}
+			for part, line := range display.Wrap(text, first, width-2, keep...) {
+				indent := ""
+				if index > 0 || part > 0 {
+					indent = "  "
+				}
+				if _, err := fmt.Fprintln(w, indent+line); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func writeLinkRows(w io.Writer, items []links.ListItem, r display.Renderer, width int) error {
+	if len(items) == 0 {
+		_, err := fmt.Fprintln(w, r.Muted("No links", width)[0])
+		return err
+	}
+	directionWidth, relationWidth := 0, 0
+	for _, item := range items {
+		directionWidth = max(directionWidth, display.VisibleWidth(cli.EscapeControlText(item.Direction)))
+		relationWidth = max(relationWidth, display.VisibleWidth(cli.EscapeControlText(item.Relation)))
+	}
+	for _, item := range items {
+		direction := fmt.Sprintf("%-*s", directionWidth, cli.EscapeControlText(item.Direction))
+		relation := fmt.Sprintf("%-*s", relationWidth, cli.EscapeControlText(item.Relation))
+		id := r.Colorize(display.RoleID, cli.EscapeControlText(item.EntityID))
+		text := r.Colorize(display.RoleMuted, direction) + "  " + relation + "  " + id
+		for index, line := range display.Wrap(text, width, width-2, id) {
+			indent := ""
+			if index > 0 {
+				indent = "  "
+			}
+			if _, err := fmt.Fprintln(w, indent+line); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func init() {
