@@ -23,21 +23,23 @@ criteria below.
   - The kit install script stays under 80 lines.
 - **One task = one PR = one session.** Use TDD; `make test` must pass. The PR
   description is the completion report, and small decisions go there too.
-- **Review.** A fresh session on the other model reviews each PR by default:
-  Codex reviews Claude's work and Claude reviews Codex's. When the other
-  model isn't available (no subscription, or its usage is limited), a fresh
-  session of the same model reviews instead. The fallback also covers the
-  separate review the decisions record's work model adds for Assured work:
-  that review still runs, as another fresh session. Until 1.6's `done`
-  enforces that separate review on fid's own work, the reset's own Assured
-  PRs keep one review per PR, as AGENTS.md step 7 says (Mark, 11 November
-  2026). One pass covers code and test adequacy. Findings go in a PR
-  comment, which names the model that reviewed. Once `fid review` works, fid
-  records them and posts that comment itself. fid also records which model
-  built the change and which model reviewed each round (2.1). When no review
-  of an Assured change came from a model other than the builder's, the
-  approval view (2.3) and `fid show` say "no other-model review", so Mark's
-  approval covers it knowingly.
+- **Review.** Reviews follow the lane: Routine needs no code review, and a
+  test-adequacy review only when test paths change. Standard adds one code
+  review covering code and test adequacy, with no open major finding;
+  Assured adds a separate review and Mark's approval. The judge runs in
+  shadow in every lane. With fid's loop, fid schedules exactly these
+  reviews; outside it, follow the same rules by hand. Each review uses a
+  fresh session on the other model by default: Codex reviews Claude's work
+  and Claude reviews Codex's. When the other model isn't available (no
+  subscription, or its usage is limited), a fresh session of the same model
+  reviews instead, including Assured's separate review. Findings go in a PR
+  comment naming the reviewing model. `done` enforces the separate Assured
+  review (1.6); `fid review` records rounds and posts their comments, and fid
+  records the builder's and each round's reviewing model (2.1). When no
+  review of an Assured change came from another model, the approval view and
+  `fid show` say "no other-model review" (2.3), so Mark approves knowingly.
+  An orchestrator raises a docs-only task to Standard when filing it if its
+  content changes what fid does or how work is done. Only Mark lowers a lane.
 - **Lanes, by hand until fid computes them.**
   - Routine: no production code changed.
   - Standard: any code change.

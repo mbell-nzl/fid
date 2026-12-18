@@ -5162,3 +5162,39 @@ decisions, one decision per message.
    `url."https://github.com/".insteadOf git@github.com:`. With `gh`'s
    credential helper, it lets agent shells, which have no SSH agent, fetch
    and push for every project.
+
+## Decided 2026-12-18 (jig v0.1.1)
+
+kauri's first task exposed two problems shared by fid's working method and
+loop. Mark decided both on 2026-12-18 and asked for the fixes on every
+surface. The source is jig v0.1.1 (`github.com/mbell-nzl/jig`, tag `v0.1.1`,
+commit `cab6ecf`); epic `FID-eab0ad` applies them to fid.
+
+1. **Reviews follow the lane.** As the work model and item 8 of "What
+   `done` requires" specify, Routine needs no code review, and a
+   test-adequacy review only when test paths change. Standard adds one code
+   review covering code and test adequacy; Assured adds a separate review
+   and Mark's approval. The judge runs in shadow in every lane. With fid's
+   loop, fid schedules exactly these reviews; outside it, follow the same
+   rules by hand. When a docs-only task changes what fid does or how work is
+   done, the orchestrator raises it to Standard when filing it so fid
+   schedules the review. Only Mark lowers a lane. `FID-6ee6ee` aligns
+   `AGENTS.md` step 7 and `RESET.md`'s Review rule with these requirements,
+   keeping the other-model default and same-model fallback.
+2. **The loop never stops on a report's wording.** kauri's builders twice
+   wrote a line after `None.` in `## Left over`, stopping the loop before
+   publishing. Format gates that block work were the worst part of fid's
+   V1 workflow. The loop files what it recognises as tasks and keeps every
+   other line visible in the PR body. This amends the report format in
+   "Decided 2026-12-09 (FID-d879f9)": prose in `## Left over` no longer
+   stops the loop. jig v0.1.1 implements this after six review rounds,
+   preserving v0.1.0's tasks and retry keys. `FID-dcd7d6` ports that handling
+   to fid's `loops/`.
+
+**Line breaks other than LF** (jig's `docs/briefs/kauri-fixes.md`, "Decided
+during review"): lines split on LF only, with a CR before the LF as part of
+the ending. A bare CR, vertical tab, form feed, `\x1c`–`\x1e`, NEL, U+2028
+or U+2029 stays inside its item, so fid's own checks decide whether the item
+can be filed. Reports containing one of those may file differently from
+v0.1.0; every other report files exactly as before. `FID-dcd7d6` also applies
+this choice.
