@@ -56,6 +56,14 @@ The audit's ten questions, answered:
 - JSON, exit codes, output streams, gate results and the evidence each
   command shows don't change. Existing behaviour tests stay and pass; add
   human goldens or tests alongside them, not instead of them.
+- An existing assertion that checks only the old presentation (wording,
+  case, symbols, framing, an empty line or whether a command pages) of
+  output this task restyles is updated to the house style, without parking
+  to ask. Keep what the test is for and every behavioural assertion in it;
+  where a test parsed the old text to find a value, parse the new text
+  rather than dropping the check. List each test whose assertions changed,
+  and why, in the PR. (Clarified 2026-12-18 after FID-52ec20 and FID-039ee9
+  both parked on this.)
 - Escape controls before layout and colour, as today.
 - Use the shared helpers from the "Shared display helpers" task. Don't
   build a second set.
