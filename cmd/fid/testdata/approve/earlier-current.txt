@@ -1,18 +1,32 @@
-Approve FID-9f13aa · standard
-Hand-off HOF-<new> · <fingerprint-or-commit>..<fingerprint-or-commit>
-Fingerprint: patch-id-verbatim-per-file-v1 · <fingerprint-or-commit>
-Diffstat:
- notes.md | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-Checks:
+╭ fid approve ─────────────────────────────────────────────────────────╮
+
+  Approve FID-9f13aa · Standard
+  Hand-off HOF-<new>
+  Base <fingerprint-or-commit>
+  Head <fingerprint-or-commit>
+  Fingerprint: patch-id-verbatim-per-file-v1 ·
+  <fingerprint-or-commit>
+
+  DIFFSTAT
+   notes.md | 2 +-
+   1 file changed, 1 insertion(+), 1 deletion(-)
+
+  CHECKS
   always: passed · counts=true · CHK-<new>
   empty: passed · counts=true · CHK-<new>
-Reviews:
-  primary: APPROVE · agent:reviewer · claude/opus-5.5 · current · RND-<new>
-Open majors: none
-no other-model review
-Earlier approvals:
+
+  REVIEWS
+  primary: APPROVE · agent:reviewer · claude/opus-5.5 · current ·
+  RND-<new>
+
+  OPEN MAJORS
+    ○ No open majors
+  ⚠ no other-model review
+
+  EARLIER APPROVALS
   PDN-<new> · human:mark · current · <time> · Reviewed the full change
-Approval records your decision; done still requires every gate.
+
+  Approval records your decision; done still requires every gate.
+╰──────────────────────────────────────────────────────────────────────╯
 Type FID-9f13aa to approve: <input>
-Approval cancelled; nothing recorded
+○ Approval cancelled; nothing recorded

@@ -22,6 +22,7 @@ func TestApprovePromptGolden(t *testing.T) {
 		// Mark the input position while preserving the prompt's literal space.
 		s = strings.ReplaceAll(s, " to approve: ", " to approve: <input>")
 		s = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z`).ReplaceAllString(s, "<time>")
+		s = regexp.MustCompile(`\b[0-9]{2}:[0-9]{2}\b`).ReplaceAllString(s, "<time>")
 		s = regexp.MustCompile(`EVT-[0-9]{8}-[0-9]{6}`).ReplaceAllString(s, "EVT-<new>")
 		s = regexp.MustCompile(`\b(?:RND|HOF|CHK|PDN)-[0-9a-f]{6}\b`).ReplaceAllStringFunc(s, func(id string) string { return id[:3] + "-<new>" })
 		return regexp.MustCompile(`\b(?:[0-9a-f]{64}|[0-9a-f]{40})\b`).ReplaceAllString(s, "<fingerprint-or-commit>")

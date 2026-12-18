@@ -144,7 +144,7 @@ func TestV6ApprovalSurvivesCleanRebaseAndStalesOnEdit(t *testing.T) {
 	assertApprovalState(t, f.workspace, task, "stale")
 	again := approvePublicForTest(t, f.workspace, task, task+"\n", true, true, true, "--idempotency-key", "v6-second")
 	approveSuccess(t, again)
-	for _, part := range []string{"notes.md", "stale", "Open majors:", "Retry conflicts lack coverage", old.Decision.ID, "no other-model review"} {
+	for _, part := range []string{"notes.md", "stale", "OPEN MAJORS", "Retry conflicts lack coverage", old.Decision.ID, "no other-model review"} {
 		if !strings.Contains(again.stderr, part) {
 			t.Errorf("reapproval missing %q: %s", part, again.stderr)
 		}

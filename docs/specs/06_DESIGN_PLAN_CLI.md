@@ -2411,13 +2411,17 @@ when applicable, otherwise empty). Other input and terminal refusals use
 `invalid-argument`, as approve does.
 
 The confirmation on stderr shows the task, hand-off lane, floor and setting
-paths, hard floor and setting paths, and new lane. Only typing the exact task
+paths, hard floor and setting paths, and new lane in a rounded box. It wraps
+to stderr's terminal width (floor 53, fallback 72), keeps structured paths
+whole, escapes controls and never pages. Lanes use their human titles.
+The typed-ID prompt follows the bottom border. Only typing the exact task
 ID followed by Enter confirms. Preview and confirmation hold no write lock.
 After confirmation, fid locks, refreshes and rebuilds the preview, including
 its hand-off and frozen floor. Changed evidence refuses with
 `waiver preview changed; retry`, with no decision or retry result recorded.
-An unchanged preview succeeds. EOF or another answer cancels successfully
-without writing a decision or retry result. The immutable `task.waived` Event
+An unchanged preview succeeds. EOF or another answer prints the muted
+`○ Waiver cancelled; nothing recorded` on stderr and exits 0 without writing
+a decision or retry result. The immutable `task.waived` Event
 records a `person_decisions` entry of kind `waive`. Its `binding_json` contains
 `lane`, `algorithm`, `fingerprint`, `handoff_id`, `base` and `head`;
 `binding_id` is the fingerprint. Admission verifies state, reason, person,
@@ -2431,8 +2435,10 @@ stale. It changes required checks and review profiles and the Assured gates
 merge and CI, still apply. Neither task lane nor hand-off changes. Review
 scheduling and admission use the same waived profiles. The JSON success
 contains `decision` and `occurred_at`, with the usual Event metadata. Text
-says `✓ Waived <task> · decision <decision>`. An identical retry returns the
-original response and Event without prompting or needing git objects; a
+says `✓ Waived <task> · decision <decision>` in the success role, with IDs
+in the ID role, using stdout's own terminal settings. Nonterminal output and
+nonempty `NO_COLOR` keep the layout and symbols without ANSI. Receipts never
+page. An identical retry returns the original response and Event without prompting or needing git objects; a
 changed task, actor, reason or target lane conflicts in the project-scoped
 `task.waive` idempotency scope.
 
@@ -2513,8 +2519,20 @@ model family differs from every model that built the task. A historical
 agent build with an unknown model cannot establish that difference; a
 person without a model built by hand.
 
+The evidence preview is a rounded box with uppercase section headings,
+explicit muted empty results, human lane titles and a warning role for
+`no other-model review`. It wraps to stderr's terminal width (floor 53,
+fallback 72), preserving whole IDs, fingerprints, endpoint hashes and
+structured paths, and escapes controls before layout and colour. Hand-off
+base and head appear on separate labelled rows. Earlier approval times use
+the display clock's local `HH:MM` today or `YYYY-MM-DD HH:MM` on other days.
+The preview never pages; the typed-ID prompt follows the bottom border.
+Stderr's own terminal controls colour; nonterminal output and nonempty
+`NO_COLOR` keep the frame and symbols without ANSI.
+
 The person types the exact task ID, followed by Enter. A different line or
-end of input cancels with exit 0, a cancellation message on standard error,
+end of input cancels with exit 0, the muted
+`○ Approval cancelled; nothing recorded` on standard error,
 no result and no Event. There is no `--yes` flag. Missing reviews and open
 majors do not prevent approval; `done` will enforce its gates separately.
 The preview and typed confirmation take place without the journal write lock.
@@ -2528,7 +2546,8 @@ The success result contains `decision` and `occurred_at`. The decision has
 `decision_id`, `task_id`, `actor`, `reason`, `at` and a `binding` with
 `algorithm`, `fingerprint`, `handoff_id`, `base`, and `head`. The ordinary
 success envelope names the approval Event and its time. Text says
-`✓ Approved <task> · decision <id>`.
+`✓ Approved <task> · decision <id>` in the success role, with IDs in the ID
+role, using stdout's own terminal settings. Receipts never page.
 
 Approval is an immutable person's decision of kind `approve`, subject the
 task. Its binding ID is the fingerprint; its structured binding retains the

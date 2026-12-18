@@ -9,6 +9,7 @@ import (
 
 	"github.com/mattn/go-isatty"
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/persondecision"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/waiverrecord"
@@ -26,7 +27,7 @@ func newWaiveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 		}
 	}
 	var actor, reason, key, lane string
-	cmd := &cobra.Command{Use: "waive <task>", Short: "Lower a handed-off change’s gates as an interactive person.", Args: canonicalExactArgs("task.waive", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "waive <task>", Short: "Lower a handed-off change’s gates as an interactive person", Args: canonicalExactArgs("task.waive", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"actor", "reason", "lane"} {
 			if err := requireCanonicalFlag(cmd, "task.waive", flag); err != nil {
 				return err
@@ -46,7 +47,10 @@ func newWaiveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 			return waiveFailure(cmd, fmt.Errorf("standard input and standard error must be terminals"))
 		}
 		result, err := waiverwork.Record(waiverwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, TaskID: args[0], Actor: actor, Reason: reason, Lane: lane, IdempotencyKey: key, Clock: commandDisplayEnvironment(cmd).now, Confirm: func(p waiverwork.Preview) (bool, error) {
-			if err := waiverwork.WritePrompt(cmd.ErrOrStderr(), p); err != nil {
+			environment := commandDisplayEnvironment(cmd)
+			if err := newHumanOutput(cmd, environment, cmd.ErrOrStderr()).write(func(w io.Writer, r display.Renderer, width int) error {
+				return waiverwork.WritePromptWithDisplay(w, p, r, width)
+			}); err != nil {
 				return false, err
 			}
 			answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -68,8 +72,7 @@ func newWaiveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "task.waive", map[string]any{"decision": result.Decision, "occurred_at": result.At}, &cli.Event{ID: result.EventID, OccurredAt: result.At})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Waived %s · decision %s\n", cli.EscapeControlText(args[0]), cli.EscapeControlText(result.Decision.ID))
-		return err
+		return writePersonReceipt(cmd, "Waived", args[0], "decision "+result.Decision.ID, []string{result.Decision.ID})
 	}}
 	cmd.Flags().StringVar(&lane, "lane", "", "Lower lane: routine or standard")
 	cmd.Flags().StringVar(&actor, "actor", "", "Person making the decision")
@@ -81,8 +84,10 @@ func newWaiveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 func waiveFailure(cmd *cobra.Command, cause error) error {
 	var cancelled *waiverwork.Cancelled
 	if errors.As(cause, &cancelled) {
-		_, err := fmt.Fprintln(cmd.ErrOrStderr(), "\n"+cancelled.Error())
-		return err
+		return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.ErrOrStderr()).write(func(w io.Writer, r display.Renderer, width int) error {
+			_, err := fmt.Fprintln(w, "\n"+strings.Join(r.Muted(cancelled.Error(), width), "\n"))
+			return err
+		})
 	}
 	var refused *waiverrecord.Refusal
 	if errors.As(cause, &refused) {

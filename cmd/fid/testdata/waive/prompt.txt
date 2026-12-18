@@ -1,5 +1,11 @@
-Waive FID-9f13aa · assured → standard
-Floor: assured · paths: secure/task.go
-Hard floor: none · paths: none
-New lane: standard
+╭ fid waive ───────────────────────────────────────────────────────────╮
+
+  Waive FID-9f13aa · Assured → Standard
+
+  Floor: Assured · paths: secure/task.go
+
+  Hard floor: none · paths: none
+
+  New lane: Standard
+╰──────────────────────────────────────────────────────────────────────╯
 Type FID-9f13aa to waive: <input>
