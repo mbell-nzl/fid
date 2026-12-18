@@ -253,7 +253,10 @@ func closureCreateIssue(t *testing.T, binary, workspace, kind, title string, sch
 	if stderr != "" {
 		t.Fatalf("issue create stderr = %q, want empty", stderr)
 	}
-	return closureIDAfterWord(t, stdout, "issue")
+	if !strings.HasPrefix(stdout, "✓ Created ") {
+		t.Fatalf("issue create stdout = %q, want creation receipt", stdout)
+	}
+	return closureIDAfterWord(t, stdout, "Created")
 }
 
 func closureAddAcceptanceCriterion(t *testing.T, binary, workspace, issueID string) string {
@@ -261,6 +264,9 @@ func closureAddAcceptanceCriterion(t *testing.T, binary, workspace, issueID stri
 	stdout, stderr := closureRunFID(t, binary, workspace, "issue", "ac", "add", issueID, "--text", "Closure acceptance criterion", "--ordinal", "1", "--by", "developer")
 	if stderr != "" {
 		t.Fatalf("issue ac add stderr = %q, want empty", stderr)
+	}
+	if !strings.HasPrefix(stdout, "✓ Added AC ") {
+		t.Fatalf("issue ac add stdout = %q, want criterion receipt", stdout)
 	}
 	return closureIDAfterWord(t, stdout, "AC")
 }
