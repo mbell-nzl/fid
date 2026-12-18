@@ -154,11 +154,23 @@ func TestSQLCommandEmptyResultRemainsRawJSON(t *testing.T) {
 
 func TestSQLCommandRetainsLongRejectedStatementsAndEscapesControls(t *testing.T) {
 	t.Parallel()
-	statement := "DELETE FROM issues WHERE title = '" + strings.Repeat("long value ", 20) + "\n\x1b'"
-	result := executeCommandForTest(clonePristineWorkspace(t), "sql", statement)
-	wantStatement := strings.ReplaceAll(strings.ReplaceAll(statement, "\n", `\n`), "\x1b", `\u001b`)
-	want := "✗ error: fid sql accepts only SELECT, EXPLAIN, PRAGMA query, and WITH\n         statements\n  reason: invalid-argument; argument=query,\n          allowed=SELECT|EXPLAIN|PRAGMA query|WITH\n  rejected:\n  " + wantStatement + "\n"
-	if result.err == nil || cli.ExitCode(result.err) != 7 || result.stdout != "" || result.stderr != want {
-		t.Fatalf("long rejected statement = %#v; want %q", result, want)
+	tests := []struct {
+		name        string
+		repetitions int
+	}{
+		{name: "below 512 scalars", repetitions: 20},
+		{name: "above 512 scalars", repetitions: 80},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			statement := "DELETE FROM issues WHERE title = '" + strings.Repeat("long value ", tt.repetitions) + "\n\x1b'"
+			result := executeCommandForTest(clonePristineWorkspace(t), "sql", statement)
+			wantStatement := strings.ReplaceAll(strings.ReplaceAll(statement, "\n", `\n`), "\x1b", `\u001b`)
+			want := "✗ error: fid sql accepts only SELECT, EXPLAIN, PRAGMA query, and WITH\n         statements\n  reason: invalid-argument; argument=query,\n          allowed=SELECT|EXPLAIN|PRAGMA query|WITH\n  rejected:\n  " + wantStatement + "\n"
+			if result.err == nil || cli.ExitCode(result.err) != 7 || result.stdout != "" || result.stderr != want {
+				t.Fatalf("long rejected statement = %#v; want %q", result, want)
+			}
+		})
 	}
 }
