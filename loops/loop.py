@@ -345,6 +345,8 @@ def agent(cwd, role, actor, model, work, output):
                     os.killpg(child.pid, signal.SIGKILL)
                 child.wait()
                 thread.join()
+            if errors:
+                raise RuntimeError(f"agent failed: {errors}; see {output / 'agent.stderr'}")
     finally:
         if usage_format != "none":
             try:

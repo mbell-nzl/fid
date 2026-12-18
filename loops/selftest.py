@@ -469,8 +469,16 @@ class Selftest(unittest.TestCase):
         self.assertNotIn("agent-completed", events)
 
     def test_agent_waits_for_in_flight_heartbeat_before_usage(self):
+        for exit_code in (42, 0):
+            with self.subTest(exit_code=exit_code):
+                self.assert_agent_waits_for_renewal(exit_code)
+
+    def test_failed_renewal_after_successful_agent_blocks_publishing(self):
+        self.assert_agent_waits_for_renewal(0, renewal_fails=True)
+
+    def assert_agent_waits_for_renewal(self, exit_code, renewal_fails=False):
         renewing, release, finished = threading.Event(), threading.Event(), threading.Event()
-        workers, observations = [], []
+        workers, observations, publishing = [], [], []
         real_thread = threading.Thread
 
         class HeldRenewal(real_thread):
@@ -485,8 +493,17 @@ class Selftest(unittest.TestCase):
                 super().join()
 
         def fid_reply(cwd, command, *args):
+            if command == "next":
+                return work
+            if command == "done":
+                return {"outcomes": []}
+            if command == "status":
+                return {"needs_you": []}
+            if command == "start":
+                return {}
             if command == "show":
-                return {"issue": {"id": "FID-123abc", "spec_md_path": None}}
+                return {"issue": {"id": "FID-123abc", "spec_md_path": None, "title": "Test task"},
+                        "checks": [{"name": "test", "required": True, "satisfied": True}]}
             if command == "review":
                 return {"rounds": []}
             if command == "heartbeat":
@@ -494,38 +511,66 @@ class Selftest(unittest.TestCase):
                     renewing.set()
                     release.wait()
                     finished.set()
+                    if renewal_fails:
+                        raise RuntimeError("hold-not-current after agent exit")
                 return {"heartbeat_interval_seconds": 0}
             if command == "usage":
                 observations.append(finished.is_set())
                 return {}
+            if command == "handoff":
+                publishing.append(command)
             raise AssertionError(command)
 
-        child = mock.Mock(pid=1, returncode=42)
+        def run_reply(cwd, *args):
+            if args[:2] == ("git", "push") or args[0] == "gh":
+                publishing.append(args)
+                raise AssertionError("publishing began")
+            if args[:3] == ("git", "status", "--porcelain"):
+                return ""
+            if args[:3] == ("git", "branch", "--show-current"):
+                return "reset-FID-123abc-test-task"
+            if args[:3] == ("git", "symbolic-ref", "refs/remotes/origin/HEAD"):
+                return "refs/remotes/origin/main"
+            return tmp
+
+        child = mock.Mock(pid=1, returncode=exit_code)
         def exited_agent():
             renewing.wait()
-            return 42
+            return exit_code
         child.poll.side_effect = exited_agent
+        def launch_agent(*args, **kwargs):
+            Path(kwargs["env"]["LOOP_REPORT"]).write_text("Report\n")
+            return child
         with tempfile.TemporaryDirectory(prefix="fid-loop-join-") as tmp:
             root = Path(tmp)
             env = {"XDG_CONFIG_HOME": str(root / "config")}
-            work = {"task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"}}
+            work = {"kind": "new", "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"}}
             try:
-                with mock.patch.dict(os.environ, env), \
+                with mock.patch.dict(os.environ, env, clear=True), \
+                     mock.patch.object(loop, "REPO", "test/project"), \
+                     mock.patch.object(loop, "ACTIVE", None), \
                      mock.patch.object(loop, "fid", side_effect=fid_reply), \
-                     mock.patch.object(loop, "run", return_value=tmp), \
+                     mock.patch.object(loop, "run", side_effect=run_reply), \
                      mock.patch.object(loop, "agent_settings", return_value=(["stub-agent"], "codex")), \
                      mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 0, "stub 1", "")), \
-                     mock.patch.object(loop.sp, "Popen", return_value=child), \
+                     mock.patch.object(loop.sp, "Popen", side_effect=launch_agent), \
                      mock.patch.object(loop.os, "killpg"), \
                      mock.patch.object(loop.threading, "Thread", HeldRenewal), \
                      contextlib.redirect_stdout(io.StringIO()):
-                    with self.assertRaisesRegex(RuntimeError, "agent failed"):
+                    if renewal_fails:
+                        with self.assertRaisesRegex(RuntimeError, "hold-not-current after agent exit"):
+                            loop.main()
+                    elif exit_code:
+                        with self.assertRaisesRegex(RuntimeError, "agent failed"):
+                            loop.agent(root, "builder", "agent:test", "openai/test", work, root)
+                    else:
                         loop.agent(root, "builder", "agent:test", "openai/test", work, root)
             finally:
                 release.set()
                 for worker in workers:
                     real_thread.join(worker)
         self.assertEqual(observations, [True], "usage was recorded before the renewal finished")
+        self.assertEqual(publishing, [], "a failed renewal must stop before publishing")
 
     def test_scenario_survives_scheduler_pause(self):
         # Model the harness losing CPU for a minute between subprocess polls.
