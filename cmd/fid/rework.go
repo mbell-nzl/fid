@@ -37,8 +37,7 @@ func newReworkCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), operation, result.Fields, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Allowed %d more rework rounds for %s · %s\n", rounds, cli.EscapeControlText(args[0]), cli.EscapeControlText(reason))
-		return err
+		return writePersonReceipt(cmd, fmt.Sprintf("Allowed %d more rework rounds for", rounds), args[0], reason, nil)
 	}}
 	cmd.Flags().StringVar(&actor, "actor", "", "Person allowing more rounds")
 	cmd.Flags().StringVar(&reason, "reason", "", "Guidance for the builder")

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -39,8 +38,7 @@ func newAnswerCommand() *cobra.Command {
 			return cli.WriteSuccess(cmd.OutOrStdout(), operation, result.Fields, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 		}
 
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), "✓ "+cli.EscapeControlText(fmt.Sprintf("Answered %s · it resumes in %s", args[0], result.Worktree)))
-		return err
+		return writePersonReceipt(cmd, "Answered", args[0], "it resumes in "+result.Worktree, nil, result.Worktree)
 	}}
 	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
