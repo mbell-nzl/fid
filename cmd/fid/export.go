@@ -3,8 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/export"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/project"
@@ -50,8 +52,7 @@ func newExportImportCommand() *cobra.Command {
 		} else if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "export.import", map[string]any{"import": result}, nil)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", cli.EscapeControlText(result.TargetRoot), result.ProjectID)
-		return err
+		return writePersonReceipt(cmd, "Imported", result.ProjectID, "repository "+result.TargetRoot, nil, result.TargetRoot)
 	}}
 	cmd.Flags().StringVar(&repository, "repository", "", "Existing empty target repository directory")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Import idempotency key")
@@ -79,8 +80,7 @@ func newExportCreateCommand() *cobra.Command {
 		} else if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "export.create", map[string]any{"export": result}, nil)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", cli.EscapeControlText(result.ArchivePath), result.ArchiveDigest)
-		return err
+		return writePersonReceipt(cmd, "Created export", result.ArchivePath, "digest "+result.ArchiveDigest, []string{result.ArchiveDigest})
 	}}
 	cmd.Flags().StringVar(&repository, "repository", "", "Repository path for the export observation")
 	cmd.SetFlagErrorFunc(canonicalFlagError("export.create"))
@@ -98,8 +98,7 @@ func newExportValidateCommand() *cobra.Command {
 		} else if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "export.validate", map[string]any{"validation": result}, nil)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", cli.EscapeControlText(result.ArchivePath), result.Status)
-		return err
+		return writePersonReceipt(cmd, "Validated export", result.ArchivePath, "status "+result.Status, nil)
 	}}
 	cmd.SetFlagErrorFunc(canonicalFlagError("export.validate"))
 	return cmd
@@ -140,7 +139,7 @@ func renderExportError(cmd *cobra.Command, operation, archivePath string, cause 
 		if jsonMode {
 			return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), operation, failure, cause)
 		}
-		return writeHumanFailure(cmd, operation, failure, cause)
+		return writeArchiveFailure(cmd, operation, failure, invalid, cause)
 	}
 	var targetConflict *export.ImportTargetConflictError
 	if errors.As(cause, &targetConflict) {
@@ -161,6 +160,35 @@ func renderExportError(cmd *cobra.Command, operation, archivePath string, cause 
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), operation, failure, cause)
 	}
 	return writeHumanFailure(cmd, operation, failure, cause)
+}
+
+// Keep the canonical refusal's budgets and typed error, then show every
+// archive check already present in JSON. Entry paths remain literal spans.
+func writeArchiveFailure(cmd *cobra.Command, operation string, failure cli.Failure, invalid *export.InvalidArchiveError, cause error) error {
+	if err := renderHumanFailure(cmd, operation, failure, cause); err != nil {
+		return err
+	}
+	output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.ErrOrStderr())
+	if err := output.write(func(w io.Writer, r display.Renderer, width int) error {
+		for _, check := range invalid.Checks {
+			text := "check: " + check.Code
+			var keep []string
+			if check.Entry != nil {
+				text += "; entry=" + *check.Entry
+				keep = []string{cli.EscapeControlText(*check.Entry)}
+			}
+			text += "; " + check.Detail
+			for _, line := range display.Wrap(cli.EscapeControlText(text), width-2, width-2, keep...) {
+				if _, err := fmt.Fprintln(w, r.Colorize(display.RoleError, "  "+line)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return cli.NewFailureError(failure, cause)
 }
 
 // archiveChecks is archive-invalid's checks detail.

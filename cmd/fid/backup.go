@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"time"
 
@@ -64,14 +63,11 @@ func renderBackupSuccess(cmd *cobra.Command, record backup.Record, recordPath st
 	if jsonMode {
 		return cli.WriteSuccess(cmd.OutOrStdout(), "project.backup", map[string]any{"backup": record, "record_path": recordPath}, nil)
 	}
-	line := fmt.Sprintf("backup pushed: %s/ at commit %s\n", *record.ProjectID, *record.Commit)
+	verb, result := "Pushed backup", "commit "+*record.Commit
 	if record.Outcome == backup.OutcomeUnchanged {
-		line = fmt.Sprintf("backup unchanged: %s/ is current at commit %s\n", *record.ProjectID, *record.Commit)
+		verb, result = "Kept backup", "unchanged at commit "+*record.Commit
 	}
-	if _, err := fmt.Fprint(cmd.OutOrStdout(), line); err != nil {
-		return fmt.Errorf("write backup output: %w", err)
-	}
-	return nil
+	return writePersonReceipt(cmd, verb, *record.ProjectID+"/", result, []string{*record.Commit})
 }
 
 func renderBackupFailure(cmd *cobra.Command, cause error) error {

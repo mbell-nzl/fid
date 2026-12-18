@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
@@ -103,9 +104,18 @@ func TestArtifactVerifyObservesLossAndRestorationWithoutIdentityMutation(t *test
 		if !decodeCanonicalResult(t, replay.stdout)["replayed"].(bool) || startEventCount(t, f.workspace) != count+1 {
 			t.Fatal("retry did not replay without a write")
 		}
+		text := f.run(args[1:]...)
+		prefix := "✓ Verified "
+		if row.availability == "missing" {
+			prefix = "⚠ Verified "
+		}
+		want := prefix + artifact.ID + " · availability: " + row.availability
+		if text.err != nil || text.stderr != "" || strings.Join(strings.Fields(text.stdout), " ") != want || startEventCount(t, f.workspace) != count+1 {
+			t.Fatalf("%s human replay = %#v, want %q without another Event", row.key, text, want)
+		}
 	}
 	human := f.run("artifact", "verify", "--input", input, "--actor", "human:mark", "--idempotency-key", "text")
-	if human.err != nil || human.stdout != artifact.ID+"\tavailable\n" || human.stderr != "" {
+	if human.err != nil || strings.Join(strings.Fields(human.stdout), " ") != "✓ Verified "+artifact.ID+" · availability: available" || human.stderr != "" {
 		t.Fatalf("text=%#v", human)
 	}
 }

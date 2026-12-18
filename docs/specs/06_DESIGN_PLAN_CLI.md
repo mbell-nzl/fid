@@ -313,11 +313,11 @@ credentials. Backups run outside fid's write path: a backup takes no journal
 lock and appends no Event, and no other command pushes. The loop runs it after
 each task and a daily cron job runs it too; concurrent backups wait for each
 other. `04_TRD_CONFIG.md` section 2.4 has the folder, the clone and the
-record. Text success output is one line:
+record. Text success output is an unboxed receipt:
 
 ```text
-backup pushed: <project-id>/ at commit <40 hex digits>
-backup unchanged: <project-id>/ is current at commit <40 hex digits>
+✓ Pushed backup <project-id>/ · commit <40 hex digits>
+✓ Kept backup <project-id>/ · unchanged at commit <40 hex digits>
 ```
 
 `unchanged` means the target's tip already holds this exact export, so fid
@@ -365,10 +365,10 @@ lock; import briefly locks the target repository directory while installing
 the ledger. Restore appends no Event, never uses fid's backup clone, and
 writes no backup record: a restored ledger starts without one.
 `04_TRD_CONFIG.md` section 2.4 has what it fetches and checks. Text success
-output is one line:
+output is an unboxed receipt:
 
 ```text
-restored <project-id>/ from commit <40 hex digits> into <absolute-ledger-path>/
+✓ Restored <project-id>/ · commit <40 hex digits> · ledger <absolute-ledger-path>/
 ```
 
 The `project.restore` JSON result is
@@ -424,6 +424,30 @@ the running fid's are refused as `archive-invalid` with a nonretryable
 `archive-from-newer-fid` check. Its detail names the archive and supported
 versions and says to upgrade fid. ADR-0014's kernel-event refusal remains
 `schema-unsupported`. No migration is needed for an older backup's projection.
+
+Export successes print labelled receipts on stdout:
+
+```text
+✓ Created export <archive-path> · digest sha256:<64 hex digits>
+✓ Validated export <archive-path> · status valid
+✓ Imported <project-id> · repository <target-root>
+```
+
+A same-key import retry prints the same receipt. Backup, restore and export
+receipts use the success role, with identifiers, archive paths, commits and
+digests in the ID role. They wrap to stdout's terminal width (floor 53),
+or 72 columns off terminal, with two-space continuations. Full recorded
+references, including paths with spaces, stay whole even when they exceed
+the width. Controls are escaped before layout and colour. Receipts never
+page; nonterminal output and nonempty `NO_COLOR` omit ANSI only.
+
+An `archive-invalid` human refusal retains its summary and bounded typed
+reason on stderr, followed by one indented `check: <code>; entry=<path>;
+<detail>` item per failing archive check, in recorded order. An absent entry
+omits `entry=<path>;`. These details wrap to stderr's own width, keep entry
+paths whole, escape controls, and use the error role. Export validation,
+import and restore retain the same check evidence as JSON; JSON, exits and
+archive validation rules are unchanged.
 
 Outside a repository and at an unsafe
 ledger location, `restore` refuses as every project command does
@@ -2270,7 +2294,19 @@ is `agent:<id>` or `human:<id>`; malformed actors give `invalid-argument`
 existing actor-type authority details for `artifact.verify`.
 
 Verification reads the retained file from the content-addressed Artifact
-store populated by lean checks. Success text is `<id>\tavailable|missing`.
+store populated by lean checks. Success text is an unboxed stdout receipt:
+
+```text
+✓ Verified <id> · availability: available
+⚠ Verified <id> · availability: missing
+```
+
+An available Artifact uses the success role; a missing one uses the warning
+role and still exits 0. The ID uses the ID role in both. These receipts
+follow the recovery receipts' width, wrapping, escaping and `NO_COLOR` rules
+above, keep the full ID and never page. An unchanged observation or keyed
+retry has the same human form.
+
 The JSON operation is `artifact.verify`, with result
 `{artifact, changed, idempotency_key, replayed}` and the recorded Event.
 `artifact` has exactly nine fields: `id`, `digest`, `media_type`,
