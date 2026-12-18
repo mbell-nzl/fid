@@ -368,7 +368,7 @@ func assertClosureMaintenanceAndReadCommands(t *testing.T, binary, workspace, is
 	}
 	assertClosureJournalBytesEqual(t, workspace, journalBefore, "maintenance check")
 	stdout, stderr, err := closureRunFIDExpectError(t, binary, workspace, "maintenance", "vacuum")
-	if err == nil || stdout != "" || !strings.Contains(stderr, "capability is unavailable") {
+	if err == nil || stdout != "" || !strings.Contains(stderr, "maintenance vacuum is unavailable") {
 		t.Fatalf("maintenance vacuum = (%v, %q, %q), want fail-closed unavailable", err, stdout, stderr)
 	}
 	assertClosureJournalBytesEqual(t, workspace, journalBefore, "maintenance vacuum")
