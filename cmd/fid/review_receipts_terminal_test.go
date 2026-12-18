@@ -99,21 +99,23 @@ func reviewReceiptFixture(t *testing.T, name string) (*statusFixture, []string, 
 	id = round["findings"].([]any)[0].(map[string]any)["id"].(string)
 	text := strings.Repeat("Keep every recorded word ", 5) + "end\n\x1b[2J"
 	flag, value, verb := "--text", text, "Answered"
-	if name == "defer" {
+	switch name {
+	case "defer":
 		flag, verb = "--title", "Deferred"
-	} else if name == "close" {
+	case "close":
 		flag, verb = "--reason", "Closed"
 	}
 	args = []string{"finding", name, id, "--actor", "human:mark", flag, value}
 	ids := []string{id}
 	want := "✓ " + verb + " " + id + " · " + cli.EscapeControlText(text)
-	if name == "close" {
+	switch name {
+	case "close":
 		args = append(args, "--idempotency-key", "close-receipt")
 		closed, _ := lifecycleResult(t, f.run(append([]string{"--json"}, args...)...), "finding.close")
 		decision := closed["decision_id"].(string)
 		ids = append(ids, decision)
 		want = "✓ Closed " + id + " · decision " + decision + " · " + cli.EscapeControlText(text)
-	} else if name == "defer" {
+	case "defer":
 		want = "✓ Deferred " + id + " → <task> · " + cli.EscapeControlText(fmt.Sprintf("%q", text))
 	}
 	return f, args, want, ids
