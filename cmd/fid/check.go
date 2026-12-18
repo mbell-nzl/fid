@@ -49,22 +49,7 @@ func newCheckCommand() *cobra.Command {
 				return nil
 			}
 		} else {
-			options.Waiting = func(message string) error {
-				_, err := fmt.Fprintln(cmd.ErrOrStderr(), cli.EscapeControlText(message))
-				return err
-			}
-			options.Before = func(name string) error {
-				_, err := fmt.Fprintf(cmd.OutOrStdout(), "● Checking %s…\n", cli.EscapeControlText(name))
-				return err
-			}
-			options.After = func(record checkrecord.Record) error { return writeCheckResult(cmd.OutOrStdout(), record) }
-			options.Warning = func(message string) error {
-				_, err := fmt.Fprintln(cmd.OutOrStdout(), cli.EscapeControlText(message))
-				return err
-			}
-			if display.IsTerminal(cmd.OutOrStdout()) {
-				options.Output = &checkOutput{writer: cmd.OutOrStdout()}
-			}
+			setHumanCheckOutput(cmd, &options)
 		}
 		ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
@@ -79,8 +64,11 @@ func newCheckCommand() *cobra.Command {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "check.execute", map[string]any{"task_id": response.TaskID, "checks": checkSummaries(response.Checks, lines)}, &cli.Event{ID: response.EventID, OccurredAt: response.OccurredAt})
 		}
 		if len(response.Checks) == 0 {
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "✓ No checks required for %s\n", strings.ToUpper(response.Lane[:1])+response.Lane[1:])
-			return err
+			output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout())
+			return output.write(func(w io.Writer, r display.Renderer, _ int) error {
+				_, err := fmt.Fprintln(w, r.Receipt("No checks required for "+laneLabel(response.Lane), "", ""))
+				return err
+			})
 		}
 		return nil
 	}}
@@ -88,6 +76,45 @@ func newCheckCommand() *cobra.Command {
 	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
 	return cmd
+}
+
+func setHumanCheckOutput(cmd *cobra.Command, options *checkrun.Options) {
+	environment := commandDisplayEnvironment(cmd)
+	stdout := newHumanOutput(cmd, environment, cmd.OutOrStdout())
+	stderr := newHumanOutput(cmd, environment, cmd.ErrOrStderr())
+	options.Waiting = func(message string) error {
+		return stderr.write(func(w io.Writer, r display.Renderer, _ int) error {
+			// Wait consumers expect all holders and paths on the first line.
+			_, err := fmt.Fprintln(w, r.Line(display.RoleWarning, display.SymbolWarning, cli.EscapeControlText(message)))
+			return err
+		})
+	}
+	options.Before = func(name string) error {
+		return stdout.write(func(w io.Writer, r display.Renderer, width int) error {
+			message := cli.EscapeControlText("Checking " + name + "…")
+			for index, line := range display.Wrap(message, width-2, width-2) {
+				if index == 0 {
+					line = r.Line(display.RoleNormal, display.SymbolStarted, line)
+				} else {
+					line = "  " + r.Colorize(display.RoleNormal, line)
+				}
+				if _, err := fmt.Fprintln(w, line); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	options.After = func(record checkrecord.Record) error { return writeCheckResult(stdout, record) }
+	options.Warning = func(message string) error {
+		return stdout.write(func(w io.Writer, r display.Renderer, width int) error {
+			_, err := fmt.Fprintln(w, strings.Join(r.Warning(strings.TrimPrefix(message, "⚠ "), width), "\n"))
+			return err
+		})
+	}
+	if display.IsTerminal(cmd.OutOrStdout()) {
+		options.Output = &checkOutput{writer: cmd.OutOrStdout()}
+	}
 }
 
 type checkOutputSummary struct {
@@ -172,28 +199,42 @@ func renderCheckOperationFailure(cmd *cobra.Command, operation string, cause err
 
 var checkReasonText = map[string]string{"tree-dirty": "the tree had uncommitted changes", "tree-changed": "the tree changed", "ownership-lost": "ownership was lost", "artifact-not-kept": "a listed file wasn't kept"}
 
-func writeCheckResult(writer io.Writer, record checkrecord.Record) error {
+func writeCheckResult(output humanOutput, record checkrecord.Record) error {
 	result := record.Result
 	message := "✗ " + record.Start.Name + " " + result.Outcome
+	role := display.RoleError
 	if result.Outcome == "passed" {
 		message = "✓ " + record.Start.Name + " passed · counts for hand-off"
+		role = display.RoleSuccess
 		if !result.Counts {
 			reasons := []string{}
 			for _, reason := range result.Reasons {
 				reasons = append(reasons, checkReasonText[reason])
 			}
 			message = "⚠ " + record.Start.Name + " passed, but doesn't count: " + strings.Join(reasons, ", ")
+			role = display.RoleWarning
 		}
 	}
-	if _, err := fmt.Fprintln(writer, cli.EscapeControlText(message)); err != nil {
-		return err
-	}
-	for _, file := range result.Artifacts {
-		if _, err := fmt.Fprintln(writer, "  Kept "+cli.EscapeControlText(file.Path)); err != nil {
-			return err
+	return output.write(func(w io.Writer, r display.Renderer, width int) error {
+		lines := display.Wrap(cli.EscapeControlText(message), width, width-2)
+		for index, line := range lines {
+			if index > 0 {
+				line = "  " + line
+			}
+			if _, err := fmt.Fprintln(w, r.Colorize(role, line)); err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		for _, file := range result.Artifacts {
+			path := cli.EscapeControlText(file.Path)
+			for _, line := range display.Wrap("Kept "+path, width-2, width-2, path) {
+				if _, err := fmt.Fprintln(w, "  "+line); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // checkOutput retains split UTF-8 characters while escaping terminal controls.

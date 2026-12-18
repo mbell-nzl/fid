@@ -2588,7 +2588,10 @@ confirmation unavailable", or "merged, waiting for confirmation" when
 there is a recorded merge for this hand-off, including one independently confirmed earlier
 in this invocation. No failed or waiting result binds a retry key.
 
-Successful text is `✓ Completed FID-9f13aa · merged with CI green`. JSON
+Successful text is `✓ Completed FID-9f13aa · merged with CI green`, in the
+success role with the task ID in the ID role. It goes directly to stdout,
+wrapping at stdout's resolved width with two-space continuations and the
+complete ID kept together; it never pages. JSON
 has `result: {status: "done", completion: <record>}` and the completion
 Event's ID and time. The completion names its task, latest hand-off, merge,
 all completed CI results observed by this call, the selected counting CI
@@ -2642,7 +2645,10 @@ be `todo` or `in_progress`, and every direct task must be `done` or
 do not affect eligibility. All tasks are re-read under the ledger write
 lock, so a new or reopened task defeats a stale read.
 
-Text says `✓ Closed <epic> · <reason>`. JSON returns
+Text says `✓ Closed <epic> · <reason>`, using the same stdout colour roles,
+wrapping and direct-output rules as task completion. The complete escaped
+reason is retained. Nonterminal output and nonempty `NO_COLOR` omit colour
+for both receipts while keeping the same text and layout. JSON returns
 `{status: "done", revision: <new revision>, decision: {id, kind: "close-epic",
 actor, subject_type: "epic", subject_id, reason, binding_id: <epic>,
 decided_at}}`, plus the close Event. One `epic.closed` Event inserts the
@@ -2678,9 +2684,16 @@ invalid without a task (exit 2); per-task completion and observation keys
 already make repetition harmless. The live and keyed-leaf inventories keep
 one `done` leaf; only its explicit-task form is keyed.
 
-Text prints one task per line, with `Completed`, `Waiting`, `Refused` or
-`GitHub unavailable`, its ID, and the reason/repair. A refusal includes its
-gate. No eligible tasks prints `No tasks in review to reconcile.` JSON has
+Text prints one item per task: `✓ Completed` in the success role,
+`⚠ Waiting` and `⚠ GitHub unavailable` in the warning role, or `✗ Refused`
+in the error role, followed by its ID in the ID role and the full reason.
+A refusal includes its gate. Each known repair follows on an indented `→`
+line in the item's role; prose wraps under its text, and commands use shell
+continuations without splitting flags from their values. Items wrap at
+stdout's resolved width with two-space continuations, keeping IDs whole,
+and never page. No eligible tasks prints a muted
+`○ No tasks in review to reconcile`. Nonterminal output and nonempty
+`NO_COLOR` omit colour. JSON has
 `event: null` and `result: {outcomes: [...]}` (an empty array when none).
 Each outcome has `task_id`, `status` and exactly one of `completion` or
 `refusal`. Status is `completed`, `waiting`, `refused` or
@@ -2817,8 +2830,11 @@ section 2.2). Task checks and `epic validation verify` share these slots.
 Waiting holds no journal write lock and has no timeout of its own; the check's
 `started_at` and timeout begin after acquiring a slot. Ctrl-C while waiting
 ends the wait without recording a start. In text mode each wait prints one
-line to stderr, naming the waiting task/check/worktree and every slot holder's
-task, check, worktree and since time. In `--json` mode no wait line is emitted:
+warning line to stderr, naming the waiting task/check/worktree and every slot
+holder's task, check, worktree and since time. It starts with `⚠` and uses
+the warning role with stderr's own terminal colour setting. The full escaped
+wait message stays on that single line, including when it exceeds the width,
+preserving the existing wait-output contract. In `--json` mode no wait line is emitted:
 success remains one envelope on stdout and failure one envelope on stderr,
 preserving `fid-cli.v2`. JSON callers see waits through `fid status`'s optional
 `result.waiting_checks` field. A slot stays held until the check's process
@@ -2843,7 +2859,17 @@ On a terminal, output streams with controls escaped (line feeds retained).
 Human output announces `● Checking test…`, then `✓ test passed · counts for
 hand-off`, `✗ test failed`, or `⚠ test passed, but doesn't count: the tree had
 uncommitted changes`. Other reasons read `the tree changed`, `ownership was
-lost` and `a listed file wasn't kept`. Each retained file adds `  Kept <path>`.
+lost` and `a listed file wasn't kept`. Progress uses the normal role; results
+use the success, error or warning role respectively. Each retained file adds
+`  Kept <path>`. Progress, results and kept-file details wrap at stdout's
+resolved width with two-space continuations; a complete escaped path stays
+together even when it contains spaces or exceeds the width. Unfinished-check
+warnings retain one `⚠` and use the warning role on stdout. The empty-set
+receipt uses the success role. These items never page. Nonterminal output
+and nonempty `NO_COLOR` omit colour; width falls back to 72 without a known
+terminal size, and terminal widths have a floor of 53 and no upper cap.
+Child output keeps its existing escaping and terminal-only streaming,
+without layout or semantic colour added to the child's bytes.
 Ordinary unsuccessful checks do not stop later names. All passing and counting
 returns 0; any unsuccessful outcome returns 8; all passed but some do not count
 returns 4. Failure envelopes have no `result`, and name the relevant check IDs.
