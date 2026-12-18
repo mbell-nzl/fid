@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/issues"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -35,7 +36,7 @@ func newIssueMoveCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "issue.move", map[string]any{"task_id": result.TaskID, "from_epic": result.FromEpic, "to_epic": result.ToEpic, "sequence": result.Sequence, "actor": result.Actor, "reason": result.Reason, "replayed": result.Replayed}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 		}
-		return writeIssueLine(cmd.OutOrStdout(), "moved %s: %s → %s · %s · %s\n", result.TaskID, result.FromEpic, result.ToEpic, result.Actor, result.Reason)
+		return writeIssueReceipt(cmd, "Moved", result.TaskID, result.FromEpic+" → "+result.ToEpic+" · "+result.Actor+" · "+result.Reason, display.RoleSuccess)
 	}}
 	cmd.Flags().StringVar(&o.EpicID, "epic", "", "Target epic")
 	cmd.Flags().StringVar(&o.Reason, "reason", "", "Reason for moving")

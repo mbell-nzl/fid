@@ -81,14 +81,7 @@ func newIssueACAddCommand() *cobra.Command {
 					"replayed":             result.Replayed,
 				}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 			}
-			return writeIssueLine(
-				cmd.OutOrStdout(),
-				"added AC %s on %s (ordinal %d): %q\n",
-				result.ID,
-				result.IssueID,
-				result.Ordinal,
-				result.Text,
-			)
+			return writeIssueReceipt(cmd, "Added AC", result.ID, fmt.Sprintf("on %s (ordinal %d): %q", result.IssueID, result.Ordinal, result.Text), display.RoleSuccess)
 		},
 	}
 

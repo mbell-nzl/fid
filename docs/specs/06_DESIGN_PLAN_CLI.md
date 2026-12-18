@@ -1055,6 +1055,39 @@ taller than its terminal. JSON retains the recorded timestamps and event
 names, including the same fields and ordering, and filters and refusals
 retain their contracts.
 
+**Human issue write receipts.** Successful issue writes use stdout and the
+shared `✓ <Verb> <ID> · <useful result>` receipt, with success and ID roles:
+
+```text
+✓ Created FID-c2d4e5 · (task) "Retry a rejected backup push" · Standard
+✓ Updated FID-c2d4e5 · 2 fields changed
+  priority 2 → 1
+  title "Before" → "After"
+✓ Transitioned FID-subtask · to do → in progress
+✓ Cancelled FID-c2d4e5
+✓ Added AC AC-a1b2c3 · on FID-c2d4e5 (ordinal 1): "Keep the full evidence"
+✓ Added label FID-c2d4e5 · "api"
+✓ Removed label FID-c2d4e5 · "api"
+```
+
+Creation keeps the kind, quoted title and optional title-case lane. Updates
+retain one indented detail per changed field with every recorded before/after
+value, using `→`, `(none)` for null and the existing quoted-string/list
+notation. A single change says `1 field changed`; an empty returned change
+list says `no changes`. Submitting an update that changes no field still refuses.
+A lane-only update names the resulting lane in its receipt and also shows
+the exact before/after values in a detail line. Subtask transitions use human
+state names, including cancellation (`to do → cancelled`); a person's task
+or epic cancellation keeps the `✓ Cancelled <ID>` receipt. Label names use
+the semantic label role, independent of their stored colour.
+
+Titles, reasons, criteria and changed-value details wrap in full at stdout's
+width (72 off terminal), with two-space continuations. Structured spec paths
+stay whole. Controls are escaped before layout and colour. Receipts never
+page or add routine next commands; `NO_COLOR` removes colour without changing
+layout or symbols. JSON, output streams, exit codes, gate results and evidence
+are unchanged.
+
 Issues use fixed built-in states for their kind. New issues ignore retired
 workflow assignments. Standalone inventory mutations record typed actor
 attribution. No execution-chain authority is required for an Issue transition.
@@ -1093,6 +1126,10 @@ Operation `issue.move` appends one `issue.moved` Event to move an open task
 between different open epics. Done and cancelled tasks and epics refuse;
 subtasks move with their task and cannot move independently. The source
 must be an epic. Generic `issue update` keeps `parent_id` immutable.
+
+Human output is `✓ Moved <task> · <old epic> → <new epic> · <actor> · <reason>`.
+Both epic IDs, actor attribution and the full reason remain visible; long
+reasons wrap with the other issue write receipts.
 
 In a sequential target, `--sequence` selects a positive position. Omitted,
 it appends after the largest occupied sequence (or takes 1 in an empty
@@ -1416,9 +1453,10 @@ fid start --hold <id> --actor <actor> --idempotency-key <key>
 Lanes apply only to tasks. Creation, issue reads and show's issue JSON carry
 `lane` (`null` when unset). A task's show text has `Lane` after `Spec`, with
 `Routine`, `Standard`, `Assured`, or `not set`. Create text adds ` · Standard`
-(for that lane): `created issue FID-c2d4e5 (task) "Retry a rejected backup
-push" · Standard`. A lane-only update reads `updated issue FID-c2d4e5 ·
-Assured`. Agents may set or raise a lane, never lower it (`authority-denied`).
+(for that lane): `✓ Created FID-c2d4e5 · (task) "Retry a rejected backup
+push" · Standard`. A lane-only update reads `✓ Updated FID-c2d4e5 ·
+Assured`, followed by `  lane "standard" → "assured"` for that change.
+Agents may set or raise a lane, never lower it (`authority-denied`).
 A person may lower a todo task's lane as a planning correction. Otherwise
 lowering is refused as `transition-not-permitted`, unsatisfied
 `lane-lowering-requires-waiver` and names `fid waive` after hand-off.

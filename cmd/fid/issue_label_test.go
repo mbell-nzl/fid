@@ -49,7 +49,7 @@ func TestIssueLabelAddPreservesExistingLabelsAndProjectsActivity(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
-	if !strings.Contains(stdout, `added label "api" to `+issueID) {
+	if !strings.Contains(stdout, "✓ Added label "+issueID+` · "api"`) {
 		t.Fatalf("stdout = %q, want add confirmation", stdout)
 	}
 
@@ -324,7 +324,7 @@ func TestIssueLabelCommandsRejectBeforeAppendAndHonorPermissions(t *testing.T) {
 		for _, fixture := range []struct{ label, actor string }{{"qa", "agent:qa_reviewer"}, {"intern", "agent:intern"}} {
 			runFIDCommand(t, workspace, "label", "add", fixture.label, "--actor", fixture.actor)
 			stdout, stderr := runFIDCommand(t, workspace, "issue", "label", "add", issueID, fixture.label, "--actor", fixture.actor)
-			if stderr != "" || !strings.Contains(stdout, "added label") {
+			if stderr != "" || !strings.Contains(stdout, "✓ Added label "+issueID) {
 				t.Fatalf("%s actor issue label = (%q, %q), want stdout confirmation", fixture.actor, stdout, stderr)
 			}
 		}
@@ -371,7 +371,7 @@ func TestIssueLabelRemovePreservesRemainingLabelsAndProjectsActivity(t *testing.
 	if stderr != "" {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
-	if !strings.Contains(stdout, `removed label "legacy" from `+issueID) {
+	if !strings.Contains(stdout, "✓ Removed label "+issueID+` · "legacy"`) {
 		t.Fatalf("stdout = %q, want remove confirmation", stdout)
 	}
 

@@ -30,9 +30,9 @@ func TestIssueUpdateChangesFieldsAndPrintsConfirmation(t *testing.T) {
 	)
 	gotLines := strings.Split(strings.TrimSpace(updateStderr), "\n")
 	wantLines := []string{
-		"updated " + issueID + ":",
-		"priority 2 -> 1",
-		`title "Implement issue update" -> "Ship issue update"`,
+		"✓ Updated " + issueID + " · 2 fields changed",
+		"  priority 2 → 1",
+		`  title "Implement issue update" → "Ship issue update"`,
 	}
 	if len(gotLines) != len(wantLines) {
 		t.Fatalf("stderr lines = %#v, want %#v", gotLines, wantLines)
@@ -78,8 +78,8 @@ func TestIssueUpdateSingleFieldPrintsExactlyOneChangedFieldLine(t *testing.T) {
 
 	gotLines := strings.Split(strings.TrimSpace(updateStderr), "\n")
 	wantLines := []string{
-		"updated " + issueID + ":",
-		"priority 2 -> 1",
+		"✓ Updated " + issueID + " · 1 field changed",
+		"  priority 2 → 1",
 	}
 	if len(gotLines) != len(wantLines) {
 		t.Fatalf("stderr lines = %#v, want %#v", gotLines, wantLines)
@@ -462,18 +462,18 @@ func TestIssueMutationHumanSuccessUsesStdoutOnly(t *testing.T) {
 	clonePristineWorkspaceInto(t, workspace)
 
 	created := executeCommandForTest(workspace, "issue", "create", "--kind", "subtask", "--parent", transitionParent(t, workspace), "--title", "Human mutation channels", "--actor", "agent:developer")
-	if created.err != nil || created.stderr != "" || !strings.Contains(created.stdout, "created issue ") {
+	if created.err != nil || created.stderr != "" || !strings.Contains(created.stdout, "✓ Created ") {
 		t.Fatalf("create = %#v, want stdout-only success", created)
 	}
 	issueID := parseCreatedIssueID(t, created.stdout)
 
 	updated := executeCommandForTest(workspace, "issue", "update", issueID, "--priority", "2", "--actor", "agent:developer")
-	if updated.err != nil || updated.stderr != "" || !strings.Contains(updated.stdout, "updated "+issueID) {
+	if updated.err != nil || updated.stderr != "" || !strings.Contains(updated.stdout, "✓ Updated "+issueID) {
 		t.Fatalf("update = %#v, want stdout-only success", updated)
 	}
 
 	transitioned := executeCommandForTest(workspace, "issue", "transition", issueID, "--to", "in_progress", "--actor", "agent:developer")
-	if transitioned.err != nil || transitioned.stderr != "" || !strings.Contains(transitioned.stdout, "transitioned "+issueID) {
+	if transitioned.err != nil || transitioned.stderr != "" || !strings.Contains(transitioned.stdout, "✓ Transitioned "+issueID) {
 		t.Fatalf("transition = %#v, want stdout-only success", transitioned)
 	}
 }
@@ -501,7 +501,7 @@ func TestIssueUpdateUsesStandaloneActorAttribution(t *testing.T) {
 
 	t.Run("unregistered actor updates as attribution", func(t *testing.T) {
 		_, stderr := runFIDCommand(t, workspace, "issue", "update", issueID, "--title", "Unregistered actor", "--actor", "agent:intern")
-		if !strings.Contains(stderr, "updated "+issueID) {
+		if !strings.Contains(stderr, "✓ Updated "+issueID) {
 			t.Fatalf("stderr = %q, want update confirmation", stderr)
 		}
 	})

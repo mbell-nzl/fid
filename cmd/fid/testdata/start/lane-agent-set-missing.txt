@@ -1,1 +1,2 @@
-updated issue FID-9f13aa · Standard
+✓ Updated FID-9f13aa · Standard
+  lane (none) → "standard"

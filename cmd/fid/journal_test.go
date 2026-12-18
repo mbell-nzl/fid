@@ -34,7 +34,7 @@ func TestJournalInspectCommandUsesDirectLegacyJSONWithoutRevert(t *testing.T) {
 		"--to", "in_progress",
 		"--actor", "agent:developer",
 	)
-	if !strings.Contains(transitionStderr, "transitioned "+issueID+": todo → in_progress") {
+	if !strings.Contains(transitionStderr, "✓ Transitioned "+issueID+" · to do → in progress") {
 		t.Fatalf("transition stderr = %q, want confirmation", transitionStderr)
 	}
 

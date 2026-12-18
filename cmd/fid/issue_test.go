@@ -36,7 +36,7 @@ func TestIssueCreateEpicAcceptsSchedulingAndReturnsDefaultReadShape(t *testing.T
 	_, stderr := runFIDCommand(t, workspace, "issue", "create", "--kind", "epic", "--title", "Phase 4 authoring", "--scheduling", "sequential", "--actor", "agent:tl")
 	issueID := parseCreatedIssueID(t, stderr)
 
-	if !strings.Contains(stderr, fmt.Sprintf("created issue %s (epic) %q", issueID, "Phase 4 authoring")) {
+	if !strings.Contains(stderr, fmt.Sprintf("✓ Created %s · (epic) %q", issueID, "Phase 4 authoring")) {
 		t.Fatalf("stderr = %q, want create confirmation", stderr)
 	}
 
@@ -852,10 +852,8 @@ func parseCreatedIssueID(t *testing.T, stderr string) string {
 	t.Helper()
 
 	fields := strings.Fields(stderr)
-	for index := range fields {
-		if fields[index] == "issue" && index+1 < len(fields) {
-			return fields[index+1]
-		}
+	if len(fields) >= 3 && fields[0] == "✓" && fields[1] == "Created" {
+		return fields[2]
 	}
 	t.Fatalf("stderr = %q, want created issue line with id", stderr)
 	return ""

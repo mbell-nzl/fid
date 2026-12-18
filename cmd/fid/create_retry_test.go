@@ -117,7 +117,7 @@ func TestCreateRetryPreservesLaneAndUnsetAcrossRebuild(t *testing.T) {
 				})
 			}
 			issue := original["issue"].(map[string]any)
-			want := fmt.Sprintf("created issue %s (%s) %q", issue["id"], row.kind, issue["title"])
+			want := fmt.Sprintf("✓ Created %s · (%s) %q", issue["id"], row.kind, issue["title"])
 			if row.lane != "" {
 				want += " · " + strings.ToUpper(row.lane[:1]) + row.lane[1:]
 			}
