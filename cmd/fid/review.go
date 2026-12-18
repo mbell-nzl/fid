@@ -76,8 +76,7 @@ func newReviewRecordCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "review.record", map[string]any{"round": round}, &cli.Event{ID: result.EventID, OccurredAt: result.At})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Recorded review %s · %s · %s\n", cli.EscapeControlText(result.Round.ID), result.Round.Stream, result.Round.Verdict)
-		return err
+		return writePersonReceipt(cmd, "Recorded review", result.Round.ID, result.Round.Stream+" · "+result.Round.Verdict, nil)
 	}}
 	cmd.Flags().StringVar(&input, "input", "", "Review JSON input")
 	cmd.Flags().StringVar(&actor, "actor", "", "Who records the attributed review")

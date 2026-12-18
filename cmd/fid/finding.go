@@ -35,8 +35,8 @@ func newFindingCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "finding.close", result.Fields, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Closed %s · decision %s · %s\n", cli.EscapeControlText(args[0]), cli.EscapeControlText(fmt.Sprint(result.Fields["decision_id"])), cli.EscapeControlText(reason))
-		return err
+		decision := fmt.Sprint(result.Fields["decision_id"])
+		return writePersonReceipt(cmd, "Closed", args[0], "decision "+decision+" · "+reason, []string{decision})
 	}}
 	cmd.Flags().StringVar(&actor, "actor", "", "Person making the decision")
 	cmd.Flags().StringVar(&reason, "reason", "", "Why the finding is closed")

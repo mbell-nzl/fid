@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -45,12 +48,10 @@ func newFindingResponseCommand(deferFinding bool) *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), operation, map[string]any{"response": result.Response}, &cli.Event{ID: result.EventID, OccurredAt: result.Response.At})
 		}
-		message := "Answered " + args[0] + " · " + result.Response.Text
 		if d := result.Response.DeferredTask; d != nil {
-			message = "Deferred " + args[0] + " → " + d.ID + " · " + d.Title
+			return writeFindingDeferral(cmd, args[0], d.ID, d.Title)
 		}
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), "✓ "+cli.EscapeControlText(message))
-		return err
+		return writePersonReceipt(cmd, "Answered", args[0], result.Response.Text, nil)
 	}}
 	cmd.Flags().StringVar(&o.Actor, "actor", "", "Builder or person recording the response")
 	if deferFinding {
@@ -61,4 +62,29 @@ func newFindingResponseCommand(deferFinding bool) *cobra.Command {
 		cmd.Flags().StringVar(&o.Text, "text", "", "Answer to the finding")
 	}
 	return cmd
+}
+
+func writeFindingDeferral(cmd *cobra.Command, finding, task, title string) error {
+	plain := display.Renderer{}
+	text := plain.Receipt("Deferred", finding, "") + " → " + cli.EscapeControlText(task) + " · " + cli.EscapeControlText(fmt.Sprintf("%q", title))
+	ids := []string{cli.EscapeControlText(finding), cli.EscapeControlText(task)}
+	return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout()).write(func(w io.Writer, r display.Renderer, width int) error {
+		for index, part := range display.Wrap(text, width, width-2, ids...) {
+			line := ""
+			for _, id := range ids {
+				if before, after, found := strings.Cut(part, id); found {
+					line += r.Colorize(display.RoleSuccess, before) + r.Colorize(display.RoleID, id)
+					part = after
+				}
+			}
+			line += r.Colorize(display.RoleSuccess, part)
+			if index > 0 {
+				line = "  " + line
+			}
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

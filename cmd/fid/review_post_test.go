@@ -88,10 +88,18 @@ else:
 	if len(pendingResult["pending"].([]any)) != 1 || pendingResult["pending"].([]any)[0] != id {
 		t.Fatalf("offline retry=%v", pendingResult)
 	}
+	pendingHuman := f.run("review", "post", id)
+	if pendingHuman.err != nil || pendingHuman.stderr != "" || pendingHuman.stdout != "⚠ Pending PR comment for "+id+"\n  → fid review post "+id+"\n" {
+		t.Fatalf("pending human receipt=%#v", pendingHuman)
+	}
 	if err := os.Remove(offline); err != nil {
 		t.Fatal(err)
 	}
 	lifecycleResult(t, f.run("--json", "review", "post", id), "review.post")
+	postedHuman := f.run("review", "post", id)
+	if postedHuman.err != nil || postedHuman.stderr != "" || postedHuman.stdout != "✓ Posted "+id+"\n" {
+		t.Fatalf("posted human receipt=%#v", postedHuman)
+	}
 	body, err := os.ReadFile(log)
 	if err != nil || !strings.Contains(string(body), "## Review: APPROVE") || !strings.Contains(string(body), "Retry conflicts lack coverage") || !strings.Contains(string(body), "test-adequacy") {
 		t.Fatalf("comment not rendered from record: %s / %v", body, err)
@@ -101,6 +109,10 @@ else:
 	requestCount, _ := os.ReadFile(requests)
 	lifecycleResult(t, recordReviewTask(t, f, in, "post-round", "human:courier", task), "review.record")
 	lifecycleResult(t, f.run("--json", "review", "post", id), "review.post")
+	retryHuman := f.run("review", "post", id)
+	if retryHuman.err != nil || retryHuman.stderr != "" || retryHuman.stdout != "✓ Posted "+id+"\n" {
+		t.Fatalf("retry human receipt=%#v", retryHuman)
+	}
 	got, _ := os.ReadFile(log)
 	if string(got) != string(body) || startEventCount(t, f.workspace) != before {
 		t.Fatal("retry posted twice")
