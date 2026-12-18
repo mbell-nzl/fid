@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/spf13/cobra"
 )
@@ -99,16 +100,35 @@ func issueOptionalStringSlice(cmd *cobra.Command, flagName string, values []stri
 	return &result
 }
 
-func issueUpdateSummary(changes []issues.FieldChange) string {
-	if len(changes) == 0 {
-		return "no changes"
-	}
-
-	parts := make([]string, 0, len(changes))
-	for _, change := range changes {
-		parts = append(parts, fmt.Sprintf("%s %s -> %s", issueUpdateFieldLabel(change.Field), issueUpdateValue(change.From), issueUpdateValue(change.To)))
-	}
-	return strings.Join(parts, "\n")
+// Write receipts directly, without paging. Wrap the escaped result before
+// colouring it, keeping the receipt's verb and ID together on the first line.
+func writeIssueReceipt(cmd *cobra.Command, verb, id, result string, role display.Role, changes ...issues.FieldChange) error {
+	return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout()).write(func(w io.Writer, r display.Renderer, width int) error {
+		header := r.Receipt(verb, id, "")
+		if result != "" {
+			parts := display.Wrap(cli.EscapeControlText(result), width-display.VisibleWidth(header)-3, width-2)
+			header += r.Colorize(display.RoleSuccess, " · ") + r.Colorize(role, parts[0])
+			for _, part := range parts[1:] {
+				header += "\n  " + r.Colorize(role, part)
+			}
+		}
+		if err := writeIssueLine(w, "%s\n", header); err != nil {
+			return err
+		}
+		for _, change := range changes {
+			text := fmt.Sprintf("%s %s → %s", issueUpdateFieldLabel(change.Field), issueUpdateValue(change.From), issueUpdateValue(change.To))
+			var keep []string
+			if change.Field == "spec_md_path" {
+				keep = []string{cli.EscapeControlText(issueUpdateValue(change.From)), cli.EscapeControlText(issueUpdateValue(change.To))}
+			}
+			for _, line := range display.Wrap(cli.EscapeControlText(text), width-2, width-2, keep...) {
+				if err := writeIssueLine(w, "  %s\n", line); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
 func issueUpdateFieldLabel(field string) string {

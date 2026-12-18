@@ -100,7 +100,7 @@ func TestLaneUpdateRetryPreservesTextAndJSONAcrossRebuild(t *testing.T) {
 			}
 		}
 		text := f.run(args...)
-		if want := "updated issue " + args[2] + " · Standard\n"; text.err != nil || text.stderr != "" || text.stdout != want {
+		if want := "✓ Updated " + args[2] + " · Standard\n  lane \"routine\" → \"standard\"\n"; text.err != nil || text.stderr != "" || text.stdout != want {
 			t.Fatalf("lane text retry = %#v, want %q", text, want)
 		}
 		retried, retryEvent := lifecycleResult(t, f.run(append([]string{"--json"}, args...)...), "issue.update")

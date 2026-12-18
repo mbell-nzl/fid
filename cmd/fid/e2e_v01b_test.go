@@ -178,9 +178,9 @@ func TestV01BSmokeCreateListGetUpdateTransitionAndRebuildParity(t *testing.T) {
 		"--actor", "agent:developer",
 	)
 	for _, want := range []string{
-		"updated " + seqCurrentID + ":",
-		`title "Draft implementation plan" -> "Draft implementation plan v2"`,
-		"priority 2 -> 1",
+		"✓ Updated " + seqCurrentID + " · 2 fields changed",
+		`  title "Draft implementation plan" → "Draft implementation plan v2"`,
+		"  priority 2 → 1",
 	} {
 		if !strings.Contains(updateStderr, want) {
 			t.Fatalf("update stderr = %q, want substring %q", updateStderr, want)

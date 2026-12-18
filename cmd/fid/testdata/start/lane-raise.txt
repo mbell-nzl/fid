@@ -1,1 +1,2 @@
-updated issue FID-9f13aa · Assured
+✓ Updated FID-9f13aa · Assured
+  lane "standard" → "assured"

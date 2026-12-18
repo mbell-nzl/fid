@@ -1,7 +1,10 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/issues"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -54,7 +57,7 @@ func newIssueLabelAddCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.label.add", map[string]any{"issue_id": result.IssueID, "label": result.Label, "issue_revision": result.IssueRevision, "idempotency_key": result.IdempotencyKey, "replayed": result.Replayed}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 			}
-			return writeIssueLine(cmd.OutOrStdout(), "added label %q to %s\n", result.Label, result.IssueID)
+			return writeIssueReceipt(cmd, "Added label", result.IssueID, fmt.Sprintf("%q", result.Label), display.RoleLabel)
 		},
 	}
 
@@ -100,7 +103,7 @@ func newIssueLabelRemoveCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "issue.label.remove", map[string]any{"issue_id": result.IssueID, "label": result.Label, "issue_revision": result.IssueRevision, "idempotency_key": result.IdempotencyKey, "replayed": result.Replayed}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 			}
-			return writeIssueLine(cmd.OutOrStdout(), "removed label %q from %s\n", result.Label, result.IssueID)
+			return writeIssueReceipt(cmd, "Removed label", result.IssueID, fmt.Sprintf("%q", result.Label), display.RoleLabel)
 		},
 	}
 

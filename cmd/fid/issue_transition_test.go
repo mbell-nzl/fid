@@ -567,7 +567,7 @@ func TestIssueTransitionChangesStateAndPrintsConfirmation(t *testing.T) {
 	_, createStderr := runFIDCommand(t, workspace, "issue", "create", "--kind", "subtask", "--parent", transitionParent(t, workspace), "--title", "CLI transition", "--actor", "agent:developer")
 	issueID := parseCreatedIssueID(t, createStderr)
 	_, transitionStderr := runFIDCommand(t, workspace, "issue", "transition", issueID, "--to", "in_progress", "--actor", "agent:developer")
-	if !strings.Contains(transitionStderr, "transitioned "+issueID+": todo → in_progress") {
+	if !strings.Contains(transitionStderr, "✓ Transitioned "+issueID+" · to do → in progress") {
 		t.Fatalf("stderr = %q, want transition confirmation", transitionStderr)
 	}
 
@@ -638,7 +638,7 @@ func TestIssueTransitionDoesNotEnforceRetiredV1Rules(t *testing.T) {
 	runFIDCommand(t, workspace, "issue", "transition", issueID, "--to", "in_progress", "--actor", "agent:developer")
 
 	stdout, stderr := runFIDCommand(t, workspace, "issue", "transition", issueID, "--to", "done", "--actor", "agent:developer")
-	if stdout != "" || !strings.Contains(stderr, "transitioned "+issueID+": in_progress → done") {
+	if stdout != "" || !strings.Contains(stderr, "✓ Transitioned "+issueID+" · in progress → done") {
 		t.Fatalf("retired-requirement transition stdout/stderr = %q/%q, want successful transition", stdout, stderr)
 	}
 }
@@ -679,7 +679,7 @@ func TestIssueTransitionRequiresTargetStateAndKnownByRole(t *testing.T) {
 
 	t.Run("unregistered actor is standalone attribution", func(t *testing.T) {
 		_, stderr := runFIDCommand(t, workspace, "issue", "transition", issueID, "--to", "in_progress", "--actor", "agent:intern")
-		if !strings.Contains(stderr, "transitioned "+issueID+": todo → in_progress") {
+		if !strings.Contains(stderr, "✓ Transitioned "+issueID+" · to do → in progress") {
 			t.Fatalf("stderr = %q, want standalone transition confirmation", stderr)
 		}
 	})
@@ -696,7 +696,7 @@ func TestIssueTransitionUsesStandaloneActorAttribution(t *testing.T) {
 	if stdout != "" {
 		t.Fatalf("qa_reviewer stdout = %q, want empty", stdout)
 	}
-	if !strings.Contains(stderr, "transitioned "+issueID+": todo → in_progress") {
+	if !strings.Contains(stderr, "✓ Transitioned "+issueID+" · to do → in progress") {
 		t.Fatalf("qa_reviewer stderr = %q, want standalone attribution transition confirmation", stderr)
 	}
 	last := lastCommandJournalEvent(t, workspace)

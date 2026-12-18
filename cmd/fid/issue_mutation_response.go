@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -60,10 +61,11 @@ func renderIssueCreateSuccess(cmd *cobra.Command, result issues.CreateResult) er
 			"replayed":        result.Replayed,
 		}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 	}
+	text := fmt.Sprintf("(%s) %q", result.Kind, result.Title)
 	if result.Lane != nil {
-		return writeIssueLine(cmd.OutOrStdout(), "created issue %s (%s) %q · %s\n", result.ID, result.Kind, result.Title, laneLabel(*result.Lane))
+		text += " · " + laneLabel(*result.Lane)
 	}
-	return writeIssueLine(cmd.OutOrStdout(), "created issue %s (%s) %q\n", result.ID, result.Kind, result.Title)
+	return writeIssueReceipt(cmd, "Created", result.ID, text, display.RoleSuccess)
 }
 
 func renderIssueUpdateSuccess(cmd *cobra.Command, result issues.UpdateResult) error {
@@ -83,10 +85,16 @@ func renderIssueUpdateSuccess(cmd *cobra.Command, result issues.UpdateResult) er
 			"replayed":        result.Replayed,
 		}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 	}
-	if len(result.Changes) == 1 && result.Changes[0].Field == "lane" {
-		return writeIssueLine(cmd.OutOrStdout(), "updated issue %s · %s\n", result.ID, laneLabel(result.Changes[0].To.(string)))
+	summary := "no changes"
+	if count := len(result.Changes); count == 1 {
+		summary = "1 field changed"
+		if result.Changes[0].Field == "lane" {
+			summary = laneLabel(result.Changes[0].To.(string))
+		}
+	} else if count > 1 {
+		summary = fmt.Sprintf("%d fields changed", count)
 	}
-	return writeIssueLine(cmd.OutOrStdout(), "updated %s:\n%s\n", result.ID, issueUpdateSummary(result.Changes))
+	return writeIssueReceipt(cmd, "Updated", result.ID, summary, display.RoleSuccess, result.Changes...)
 }
 
 func renderIssueTransitionSuccess(cmd *cobra.Command, result issues.TransitionResult) error {
@@ -105,9 +113,9 @@ func renderIssueTransitionSuccess(cmd *cobra.Command, result issues.TransitionRe
 		}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 	}
 	if result.DecisionID != nil {
-		return writeIssueLine(cmd.OutOrStdout(), "✓ Cancelled %s\n", result.ID)
+		return writeIssueReceipt(cmd, "Cancelled", result.ID, "", display.RoleSuccess)
 	}
-	return writeIssueLine(cmd.OutOrStdout(), "transitioned %s: %s → %s\n", result.ID, result.FromState, result.ToState)
+	return writeIssueReceipt(cmd, "Transitioned", result.ID, display.StateText(result.FromState)+" → "+display.StateText(result.ToState), display.RoleSuccess)
 }
 
 func renderIssueMutationError(cmd *cobra.Command, operation, issueID string, mutationErr error) error {

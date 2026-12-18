@@ -143,13 +143,13 @@ func TestIssueACAddCommandAddsAcceptanceCriterionAndPrintsConfirmation(t *testin
 	if stderr != "" {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
-	if !strings.Contains(stdout, "added AC AC-") {
+	if !strings.Contains(stdout, "✓ Added AC AC-") {
 		t.Fatalf("stdout = %q, want AC confirmation prefix", stdout)
 	}
 	if !strings.Contains(stdout, "on "+issueID+" (ordinal 1)") {
 		t.Fatalf("stdout = %q, want issue id and ordinal", stdout)
 	}
-	if !strings.Contains(stdout, `"Journal file is flushed to disk before returning success"`) {
+	if !strings.Contains(strings.Join(strings.Fields(stdout), " "), `"Journal file is flushed to disk before returning success"`) {
 		t.Fatalf("stdout = %q, want quoted criterion text", stdout)
 	}
 
@@ -567,10 +567,8 @@ func parseAddedAcceptanceCriterionID(t *testing.T, output string) string {
 	t.Helper()
 
 	fields := strings.Fields(output)
-	for index := range fields {
-		if fields[index] == "AC" && index+1 < len(fields) {
-			return fields[index+1]
-		}
+	if len(fields) >= 4 && fields[0] == "✓" && fields[1] == "Added" && fields[2] == "AC" {
+		return fields[3]
 	}
 	t.Fatalf("output = %q, want added AC line with id", output)
 	return ""
