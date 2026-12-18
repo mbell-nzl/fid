@@ -120,6 +120,9 @@ func TestSetupProjectionTerminal(t *testing.T) {
 						t.Fatalf("%s cut or broke the structured ledger path: %q", test.name, plain)
 					}
 				}
+				if test.name == "init" && !strings.Contains(plain, test.evidence) {
+					t.Fatalf("init cut or broke the identity path %q: %q", test.evidence, plain)
+				}
 				if test.name == "maintenance warning" || test.name == "maintenance failure" {
 					assertSetupFindingWidth(t, plain, entity, transport.screen)
 				}
