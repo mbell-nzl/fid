@@ -54,8 +54,8 @@ func TestInitReportsIdentityWhenBackupTargetSaveFails(t *testing.T) { //nolint:p
 		t.Fatal(err)
 	}
 	identityPath := filepath.Join(gittest.ResolvedPath(t, workspace), config.ProjectIdentityFileName)
-	for _, want := range []string{"initialized fid project in ", "project ID: " + id, "commit " + identityPath + " to keep this identity in clones"} {
-		if !strings.Contains(stdout.String(), want) {
+	for _, want := range []string{"✓ Initialized " + id + " · ledger ", "→ Commit " + identityPath + " to keep this identity in clones"} {
+		if !strings.Contains(strings.Join(strings.Fields(stdout.String()), " "), want) {
 			t.Errorf("stdout = %q, want %q after target-save failure", stdout, want)
 		}
 	}

@@ -86,7 +86,7 @@ subcommand help keeps its existing layout.
 - Output names ledger files by absolute path, in Human text and in JSON, never
   relative to the project root, because a linked worktree's ledger is outside
   that worktree. That covers `init`'s `journal_path`
-  and Human message (`initialized fid project in <ledger>/`), `journal
+  and Human receipt (`✓ Initialized <project-id> · ledger <ledger>/`), `journal
   inspect`'s `journal_file`, the `journal_file` and `lock_path` failure
   details, and Human lines that name a journal file or the projection. A
   Human `reason:` line keeps its 200-scalar bound, so a long path there may
@@ -224,6 +224,32 @@ maintenance. `warnings` remains an array and `--warn-as-error` retains its
 generic promotion behavior. Structural, journal/retry-binding and Artifact
 integrity checks still report divergence without repairing data.
 
+Human success is `✓ Checked maintenance · pass`. A successful warning result
+prints `⚠ Maintenance check: warn`, followed by every warning finding.
+Failures retain section 7's shared refusal summary and typed reason, followed
+by every error and warning finding. Findings include their check name, entity
+or location and full message: `✗ error: <check> · <entity_id>: <message>` or
+`⚠ <check> · <entity_id>: <message>`. Their prose wraps at the destination's
+width; structured locations stay whole. Findings keep their collected order,
+with errors before warnings, and controls are escaped before layout. Successful
+results stay on stdout; failures, including `--warn-as-error`, stay on stderr
+with exit 6. Success, warning and error roles apply on a terminal; `NO_COLOR`
+removes colour without changing the layout. These short diagnostics never page.
+
+`fid maintenance vacuum` remains unavailable. Its Human refusal explains
+`maintenance vacuum is unavailable; compacting the projection is not implemented`.
+The typed `capability-unavailable` reason, its capability/phase evidence, JSON
+failure and exit 5 remain unchanged. It never compacts or changes the ledger.
+
+`fid rebuild` prints a completed Human receipt after replay succeeds:
+`✓ Rebuilt <absolute-database-path> · replayed <N> events from <M> journal files`.
+Indented detail lines retain `schema version: <N>` and `elapsed: <duration>`;
+`upgraded <N> events` appears when the count is nonzero or `--verbose` is set.
+Empty journals report zero events and zero files. The receipt stays one line,
+keeps the full path, uses the success and ID roles on a terminal, and never
+pages. JSON retains `{events_replayed,files_replayed,upgraded_events,schema_version}`;
+`--verbose` remains unavailable with JSON.
+
 Under ADR-0015, `maintenance check` is the explicit full journal verify.
 Before opening or catching up the installed projection, it validates every
 Event using replay's line budget, JSON shape, canonicalization and hash,
@@ -247,7 +273,7 @@ An invalid journal returns `status: "fail"` through the existing
 projection checks were skipped. It does not refresh, rebuild, create or
 otherwise open the installed projection, and `info` retains its shape with
 zero counts. Human stderr keeps the failure summary, then prints every journal
-error and warning finding as `<severity>: <entity_id>: <message>`, including the
+error and warning finding in the style above, including the
 skipped-projection warning and any journal validation stop notice. Control
 characters in locations and messages are escaped. JSON retains the result
 shape above. Journal validation failures are findings rather than a
@@ -266,10 +292,13 @@ shared with the new ledger's config and genesis event. fid never stages or
 commits the identity file. Text success output is:
 
 ```text
-initialized fid project in <absolute-ledger-path>/
-project ID: project-<32 lowercase hex digits>
-commit <absolute-root>/.fid.toml to keep this identity in clones
+✓ Initialized project-<32 lowercase hex digits> · ledger <absolute-ledger-path>/
+  → Commit <absolute-root>/.fid.toml to keep this identity in clones
 ```
+
+The receipt is one line, with success and ID roles on a terminal. The commit
+instruction wraps at stdout's width, preserving the full identity path even
+when it contains spaces. Neither line pages; `NO_COLOR` removes colour only.
 
 The `project.init` JSON result is
 `{project:{id,issue_prefix,root},journal_path,project_identity_path}`.
@@ -282,7 +311,9 @@ After creating the ledger and printing the success lines above, init asks
 stdin and stdout are both terminals, `--json` is off, and no backup target
 is set. It stores a non-empty answer in `[backup] target` in
 `$XDG_CONFIG_HOME/fid/config.toml` (default `~/.config/fid/config.toml`) and
-prints the saved config path. Empty answers skip setup; runs that do not
+prints `✓ Saved backup target · config <absolute-config-path>`. The question
+uses the label role and wraps at stdout's width; the saved receipt uses the
+success role and keeps its full path. Empty answers skip setup; runs that do not
 prompt consume no stdin. JSON output stays a single response envelope.
 User config is checked before ledger creation when prompting is eligible.
 Invalid, unreadable or non-regular `.fid.toml`, and malformed or unreadable

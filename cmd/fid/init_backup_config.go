@@ -11,6 +11,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/spf13/cobra"
 )
 
@@ -50,7 +51,14 @@ func promptInitBackupTarget(cmd *cobra.Command, path string) error {
 	if path == "" {
 		return nil
 	}
-	if err := writeInitLine(cmd.OutOrStdout(), "Backup repository (git URL or local path; empty to skip): "); err != nil {
+	output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout())
+	if err := output.write(func(w io.Writer, r display.Renderer, width int) error {
+		lines := display.Wrap("Backup repository (git URL or local path; empty to skip):", width, width)
+		for index := range lines {
+			lines[index] = r.Colorize(display.RoleLabel, lines[index])
+		}
+		return writeInitLine(w, "%s ", strings.Join(lines, "\n"))
+	}); err != nil {
 		return err
 	}
 	answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -64,7 +72,9 @@ func promptInitBackupTarget(cmd *cobra.Command, path string) error {
 	if err := config.SetBackupTarget(path, answer); err != nil {
 		return err
 	}
-	return writeInitLine(cmd.OutOrStdout(), "Backup target saved in %s\n", cli.EscapeControlText(path))
+	return output.write(func(w io.Writer, r display.Renderer, _ int) error {
+		return writeInitLine(w, "%s\n", r.Receipt("Saved backup target", "", "config "+path))
+	})
 }
 
 // Only Human init can ask for a target. The success lines have already
