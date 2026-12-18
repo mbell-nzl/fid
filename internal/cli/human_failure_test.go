@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,12 +34,16 @@ func TestHumanFailureLines(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			var out bytes.Buffer
-			if err := WriteHumanFailure(&out, row.operation, row.leaf, Failure{Code: row.code, Message: `escaped\nmessage`, Details: row.details}, row.name == "input"); err != nil {
-				t.Fatal(err)
+			parts := HumanFailureParts(row.operation, row.leaf, Failure{Code: row.code, Message: `escaped\nmessage`, Details: row.details}, row.name == "input")
+			if parts.Summary != `escaped\nmessage` {
+				t.Fatalf("summary = %q", parts.Summary)
 			}
-			if want := "error: escaped\\nmessage\n" + row.want + "\n"; out.String() != want {
-				t.Fatalf("got %q want %q", out.String(), want)
+			text := parts.Reason
+			if parts.Next != "" {
+				text += "\nnext: " + parts.Next
+			}
+			if text != row.want {
+				t.Fatalf("got %q want %q", text, row.want)
 			}
 		})
 	}
@@ -52,26 +55,20 @@ func TestHumanFailureReasonCut(t *testing.T) {
 	for _, size := range []int{200, 201} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			t.Parallel()
-			var out bytes.Buffer
 			value := strings.Repeat("é", size-len(prefix))
-			if err := WriteHumanFailure(&out, "issue.get", "fid issue get", Failure{Code: CodeIssueNotFound, Message: "missing", Details: map[string]any{"id": value}}, false); err != nil {
-				t.Fatal(err)
-			}
+			parts := HumanFailureParts("issue.get", "fid issue get", Failure{Code: CodeIssueNotFound, Message: "missing", Details: map[string]any{"id": value}}, false)
 			want := prefix + value
 			if size > 200 {
 				want = string([]rune(want)[:200]) + "…"
 			}
-			if out.String() != "error: missing\n"+want+"\n" {
-				t.Fatalf("got %q want %q", out.String(), want)
+			if parts.Reason != want || parts.Summary != "missing" || parts.Next != "" {
+				t.Fatalf("got %#v want reason %q, summary missing and no next step", parts, want)
 			}
 		})
 	}
-	var out bytes.Buffer
 	value := strings.Repeat("a", 199-len(prefix)) + "\x1b"
-	if err := WriteHumanFailure(&out, "issue.get", "fid issue get", Failure{Code: CodeIssueNotFound, Message: "missing", Details: map[string]any{"id": value}}, false); err != nil {
-		t.Fatal(err)
-	}
-	if want := "error: missing\n" + prefix + strings.Repeat("a", 199-len(prefix)) + "…\n"; out.String() != want {
-		t.Fatalf("split escape: %q want %q", out.String(), want)
+	parts := HumanFailureParts("issue.get", "fid issue get", Failure{Code: CodeIssueNotFound, Message: "missing", Details: map[string]any{"id": value}}, false)
+	if want := prefix + strings.Repeat("a", 199-len(prefix)) + "…"; parts.Reason != want {
+		t.Fatalf("split escape: %q want %q", parts.Reason, want)
 	}
 }

@@ -34,7 +34,7 @@ func TestRestoreTargetLockRefusalIsTypedAndRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := fixture.restore(workspace)
-	if cli.ExitCode(text.err) != 4 || text.stdout != "" || !strings.Contains(text.stderr, "\nreason: lock-unavailable") {
+	if cli.ExitCode(text.err) != 4 || text.stdout != "" || !strings.Contains(text.stderr, "\n  reason: lock-unavailable") {
 		t.Errorf("text restore = %#v, want a retryable lock-unavailable refusal", text)
 	}
 	failure := decodeRestoreFailure(t, fixture.restore(workspace, "--json"), 4)

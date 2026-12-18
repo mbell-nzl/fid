@@ -161,7 +161,7 @@ func assertRestoreRefused(t *testing.T, fixture *backupFixture, test restoreCase
 
 	text := fixture.restore(workspace)
 	if cli.ExitCode(text.err) != test.exit || text.stdout != "" ||
-		!strings.HasPrefix(text.stderr, "error: ") || !strings.Contains(text.stderr, "\nreason: "+test.code) {
+		!strings.HasPrefix(text.stderr, "✗ error: ") || !strings.Contains(text.stderr, "\n  reason: "+test.code) {
 		t.Fatalf("text restore = %#v, want exit %d and a %s refusal", text, test.exit, test.code)
 	}
 	failure := decodeRestoreFailure(t, fixture.restore(workspace, "--json"), test.exit)

@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// R9 is an adoption audit: raw helpers remain only for the two explicitly
-// excluded diagnostics. Process tests prove the six newly adopted paths.
+// R9's adoption audit also keeps diagnostics and direct callers on the
+// command boundary, where refusals use their destination's display settings.
 func TestP24HumanFailureCallerAudit(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("*.go")
@@ -36,6 +36,9 @@ func TestP24HumanFailureCallerAudit(t *testing.T) {
 			if !ok {
 				return true
 			}
+			if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "WriteHumanFailure" {
+				t.Errorf("caller bypasses destination-aware failure renderer: %s", path)
+			}
 
 			fn, ok := call.Fun.(*ast.Ident)
 			if !ok {
@@ -43,9 +46,7 @@ func TestP24HumanFailureCallerAudit(t *testing.T) {
 			}
 			switch fn.Name {
 			case "renderIssueError":
-				if path != "journal.go" && path != "sql.go" {
-					t.Errorf("stable caller bypasses shared failure renderer: %s", path)
-				}
+				t.Errorf("caller bypasses shared failure renderer: %s", path)
 			case "renderIssueReadError":
 				if len(call.Args) > 1 {
 					if value, ok := call.Args[1].(*ast.Ident); ok && value.Name == "true" {

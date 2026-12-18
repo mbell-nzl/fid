@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	internalsqlquery "github.com/mbell-nzl/fid/internal/sqlquery"
 )
@@ -77,8 +78,8 @@ func TestSQLCommandNamesAStoppedJournalByAbsolutePath(t *testing.T) {
 				t.Fatalf("stdout = %q, want empty", stdout)
 			}
 			want := fmt.Sprintf(tc.firstLine, rebuildJournalFile(t, workspace, "9999-12-01.jsonl"))
-			if got := strings.SplitAfter(stderr, "\n")[0]; got != want {
-				t.Fatalf("stderr first line = %q, want %q\nstderr=%q", got, want, stderr)
+			if want = houseFailureText(want); !strings.HasPrefix(stderr, want) {
+				t.Fatalf("stderr summary = %q, want prefix %q", stderr, want)
 			}
 		})
 	}
@@ -105,7 +106,7 @@ func TestSQLCommandRejectsMutationsWithDocumentedError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stdout, stderr, err := runFIDCommandExpectError(t, workspace, "sql", tt.query)
-			if err == nil {
+			if err == nil || cli.ExitCode(err) != 7 {
 				t.Fatalf("Execute() error = nil, want rejection for %q", tt.query)
 			}
 			if stdout != "" {
@@ -113,7 +114,7 @@ func TestSQLCommandRejectsMutationsWithDocumentedError(t *testing.T) {
 			}
 
 			wantMessage := fmt.Sprintf(
-				"error: fid sql accepts only SELECT, EXPLAIN, PRAGMA query, and WITH statements\n  rejected: %s\n",
+				"✗ error: fid sql accepts only SELECT, EXPLAIN, PRAGMA query, and WITH\n         statements\n  reason: invalid-argument; argument=query,\n          allowed=SELECT|EXPLAIN|PRAGMA query|WITH\n  rejected: %s\n",
 				tt.wantRejected,
 			)
 			if stderr != wantMessage {
@@ -135,10 +136,29 @@ func TestSQLCommandRequiresSingleQueryArgument(t *testing.T) {
 	if stdout != "" {
 		t.Fatalf("stdout = %q, want empty", stdout)
 	}
-	if stderr != "" {
-		t.Fatalf("stderr = %q, want empty", stderr)
+	if want := "✗ error: accepts 1 arg(s), received 0\n  reason: invalid-argument; argument=query, allowed=<query>\n"; stderr != want {
+		t.Fatalf("stderr = %q, want %q", stderr, want)
 	}
 	if !strings.Contains(err.Error(), "accepts 1 arg(s), received 0") {
 		t.Fatalf("error = %q, want cobra arg validation error", err.Error())
+	}
+}
+
+func TestSQLCommandEmptyResultRemainsRawJSON(t *testing.T) {
+	t.Parallel()
+	result := executeCommandForTest(clonePristineWorkspace(t), "sql", "SELECT id FROM issues WHERE 0")
+	if result.err != nil || result.stdout != "[]\n" || result.stderr != "" {
+		t.Fatalf("empty SQL result = %#v, want raw empty array on stdout", result)
+	}
+}
+
+func TestSQLCommandRetainsLongRejectedStatementsAndEscapesControls(t *testing.T) {
+	t.Parallel()
+	statement := "DELETE FROM issues WHERE title = '" + strings.Repeat("long value ", 20) + "\n\x1b'"
+	result := executeCommandForTest(clonePristineWorkspace(t), "sql", statement)
+	wantStatement := strings.ReplaceAll(strings.ReplaceAll(statement, "\n", `\n`), "\x1b", `\u001b`)
+	want := "✗ error: fid sql accepts only SELECT, EXPLAIN, PRAGMA query, and WITH\n         statements\n  reason: invalid-argument; argument=query,\n          allowed=SELECT|EXPLAIN|PRAGMA query|WITH\n  rejected:\n  " + wantStatement + "\n"
+	if result.err == nil || cli.ExitCode(result.err) != 7 || result.stdout != "" || result.stderr != want {
+		t.Fatalf("long rejected statement = %#v; want %q", result, want)
 	}
 }

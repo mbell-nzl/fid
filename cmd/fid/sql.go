@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+
+	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 
 	internalsqlquery "github.com/mbell-nzl/fid/internal/sqlquery"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
@@ -15,7 +19,7 @@ func newSQLCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sql <query>",
 		Short: "Execute a read-only SQL query against the projected database.",
-		Args:  cobra.ExactArgs(1),
+		Args:  diagnosticExactArg("query"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspaceRoot, err := discoverWorkspaceRoot(cmd)
 			if refused := renderRepositoryRefusal(cmd, err); refused != nil {
@@ -30,7 +34,7 @@ func newSQLCommand() *cobra.Command {
 				Query:         args[0],
 			})
 			if err != nil {
-				if renderErr := renderSQLCommandError(cmd.ErrOrStderr(), err); renderErr != nil {
+				if renderErr := renderSQLCommandError(cmd, err); renderErr != nil {
 					return renderErr
 				}
 				return err
@@ -39,7 +43,7 @@ func newSQLCommand() *cobra.Command {
 			encoder := json.NewEncoder(cmd.OutOrStdout())
 			encoder.SetEscapeHTML(false)
 			if err := encoder.Encode(result.Rows); err != nil {
-				if renderErr := renderIssueError(cmd.ErrOrStderr(), err); renderErr != nil {
+				if renderErr := renderDiagnosticError(cmd, err); renderErr != nil {
 					return renderErr
 				}
 				return err
@@ -51,13 +55,25 @@ func newSQLCommand() *cobra.Command {
 	return cmd
 }
 
-func renderSQLCommandError(writer io.Writer, err error) error {
+func renderSQLCommandError(cmd *cobra.Command, err error) error {
 	var rejectedErr *internalsqlquery.RejectionError
 	if errors.As(err, &rejectedErr) {
-		if writeErr := writeIssueLine(writer, "error: %s\n", rejectedErr.Error()); writeErr != nil {
+		if writeErr := renderDiagnosticFailure(cmd, err, cli.CodeInvalidArgument, map[string]any{
+			"argument": "query", "allowed": []string{"SELECT", "EXPLAIN", "PRAGMA query", "WITH"},
+		}, ""); writeErr != nil {
 			return writeErr
 		}
-		return writeIssueLine(writer, "  rejected: %s\n", rejectedErr.Statement)
+		output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.ErrOrStderr())
+		return output.write(func(w io.Writer, r display.Renderer, width int) error {
+			// Keep the complete rejected statement, including spaces and controls.
+			statement := cli.EscapeControlText(rejectedErr.Statement)
+			lines := display.Wrap("rejected: "+statement, width-2, width-2, statement)
+			for index, line := range lines {
+				lines[index] = r.Colorize(display.RoleError, "  "+line)
+			}
+			_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
+			return err
+		})
 	}
-	return renderIssueError(writer, err)
+	return renderDiagnosticError(cmd, err)
 }

@@ -667,7 +667,7 @@ func TestIssueCreateStandaloneActorIsAttributionOnly(t *testing.T) {
 		if stdout != "" {
 			t.Fatalf("stdout = %q, want empty", stdout)
 		}
-		if !strings.Contains(stderr, "error: --actor is required") {
+		if !strings.Contains(stderr, houseFailureText("error: --actor is required")) {
 			t.Fatalf("stderr = %q, want missing --actor error", stderr)
 		}
 	})

@@ -121,7 +121,7 @@ func assertLegacyLeafRejectsRootFlag(t *testing.T, fixture legacyLeafInvocation,
 	if stdout.Len() != 0 {
 		t.Fatalf("fid %s with %s stdout = %q, want empty", fixture.command, rootFlag, stdout.String())
 	}
-	want := "error: " + rootFlag + " is not available for " + fixture.command
+	want := houseFailureText("error: " + rootFlag + " is not available for " + fixture.command)
 	if !strings.Contains(stderr.String(), want) {
 		t.Fatalf("fid %s with %s stderr = %q, want %q", fixture.command, rootFlag, stderr.String(), want)
 	}

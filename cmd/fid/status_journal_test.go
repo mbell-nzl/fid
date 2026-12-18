@@ -179,7 +179,7 @@ func TestStatusStopsOnACorruptJournalTail(t *testing.T) {
 	assertJSONFailureCode(t, result.stderr, "project.status", "journal-replay-stopped")
 	assertStoppedJournalFile(t, result.stderr, fixture.workspace)
 	text := fixture.run("status")
-	if cli.ExitCode(text.err) != 6 || text.stdout != "" || !strings.HasPrefix(text.stderr, "error: journal replay stopped\nreason: journal-replay-stopped; ") {
+	if cli.ExitCode(text.err) != 6 || text.stdout != "" || !strings.HasPrefix(text.stderr, houseFailureText("error: journal replay stopped\nreason: journal-replay-stopped; ")) {
 		t.Fatalf("status = %#v, want journal-replay-stopped", text)
 	}
 }

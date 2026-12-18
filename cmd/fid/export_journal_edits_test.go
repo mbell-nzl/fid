@@ -47,7 +47,7 @@ func TestJournalEditsExportRebuildsProjection(t *testing.T) {
 					if len(envelope.Warnings) != 1 || !strings.Contains(envelope.Warnings[0], changed) {
 						t.Fatalf("warnings = %v", envelope.Warnings)
 					}
-				} else if !strings.Contains(response.stderr, "warning: applied journal file "+changed) {
+				} else if !strings.Contains(response.stderr, houseFailureText("warning: applied journal file "+changed, changed)) {
 					t.Fatalf("missing warning: %s", response.stderr)
 				}
 				after := snapshotWorkspacePersistence(t, root)

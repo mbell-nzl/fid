@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/spf13/cobra"
 )
 
@@ -44,14 +45,61 @@ func TestP24FamilyFailureRenderer(t *testing.T) {
 			if !errors.As(err, &failure) {
 				t.Fatalf("not a typed failure: %v", err)
 			}
-			if failure.Code == cli.CodeInvalidArgument && !strings.HasPrefix(stderr.String(), "error: domain cause\n") {
+			if failure.Code == cli.CodeInvalidArgument && !strings.HasPrefix(stderr.String(), "✗ error: domain cause\n") {
 				t.Fatalf("generic message lost cause: %q", stderr.String())
 			}
-			if !strings.HasPrefix(stderr.String(), "error: ") || !strings.Contains(stderr.String(), "\nreason: "+string(failure.Code)) {
+			if !strings.HasPrefix(stderr.String(), "✗ error: ") || !strings.Contains(stderr.String(), "\n  reason: "+string(failure.Code)) {
 				t.Fatalf("Human failure bypass: %q for %#v", stderr.String(), failure)
 			}
 		})
 	}
+}
+
+// houseFailureText lays out the independently specified legacy expectations.
+// It neither selects evidence nor applies budgets, and does not call the
+// refusal renderer. Literal presentation is covered in failure_writer_test.go.
+func houseFailureText(text string, keep ...string) string {
+	var result strings.Builder
+	for _, line := range strings.SplitAfter(text, "\n") {
+		if line == "" {
+			continue
+		}
+		ending := ""
+		if strings.HasSuffix(line, "\n") {
+			line = strings.TrimSuffix(line, "\n")
+			ending = "\n"
+		}
+		first, rest, value := "", "", line
+		command := false
+		switch {
+		case strings.HasPrefix(line, "error: "):
+			first, rest, value = "✗ error: ", "         ", strings.TrimPrefix(line, "error: ")
+		case strings.HasPrefix(line, "reason: "):
+			first, rest, value = "  reason: ", "          ", strings.TrimPrefix(line, "reason: ")
+		case strings.HasPrefix(line, "next: "):
+			first, rest, value = "  → ", "    ", strings.TrimPrefix(line, "next: ")
+			command = strings.HasPrefix(value, "fid ")
+		case strings.HasPrefix(line, "warning: applied journal file "):
+			first, rest, value = "⚠ ", "  ", strings.TrimPrefix(line, "warning: ")
+		default:
+			result.WriteString(line + ending)
+			continue
+		}
+		parts := display.Wrap(value, 72-display.VisibleWidth(first), 72-display.VisibleWidth(rest), keep...)
+		if command {
+			parts = display.WrapCommand(value, 68, 68, keep...)
+		}
+		for index, part := range parts {
+			if index == 0 {
+				result.WriteString(first)
+			} else {
+				result.WriteString("\n" + rest)
+			}
+			result.WriteString(part)
+		}
+		result.WriteString(ending)
+	}
+	return result.String()
 }
 
 func TestP24GenericFallbackMessage(t *testing.T) {
@@ -112,7 +160,7 @@ func p24GrammarHumanText(t *testing.T, row grammarRow) string {
 	if row.code == "invalid-argument" && leaf.Flags().Lookup("input") != nil {
 		next = "next: see " + leaf.CommandPath() + " --help; template: " + leaf.CommandPath() + " --example\n"
 	}
-	return "error: " + row.message + "\n" + reason + "\n" + next
+	return houseFailureText("error: " + row.message + "\n" + reason + "\n" + next)
 }
 
 func p24ExpectedReason(text string) string {

@@ -67,7 +67,7 @@ func TestAdoptedExampleProcessExclusivity(t *testing.T) {
 					}
 					if conflict.argument == "--json" {
 						assertAdoptedFailure(t, stderr, operation, conflict.argument, value)
-					} else if stderr != "error: --example cannot be combined with "+conflict.argument+"\nreason: invalid-argument; argument="+conflict.argument+", allowed=--example\nnext: see fid "+leaf+" --help; template: fid "+leaf+" --example\n" {
+					} else if stderr != houseFailureText("error: --example cannot be combined with "+conflict.argument+"\nreason: invalid-argument; argument="+conflict.argument+", allowed=--example\nnext: see fid "+leaf+" --help; template: fid "+leaf+" --example\n") {
 						t.Fatalf("first conflict = %q, want %s", stderr, conflict.argument)
 					}
 					// Human output predates typed details; exercise its shared detail writer in JSON mode.

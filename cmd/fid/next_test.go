@@ -297,7 +297,7 @@ func TestNextRefusals(t *testing.T) {
 				t.Fatalf("%v = %s, want authority-denied's details", test.args, result.stderr)
 			}
 			human := fixture.run(test.args...)
-			if cli.ExitCode(human.err) != test.exit || !strings.HasPrefix(human.stderr, "error: ") {
+			if cli.ExitCode(human.err) != test.exit || !strings.HasPrefix(human.stderr, "✗ error: ") {
 				t.Fatalf("%v = %#v, want a refusal", test.args, human)
 			}
 			leaktest.AssertNoKernelWords(t, human.stderr)

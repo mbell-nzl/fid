@@ -135,9 +135,9 @@ func TestP24GenericFallbackDomainPairs(t *testing.T) {
 			}
 			out, stderr, err = closureRunCommand(root, binary, args...)
 			leaktest.AssertNoOperationNames(t, stderr, row.operation)
-			want := "error: " + message + "\nreason: invalid-argument; argument=" + row.argument + ", allowed=" + row.humanAllowed + "\n"
+			want := houseFailureText("error: " + message + "\nreason: invalid-argument; argument=" + row.argument + ", allowed=" + row.humanAllowed + "\n")
 			if row.operation == "artifact.verify" {
-				want += "next: see fid artifact verify --help; template: fid artifact verify --example\n"
+				want += houseFailureText("next: see fid artifact verify --help; template: fid artifact verify --example\n")
 			}
 			if err == nil || processExitCode(t, err) != 2 || out != "" || stderr != want {
 				t.Fatalf("Human domain refusal: %v %q %q want %q", err, out, stderr, want)

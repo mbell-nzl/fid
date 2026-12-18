@@ -69,7 +69,7 @@ func TestMaintenanceCheckJSONMatchesContract(t *testing.T) {
 	assertMaintenanceFindings(t, details, "errors")
 
 	human := executeCommandForTest(workspace, "maintenance", "check")
-	want := "error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n"
+	want := houseFailureText("error: maintenance check found integrity divergence\nreason: projection-divergence; status=fail\n")
 	if human.err == nil || human.stdout != "" || human.stderr != want {
 		t.Fatalf("human structural divergence = %+v, want summary-only failure %q", human, want)
 	}

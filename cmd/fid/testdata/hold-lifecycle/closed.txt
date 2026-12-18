@@ -1,2 +1,2 @@
-error: this task is closed
-reason: transition-not-permitted; task-open
+✗ error: this task is closed
+  reason: transition-not-permitted; task-open

@@ -83,7 +83,10 @@ func assertEveryProjectCommandRefuses(t *testing.T, start string, want repositor
 				continue
 			}
 			if !jsonMode {
-				if !strings.HasPrefix(result.stderr, "error: "+want.message+"\nreason: repository-unavailable; detail=") {
+				// The following path changes the wrap point of the partial detail.
+				text := strings.Join(strings.Fields(result.stderr), " ")
+				prefix := "✗ error: " + want.message + " reason: repository-unavailable; detail="
+				if !strings.HasPrefix(text, prefix) {
 					t.Errorf("%s Human refusal = %q", item.leaf, result.stderr)
 				}
 				continue

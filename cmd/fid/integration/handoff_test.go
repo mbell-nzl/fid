@@ -175,7 +175,7 @@ func handoffCodePair(code string) func(*testing.T) {
 		stdout, stderr, err = closureRunCommand(root, binary, args...)
 		wantText := p24ExpectedFailureText(t, envelope, "task.handoff", false)
 		if code == "checks-unsatisfied" || code == "kept-artifact-unavailable" {
-			wantText += "next: fid check --hold " + hold + " --actor agent:builder --idempotency-key <key>\n"
+			wantText += houseFailureText("next: fid check --hold " + hold + " --actor agent:builder --idempotency-key <key>\n")
 		}
 		if err == nil || stdout != "" || processExitCode(t, err) != 4 || stderr != wantText {
 			t.Fatalf("text=%v/%s/%s", err, stdout, stderr)

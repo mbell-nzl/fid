@@ -111,7 +111,7 @@ func assertRemovedCommandFailure(t *testing.T, args []string, stdout, stderr str
 		if scalars := []rune(reason); len(scalars) > 200 {
 			reason = string(scalars[:200]) + "…"
 		}
-		want := "error: " + message + "\n" + reason + "\n"
+		want := houseFailureText("error: " + message + "\n" + reason + "\n")
 		if stderr != want {
 			t.Fatalf("removed command %v stderr=%q, want %q", args, stderr, want)
 		}

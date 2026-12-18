@@ -25,7 +25,7 @@ func TestP24UnavailableRootFlagMapping(t *testing.T) {
 				project = filepath.Join(root, "nonexistent")
 			}
 			args := []string{"--project", project, "export", "import", "missing.zip", "--repository", root, "--idempotency-key", "refusal"}
-			want := "error: --project is not available for export import\nreason: invalid-argument; argument=--project, allowed=--idempotency-key|--repository\n"
+			want := houseFailureText("error: --project is not available for export import\nreason: invalid-argument; argument=--project, allowed=--idempotency-key|--repository\n")
 			if jsonMode {
 				args = append([]string{"--json"}, args...)
 				want = p24UnavailableProjectJSON
@@ -42,7 +42,7 @@ func TestP24UnavailableRootFlagMapping(t *testing.T) {
 	}
 }
 
-func TestP24DiagnosticRootFlagBytesPreserved(t *testing.T) {
+func TestP24DiagnosticRootFlagExitPreserved(t *testing.T) {
 	t.Parallel()
 	for _, leaf := range [][]string{{"sql", "SELECT 1"}, {"journal", "inspect", "EVT-missing"}} {
 		for _, flag := range []string{"--json", "--project"} {
@@ -52,7 +52,7 @@ func TestP24DiagnosticRootFlagBytesPreserved(t *testing.T) {
 			}
 			result := executeCommandForTest(t.TempDir(), append(args, leaf...)...)
 			path := strings.Join(leaf[:len(leaf)-1], " ")
-			want := "error: " + flag + " is not available for " + path + " until its fid-cli.v2 transport is migrated\n"
+			want := houseFailureText("error: " + flag + " is not available for " + path + " until its fid-cli.v2 transport is migrated\nreason: invalid-argument; argument=" + flag + ", allowed=\n")
 			if result.err == nil || cli.ExitCode(result.err) != 7 || result.stdout != "" || result.stderr != want {
 				t.Fatalf("diagnostic refusal: %#v want %q", result, want)
 			}
@@ -185,7 +185,7 @@ func TestRootFlagsRejectBeforeLegacyAndUnmigratedLeafHandlers(t *testing.T) {
 			if !strings.Contains(err.Error(), fixture.flag+" is not available") && !strings.Contains(err.Error(), "is unavailable") {
 				t.Fatalf("Execute() error = %q, want explicit %s rejection", err, fixture.flag)
 			}
-			if got := stderr.String(); !strings.Contains(got, "error: "+fixture.flag+" is not available") && !strings.Contains(got, "error: capability is unavailable") {
+			if got := stderr.String(); !strings.Contains(got, houseFailureText("error: "+fixture.flag+" is not available")) && !strings.Contains(got, houseFailureText("error: capability is unavailable")) {
 				t.Fatalf("stderr = %q, want concise explicit %s rejection", got, fixture.flag)
 			}
 		})
@@ -243,7 +243,7 @@ func TestRootFlagsAcceptConvertedReadsAndRejectOnlyLegacyDiagnostics(t *testing.
 				if stdout.Len() != 0 {
 					t.Fatalf("stdout = %q, want no handler output", stdout.String())
 				}
-				if !strings.Contains(stderr.String(), "error: "+rootFlag+" is not available") {
+				if !strings.Contains(stderr.String(), houseFailureText("error: "+rootFlag+" is not available")) {
 					t.Fatalf("stderr = %q, want explicit %s rejection", stderr.String(), rootFlag)
 				}
 			})

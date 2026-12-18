@@ -104,7 +104,7 @@ func doneCodePair(code string) func(*testing.T) {
 				if code == "github-unavailable" {
 					next = "check gh authentication and connectivity, then retry fid done"
 				}
-				expected += "next: " + next + "\n"
+				expected += houseFailureText("next: " + next + "\n")
 				if stderr != expected {
 					t.Fatalf("text=%q want=%q", stderr, expected)
 				}

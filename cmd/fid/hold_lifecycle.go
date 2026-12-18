@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
@@ -171,8 +170,5 @@ func renderHoldFailure(cmd *cobra.Command, operation string, cause error) error 
 	if jsonMode {
 		return cli.WriteFailureAndReturn(cmd.ErrOrStderr(), operation, failure, cause)
 	}
-	if err := cli.WriteHumanFailure(cmd.ErrOrStderr(), operation, strings.TrimSpace(cmd.CommandPath()), failure, false); err != nil {
-		return err
-	}
-	return cli.NewFailureError(failure, cause)
+	return writeHumanFailure(cmd, operation, failure, cause)
 }

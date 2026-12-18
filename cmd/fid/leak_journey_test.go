@@ -142,7 +142,7 @@ func TestV2HumanInvalidArgumentRefusalsNameNoOperations(t *testing.T) {
 			f := plannedStartFixture(t, "todo", stringPointer("standard"))
 			human := f.run(row.args...)
 			assertHumanCommand(t, human, 2)
-			want := "error: " + row.message + "\nreason: invalid-argument; argument=request, allowed=accepted fid issue " + row.args[1] + " input\n"
+			want := houseFailureText("error: " + row.message + "\nreason: invalid-argument; argument=request, allowed=accepted fid issue " + row.args[1] + " input\n")
 			if human.stdout != "" || human.stderr != want {
 				t.Fatalf("human refusal = %#v, want stderr %q", human, want)
 			}

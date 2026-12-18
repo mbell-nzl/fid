@@ -1,2 +1,2 @@
-error: only a person can make this decision
-reason: authority-denied; actor_id=service:ci
+✗ error: only a person can make this decision
+  reason: authority-denied; actor_id=service:ci
