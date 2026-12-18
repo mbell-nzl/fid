@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -38,15 +41,44 @@ func newStartCommand() *cobra.Command {
 			}
 			return cli.WriteSuccess(cmd.OutOrStdout(), "task.start", result.Fields, event)
 		}
-		message := fmt.Sprintf("Started %s", result.Fields["task_id"])
+		verb, suffix := "Started", " · "+laneLabel(result.Fields["lane"].(string))
 		if result.EventID == "" {
-			message = fmt.Sprintf("%s is already started", result.Fields["task_id"])
+			verb, suffix = "", " is already started"+suffix
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ %s · %s\n", cli.EscapeControlText(message), laneLabel(result.Fields["lane"].(string)))
-		return err
+		return writeSessionReceipt(cmd, verb, result.Fields["task_id"].(string), suffix)
 	}}
 	cmd.Flags().StringVar(&hold, "hold", "", "The hold ID for this session")
 	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Retry key")
 	return cmd
+}
+
+// Session receipts retain their sentence-shaped evidence. Lay out escaped
+// text with the shared helpers before applying roles, so every continuation
+// has its own colour boundary and an ID always stays whole.
+func writeSessionReceipt(cmd *cobra.Command, verb, id, suffix string) error {
+	plain := display.Renderer{}
+	text := plain.Receipt(verb, id, "")
+	escapedID := cli.EscapeControlText(id)
+	if verb == "" {
+		text = plain.Receipt("", "", "") + escapedID
+	}
+	text += cli.EscapeControlText(suffix)
+	return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout()).write(func(w io.Writer, r display.Renderer, width int) error {
+		for index, line := range display.Wrap(text, width, width-2, escapedID) {
+			before, after, found := strings.Cut(line, escapedID)
+			if found {
+				line = r.Colorize(display.RoleSuccess, before) + r.Colorize(display.RoleID, escapedID) + r.Colorize(display.RoleSuccess, after)
+			} else {
+				line = r.Colorize(display.RoleSuccess, line)
+			}
+			if index > 0 {
+				line = "  " + line
+			}
+			if _, err := fmt.Fprintln(w, line); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

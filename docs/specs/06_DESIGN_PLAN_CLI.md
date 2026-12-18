@@ -1497,7 +1497,11 @@ policy (`policy-unavailable` otherwise), records a changed effective policy
 snapshot, requires no clean tree, and neither changes git nor records a
 `when_changed` base. The latter is recomputed at checks and hand-off.
 
-Text: `✓ Started FID-9f13aa · Standard`. JSON:
+Text: `✓ Started FID-9f13aa · Standard`. The stdout receipt uses the
+success role, with the task ID in the ID role. It wraps at stdout's
+resolved width (floor 53, fallback 72), with two-space continuations and
+whole IDs. Controls are escaped before layout and colour. Receipts never
+page; pipes and non-empty `NO_COLOR` suppress colour. JSON:
 
 ```json
 {"contract_version":"fid-cli.v2","ok":true,"operation":"task.start","result":{"task_id":"FID-9f13aa","status":"in_progress","hold_id":"HLD-4c1e9a","lane":"standard"},"event":{"id":"EVT-100001","occurred_at":"2026-11-14T09:00:00Z"}}
@@ -1542,6 +1546,11 @@ for every actor attempting it through `issue transition`. Subtasks retain
 their existing behavior; the epic completion guard arrives in 1.6k.
 
 **Hold lifecycle (RESET 1.5a2; Mark, 14 November 2026).**
+
+Heartbeat, park and takeover print stdout receipts in the success role,
+with task IDs in the ID role. As with start, they wrap at stdout's resolved
+width, indent continuations by two spaces, keep IDs whole and never page.
+Pipes and non-empty `NO_COLOR` suppress colour; controls are escaped first.
 
 ```text
 fid heartbeat --hold <id> --actor <actor>
@@ -1632,7 +1641,8 @@ its own ID (`QST-` and six hex digits), text, asker and time. A task has
 at most one open question. Text: `✓ Parked FID-9f13aa · waiting for a
 person's answer`. Its `hold.park` JSON result is
 `{task_id, hold_id, mode: "waiting", question_id, question, kept_for_worktree: true}`.
-A retry key is required and a same-key repeat returns its original result.
+The waiting receipt uses park's colour and wrapping rules above. A retry
+key is required and a same-key repeat returns its original result.
 
 Answer binds to the task's one open question; there is no `--question`
 flag. It takes no hold and changes no workflow state. It records an
@@ -1832,11 +1842,17 @@ strings and a lossless base64 `changed_path_bytes` list in the receipt;
 checks, reviews and done use those exact bytes. A same-key retry returns the original result and Event even
 after the hold ends; changed request fields cause `idempotency-conflict`.
 
-Text success (with no required checks, use `no checks required`):
+Text success (with one required check, use `1 check passed`; with none,
+use `no checks required`):
 
 ```text
 ✓ Handed FID-9f13aa to review · 2 checks passed · PR #63
 ```
+
+The stdout receipt uses the success role and the task ID's ID role. It
+wraps at stdout's resolved width (floor 53, fallback 72), with two-space
+continuations, keeping IDs and the full PR number whole. It never pages.
+Pipes and non-empty `NO_COLOR` suppress colour; controls are escaped first.
 
 The `task.handoff` JSON result is:
 
@@ -3338,6 +3354,13 @@ receipt; a new key with the same digest for the same session refuses with
 required counts refuse with `invalid-argument`, without an Event. An unknown
 session is `hold-not-current`; a different actor is `authority-denied`.
 The success JSON's `usage` object is declared in `LOOP_CONTRACT.md`.
+
+Text: `✓ Recorded 15752 tokens for FID-9f13aa (build)`. The stdout receipt
+keeps the exact integer, including zero and large totals; it does not use
+the overview's abbreviated counts. It uses the success role and the task
+ID's ID role, escapes controls before layout and colour, and wraps at
+stdout's resolved width (floor 53, fallback 72) with two-space continuations
+and whole IDs. It never pages. Pipes and non-empty `NO_COLOR` suppress colour.
 
 Codex format is `codex exec --json` JSONL. Every completed turn counts.
 Claude accepts `claude -p --output-format json`, or stream-json with

@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
@@ -79,10 +78,10 @@ func newHoldCommand(name string) *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), operation, result.Fields, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 		}
-		message := ""
+		var verb, suffix string
 		switch name {
 		case "heartbeat":
-			message = fmt.Sprintf("Held %s until %s", result.Fields["task_id"], display.Clock(result.Fields["expires_at"].(string), commandDisplayEnvironment(cmd).now()))
+			verb, suffix = "Held", " until "+display.Clock(result.Fields["expires_at"].(string), commandDisplayEnvironment(cmd).now())
 		case "park":
 			place := "back in the queue"
 			if result.Fields["kept_for_worktree"] == true {
@@ -91,12 +90,11 @@ func newHoldCommand(name string) *cobra.Command {
 			if result.Fields["mode"] == "waiting" {
 				place = "waiting for a person's answer"
 			}
-			message = fmt.Sprintf("Parked %s · %s", result.Fields["task_id"], place)
+			verb, suffix = "Parked", " · "+place
 		case "takeover":
-			message = fmt.Sprintf("Took over %s · it's yours in this worktree", result.Fields["task_id"])
+			verb, suffix = "Took over", " · it's yours in this worktree"
 		}
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), "✓ "+cli.EscapeControlText(message))
-		return err
+		return writeSessionReceipt(cmd, verb, result.Fields["task_id"].(string), suffix)
 	}}
 	if name == "takeover" {
 		cmd.Args = cobra.ExactArgs(1)
