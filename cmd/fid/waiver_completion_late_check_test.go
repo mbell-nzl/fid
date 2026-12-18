@@ -103,7 +103,7 @@ func TestShowWaivedCompletionRequiresCanonicalBoundary(t *testing.T) {
 	startSQL(t, f, `UPDATE completions SET record_json=json_set(record_json,'$.id','CMP-missing')`)
 	for _, args := range [][]string{{"show", task}, {"--json", "show", task}} {
 		out := f.run(args...)
-		if out.err == nil || !strings.Contains(out.stderr, "completion CMP-missing missing from journal") {
+		if out.err == nil || !strings.Contains(strings.Join(strings.Fields(out.stderr), " "), "completion CMP-missing missing from journal") {
 			t.Fatalf("missing completion boundary accepted: %#v", out)
 		}
 	}
