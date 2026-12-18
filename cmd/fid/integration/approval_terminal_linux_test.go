@@ -105,7 +105,7 @@ func approvalCorpusCommandWithPrompt(t *testing.T, workspace, binary string, bef
 	}
 	stderr := prompt
 	if err == nil {
-		if prompt != "" && ((action == "approve" && !epic && !strings.Contains(prompt, "Diffstat:")) || !strings.Contains(prompt, "Type "+task+" to "+action+": ")) {
+		if prompt != "" && ((action == "approve" && !epic && !strings.Contains(prompt, "DIFFSTAT")) || !strings.Contains(prompt, "Type "+task+" to "+action+": ")) {
 			t.Fatalf("unexpected approval prompt: %q", prompt)
 		}
 		// The prompt is a person's terminal output, separate from the JSON envelope

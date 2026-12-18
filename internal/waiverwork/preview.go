@@ -5,11 +5,11 @@ import (
 	"io"
 	"strings"
 
-	"github.com/mbell-nzl/fid/internal/lockguard"
-
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
+	"github.com/mbell-nzl/fid/internal/lockguard"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
@@ -20,30 +20,55 @@ type Preview struct {
 	Floor        policy.Floor
 }
 
+// WritePrompt writes an uncoloured preview at the fallback width.
 func WritePrompt(w io.Writer, p Preview) error {
+	return WritePromptWithDisplay(w, p, display.Renderer{}, display.DefaultBoxWidth)
+}
+
+// WritePromptWithDisplay keeps every floor and path inside the box, and the
+// typed-ID prompt after it. The adapter writes directly, without a pager.
+func WritePromptWithDisplay(w io.Writer, p Preview, r display.Renderer, width int) error {
 	if err := lockguard.Check("blocking terminal prompt"); err != nil {
 		return err
 	}
-	var b strings.Builder
-	esc := cli.EscapeControlText
-	floor, hard := "none", "none"
-	if p.Floor.Lane != nil {
-		floor = *p.Floor.Lane
+	role := func(role display.Role, value string) string { return r.Colorize(role, cli.EscapeControlText(value)) }
+	lines := []string{display.TopBorder(role(display.RoleHeader, "fid waive"), "", width), ""}
+	line := func(value string, keep ...string) {
+		for _, part := range display.Wrap(value, width-4, width-4, keep...) {
+			lines = append(lines, "  "+part)
+		}
 	}
-	if p.Floor.HardFloor != nil {
-		hard = *p.Floor.HardFloor
+	line("Waive " + role(display.RoleID, p.TaskID) + " · " + role(display.RoleNormal, laneTitle(p.Handoff.Lane)) + " → " + role(display.RoleNormal, laneTitle(p.Lane)))
+	lines = append(lines, "")
+	for _, floor := range []struct {
+		label string
+		lane  *string
+		paths []string
+	}{{"Floor", p.Floor.Lane, p.Floor.Paths}, {"Hard floor", p.Floor.HardFloor, p.Floor.HardPaths}} {
+		lane := "none"
+		if floor.lane != nil {
+			lane = laneTitle(*floor.lane)
+		}
+		paths := make([]string, len(floor.paths))
+		for i, path := range floor.paths {
+			paths[i] = cli.EscapeControlText(path)
+		}
+		pathText := strings.Join(paths, ", ")
+		if pathText == "" {
+			pathText = "none"
+		}
+		line(role(display.RoleLabel, floor.label+":")+" "+role(display.RoleNormal, lane)+" · paths: "+pathText, paths...)
+		lines = append(lines, "")
 	}
-	floorPaths, hardPaths := strings.Join(p.Floor.Paths, ", "), strings.Join(p.Floor.HardPaths, ", ")
-	if floorPaths == "" {
-		floorPaths = "none"
-	}
-	if hardPaths == "" {
-		hardPaths = "none"
-	}
-	fmt.Fprintf(&b, "Waive %s · %s → %s\n", esc(p.TaskID), esc(p.Handoff.Lane), esc(p.Lane))
-	fmt.Fprintf(&b, "Floor: %s · paths: %s\n", esc(floor), esc(floorPaths))
-	fmt.Fprintf(&b, "Hard floor: %s · paths: %s\n", esc(hard), esc(hardPaths))
-	fmt.Fprintf(&b, "New lane: %s\nType %s to waive: ", esc(p.Lane), esc(p.TaskID))
-	_, err := io.WriteString(w, b.String())
+	line(role(display.RoleLabel, "New lane:") + " " + role(display.RoleNormal, laneTitle(p.Lane)))
+	lines = append(lines, display.BottomBorder(width))
+	_, err := fmt.Fprintf(w, "%s\nType %s to waive: ", strings.Join(lines, "\n"), cli.EscapeControlText(p.TaskID))
 	return err
+}
+
+func laneTitle(lane string) string {
+	if lane == "" {
+		return lane
+	}
+	return strings.ToUpper(lane[:1]) + lane[1:]
 }

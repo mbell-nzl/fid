@@ -10,6 +10,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/mbell-nzl/fid/internal/approvalwork"
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/persondecision"
 	"github.com/mbell-nzl/fid/internal/policy"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
@@ -25,7 +26,7 @@ func newApproveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 		}
 	}
 	var actor, reason, key string
-	cmd := &cobra.Command{Use: "approve <task>", Short: "Approve the full change as an interactive person.", Args: canonicalExactArgs("task.approve", 1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "approve <task>", Short: "Approve the full change as an interactive person", Args: canonicalExactArgs("task.approve", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"actor", "reason"} {
 			if err := requireCanonicalFlag(cmd, "task.approve", flag); err != nil {
 				return err
@@ -45,7 +46,10 @@ func newApproveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 			return approveFailure(cmd, fmt.Errorf("standard input and standard error must be terminals"))
 		}
 		result, err := approvalwork.Record(approvalwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, TaskID: args[0], Actor: actor, Reason: reason, IdempotencyKey: key, Clock: commandDisplayEnvironment(cmd).now, Confirm: func(p approvalwork.Preview) (bool, error) {
-			if err := approvalwork.WritePrompt(cmd.ErrOrStderr(), p); err != nil {
+			environment := commandDisplayEnvironment(cmd)
+			if err := newHumanOutput(cmd, environment, cmd.ErrOrStderr()).write(func(w io.Writer, r display.Renderer, width int) error {
+				return approvalwork.WritePromptWithDisplay(w, p, r, environment.now(), width)
+			}); err != nil {
 				return false, err
 			}
 			answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -68,8 +72,7 @@ func newApproveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "task.approve", map[string]any{"decision": result.Decision, "occurred_at": result.At}, &cli.Event{ID: result.EventID, OccurredAt: result.At})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Approved %s · decision %s\n", cli.EscapeControlText(args[0]), cli.EscapeControlText(result.Decision.ID))
-		return err
+		return writePersonReceipt(cmd, "Approved", args[0], "decision "+result.Decision.ID, []string{result.Decision.ID})
 	}}
 	cmd.Flags().StringVar(&actor, "actor", "", "Person making the decision")
 	cmd.Flags().StringVar(&reason, "reason", "", "Why you approve this change")
@@ -80,8 +83,10 @@ func newApproveCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 func approveFailure(cmd *cobra.Command, cause error) error {
 	var cancelled *approvalwork.Cancelled
 	if errors.As(cause, &cancelled) {
-		_, err := fmt.Fprintln(cmd.ErrOrStderr(), "\n"+cancelled.Error())
-		return err
+		return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.ErrOrStderr()).write(func(w io.Writer, r display.Renderer, width int) error {
+			_, err := fmt.Fprintln(w, "\n"+strings.Join(r.Muted(cancelled.Error(), width), "\n"))
+			return err
+		})
 	}
 	return reviewFailure(cmd, "task.approve", cause, "")
 }

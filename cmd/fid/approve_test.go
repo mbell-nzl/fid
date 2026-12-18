@@ -97,7 +97,7 @@ func TestApprovePromptAndRetry(t *testing.T) {
 	if fields["decision"].(map[string]any)["decision_id"] == "" {
 		t.Fatal(fields)
 	}
-	for _, part := range []string{"FID-9f13aa · standard", "notes.md", "1 file changed", "Checks: none required", "primary: missing", "Earlier approvals: none", "Type FID-9f13aa to approve:"} {
+	for _, part := range []string{"FID-9f13aa · Standard", "notes.md", "1 file changed", "○ No checks required", "primary: missing", "○ No earlier approvals", "Type FID-9f13aa to approve:"} {
 		if !strings.Contains(got.stderr, part) {
 			t.Errorf("prompt missing %q: %s", part, got.stderr)
 		}

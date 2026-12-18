@@ -97,7 +97,7 @@ func TestWaivePromptAndRetry(t *testing.T) {
 	if fields["decision"].(map[string]any)["decision_id"] == "" {
 		t.Fatal(fields)
 	}
-	for _, part := range []string{"FID-9f13aa · standard → routine", "Floor:", "Hard floor:", "New lane: routine", "Type FID-9f13aa to waive:"} {
+	for _, part := range []string{"FID-9f13aa · Standard → Routine", "Floor:", "Hard floor:", "New lane: Routine", "Type FID-9f13aa to waive:"} {
 		if !strings.Contains(got.stderr, part) {
 			t.Errorf("prompt missing %q: %s", part, got.stderr)
 		}
