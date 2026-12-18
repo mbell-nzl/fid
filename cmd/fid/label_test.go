@@ -32,7 +32,7 @@ func TestLabelAddCreatesOneRowInOneEventWithoutActivityLog(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
-	if !strings.Contains(stdout, `created label "core"`) {
+	if stdout != "✓ Created label · \"core\"\n" {
 		t.Fatalf("stdout = %q, want create confirmation", stdout)
 	}
 
@@ -286,7 +286,7 @@ func TestLabelAddRejectsDuplicateDeniedAndUnknownBeforeAppend(t *testing.T) {
 
 		for _, fixture := range []struct{ name, actor string }{{"qa", "agent:qa_reviewer"}, {"unlisted", "agent:intern"}} {
 			stdout, stderr := runFIDCommand(t, workspace, "label", "add", fixture.name, "--actor", fixture.actor)
-			if stderr != "" || !strings.Contains(stdout, "created label") {
+			if stderr != "" || stdout != fmt.Sprintf("✓ Created label · %q\n", fixture.name) {
 				t.Fatalf("%s actor result = (%q, %q), want stdout success", fixture.actor, stdout, stderr)
 			}
 		}

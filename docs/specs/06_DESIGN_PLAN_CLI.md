@@ -1088,6 +1088,34 @@ page or add routine next commands; `NO_COLOR` removes colour without changing
 layout or symbols. JSON, output streams, exit codes, gate results and evidence
 are unchanged.
 
+**Human labels and links.** `label add`, `link add` and `link remove`
+write unboxed receipts on stdout:
+
+```text
+✓ Created label · "api"
+✓ Linked FID-c2d4e5 · blocks FID-a1b2c3
+  inverse: FID-a1b2c3 blocked_by FID-c2d4e5
+✓ Removed link FID-c2d4e5 · blocks FID-a1b2c3
+  inverse removed: FID-a1b2c3 blocked_by FID-c2d4e5
+```
+
+The summary uses the success role and each link endpoint uses the ID role,
+including the inverse detail. Label names use the semantic label role in
+both receipts and lists; stored colour remains data. `label list` keeps
+the sorted names, and `link list` aligns direction, raw relation name and
+the other endpoint's complete ID in their existing order. The direction
+column is muted. Link reads retain both outgoing and incoming rows as
+returned by the existing relation filter; titles remain in JSON only.
+Empty lists print muted `○ No labels` or `○ No links`.
+
+Controls are escaped before layout and colour. Long names wrap in full
+with two-space continuations, and link rows and details wrap without
+cutting an endpoint ID. Width comes from stdout, with section 7's floor
+and nonterminal fallback. Lists page when taller than stdout's terminal;
+receipts never page. `NO_COLOR` removes colour while preserving layout
+and symbols. JSON, exit codes, streams, refusals, evidence and idempotent
+retries retain their contracts.
+
 Issues use fixed built-in states for their kind. New issues ignore retired
 workflow assignments. Standalone inventory mutations record typed actor
 attribution. No execution-chain authority is required for an Issue transition.

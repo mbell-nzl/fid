@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/labels"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -62,10 +64,7 @@ func newLabelAddCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "label.add", map[string]any{"label": result.Label, "idempotency_key": result.IdempotencyKey, "replayed": result.Replayed}, &cli.Event{ID: result.EventID, OccurredAt: result.OccurredAt})
 			}
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "created label %q\n", result.Label.Name); err != nil {
-				return err
-			}
-			return nil
+			return writeIssueReceipt(cmd, "Created label", "", fmt.Sprintf("%q", result.Label.Name), display.RoleLabel)
 		},
 	}
 
@@ -109,12 +108,24 @@ func newLabelListCommand() *cobra.Command {
 			if jsonMode {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "label.list", map[string]any{"labels": items, "count": len(items)}, nil)
 			}
-			for _, item := range items {
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", item.Name); err != nil {
+			return writeHuman(cmd, commandDisplayEnvironment(cmd), func(w io.Writer, r display.Renderer, width int) error {
+				if len(items) == 0 {
+					_, err := fmt.Fprintln(w, r.Muted("No labels", width)[0])
 					return err
 				}
-			}
-			return nil
+				for _, item := range items {
+					for index, part := range display.Wrap(cli.EscapeControlText(item.Name), width, width-2) {
+						indent := ""
+						if index > 0 {
+							indent = "  "
+						}
+						if _, err := fmt.Fprintln(w, indent+r.Colorize(display.RoleLabel, part)); err != nil {
+							return err
+						}
+					}
+				}
+				return nil
+			})
 		},
 	}
 	cmd.SetFlagErrorFunc(canonicalFlagError("label.list"))

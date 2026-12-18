@@ -31,13 +31,9 @@ func TestLinkAddCreatesDeclaredAndInverseRowsInOneJournalEvent(t *testing.T) {
 	if stderr != "" {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
-	for _, want := range []string{
-		"linked " + firstIssueID + " blocks " + secondIssueID,
-		"inverse: " + secondIssueID + " blocked_by " + firstIssueID,
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("stdout = %q, want substring %q", stdout, want)
-		}
+	wantOutput := "✓ Linked " + firstIssueID + " · blocks " + secondIssueID + "\n  inverse: " + secondIssueID + " blocked_by " + firstIssueID + "\n"
+	if stdout != wantOutput {
+		t.Fatalf("stdout = %q, want %q", stdout, wantOutput)
 	}
 
 	linesAfter := len(splitJournalLines(mustReadJournal(t, workspace)))
@@ -260,13 +256,9 @@ func TestLinkRemoveDeletesDeclaredAndInverseRowsInOneJournalEvent(t *testing.T) 
 	if stderr != "" {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
-	for _, want := range []string{
-		"removed link " + firstIssueID + " blocks " + secondIssueID,
-		"inverse removed: " + secondIssueID + " blocked_by " + firstIssueID,
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("stdout = %q, want substring %q", stdout, want)
-		}
+	wantOutput := "✓ Removed link " + firstIssueID + " · blocks " + secondIssueID + "\n  inverse removed: " + secondIssueID + " blocked_by " + firstIssueID + "\n"
+	if stdout != wantOutput {
+		t.Fatalf("stdout = %q, want %q", stdout, wantOutput)
 	}
 
 	linesAfter := len(splitJournalLines(mustReadJournal(t, workspace)))
