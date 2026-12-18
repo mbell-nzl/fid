@@ -40,11 +40,12 @@ func newHandoffCommand() *cobra.Command {
 		}
 		names := result.Fields["required_checks"].([]any)
 		checks := "no checks required"
-		if len(names) > 0 {
+		if len(names) == 1 {
+			checks = "1 check passed"
+		} else if len(names) > 1 {
 			checks = fmt.Sprintf("%d checks passed", len(names))
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Handed %s to review · %s · PR #%s\n", cli.EscapeControlText(result.Fields["task_id"].(string)), checks, handoffrecord.PRNumber(result.Fields["pr"].(string)))
-		return err
+		return writeSessionReceipt(cmd, "Handed", result.Fields["task_id"].(string), " to review · "+checks+" · PR #"+handoffrecord.PRNumber(result.Fields["pr"].(string)))
 	}}
 	cmd.Flags().StringVar(&hold, "hold", "", "The hold ID for this session")
 	cmd.Flags().StringVar(&actor, "actor", "", "Actor attribution")

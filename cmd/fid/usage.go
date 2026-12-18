@@ -40,8 +40,7 @@ func newUsageCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "usage.record", map[string]any{"usage": result.Usage}, &cli.Event{ID: event, OccurredAt: result.Usage.RecordedAt})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✓ Recorded %d tokens for %s (%s)\n", result.Usage.Counts.Total, cli.EscapeControlText(result.Usage.TaskID), cli.EscapeControlText(result.Usage.Role))
-		return err
+		return writeSessionReceipt(cmd, fmt.Sprintf("Recorded %d tokens for", result.Usage.Counts.Total), result.Usage.TaskID, " ("+result.Usage.Role+")")
 	}}
 	record.Flags().StringVar(&o.HoldID, "hold", "", "The build or review session ID")
 	record.Flags().StringVar(&o.Actor, "actor", "", "The session's actor")
