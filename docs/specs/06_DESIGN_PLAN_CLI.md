@@ -2830,10 +2830,11 @@ section 2.2). Task checks and `epic validation verify` share these slots.
 Waiting holds no journal write lock and has no timeout of its own; the check's
 `started_at` and timeout begin after acquiring a slot. Ctrl-C while waiting
 ends the wait without recording a start. In text mode each wait prints one
-warning item to stderr, naming the waiting task/check/worktree and every slot
-holder's task, check, worktree and since time. It starts with `⚠`, uses the
-warning role, and wraps at stderr's own resolved width with two-space
-continuations, keeping worktree paths together. In `--json` mode no wait line is emitted:
+warning line to stderr, naming the waiting task/check/worktree and every slot
+holder's task, check, worktree and since time. It starts with `⚠` and uses
+the warning role with stderr's own terminal colour setting. The full escaped
+wait message stays on that single line, including when it exceeds the width,
+preserving the existing wait-output contract. In `--json` mode no wait line is emitted:
 success remains one envelope on stdout and failure one envelope on stderr,
 preserving `fid-cli.v2`. JSON callers see waits through `fid status`'s optional
 `result.waiting_checks` field. A slot stays held until the check's process

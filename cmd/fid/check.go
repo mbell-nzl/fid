@@ -83,8 +83,9 @@ func setHumanCheckOutput(cmd *cobra.Command, options *checkrun.Options) {
 	stdout := newHumanOutput(cmd, environment, cmd.OutOrStdout())
 	stderr := newHumanOutput(cmd, environment, cmd.ErrOrStderr())
 	options.Waiting = func(message string) error {
-		return stderr.write(func(w io.Writer, r display.Renderer, width int) error {
-			_, err := fmt.Fprintln(w, strings.Join(r.Warning(message, width, checkWaitPaths(message)...), "\n"))
+		return stderr.write(func(w io.Writer, r display.Renderer, _ int) error {
+			// Wait consumers expect all holders and paths on the first line.
+			_, err := fmt.Fprintln(w, r.Line(display.RoleWarning, display.SymbolWarning, cli.EscapeControlText(message)))
 			return err
 		})
 	}
@@ -114,25 +115,6 @@ func setHumanCheckOutput(cmd *cobra.Command, options *checkrun.Options) {
 	if display.IsTerminal(cmd.OutOrStdout()) {
 		options.Output = &checkOutput{writer: cmd.OutOrStdout()}
 	}
-}
-
-// The slot callback supplies prose rather than structured holders. Its fixed
-// separators identify the worktree spans so wrapping keeps paths with spaces.
-func checkWaitPaths(message string) []string {
-	paths := []string{}
-	for index, part := range strings.Split(message, "; held by ") {
-		_, path, ok := strings.Cut(part, " in ")
-		if !ok {
-			continue
-		}
-		if index == 0 {
-			path = strings.TrimSuffix(path, " waiting for a check slot")
-		} else if end := strings.LastIndex(path, " since "); end >= 0 {
-			path = path[:end]
-		}
-		paths = append(paths, path)
-	}
-	return paths
 }
 
 type checkOutputSummary struct {

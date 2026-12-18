@@ -201,6 +201,13 @@ func TestCheckHouseStyleCallbackStreams(t *testing.T) {
 				if strings.Join(strings.Fields(plain), " ") != stream.want || strings.ContainsRune(stream.text, '\x1b') != (stream.screen != nil && transport.noColor == "") {
 					t.Fatalf("stream %d = %q, want %q with destination colour", i, stream.text, stream.want)
 				}
+				// Existing consumers require every wait's evidence on one line.
+				if i == 1 {
+					if plain != stream.want+"\n" {
+						t.Fatalf("wait must retain its single-line contract: %q", plain)
+					}
+					continue
+				}
 				for _, line := range strings.Split(strings.TrimSuffix(plain, "\n"), "\n") {
 					if display.VisibleWidth(line) > humanBoxWidth(stream.screen) {
 						t.Fatalf("stream %d ignored its width: %q", i, line)
