@@ -49,7 +49,8 @@ output line; decisions and deviations; anything left over. Add a "What to read
 first:" line naming the files a reviewer should read first, with paths in
 `backticks`. Include a ## Rollback section for Assured work. Report only
 evidence you observed.
-Use a `## Left over` section with one top-level bullet per discovered task:
+Use `## Left over` as the report's last section, with nothing following it.
+Use one top-level bullet per discovered task:
 the first line is its title; indent any further detail under that bullet.
 Use `None.` when there is no leftover work. The loop files each item in its
 configured backlog as an agent-created task awaiting a person's acceptance,
