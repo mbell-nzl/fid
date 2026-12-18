@@ -63,8 +63,8 @@ func TestLeanCheckChild(t *testing.T) {
 	case "signal":
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		time.Sleep(time.Hour)
-	case "pause":
-		time.Sleep(150 * time.Millisecond)
+	case "renewals":
+		waitForLeanCheckRenewals(t)
 	case "wait":
 		time.Sleep(time.Hour)
 	case "change":

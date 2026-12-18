@@ -77,7 +77,7 @@ func TestLeanCheckRenewsHoldAndStopsOnTakeover(t *testing.T) {
 	for _, takeover := range []bool{false, true} {
 		t.Run(map[bool]string{false: "renewal", true: "takeover"}[takeover], func(t *testing.T) {
 			t.Parallel()
-			mode := "pause"
+			mode := "renewals"
 			if takeover {
 				mode = "wait"
 			}
@@ -132,22 +132,50 @@ func TestLeanCheckRenewsHoldAndStopsOnTakeover(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				entries, err := os.ReadDir(filepath.Join(config.LedgerDir(f.workspace), "journal"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				renewals := 0
-				for _, entry := range entries {
-					raw, err := os.ReadFile(filepath.Join(config.LedgerDir(f.workspace), "journal", entry.Name()))
-					if err != nil {
-						t.Fatal(err)
-					}
-					renewals += strings.Count(string(raw), `"event_type":"check.hold-renewed"`)
-				}
+				renewals := leanCheckRenewalCount(t, f.workspace)
 				if renewals < 2 {
 					t.Fatalf("renewals=%d, want multiple accepted renewals", renewals)
 				}
 			}
 		})
 	}
+}
+
+// The child stays alive until multiple renewals are durable, even when slow
+// scheduling or journal writes outlast the runner's renewal interval.
+func waitForLeanCheckRenewals(t *testing.T) {
+	t.Helper()
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		renewals := leanCheckRenewalCount(t, root)
+		if renewals >= 2 {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("renewals=%d, timed out waiting for multiple accepted renewals", renewals)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func leanCheckRenewalCount(t *testing.T, root string) int {
+	t.Helper()
+	journalDir := filepath.Join(config.LedgerDir(root), config.JournalDirName)
+	entries, err := os.ReadDir(journalDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewals := 0
+	for _, entry := range entries {
+		raw, err := os.ReadFile(filepath.Join(journalDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		renewals += strings.Count(string(raw), `"event_type":"check.hold-renewed"`)
+	}
+	return renewals
 }
