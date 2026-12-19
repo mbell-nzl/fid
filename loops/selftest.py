@@ -20,7 +20,62 @@ SOURCE = Path(__file__).resolve().parent
 STUB_SOURCE = SOURCE / "selftest_stubs.py"
 
 
+def isolated_env(root):
+    # Adapted from jig v0.1.1. Keep fixtures and all their descendants local.
+    return {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOP_", "STUB_"))},
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CEILING_DIRECTORIES": os.pathsep.join((str(root.parent), str(SOURCE.parent))),
+            # Disable automatic background work before even the first git init.
+            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
+            "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0",
+            "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
+
+
 class Selftest(unittest.TestCase):
+    def test_fixtures_ignore_callers_git_environment_and_config(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-caller-") as tmp:
+            root = Path(tmp)
+            caller = root / "caller"
+            caller.mkdir()
+            env = isolated_env(root)
+            subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(caller)], env=env, check=True)
+            (caller / "tracked").write_text("Keep the caller's work.\n")
+            subprocess.run(["git", "-C", str(caller), "add", "tracked"], env=env, check=True)
+            subprocess.run(["git", "-C", str(caller), "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
+                            "commit", "-qm", "caller"], env=env, check=True)
+            home = root / "home"
+            home.mkdir()
+            config = "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/fid-selftest-signing\n"
+            (home / ".gitconfig").write_text(config)
+            system = root / "system.gitconfig"
+            system.write_text(config)
+            for poison in (
+                {"GIT_DIR": str(caller / ".git"), "GIT_WORK_TREE": str(caller),
+                 "GIT_COMMON_DIR": str(caller / ".git"), "GIT_INDEX_FILE": str(caller / ".git/index"),
+                 "GIT_OBJECT_DIRECTORY": str(caller / ".git/objects"), "GIT_CALLER_SENTINEL": "inherited"},
+                {"HOME": str(home)},
+                {"GIT_CONFIG_GLOBAL": str(home / ".gitconfig")},
+                {"GIT_CONFIG_SYSTEM": str(system), "GIT_CONFIG_NOSYSTEM": "0"},
+                {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "true",
+                 "GIT_CONFIG_KEY_1": "gpg.program", "GIT_CONFIG_VALUE_1": "/nonexistent/fid-selftest-signing"},
+            ):
+                with self.subTest(poison=poison):
+                    baseline = {str(p.relative_to(caller)): p.read_bytes() for p in caller.rglob("*") if p.is_file()}
+                    refs = subprocess.check_output(["git", "-C", str(caller), "show-ref"], env=env)
+                    inherited = {**env, **poison}
+                    if "HOME" in poison:
+                        inherited.pop("GIT_CONFIG_GLOBAL")
+                    result = subprocess.run([sys.executable, "-B", str(SOURCE / "selftest.py"),
+                                             "Selftest.test_none_and_every_done_outcome",
+                                             "Selftest.test_builder_fid_default", "Selftest.test_judge_role",
+                                             "Selftest.test_review_context_findings"],
+                                            cwd=caller, env=inherited, capture_output=True, text=True)
+                    self.assertEqual(subprocess.check_output(["git", "-C", str(caller), "show-ref"], env=env), refs,
+                                     "fixtures changed the caller's refs")
+                    after = {str(p.relative_to(caller)): p.read_bytes() for p in caller.rglob("*") if p.is_file()}
+                    self.assertEqual(after, baseline, "fixtures wrote to the caller's repository")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_review_dispositions(self):
         for scenario in DISPOSITION_SCENARIOS:
             with self.subTest(scenario=scenario):
@@ -77,11 +132,12 @@ class Selftest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="fid-loop-context-") as tmp:
             root = Path(tmp)
-            isolated = {"XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
+            isolated = isolated_env(root)
             subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)],
-                           env={**os.environ, **isolated}, check=True)
+                           env=isolated, check=True)
             child = root / "agent.py"
             child.write_text('import os, pathlib, sys\n'
+                             'assert "GIT_CALLER_SENTINEL" not in os.environ\n'
                              'if sys.argv[1:] == ["--version"]: print("stub-agent 1")\n'
                              'else: pathlib.Path(os.environ["LOOP_REPORT"]).write_text(sys.stdin.read())\n')
             for role, stream in (("reviewer", "separate"), ("reviewer", "primary"),
@@ -95,7 +151,7 @@ class Selftest(unittest.TestCase):
                     env = {"LOOP_" + role.upper() + "_COMMAND": shlex.join([sys.executable, str(child)]),
                            "LOOP_" + role.upper() + "_USAGE": "none", **isolated}
                     original_work = json.dumps(work)
-                    with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.dict(os.environ, env):
+                    with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.dict(os.environ, env, clear=True):
                         context = loop.agent(root, role, "agent:test", "openai/test", work, output)
                     saved = json.loads((output / "context.json").read_text())
                     prompt = (output / "prompt.md").read_text()
@@ -271,8 +327,7 @@ class Selftest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
-            git_env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"),
-                       "GIT_CEILING_DIRECTORIES": os.pathsep.join((tmp, str(SOURCE.parent)))}
+            git_env = isolated_env(root)
             subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
                             "commit", "-qm", "fixture", "--allow-empty"], env=git_env, check=True)
@@ -543,7 +598,7 @@ class Selftest(unittest.TestCase):
             return child
         with tempfile.TemporaryDirectory(prefix="fid-loop-join-") as tmp:
             root = Path(tmp)
-            env = {"XDG_CONFIG_HOME": str(root / "config")}
+            env = isolated_env(root)
             work = {"kind": "new", "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"}}
             try:
                 with mock.patch.dict(os.environ, env, clear=True), \

@@ -13,6 +13,14 @@ Scenarios have no separate wall-clock timeout: the enclosing Go test or fid
 check owns the watchdog. The loop's five-second version probe and three-minute
 retry budget are unchanged.
 
+The self-test's `isolated_env`, adapted from jig v0.1.1, removes inherited
+`GIT_*`, `LOOP_*` and `STUB_*` settings and ignores global and system git
+configuration, including signing. Fixtures use temporary XDG directories.
+`maintenance.auto=false` and `gc.auto=0` are passed through git's environment
+configuration to every fixture command and descendant, starting with `git init`.
+This prevents background maintenance from racing fixture cleanup over
+`.git/objects/maintenance.lock`.
+
 Before starting, initialise fid, configure a backup target and git identity, authenticate gh,
 and refresh `origin/<default>` yourself (`git fetch origin`). The loop reads
 that local policy and base; it never fetches. Set `origin/HEAD` to the default
