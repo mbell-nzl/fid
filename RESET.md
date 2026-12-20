@@ -63,8 +63,14 @@ criteria below.
   planning; after hand-off, `fid waive` lowers the gates for that change's
   fingerprint without editing the task lane. An edit makes the waiver stale.
   `.fid.toml` and `.github/workflows/**` cannot be waived.
-- **Merging.** Mark merges every PR during the reset. He reads Assured diffs
-  in full and skims the rest.
+- **Merging.** Mark merges Assured PRs, after his approval, and reads their
+  diffs in full. Since 2026-12-05 the orchestrator merges Routine and Standard
+  PRs on his delegation, with `gh pr merge --match-head-commit`, when fid
+  lists the task for merge, the required reviews approve, the merge judge's
+  call on the current hand-off is MERGE, no merge hold is open, CI is green
+  on that head and the PR head is the hand-off head. A HOLD, or any other
+  missing condition, leaves the PR for Mark. Builders and reviewers never
+  merge.
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
 - **History stays out of context.** Agents don't read the V1 phase archives.
 

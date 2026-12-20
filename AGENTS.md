@@ -52,7 +52,10 @@ list. Read RESET.md before starting work.
    for similar gaps, and anything else goes in the PR as left over. An
    orchestrator raises a docs-only task to Standard when filing it if its
    content changes what fid does or how work is done. Only Mark lowers a lane.
-8. **Mark merges.** Agents never merge, push to `main` or force-push.
+8. **Merging.** The orchestrator may merge Routine and Standard PRs on Mark's
+   delegation, under RESET.md's merging rule. Mark merges the rest, and
+   Assured work always. Builders and reviewers never merge, and no agent
+   pushes to `main` or force-pushes.
 
 If you have to stop early, push the branch and open a draft PR that says
 where you stopped and what comes next. The next session resumes from that
