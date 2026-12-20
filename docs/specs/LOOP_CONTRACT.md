@@ -199,7 +199,9 @@ is restored. Unscoped selection is unchanged.
   issues. `ready: true` means the ledger permits the loop to merge that head:
   the task and hand-off are not Assured, the task lane has `auto_merge` enabled,
   GitHub check names are configured, the required reviews approve the current
-  change with no open major findings, the judge's call on this hand-off is
+  change with no open major findings (the latest current round of each required
+  stream must say `APPROVE`, even after a person closes a `CHANGES` finding),
+  the judge's call on this hand-off is
   MERGE, no merge hold exists on it, and its base equals locally known
   `origin/<default>`. Reviews use the hand-off's frozen policy; delegation and
   GitHub check names use current trusted policy. Judge payloads remain sealed

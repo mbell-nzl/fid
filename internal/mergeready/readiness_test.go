@@ -38,6 +38,7 @@ func TestMergeReadinessConditions(t *testing.T) {
 		{"empty checks", "github-checks-not-configured", func(s *snapshot) { s.policy.RequiredGitHubChecks = []string{} }},
 		{"missing review", "reviews-not-approved", func(s *snapshot) { s.reviews.Rounds = nil }},
 		{"stale review", "reviews-not-approved", func(s *snapshot) { s.reviews.Rounds[0].Current = false }},
+		{"closed changes still need approval", "reviews-not-approved", func(s *snapshot) { s.reviews.Rounds[0].Verdict = "CHANGES" }},
 		{"missing profile", "reviews-not-approved", func(s *snapshot) { s.reviews.Rounds[0].Profiles = nil }},
 		{"open major", "reviews-not-approved", func(s *snapshot) { s.reviews.OpenMajors = []reviewrecord.Finding{{ID: "FND-open"}} }},
 		{"unavailable comparison", "reviews-not-approved", func(s *snapshot) { s.reviewsAvailable = false }},

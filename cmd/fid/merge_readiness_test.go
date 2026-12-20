@@ -129,3 +129,27 @@ func TestShowMergeReadiness(t *testing.T) {
 		})
 	}
 }
+
+func TestShowMergeReadinessRequiresApprovalAfterClosedChanges(t *testing.T) {
+	t.Parallel()
+	f, task := mergePolicyFixture(t, "standard")
+	approveMergeFixture(t, f, task, "standard")
+	changed, _ := lifecycleResult(t, recordReviewTask(t, f, changesInput("primary"), "changes", "human:courier", task), "review.record")
+	finding := changed["round"].(map[string]any)["findings"].([]any)[0].(map[string]any)["id"].(string)
+	prepareSecondReviewHandoff(t, f, task)
+	reviewHandoffTask(t, f, "unchanged-handoff", task)
+	lifecycleResult(t, f.run("--json", "finding", "close", finding, "--actor", "human:mark", "--reason", "Accept this finding manually", "--idempotency-key", "close"), "finding.close")
+	in := judgeInput("MERGE")
+	delete(in, "lane_raise")
+	lifecycleResult(t, recordReviewTask(t, f, in, "judge", "agent:sol-judge", task), "review.record")
+	shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	ready, ok := shown["merge_readiness"].(map[string]any)
+	if !ok || ready["ready"] != false || fmt.Sprint(ready["missing"]) != "[reviews-not-approved]" {
+		t.Fatalf("closed CHANGES permitted automatic merge: %v", ready)
+	}
+	lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "approved-again", "human:courier", task), "review.record")
+	shown, _ = lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	if ready := shown["merge_readiness"].(map[string]any); ready["ready"] != true {
+		t.Fatalf("new approval did not restore readiness: %v", ready)
+	}
+}

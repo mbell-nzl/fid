@@ -42,7 +42,7 @@ func evaluate(s snapshot) Result {
 			r.Missing = append(r.Missing, "github-checks-not-configured")
 		}
 	}
-	if !s.reviewsAvailable || !doneeval.ReviewsDone(s.reviews) {
+	if !s.reviewsAvailable || !reviewsApproved(s.reviews) {
 		r.Missing = append(r.Missing, "reviews-not-approved")
 	}
 	if s.judge == nil || s.judge.HandoffID != h.ID || s.judge.Verdict != "MERGE" {
@@ -56,4 +56,29 @@ func evaluate(s snapshot) Result {
 	}
 	r.Ready = len(r.Missing) == 0
 	return r
+}
+
+// Delegated merges require an explicit APPROVE from every required stream,
+// in addition to completion's review gates (which accept person-closed majors).
+func reviewsApproved(s doneeval.Snapshot) bool {
+	if !doneeval.ReviewsDone(s) {
+		return false
+	}
+	h := *s.Handoff
+	h.Lane = s.EffectiveLane()
+	profiles, err := reviewrecord.RequiredProfiles(h, *s.Policy)
+	if err != nil {
+		return false
+	}
+	if len(profiles) == 0 {
+		return true
+	}
+	approved := map[string]bool{}
+	for _, round := range s.Rounds {
+		if round.TaskID == s.Task.ID && round.Current {
+			approved[round.Stream] = round.Verdict == "APPROVE"
+		}
+	}
+	separate := h.Lane == "assured" && s.Policy.Lanes["assured"].SeparateReviewRequired()
+	return approved["primary"] && (!separate || approved["separate"])
 }
