@@ -223,6 +223,11 @@ func v8Ledger(t *testing.T) (string, v8IDs) {
 	recordV8OfflineMerge(t, reviewTree, stillReview, 65, false)
 	ids = append(ids, addV8FailedMerge(t, workspace))
 	ids = append(ids, addV8Epics(t, workspace)...)
+	// Keep both historical two-review hand-offs and a newer one-review policy.
+	// The existing review-reservation assertions must still exercise their
+	// original separate stream after backup and restore.
+	setSeparateReviewPolicy(t, &statusFixture{workspace: workspace}, true)
+	runFIDCommand(t, workspace, "next", "--claim", "--actor", "human:operator")
 	assertV8HasNoKernelRecords(t, workspace)
 	return workspace, v8IDs{issues: ids, now: time.Now()}
 }
@@ -356,19 +361,23 @@ func captureV8State(t *testing.T, workspace string, ids v8IDs) v8State {
 	}
 	state.reads["review list"] = reviewRead.stdout
 	rows := policySnapshots(t, workspace)
-	if len(rows) != 2 || rows[0].Digest == rows[1].Digest {
-		t.Fatalf("V8 policy snapshots = %#v, want distinct missing/empty test paths", rows)
+	if len(rows) != 3 || rows[0].Digest == rows[1].Digest || rows[1].Digest == rows[2].Digest {
+		t.Fatalf("V8 policy snapshots = %#v, want distinct missing/empty test paths and review counts", rows)
 	}
 	for index, row := range rows {
 		var effective struct {
-			TestAdequacy    []string `json:"test_adequacy"`
-			TestAdequacySet *bool    `json:"test_adequacy_set"`
+			TestAdequacy    []string               `json:"test_adequacy"`
+			TestAdequacySet *bool                  `json:"test_adequacy_set"`
+			Lanes           map[string]config.Lane `json:"lanes"`
 		}
 		if err := json.Unmarshal([]byte(row.Effective), &effective); err != nil {
 			t.Fatal(err)
 		}
-		if effective.TestAdequacySet == nil || *effective.TestAdequacySet != (index == 1) || effective.TestAdequacy == nil || len(effective.TestAdequacy) != 0 {
+		if effective.TestAdequacySet == nil || *effective.TestAdequacySet != (index > 0) || effective.TestAdequacy == nil || len(effective.TestAdequacy) != 0 {
 			t.Fatalf("V8 review policy %d = %#v", index, effective)
+		}
+		if effective.Lanes["assured"].SeparateReviewRequired() != (index < 2) {
+			t.Fatalf("V8 separate review policy %d = %#v", index, effective.Lanes)
 		}
 	}
 	return state

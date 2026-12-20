@@ -157,6 +157,7 @@ rework_cap = 3
 paths = ["migrations/**", "go.mod", "go.sum"]
 checks = ["test"]
 token_budget = 2_000_000
+separate_review = true
 
 [review]
 test_adequacy = ["**/*_test.go", "**/testdata/**"]
@@ -175,6 +176,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 | `lanes.<lane>.rework_cap` | Non-negative integer; default 3 |
 | `lanes.<lane>.token_budget` | Non-negative integer token count; zero/default means off. Parsed and validated, not enforced until FID-fb8271 |
 | `lanes.<lane>.auto_merge` | Boolean, default false; the key is refused even when false under `assured` |
+| `lanes.assured.separate_review` | Boolean, default true; refused under every other lane, even when true. False removes only the separate review requirement; the primary review, person's approval and `## Rollback` section remain required |
 | `review.test_adequacy` | Glob list requiring a test-adequacy review in every lane; missing means not set up, explicit `[]` means none needed |
 
 Only `routine`, `standard` and `assured` are lanes. Unset lane paths are
@@ -216,6 +218,15 @@ never edits the task lane or hand-off. Its latest matching algorithm and
 fingerprint determine currency; unchanged later hand-offs retain it and an
 edited change makes it stale. Without a current waiver the hand-off lane
 applies. The hard floor remains enforced against the frozen policy.
+
+`separate_review` follows the same hand-off rule: changing it on
+`origin/<default>` changes new hand-offs, never an existing receipt's frozen
+requirements. Its value survives snapshots, replay, export/import and restore.
+Unset and explicit true have the same effective policy; historical snapshots
+without the field retain the separate review requirement and their original
+digest. Changing this setting changes `.fid.toml`, so it is an unwaivable
+Assured change that Mark approves and merges. fid's own policy keeps the
+default of two reviews.
 
 Globs are anchored at the repo root and use `/` separators. `*` matches
 within a folder, `**` crosses folders, and `**/` can match zero folders:

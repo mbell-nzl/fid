@@ -82,6 +82,9 @@ func (effective Effective) validateRecordedLanes() error {
 		if !ok {
 			return fmt.Errorf("policy snapshot is missing lane %q", name)
 		}
+		if name != "assured" && lane.SeparateReview != nil {
+			return fmt.Errorf("policy snapshot lanes.%s has forbidden separate_review", name)
+		}
 		if lane.Checks == nil || lane.ReworkCap < 0 || lane.TokenBudget < 0 || !lane.ChecksSet && len(lane.Checks) != 0 {
 			return fmt.Errorf("policy snapshot lanes.%s has invalid checks, rework cap or token budget", name)
 		}

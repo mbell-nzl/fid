@@ -120,6 +120,9 @@ func (result Result) Fields() map[string]any {
 	if result.Approval.Waivers != nil {
 		fields["waivers"] = result.Approval.Waivers
 	}
+	if result.Approval.NoSeparateReview {
+		fields["no_separate_review"] = true
+	}
 	if result.Merge != nil {
 		fields["merge"] = result.Merge
 	}

@@ -3774,7 +3774,7 @@ for confirmation".
 |---|---|---|
 | Routine | Local checks; test-adequacy review if tests changed | Mark, until `auto_merge` is enabled for the lane |
 | Standard | Plus a code review (other model) with no open major finding; the judge's call is recorded in shadow, never required (amended 11 November 2026, item 8) | Mark, until `auto_merge` is enabled for the lane |
-| Assured | Plus a separate review on the other model by default (amended 11 November 2026), Mark's approval and a rollback note: a `## Rollback` section in the PR description, which `done` checks for (item 8) | Mark |
+| Assured (amended 2026-12-20, below) | Plus a separate review on the other model by default (amended 11 November 2026), Mark's approval and a rollback note: a `## Rollback` section in the PR description, which `done` checks for (item 8) | Mark |
 
 - **Through the trial, Mark merges everything.** (amended 2026-12-20, below)
   A merge judge (fresh frontier-model session, MERGE or HOLD, hold-only)
@@ -5225,3 +5225,24 @@ Mark merges everything" and ADR-0013's merging bullet.
 4. **`auto_merge` is unchanged.** D5's per-lane `auto_merge` route still
    stands as the design; fid parses and records the key, but nothing merges
    on it yet.
+
+## Decided 2026-12-20 (Assured review count)
+
+Mark chose option A: the number of reviews for Assured work is a per-project
+setting, with two reviews by default. This amends D5's Assured row above.
+
+- `[lanes.assured] separate_review` in `.fid.toml` is a boolean, default
+  true. False removes the separate review requirement for that project's
+  Assured work. The key is refused under every other lane, which has no
+  separate review. The primary review, Mark's approval and `## Rollback`
+  section remain required.
+- Changing the setting is an Assured change that Mark approves and merges:
+  `.fid.toml` keeps its built-in, unwaivable Assured floor. fid's own
+  `.fid.toml` keeps the default.
+- The setting is read only from `origin/<default>` and recorded in the
+  effective policy snapshot. Like other lane settings, each hand-off freezes
+  its requirements; a later policy change affects new hand-offs and does
+  not change work already handed off. Replay, export and restore preserve it.
+- `fid show` and the `fid approve` preview disclose "no separate review"
+  alongside "no other-model review" when applicable, so Mark approves with
+  the exception visible.

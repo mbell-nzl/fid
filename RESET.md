@@ -26,7 +26,8 @@ criteria below.
 - **Review.** Reviews follow the lane: Routine needs no code review, and a
   test-adequacy review only when test paths change. Standard adds one code
   review covering code and test adequacy, with no open major finding;
-  Assured adds a separate review and Mark's approval. The judge runs in
+  Assured adds a separate review unless the project's `.fid.toml` turns it
+  off, and Mark's approval. The judge runs in
   shadow in every lane. With fid's loop, fid schedules exactly these
   reviews; outside it, follow the same rules by hand. Each review uses a
   fresh session on the other model by default: Codex reviews Claude's work
@@ -34,7 +35,8 @@ criteria below.
   subscription, or its usage is limited), a fresh session of the same model
   reviews instead, including Assured's separate review. Findings go in a PR
   comment naming the reviewing model. `done` enforces the separate Assured
-  review (1.6); `fid review` records rounds and posts their comments, and fid
+  review unless the project's `.fid.toml` turns it off (1.6; amended
+  2026-12-20); `fid review` records rounds and posts their comments, and fid
   records the builder's and each round's reviewing model (2.1). When no
   review of an Assured change came from another model, the approval view and
   `fid show` say "no other-model review" (2.3), so Mark approves knowingly.

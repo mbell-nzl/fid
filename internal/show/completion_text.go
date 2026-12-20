@@ -65,6 +65,9 @@ func (text textWriter) completion(result Result) []string {
 	if c.Record != nil && c.NoOtherModelReview {
 		add("no other-model review")
 	}
+	if result.Approval.NoSeparateReview {
+		add("no separate review")
+	}
 	if c.assured() {
 		rollback := "absent"
 		if c.RollbackPresent {

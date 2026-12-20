@@ -11,6 +11,7 @@ type Approval struct {
 	Waivers            []Waiver `json:"waivers,omitempty"`
 	Decision           *View    `json:"approval"`
 	NoOtherModelReview *bool    `json:"no_other_model_review"`
+	NoSeparateReview   bool     `json:"no_separate_review,omitempty"`
 }
 
 // ReadApproval uses the latest hand-off's lane and recorded endpoints, never
@@ -43,6 +44,11 @@ func readApproval(conn reviewrecord.Queryer, h handoffrecord.Record, compute fun
 	if h.Lane != "assured" {
 		return result, nil
 	}
+	separate, err := h.SeparateReviewRequired(conn)
+	if err != nil {
+		return result, err
+	}
+	result.NoSeparateReview = !separate
 	approvals, err := approvalrecord.Read(conn, h.TaskID)
 	if err != nil {
 		return result, err

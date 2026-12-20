@@ -985,6 +985,13 @@ an array of full decisions with `current` booleans. Status appends
 An effective non-Assured lane does not request approval or separate review.
 `no_other_model_review` is a boolean for Assured hand-offs, null when not
 applicable or unknown. Both commands operate offline, without fetching.
+For an Assured hand-off whose frozen project policy has `separate_review =
+false`, show also includes `"no_separate_review":true` in JSON and says
+"no separate review" beside the approval disclosure in text. The JSON field
+is omitted otherwise. The approval preview on stderr says the same in both
+text and `--json` modes and omits the separate stream's missing-review row;
+`--json` continues to return the decision receipt on stdout. This exception
+does not remove the primary review, approval or `## Rollback` requirements.
 Unavailable current policy or comparison retains approval evidence from the
 recorded endpoints. If those endpoints cannot be fingerprinted locally, an
 `approval-unavailable` warning names the task and problem; unknown approval
