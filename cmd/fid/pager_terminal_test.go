@@ -73,6 +73,24 @@ func TestStatusAndShowPageOnARealTerminal(t *testing.T) {
 	}
 }
 
+func TestUsageReportNeverPagesOnARealTerminal(t *testing.T) {
+	t.Parallel()
+	fixture, record := newPagerFixture(t)
+	screen := display.Screen{Width: 80, Height: 2}
+	result := runFIDProcess(t, fixture, record, &screen, "usage", "report")
+	if result.pagerRan {
+		t.Fatalf("usage report invoked PAGER: stdout=%q, paged=%q", result.stdout, result.paged)
+	}
+	for _, want := range []string{"Token usage · completed tasks", "No matching completed tasks with usage", "Median tokens per task", "0 tasks"} {
+		if !strings.Contains(result.stdout, want) {
+			t.Fatalf("usage report stdout missing %q: %q", want, result.stdout)
+		}
+	}
+	if strings.Count(result.stdout, "\n") <= screen.Height {
+		t.Fatalf("report must be taller than the terminal: %q", result.stdout)
+	}
+}
+
 // runFIDProcess runs fid in fixture's project as a process of its own,
 // stdout a terminal of screen's size or, when screen is nil, a pipe. fid's
 // environment is the test's, with the fixture's HOME, user config, PATH and

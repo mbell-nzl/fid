@@ -35,7 +35,7 @@ func newUsageReportCommand() *cobra.Command {
 		if jsonMode {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "usage.report", map[string]any{"filters": result.Filters, "tasks": result.Tasks, "summary": result.Summary}, nil)
 		}
-		return writeHuman(cmd, commandDisplayEnvironment(cmd), func(w io.Writer, renderer display.Renderer, width int) error {
+		return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout()).write(func(w io.Writer, renderer display.Renderer, width int) error {
 			return writeUsageReport(w, result, renderer, width)
 		})
 	}}
