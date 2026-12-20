@@ -90,7 +90,7 @@ func (f Filters) Validate() error {
 // Read refreshes the derived projection, then reads a single SQLite snapshot.
 // It appends no Event, changes no task, and needs no network or policy reads.
 func Read(options Options) (Result, error) {
-	if err := options.Filters.Validate(); err != nil {
+	if err := options.Validate(); err != nil {
 		return Result{}, err
 	}
 	if options.WorkspaceRoot == "" || options.MigrationsFS == nil {
@@ -176,7 +176,7 @@ func (task *Task) addRecord(raw string) error {
 		return fmt.Errorf("session belongs to another task")
 	}
 	counts := tokenCounts(record.Counts)
-	if err := task.Usage.add(counts); err != nil {
+	if err := task.add(counts); err != nil {
 		return err
 	}
 	role := record.Role
