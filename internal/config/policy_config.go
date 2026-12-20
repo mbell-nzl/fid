@@ -35,6 +35,13 @@ type Lane struct {
 	ReworkCap   int64    `json:"rework_cap"`
 	TokenBudget int64    `json:"token_budget"`
 	AutoMerge   bool     `json:"auto_merge"`
+	// Nil retains the historical default and canonical encoding of snapshots.
+	SeparateReview *bool `json:"separate_review,omitempty"`
+}
+
+// SeparateReviewRequired applies to the Assured lane only.
+func (lane Lane) SeparateReviewRequired() bool {
+	return lane.SeparateReview == nil || *lane.SeparateReview
 }
 
 type projectDocument struct {
@@ -52,11 +59,12 @@ type projectDocument struct {
 		Artifacts   []string `toml:"artifacts"`
 	} `toml:"checks"`
 	Lanes map[string]struct {
-		Paths       []string `toml:"paths"`
-		Checks      []string `toml:"checks"`
-		ReworkCap   *int64   `toml:"rework_cap"`
-		TokenBudget int64    `toml:"token_budget"`
-		AutoMerge   bool     `toml:"auto_merge"`
+		Paths          []string `toml:"paths"`
+		Checks         []string `toml:"checks"`
+		ReworkCap      *int64   `toml:"rework_cap"`
+		TokenBudget    int64    `toml:"token_budget"`
+		AutoMerge      bool     `toml:"auto_merge"`
+		SeparateReview *bool    `toml:"separate_review"`
 	} `toml:"lanes"`
 	Review struct {
 		TestAdequacy []string `toml:"test_adequacy"`
@@ -130,7 +138,7 @@ func projectKeyKnown(key toml.Key) bool {
 		}
 		if len(key) == 3 {
 			switch key[2] {
-			case "paths", "checks", "rework_cap", "token_budget", "auto_merge":
+			case "paths", "checks", "rework_cap", "token_budget", "auto_merge", "separate_review":
 				return true
 			}
 		}
@@ -185,6 +193,9 @@ func decodeLanes(document projectDocument, metadata toml.MetaData, result *Proje
 		if name == "assured" && metadata.IsDefined("lanes", name, "auto_merge") {
 			return fmt.Errorf("lanes.assured.auto_merge is refused: a person always merges Assured work")
 		}
+		if name != "assured" && metadata.IsDefined("lanes", name, "separate_review") {
+			return fmt.Errorf("lanes.%s.separate_review is refused: only Assured has a separate review", name)
+		}
 		cap := int64(3)
 		if lane.ReworkCap != nil {
 			cap = *lane.ReworkCap
@@ -200,7 +211,12 @@ func decodeLanes(document projectDocument, metadata toml.MetaData, result *Proje
 		if err := validateGlobs("lanes."+name+".paths", lane.Paths); err != nil {
 			return err
 		}
-		result.Lanes[name] = Lane{lane.Paths, lane.Checks, metadata.IsDefined("lanes", name, "checks"), cap, lane.TokenBudget, lane.AutoMerge}
+		// Explicit true and unset have identical effective policy.
+		separate := lane.SeparateReview
+		if separate != nil && *separate {
+			separate = nil
+		}
+		result.Lanes[name] = Lane{Paths: lane.Paths, Checks: lane.Checks, ChecksSet: metadata.IsDefined("lanes", name, "checks"), ReworkCap: cap, TokenBudget: lane.TokenBudget, AutoMerge: lane.AutoMerge, SeparateReview: separate}
 	}
 	return nil
 }

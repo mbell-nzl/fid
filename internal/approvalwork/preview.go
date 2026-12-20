@@ -18,19 +18,25 @@ import (
 )
 
 type Preview struct {
-	TaskID       string
-	Handoff      handoffrecord.Record
-	Fingerprint  fingerprint.Result
-	Diffstat     string
-	Checks       []string
-	Streams      map[string]string
-	Majors       []reviewrecord.Finding
-	Earlier      []approvalrecord.Record
-	NoOtherModel bool
+	TaskID           string
+	Handoff          handoffrecord.Record
+	Fingerprint      fingerprint.Result
+	Diffstat         string
+	Checks           []string
+	Streams          map[string]string
+	Majors           []reviewrecord.Finding
+	Earlier          []approvalrecord.Record
+	NoOtherModel     bool
+	NoSeparateReview bool
 }
 
 func previewFor(conn reviewrecord.Queryer, task string, h handoffrecord.Record, fp fingerprint.Result, stat string) (Preview, error) {
 	p := Preview{TaskID: task, Handoff: h, Fingerprint: fp, Diffstat: stat, Checks: []string{}, Streams: map[string]string{}, NoOtherModel: true}
+	separate, err := h.SeparateReviewRequired(conn)
+	if err != nil {
+		return p, err
+	}
+	p.NoSeparateReview = h.Lane == "assured" && !separate
 	for i, name := range h.RequiredChecks {
 		var raw string
 		if err := conn.QueryRow(`SELECT result_json FROM check_results WHERE check_id=?`, h.ResultIDs[i]).Scan(&raw); err != nil {
@@ -108,7 +114,7 @@ func WritePromptWithDisplay(w io.Writer, p Preview, r display.Renderer, now time
 	}
 	section("REVIEWS")
 	streams := []string{"primary"}
-	if p.Handoff.Lane == "assured" {
+	if p.Handoff.Lane == "assured" && !p.NoSeparateReview {
 		streams = append(streams, "separate")
 	}
 	for _, stream := range streams {
@@ -127,6 +133,11 @@ func WritePromptWithDisplay(w io.Writer, p Preview, r display.Renderer, now time
 	}
 	if p.NoOtherModel {
 		for _, part := range r.Warning("no other-model review", t.width) {
+			lines = append(lines, "  "+part)
+		}
+	}
+	if p.NoSeparateReview {
+		for _, part := range r.Warning("no separate review", t.width) {
 			lines = append(lines, "  "+part)
 		}
 	}

@@ -53,5 +53,8 @@ func (text textWriter) approval(result Result) []string {
 	if flag := result.Approval.NoOtherModelReview; flag != nil && *flag {
 		lines = append(lines, valueIndent+text.renderer.Colorize(display.RoleWarning, "no other-model review"))
 	}
+	if result.Approval.NoSeparateReview {
+		lines = append(lines, valueIndent+text.renderer.Colorize(display.RoleWarning, "no separate review"))
+	}
 	return lines
 }

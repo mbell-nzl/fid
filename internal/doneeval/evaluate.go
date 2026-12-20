@@ -148,6 +148,25 @@ func evaluateReviews(o *Outcome, s Snapshot) {
 
 func evaluateAssured(o *Outcome, s Snapshot, profiles []string, profilesKnown bool) {
 	o.NoOtherModelReview = reviewrecord.NoOtherModelReview(s.Task.ID, s.Rounds)
+	if s.Policy == nil || s.Policy.Lanes["assured"].SeparateReviewRequired() {
+		evaluateSeparate(o, s, profiles, profilesKnown)
+	}
+	switch s.Approval.State {
+	case "current":
+		o.set(ApprovalGate, Satisfied, EvidenceSatisfied)
+	case "stale":
+		o.set(ApprovalGate, Stale, ApprovalStale)
+	default:
+		o.set(ApprovalGate, Missing, ApprovalMissing)
+	}
+	if s.GitHub.PR != nil && hasRollback(s.GitHub.PR.Body) {
+		o.set(RollbackGate, Satisfied, EvidenceSatisfied)
+	} else {
+		o.set(RollbackGate, Missing, RollbackMissing)
+	}
+}
+
+func evaluateSeparate(o *Outcome, s Snapshot, profiles []string, profilesKnown bool) {
 	if profilesKnown {
 		o.Gates[SeparateGate] = reviewGate(s, "separate", profiles)
 	} else {
@@ -169,19 +188,6 @@ func evaluateAssured(o *Outcome, s Snapshot, profiles []string, profilesKnown bo
 		if session == "" {
 			o.set(SeparateGate, RefusedState, SeparateSessionRequired, separate)
 		}
-	}
-	switch s.Approval.State {
-	case "current":
-		o.set(ApprovalGate, Satisfied, EvidenceSatisfied)
-	case "stale":
-		o.set(ApprovalGate, Stale, ApprovalStale)
-	default:
-		o.set(ApprovalGate, Missing, ApprovalMissing)
-	}
-	if s.GitHub.PR != nil && hasRollback(s.GitHub.PR.Body) {
-		o.set(RollbackGate, Satisfied, EvidenceSatisfied)
-	} else {
-		o.set(RollbackGate, Missing, RollbackMissing)
 	}
 }
 

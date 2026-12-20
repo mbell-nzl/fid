@@ -29,6 +29,24 @@ func TestSemanticValidatorChecksPolicySnapshots(t *testing.T) {
 		check   string
 	}{
 		{"complete snapshot", 21, func(*journal.Event) {}, ""},
+		{"assured separate review off", 21, changeArchivePolicy(t, func(effective *policy.Effective) {
+			lane := effective.Lanes["assured"]
+			off := false
+			lane.SeparateReview = &off
+			effective.Lanes["assured"] = lane
+		}), ""},
+		{"routine separate review refused", 21, changeArchivePolicy(t, func(effective *policy.Effective) {
+			lane := effective.Lanes["routine"]
+			off := false
+			lane.SeparateReview = &off
+			effective.Lanes["routine"] = lane
+		}), "reference-invalid"},
+		{"standard separate review refused", 21, changeArchivePolicy(t, func(effective *policy.Effective) {
+			lane := effective.Lanes["standard"]
+			on := true
+			lane.SeparateReview = &on
+			effective.Lanes["standard"] = lane
+		}), "reference-invalid"},
 		{"before policy schema", 20, func(*journal.Event) {}, "effect-invalid"},
 		{"other aggregate", 21, func(event *journal.Event) { event.Aggregate.Type = "issue" }, "effect-invalid"},
 		{"wrong digest", 21, func(event *journal.Event) { event.Effects[0].Values["digest"] = "sha256:" + strings.Repeat("0", 64) }, "reference-invalid"},

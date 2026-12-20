@@ -40,7 +40,8 @@ list. Read RESET.md before starting work.
    green on that commit.
 7. **Review by lane.** Routine needs no code review, and a test-adequacy
    review only when test paths change. Standard adds one code review covering
-   code and test adequacy; Assured adds a separate review and Mark's approval.
+   code and test adequacy; Assured adds a separate review unless the project's
+   `.fid.toml` turns it off, and Mark's approval.
    The judge runs in shadow in every lane. With fid's loop, fid schedules
    exactly these reviews; outside it, follow the same rules by hand. Each
    review uses a fresh session on the other model by default (Codex reviews

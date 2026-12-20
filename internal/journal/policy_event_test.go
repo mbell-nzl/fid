@@ -40,6 +40,24 @@ func TestPolicySnapshotEvent(t *testing.T) {
 		valid  bool
 	}{
 		{"valid", func(*Event) {}, true},
+		{"assured separate review off", changeSnapshotPolicy(t, func(effective *policy.Effective) {
+			lane := effective.Lanes["assured"]
+			off := false
+			lane.SeparateReview = &off
+			effective.Lanes["assured"] = lane
+		}), true},
+		{"routine separate review refused", changeSnapshotPolicy(t, func(effective *policy.Effective) {
+			lane := effective.Lanes["routine"]
+			off := false
+			lane.SeparateReview = &off
+			effective.Lanes["routine"] = lane
+		}), false},
+		{"standard separate review refused", changeSnapshotPolicy(t, func(effective *policy.Effective) {
+			lane := effective.Lanes["standard"]
+			on := true
+			lane.SeparateReview = &on
+			effective.Lanes["standard"] = lane
+		}), false},
 		{"wrong digest", func(event *Event) { event.Effects[0].Values["digest"] = "sha256:" + strings.Repeat("0", 64) }, false},
 		{"incomplete payload", func(event *Event) { event.Effects[0].Values["effective_json"] = "{}" }, false},
 		{"unknown lane", changeSnapshotPolicy(t, func(effective *policy.Effective) {

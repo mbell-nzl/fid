@@ -93,6 +93,13 @@ func (result *Result) readCompletion(root string) error {
 	}
 	if c.assured() {
 		result.Approval.NoOtherModelReview = &c.NoOtherModelReview
+		if h := c.Handoff; h != nil {
+			separate, err := h.SeparateReviewRequired(tx)
+			if err != nil {
+				return err
+			}
+			result.Approval.NoSeparateReview = !separate
+		}
 		if a := c.Approval; a != nil {
 			result.Approval.Decision = &decisionview.View{State: "current", DecisionID: a.ID, Actor: a.Actor, At: a.At, Fingerprint: a.Binding.Fingerprint}
 		}

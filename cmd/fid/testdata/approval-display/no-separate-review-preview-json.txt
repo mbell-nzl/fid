@@ -1,0 +1,31 @@
+╭ fid approve ─────────────────────────────────────────────────────────╮
+
+  Approve FID-9f13aa · Assured
+  Hand-off HOF-<new>
+  Base <commit-or-tree>
+  Head <commit-or-tree>
+  Fingerprint: patch-id-verbatim-per-file-v1 ·
+  <fingerprint>
+
+  DIFFSTAT
+   notes.md | 2 +-
+   1 file changed, 1 insertion(+), 1 deletion(-)
+
+  CHECKS
+    ○ No checks required
+
+  REVIEWS
+  primary: missing
+
+  OPEN MAJORS
+    ○ No open majors
+  ⚠ no other-model review
+  ⚠ no separate review
+
+  EARLIER APPROVALS
+    ○ No earlier approvals
+
+  Approval records your decision; done still requires every gate.
+╰──────────────────────────────────────────────────────────────────────╯
+Type FID-9f13aa to approve:
+○ Approval cancelled; nothing recorded

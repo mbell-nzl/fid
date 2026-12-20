@@ -4,11 +4,30 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+
+	"github.com/mbell-nzl/fid/internal/policy"
 )
 
 type Queryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
+}
+
+// SeparateReviewRequired uses the policy frozen at this hand-off, including
+// the default of two Assured reviews for snapshots predating the setting.
+func (h Record) SeparateReviewRequired(conn Queryer) (bool, error) {
+	if h.Lane != "assured" {
+		return false, nil
+	}
+	var raw string
+	if err := conn.QueryRow(`SELECT effective_json FROM policy_snapshots WHERE sequence=?`, h.PolicySnapshot).Scan(&raw); err != nil {
+		return false, fmt.Errorf("read hand-off review policy: %w", err)
+	}
+	var p policy.Effective
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return false, fmt.Errorf("decode hand-off review policy: %w", err)
+	}
+	return p.Lanes["assured"].SeparateReviewRequired(), nil
 }
 
 func Latest(conn Queryer, task string) (Record, error) {
