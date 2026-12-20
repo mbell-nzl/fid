@@ -10,10 +10,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func init() { rootFlagCapabilities["usage record"] = rootFlagCapability{Project: true, JSON: true} }
+func init() {
+	rootFlagCapabilities["usage record"] = rootFlagCapability{Project: true, JSON: true}
+	rootFlagCapabilities["usage report"] = rootFlagCapability{Project: true, JSON: true}
+}
 func newUsageCommand() *cobra.Command {
 	var o usagework.Options
-	cmd := &cobra.Command{Use: "usage", Short: "Record agent session token usage"}
+	cmd := &cobra.Command{Use: "usage", Short: "Record and compare agent session token usage"}
 	record := &cobra.Command{Use: "record", Short: "Read tokens from a session's agent output", RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, flag := range []string{"hold", "actor", "tool", "tool-output", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "usage.record", flag); err != nil {
@@ -49,5 +52,6 @@ func newUsageCommand() *cobra.Command {
 	record.Flags().StringVar(&o.ToolVersion, "tool-version", "", "Supply the tool version when the output has none")
 	record.Flags().StringVar(&o.IdempotencyKey, "idempotency-key", "", "Use this retry key")
 	cmd.AddCommand(record)
+	cmd.AddCommand(newUsageReportCommand())
 	return cmd
 }

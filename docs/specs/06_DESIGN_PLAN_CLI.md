@@ -3598,5 +3598,60 @@ are `build`, `fix`, `review.primary`, `review.separate`, `judge.judge`; model ke
 come from Claude when reported, otherwise from the session's hold. A missing
 historical model has the empty key and text says "unknown model". This row
 also appears on finished tasks. `fid sql` can query `usage_sessions` for
-categories and per-model details; there is no report command or budget gate.
+categories and per-model details. `usage report` compares completed tasks
+as described below. There is no budget gate.
 The CLI contract stays `fid-cli.v2`, since the additions are additive.
+
+### Token usage report (FID-ca9367)
+
+```text
+fid [--project <path>] [--json] usage report [--epic <id>] [--since <date>] [--until <date>]
+```
+
+Operation `usage.report` is read-only and offline. Like other reads it refreshes
+the derived projection when necessary, without appending an Event. It selects
+Issues of kind `task` whose current status is `done`, with a completion receipt
+and at least one usage record. A zero-token session still counts. It selects by
+the completion receipt's `at` timestamp, converted to UTC; usage-record dates,
+merge dates and the task's last-update date do not select the task. Both date
+bounds are inclusive UTC days in `YYYY-MM-DD` form. Invalid dates, reversed
+bounds and positional arguments refuse with `invalid-argument` (exit 2).
+`--epic` filters by the task's current parent; an unmatched epic gives an empty
+report. Omitted bounds are unbounded. It makes no policy or GitHub request.
+
+The success envelope has `event: null` and these result fields:
+
+- `filters: {epic, since, until}` echoes the filters, with empty strings for
+  omitted values.
+- `tasks[]` is ordered by completion time, then ID. Each item contains `id`,
+  `lane`, `completed_at` (UTC), `sessions`, `fresh`, `cache_read`, `total`, and
+  `by_role`, `by_model` and `by_tool`. Each split is a map whose values contain
+  `sessions`, `fresh`, `cache_read` and `total`.
+- `summary: {all, by_lane}` compares tasks overall and per observed lane.
+  Each comparison contains `tasks`, `median_fresh` and `median_total`.
+
+Fresh tokens are **uncached input plus output**, as decided on 2026-12-16,
+item 5. Cache reads are reported separately. Total tokens keep the recorded
+definition: uncached input, output, cache reads and cache writes. Reasoning is
+already part of output and is never added again. All recorded sessions count,
+including fixes, interrupted sessions and judge work; recording a session
+after completion does not change which date selects the task.
+
+Role keys retain the existing `show` vocabulary: `build`, `fix`,
+`review.primary`, `review.separate`, `judge.judge`. Models use reported
+per-model counts, with the parser's hold-model fallback. A multi-model session
+contributes one session to each model it used, so model session counts can
+sum to more than the task's session count. Tool keys are the recorded format,
+`codex` or `claude`. A missing historical model or lane keeps the empty key;
+text labels it `unknown model` or `unknown lane`.
+
+Token counts are exact integers. Medians sort **task totals**, average the two
+middle values for even samples and preserve exact integer or half-token JSON
+numbers even above 2^53. An empty report has `tasks: []`, `by_lane: {}` and
+`all: {tasks: 0, median_fresh: null, median_total: null}`. A task whose summed
+tokens overflow signed 64-bit counts refuses instead of wrapping.
+
+Text lists the same tasks, splits and lane medians with exact counts, escaping
+controls before wrapping to stdout's resolved width. It never pages. This
+report counts no person's ledger calls and makes no judgement about whether
+a merge was delegated.

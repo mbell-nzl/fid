@@ -199,6 +199,7 @@ func TestRootFlagsAcceptConvertedReadsAndRejectOnlyLegacyDiagnostics(t *testing.
 		command []string
 	}{
 		{"activity list", []string{"activity", "list"}},
+		{"usage report", []string{"usage", "report"}},
 	} {
 		for _, rootFlag := range []string{"--json", "--project"} {
 			t.Run(fixture.name+" "+rootFlag, func(t *testing.T) {

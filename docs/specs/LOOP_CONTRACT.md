@@ -48,6 +48,7 @@ is exit 0. A nonzero exit never means that there is no work.
 | `check [name]...` | `check.execute` | 0, 2, 3, 4, 5, 6, 7, 8 |
 | `handoff` | `task.handoff` | 0, 2, 3, 4, 5, 6, 7 |
 | `usage record` | `usage.record` | 0, 2, 3, 4, 5, 6, 7 |
+| `usage report` | `usage.report` | 0, 2, 3, 4, 5, 6, 7 |
 | `hold <task> --actor human:<name> --reason <why>` | `task.hold` | 0, 2, 3, 4, 5, 6, 7 |
 | `review record <task>` | `review.record` | 0, 2, 3, 4, 5, 6, 7 |
 | `finding answer <finding>` | `finding.answer` | 0, 2, 3, 4, 5, 6, 7 |
@@ -285,6 +286,14 @@ is restored. Unscoped selection is unchanged.
   by the loop and it continues; all other calls retain loud failure behavior.
   `--tool` selects the parser and `--tool-output` is raw agent stdout;
   this command has no typed request `--input` or `--example`.
+- `usage report [--epic <id>] [--since <date>] [--until <date>]`: a read-only,
+  offline comparison of done tasks with usage, selected by inclusive UTC
+  completion dates. `tasks[]` contains IDs, lanes, completion times, sessions,
+  fresh tokens (uncached input plus output), cache reads, totals and splits by
+  role, reported model and tool. `summary.all` and `summary.by_lane` give task
+  counts and exact medians per task. The result shape and empty-report behavior
+  are specified in `06_DESIGN_PLAN_CLI.md`, "Token usage report". It emits no
+  Event and counts no person's ledger calls.
 - `review record`: `round` with `id`, `task_id`, `handoff_id`, `stream`,
   `profiles`, `verdict` (`APPROVE` or `CHANGES`, or `MERGE`/`HOLD` for `judge`) and `findings[]` with
   `id`, `profile`, `severity`, `summary`, `location`, `evidence`, `fix`. Pass
@@ -558,6 +567,25 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "base",
       "required_checks",
       "result_ids"
+    ],
+    "usage.report": [
+      "filters.epic",
+      "filters.since",
+      "filters.until",
+      "tasks[].id",
+      "tasks[].lane",
+      "tasks[].completed_at",
+      "tasks[].sessions",
+      "tasks[].fresh",
+      "tasks[].cache_read",
+      "tasks[].total",
+      "tasks[].by_role",
+      "tasks[].by_model",
+      "tasks[].by_tool",
+      "summary.all.tasks",
+      "summary.all.median_fresh",
+      "summary.all.median_total",
+      "summary.by_lane"
     ],
     "usage.record": [
       "usage.id",
