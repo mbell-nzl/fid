@@ -11,6 +11,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
+	"github.com/mbell-nzl/fid/internal/mergeready"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -28,19 +29,20 @@ type Options struct {
 // person, and what's next.
 type Result struct {
 	issues.IssueView
-	Working     *holds.Working
-	Kept        *holds.Kept
-	Now         time.Time
-	Checks      []Check
-	Floor       *policy.Floor
-	ChecksBase  *string
-	Warnings    []status.Warning
-	Approval    decisionview.Approval
-	Completion  *Completion
-	JudgeRounds []reviewrecord.RoundView
-	EpicPlan    *EpicPlan
-	Usage       *Usage
-	Moves       []Move
+	Working        *holds.Working
+	Kept           *holds.Kept
+	Now            time.Time
+	Checks         []Check
+	Floor          *policy.Floor
+	ChecksBase     *string
+	Warnings       []status.Warning
+	Approval       decisionview.Approval
+	Completion     *Completion
+	JudgeRounds    []reviewrecord.RoundView
+	EpicPlan       *EpicPlan
+	Usage          *Usage
+	Moves          []Move
+	MergeReadiness *mergeready.Result
 }
 
 // Build reads the issue whose ID is exactly options.ID.
@@ -68,6 +70,9 @@ func Build(options Options) (Result, error) {
 	result.readChecks(options.WorkspaceRoot)
 	if err := result.readApproval(options.WorkspaceRoot); err != nil {
 		return Result{}, fmt.Errorf("read show approval: %w", err)
+	}
+	if err := result.readMergeReadiness(options.WorkspaceRoot); err != nil {
+		return Result{}, fmt.Errorf("read show merge readiness: %w", err)
 	}
 	if hold := view.OpenHold; hold != nil && (hold.Kept || hold.Waiting() || !hold.Lapsed(options.Now) || view.Issue.StatusCategory == "started") {
 		result.Working = holds.Describe(*hold, project.WorktreeID(options.WorkspaceRoot), options.Now)
@@ -105,6 +110,9 @@ func (result Result) Fields() map[string]any {
 	}
 	if len(result.Moves) > 0 {
 		fields["moves"] = result.Moves
+	}
+	if result.MergeReadiness != nil {
+		fields["merge_readiness"] = result.MergeReadiness
 	}
 	if result.EpicPlan != nil {
 		fields["epic_approval"] = result.EpicPlan.Approval

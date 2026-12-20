@@ -10,4 +10,6 @@
   Checks      ✓ always passed at 22:00
               ⚠ Policy unavailable: origin's default branch is unknown
   Hand-off    22:00 · PR #63 · always passed on <head>
+  Auto-merge  missing: assured-lane, policy-unavailable,
+              reviews-not-approved, judge-not-merge, base-not-current
 ╰──────────────────────────────────────────────────────────────────────╯

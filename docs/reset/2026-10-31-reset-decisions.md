@@ -5246,3 +5246,26 @@ setting, with two reviews by default. This amends D5's Assured row above.
 - `fid show` and the `fid approve` preview disclose "no separate review"
   alongside "no other-model review" when applicable, so Mark approves with
   the exception visible.
+
+## Decided 2026-12-21 (auto-merge without branch protection)
+
+Mark amended D5 so automatic merges work on private repositories on GitHub
+Free, as well as on protected repositories. This applies to protected and
+unprotected repositories alike:
+
+1. **Branch protection is a recommended extra layer, not a precondition.**
+   D5's earlier requirement to protect the default branch before enabling
+   `auto_merge` is superseded.
+2. **Each project names its required GitHub checks in `.fid.toml`.** The
+   project-level `[merge] required_github_checks` list is read only from
+   locally known `origin/<default>` and retained in effective policy snapshots.
+   Changing it is Assured. Empty or unset means automatic merges are not ready.
+   The loop merges only when every named check finished green on the PR head;
+   a missing check counts as not passed.
+3. **The loop re-checks that the branch is up to date immediately before
+   merging.** fid's offline `show.merge_readiness` compares the hand-off base
+   with the locally known default tip and reports the named ledger conditions;
+   the loop checks GitHub's PR head and CI.
+4. **Red default-branch CI stops automatic merges.** After an automatic merge,
+   red CI on the default branch stops automatic merges in that project until
+   a person clears it.

@@ -192,6 +192,30 @@ is restored. Unscoped selection is unchanged.
   receipts only when every entry with `required: true` has `satisfied: true`;
   otherwise it runs `check`. An empty required set needs no run. Hand-off
   still enforces the receipts. These fields are additive in `fid-cli.v2`.
+  For an unmerged task in review, `merge_readiness` carries `ready` (boolean),
+  `head` (the immutable hand-off head), `missing` (an array of named missing
+  ledger conditions), and `required_github_checks` (an array of exact GitHub
+  check names from current `origin/<default>` policy). It is absent for other
+  issues. `ready: true` means the ledger permits the loop to merge that head:
+  the task and hand-off are not Assured, the task lane has `auto_merge` enabled,
+  GitHub check names are configured, the required reviews approve the current
+  change with no open major findings, the judge's call on this hand-off is
+  MERGE, no merge hold exists on it, and its base equals locally known
+  `origin/<default>`. Reviews use the hand-off's frozen policy; delegation and
+  GitHub check names use current trusted policy. Judge payloads remain sealed
+  until the person's call; readiness uses the recorded call regardless of
+  sealing. The missing condition names, in output order, are `assured-lane`,
+  `policy-unavailable`, `auto-merge-disabled`, `github-checks-not-configured`,
+  `reviews-not-approved`, `judge-not-merge`, `merge-held`, `base-not-current`.
+  Unknown policy blocks readiness with `policy-unavailable`; unavailable local
+  comparison blocks reviews, and an unknown default blocks the base condition.
+  A ready result is only the ledger permission: reads never fetch or contact
+  GitHub. The loop must verify that the PR head still equals `head`, every
+  named GitHub check finished green on that head (missing means not passed),
+  and the branch is up to date immediately before merging. Branch protection
+  is recommended, never a precondition. A red default-branch CI after an
+  automatic merge stops that project's automatic merges until a person clears
+  it, for protected and unprotected repositories alike.
 - `status`: `needs_you[]` with `kind` and nullable `subject`, whose `id`
   identifies the task when `kind` is `merge` or `approval`. These two kinds
   mean fid has satisfied the current hand-off's required reviews and open
@@ -419,6 +443,10 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "checks[].required",
       "checks[].satisfied",
       "handoff.pr",
+      "merge_readiness?.ready",
+      "merge_readiness?.head",
+      "merge_readiness?.missing[]",
+      "merge_readiness?.required_github_checks[]",
       "judge_rounds?[].sealed?",
       "judge_rounds?[].verdict",
       "judge_rounds?[].reason?",

@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
 	"github.com/mbell-nzl/fid/internal/pathglob"
@@ -12,12 +14,13 @@ import (
 // ProjectFile is the complete .fid.toml schema used for policy reads.
 // Policy consumers allow ProjectID to be absent.
 type ProjectFile struct {
-	ProjectID       string
-	Checks          map[string]Check
-	Lanes           map[string]Lane
-	TestAdequacy    []string
-	TestAdequacySet bool
-	Orchestrators   []string
+	ProjectID            string
+	Checks               map[string]Check
+	Lanes                map[string]Lane
+	TestAdequacy         []string
+	TestAdequacySet      bool
+	Orchestrators        []string
+	RequiredGitHubChecks []string
 }
 
 type Check struct {
@@ -45,6 +48,9 @@ func (lane Lane) SeparateReviewRequired() bool {
 }
 
 type projectDocument struct {
+	Merge struct {
+		RequiredGitHubChecks []string `toml:"required_github_checks"`
+	} `toml:"merge"`
 	Actors struct {
 		Orchestrators []string `toml:"orchestrators"`
 	} `toml:"actors"`
@@ -95,6 +101,10 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 	}
 	result := ProjectFile{ProjectID: document.Project.ID, Checks: map[string]Check{}, Lanes: map[string]Lane{}, TestAdequacy: document.Review.TestAdequacy, TestAdequacySet: metadata.IsDefined("review", "test_adequacy")}
 	result.Orchestrators = document.Actors.Orchestrators
+	result.RequiredGitHubChecks = document.Merge.RequiredGitHubChecks
+	if err := ValidateRequiredGitHubChecks(result.RequiredGitHubChecks); err != nil {
+		return ProjectFile{}, err
+	}
 	if err := ValidateOrchestrators(result.Orchestrators); err != nil {
 		return ProjectFile{}, err
 	}
@@ -112,6 +122,8 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 
 func projectKeyKnown(key toml.Key) bool {
 	switch key[0] {
+	case "merge":
+		return len(key) == 1 || len(key) == 2 && key[1] == "required_github_checks"
 	case "actors":
 		return len(key) == 1 || len(key) == 2 && key[1] == "orchestrators"
 	case "project":
@@ -149,6 +161,17 @@ func projectKeyKnown(key toml.Key) bool {
 }
 
 var orchestratorPattern = regexp.MustCompile(`^agent:[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// ValidateRequiredGitHubChecks also checks names in historical policy snapshots.
+// GitHub check names are exact, case-sensitive strings, not local check IDs.
+func ValidateRequiredGitHubChecks(names []string) error {
+	for _, name := range names {
+		if strings.TrimSpace(name) == "" || strings.ContainsFunc(name, unicode.IsControl) {
+			return fmt.Errorf("merge.required_github_checks requires nonblank names without control characters")
+		}
+	}
+	return nil
+}
 
 // ValidateOrchestrators also validates actor lists in historical policy snapshots.
 func ValidateOrchestrators(actors []string) error {

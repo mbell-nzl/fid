@@ -11,6 +11,9 @@ import (
 // resolve defaults or compare built-in rule values with the running binary:
 // historical snapshots must retain the rules that were actually in force.
 func (effective Effective) ValidateRecorded() error {
+	if err := config.ValidateRequiredGitHubChecks(effective.RequiredGitHubChecks); err != nil {
+		return err
+	}
 	if err := config.ValidateOrchestrators(effective.Orchestrators); err != nil {
 		return err
 	}

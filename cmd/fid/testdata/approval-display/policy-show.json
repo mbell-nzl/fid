@@ -81,6 +81,18 @@
       "actor": "agent:claude-builder",
       "model": "codex/gpt-6.1-sol"
     },
+    "merge_readiness": {
+      "ready": false,
+      "head": "<fingerprint-or-commit>",
+      "missing": [
+        "assured-lane",
+        "policy-unavailable",
+        "reviews-not-approved",
+        "judge-not-merge",
+        "base-not-current"
+      ],
+      "required_github_checks": []
+    },
     "no_other_model_review": true,
     "progress": null,
     "questions": [],

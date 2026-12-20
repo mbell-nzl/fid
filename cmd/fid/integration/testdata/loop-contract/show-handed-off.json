@@ -31,6 +31,15 @@
     "judge_rounds?[].person_call?.verdict": null,
     "judge_rounds?[].reason?": null,
     "judge_rounds?[].sealed?": null,
-    "judge_rounds?[].verdict": null
+    "judge_rounds?[].verdict": null,
+    "merge_readiness?.head": "\u003ccommit\u003e",
+    "merge_readiness?.missing[]": [
+      "auto-merge-disabled",
+      "github-checks-not-configured",
+      "reviews-not-approved",
+      "judge-not-merge"
+    ],
+    "merge_readiness?.ready": false,
+    "merge_readiness?.required_github_checks[]": []
   }
 }

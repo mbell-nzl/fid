@@ -9,4 +9,6 @@
   Checks      ⚠ Comparison unavailable: HEAD and origin/trunk have no
               common ancestor in the available history
   Hand-off    22:00 · PR #63 · no checks required on <head>
+  Auto-merge  missing: assured-lane, github-checks-not-configured,
+              reviews-not-approved, judge-not-merge
 ╰──────────────────────────────────────────────────────────────────────╯

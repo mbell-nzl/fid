@@ -6,4 +6,6 @@
   Lane        Assured
   Approval    ○ missing
   Hand-off    22:00 · PR #63 · no checks required on <head>
+  Auto-merge  missing: assured-lane, github-checks-not-configured,
+              judge-not-merge
 ╰──────────────────────────────────────────────────────────────────────╯

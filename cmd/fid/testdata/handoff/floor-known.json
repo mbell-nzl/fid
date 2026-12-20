@@ -172,6 +172,17 @@
       "actor": "agent:claude-builder",
       "model": ""
     },
+    "merge_readiness": {
+      "ready": false,
+      "head": "<commit-or-tree>",
+      "missing": [
+        "assured-lane",
+        "github-checks-not-configured",
+        "reviews-not-approved",
+        "judge-not-merge"
+      ],
+      "required_github_checks": []
+    },
     "no_other_model_review": true,
     "progress": null,
     "questions": [],

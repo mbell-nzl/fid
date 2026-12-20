@@ -137,6 +137,9 @@ and points at `git remote set-head origin <branch>`. No origin uses built-in def
 [actors]
 orchestrators = ["agent:orchestrator"]
 
+[merge]
+required_github_checks = ["quality"]
+
 [checks.test]
 run = ["go", "test", "./..."]
 timeout = "15m"
@@ -166,6 +169,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 | Table/key | Meaning and validation |
 |---|---|
 | `actors.orchestrators` | Optional list of well-formed `agent:` actors; default `[]`. Grants only the limited `issue move` authority described in the CLI spec, never person decisions. Canonically sorted and deduplicated in effective policy and snapshots; changing membership changes the digest. Read only from `origin/<default>` |
+| `merge.required_github_checks` | Project-level list of exact, case-sensitive GitHub check names, independent of local `checks`. Default `[]`; empty or unset prevents automatic merges. Names must be nonblank and contain no control characters; spaces and punctuation are allowed. Sorted and deduplicated in effective policy and snapshots; membership changes the digest. Read only from `origin/<default>` |
 | `checks.<name>.run` | Required non-empty string argv list with a non-empty executable; no shell |
 | `checks.<name>.timeout` | Required positive Go-duration string, e.g. `"15m"` |
 | `checks.<name>.defined_by` | Optional glob list; changes to any check-defining path require Assured |
@@ -227,6 +231,16 @@ without the field retain the separate review requirement and their original
 digest. Changing this setting changes `.fid.toml`, so it is an unwaivable
 Assured change that Mark approves and merges. fid's own policy keeps the
 default of two reviews.
+
+Automatic merge readiness uses the current trusted policy's `auto_merge` and
+`merge.required_github_checks`, so revoking delegation or changing the GitHub
+requirements applies to existing hand-offs too. Review requirements still use
+the hand-off's frozen policy. The new list is omitted from canonical snapshots
+when empty, preserving historical digests; replay and export/import retain it
+when set. Changing this list changes `.fid.toml`, an unwaivable Assured change.
+The loop must observe every named check completed green on the PR head; a missing
+check has not passed. GitHub branch protection is an optional extra layer, for
+protected and unprotected repositories alike (D5 amendment, 2026-12-21).
 
 Globs are anchored at the repo root and use `/` separators. `*` matches
 within a folder, `**` crosses folders, and `**/` can match zero folders:
