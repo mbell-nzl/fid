@@ -1,7 +1,8 @@
 ╭ fid status ────────────────────────────────────────────── 2026-11-08 ╮
 
   NEEDS YOU
-  ✗ FID-71a0c2 is kept for a worktree that no longer exists:
+  ✗ FID-71a0c2  Export validation
+    is kept for a worktree that no longer exists:
     /home/mark/projects/fid-wt4
       → fid takeover FID-71a0c2 --actor human:<name> --reason "<why>"
 
@@ -17,6 +18,7 @@
       ○ FID-c2d4e5  Retry a rejected backup…  blocked by FID-71a0c2 +1
       ○ FID-9f13aa  Harden login rate limiting            working here
       ○ FID-0d4e8b  Document backup age             working in fid-wt3
+
   ◆ FID-8a1b2c  Loop contract                                  2 to do
       ○ FID-2f2e3d  Golden tests for the contract     after FID-1f2e3d
       ○ FID-3f2e3d  Scenario test for rework          after FID-1f2e3d

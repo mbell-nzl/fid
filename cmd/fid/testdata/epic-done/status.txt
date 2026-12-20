@@ -1,7 +1,8 @@
 ╭ fid status ────────────────────────────────────────────── 2026-11-08 ╮
 
   NEEDS YOU
-  ✗ FID-e00001 has no open tasks and is ready to close
+  ✗ FID-e00001  Finished epic
+    has no open tasks and is ready to close
       → fid done FID-e00001 --actor human:<name> --reason "<why>"
 
   IN PROGRESS
@@ -10,6 +11,7 @@
 
   READY
   ◆ FID-e00001  Finished epic                      all tasks cancelled
+
   ◆ FID-e00002  Empty epic                                    no tasks
 
   ⚠ No backup target is set; not backed up yet

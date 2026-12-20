@@ -226,8 +226,8 @@ func TestWriteTextEscapesControlsInWhatFidDidNotWrite(t *testing.T) {
 		Ready:      issues.OverviewSection{Epics: []issues.OverviewEpic{}, Tasks: []issues.OverviewTask{blocked}}}
 	plain := writeText(t, result, display.Renderer{}, false)
 	for _, want := range []string{
-		"  ✗ Can't read user config\n    /cfg" + escapedControls + "/fid/config.toml\n",
-		"      → fix /cfg" + escapedControls + "/fid/config.toml,\n        then fid backup\n",
+		"  ✗ Backup\n    Can't read user config\n    /cfg" + escapedControls + "/fid/config.toml\n",
+		"      → fix /cfg" + escapedControls + "/fid/config.toml\n      → fid backup\n",
 		"  ⚠ Last backup failed (" + escapedControls + ")\n",
 		"      → fix or remove\n        /led" + escapedControls + "/backups.jsonl, then\n        fid backup\n",
 		"  ◆ FID-e1  E" + escapedControls + "  ",

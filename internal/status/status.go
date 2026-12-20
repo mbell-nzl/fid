@@ -52,6 +52,9 @@ type Result struct {
 	merges        map[string]*mergerecord.ReviewState
 	approvals     map[string]decisionview.Approval
 	judges        map[string][]reviewrecord.RoundView
+	// titles includes subjects hidden from the board, from the same snapshot.
+	// It is presentation data only; Fields keeps the existing JSON contract.
+	titles map[string]string
 	// Hint is set only when the project has no epics or tasks at all.
 	Hint *Hint
 }

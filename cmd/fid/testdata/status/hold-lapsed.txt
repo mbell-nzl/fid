@@ -1,8 +1,9 @@
 ╭ fid status ────────────────────────────────────────────── 2026-11-08 ╮
 
   NEEDS YOU
-  ✗ FID-aaaaaa stopped: agent:claude-builder's hold lapsed at
-    2026-11-08 21:00 without a park, in builder
+  ✗ FID-aaaaaa  Finish the greeting
+    stopped: agent:claude-builder's hold lapsed at 2026-11-08 21:00
+    without a park, in builder
       → fid takeover FID-aaaaaa --actor human:<name> --reason "<why>"
 
   IN PROGRESS

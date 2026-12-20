@@ -37,8 +37,11 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, all bool, 
 	blocks := [][]string{}
 	if len(result.NeedsYou) > 0 {
 		block := []string{text.header("NEEDS YOU")}
-		for _, item := range result.NeedsYou {
-			block = append(block, text.item(display.RoleError, display.SymbolError, item.Summary, item.NextAction)...)
+		for index, item := range result.NeedsYou {
+			if index > 0 {
+				block = append(block, "")
+			}
+			block = append(block, text.needsYou(result, item)...)
 		}
 		blocks = append(blocks, block)
 	}
@@ -115,7 +118,12 @@ func (text textWriter) item(role display.Role, symbol display.Symbol, summary st
 	if next == nil {
 		return lines
 	}
-	step, indent := cli.EscapeControlText(*next), nextIndent
+	return append(lines, text.nextStep(*next)...)
+}
+
+func (text textWriter) nextStep(next string) []string {
+	lines := []string{}
+	step, indent := cli.EscapeControlText(next), nextIndent
 	steps := display.Wrap(step, text.rowWidth-len(nextIndent), text.rowWidth-len(nextIndent), text.paths...)
 	if strings.HasPrefix(step, "fid ") {
 		steps, indent = display.WrapCommand(step, text.rowWidth-len(nextIndent), text.rowWidth-len(commandIndent)), commandIndent
@@ -169,6 +177,9 @@ func (text textWriter) ready(result Result, all bool) []string {
 			hidden += max(len(epic.Tasks), 1)
 			continue
 		}
+		if len(lines) > 1 {
+			lines = append(lines, "")
+		}
 		lines = append(lines, text.row(topIndent, display.SymbolEpic, epic.ID, epic.Title, epicCount(epic), display.RoleMuted)...)
 		for _, listed := range epic.Tasks {
 			task(taskIndent, listed)
@@ -194,6 +205,11 @@ func (text textWriter) row(indent string, symbol display.Symbol, id, title, righ
 func idWidth(result Result) int {
 	width := 0
 	measure := func(id string) { width = max(width, len([]rune(cli.EscapeControlText(id)))) }
+	for _, item := range result.NeedsYou {
+		if item.Subject != nil {
+			measure(item.Subject.ID)
+		}
+	}
 	for _, task := range result.Merged {
 		measure(task.ID)
 	}

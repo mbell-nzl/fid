@@ -44,6 +44,9 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 		return issues.Overview{}, next.Result{}, nil, err
 	}
 	result := &Result{NeedsYou: []NeedsYouItem{}, Warnings: []Warning{}, merges: map[string]*mergerecord.ReviewState{}, approvals: map[string]decisionview.Approval{}, judges: map[string][]reviewrecord.RoundView{}}
+	if err := result.readTitles(tx); err != nil {
+		return issues.Overview{}, next.Result{}, nil, err
+	}
 	if err := result.addEpicPlans(tx, options.WorkspaceRoot); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
@@ -86,4 +89,24 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 		return issues.Overview{}, next.Result{}, nil, err
 	}
 	return overview, planned, result, nil
+}
+
+func (result *Result) readTitles(conn fiddb.Queryer) error {
+	rows, err := conn.Query(`SELECT id, title FROM issues`)
+	if err != nil {
+		return fmt.Errorf("read status titles: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	result.titles = map[string]string{}
+	for rows.Next() {
+		var id, title string
+		if err := rows.Scan(&id, &title); err != nil {
+			return fmt.Errorf("read status title: %w", err)
+		}
+		result.titles[id] = title
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read status titles: %w", err)
+	}
+	return nil
 }
