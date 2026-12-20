@@ -10,7 +10,10 @@ import (
 
 func (text textWriter) merged(result Result) []string {
 	lines := []string{text.header("MERGED  " + result.mergedWindow)}
-	for _, task := range result.Merged {
+	for index, task := range result.Merged {
+		if index > 0 {
+			lines = append(lines, "")
+		}
 		right := ""
 		if !task.Done {
 			right = display.StateText(task.DoneState)

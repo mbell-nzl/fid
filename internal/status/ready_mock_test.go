@@ -56,6 +56,7 @@ func TestReadyApprovedMock(t *testing.T) {
       ○ FID-c2d4e5  Retry a rejected backup pu…  blocked by FID-71a0c2
       ○ FID-9f13aa  Harden login rate limiting                    next
       ○ FID-0d4e8b  Document backup age             working in fid-wt3
+
   ◆ FID-8a1b2c  Loop contract                                  3 to do
       ○ FID-2f2e3d  Golden tests for the contract     after FID-1f2e3d
       ○ FID-3f2e3d  Scenario test for rework          after FID-1f2e3d

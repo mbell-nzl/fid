@@ -12,6 +12,7 @@
       ○ FID-9f13aa  Harden login rate limiting        after FID-71a0c2
       ○ FID-c2d4e5  Retry a rejected backup push      after FID-71a0c2
       ○ FID-0d4e8b  Document backup age               after FID-71a0c2
+
   ◆ FID-8a1b2c  Loop contract                                  6 tasks
       ○ FID-1f2e3d  Contract fields and exit codes                next
       ○ FID-2f2e3d  Golden tests for the co…  blocked by FID-1f2e3d +1
@@ -19,6 +20,7 @@
       ○ FID-4f2e3d  Scenario test for interruption
       ○ FID-5f2e3d  Scenario test for two worktrees
       ○ FID-6f2e3d  Version the contract
+
   ◆ FID-c0ffee  Kit install                                   no tasks
   ○ FID-77aa01  Tidy help text
   ○ FID-d2d2d2  Leftover unstarted task                    epic closed

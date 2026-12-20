@@ -521,6 +521,7 @@ columns takes its own line under the existing rule. The box is headed
       ○ FID-c2d4e5  Retry a rejected backup pu…  blocked by FID-71a0c2
       ○ FID-9f13aa  Harden login rate limiting                    next
       ○ FID-0d4e8b  Document backup age             working in fid-wt3
+
   ◆ FID-8a1b2c  Loop contract                                  3 to do
       ○ FID-2f2e3d  Golden tests for the contract     after FID-1f2e3d
       ○ FID-3f2e3d  Scenario test for rework          after FID-1f2e3d
@@ -529,8 +530,40 @@ columns takes its own line under the existing rule. The box is headed
 ╰──────────────────────────────────────────────────────────────────────╯
 ```
 
-- **NEEDS YOU** lists what waits on a person, each item a summary and its
-  next step. Besides backup, waiting-for-you, worktree-missing and hold-lapsed, RESET 2.1
+- **NEEDS YOU** lists what waits on a person. Each item's `✗` line names
+  its subject by ID and title, using the reference rows' ID alignment and
+  title ellipsis at the box width. Its reason follows on an indented line,
+  wrapping under itself without repeating the subject ID. This applies to
+  every issue-backed kind, including epic plans and validations, acceptance,
+  held work and rework caps. Backup has no issue subject: its first line is
+  `✗ Backup`, with the backup summary beneath it.
+  Each offered command is complete on its own `→` line; alternatives are
+  separate lines, never joined with `or`. Acceptance offers both accept and
+  cancellation; a rework cap offers allowance, takeover and cancellation.
+  Placeholders such as `human:<name>`, `"<why>"` and `<key>` stay literal.
+  Long commands use the shell continuations described below. A backup repair
+  instruction precedes `fid backup` on its own `→` line.
+  One blank line separates each whole item from the next, with none between
+  a subject, its reason and its actions. For example:
+
+  ```text
+    NEEDS YOU
+    ✗ FID-e3a1c0  Operating experience
+      plan approval is missing
+        → fid epic approve FID-e3a1c0 --actor human:<name> \
+            --reason "<why>"
+
+    ✗ FID-9f13aa  Harden login rate limiting
+      created by agent:orchestrator, waits for you to accept it
+        → fid accept FID-9f13aa --actor human:<name>
+        → fid issue transition FID-9f13aa --to cancelled \
+            --actor human:<name> --reason <text> --idempotency-key <key>
+  ```
+
+  JSON keeps its existing `summary`, `next_action` and `subject` fields,
+  including the subject ID in summaries and the joined alternatives in
+  `next_action`; the following summary forms describe those JSON values.
+  Besides backup, waiting-for-you, worktree-missing and hold-lapsed, RESET 2.1
   adds `rework-cap`, `approval` and `merge`. Approval and merge items appear
   only after the latest hand-off's required primary and separate review gates
   and task-wide majors gate are satisfied, using the same evaluator as done. As in V5, a person closing the last
@@ -544,8 +577,10 @@ columns takes its own line under the existing rule. The box is headed
   If that hand-off still owns its kept review reservation and no longer
   merges into the local default branch, a
   `default-conflict` item replaces this action: `<task>: PR no longer merges
-  into origin/<default>; its builder's worktree takes it back`. Both text
-  and JSON name `fid next --claim in the builder's worktree`. A person's
+  into origin/<default>; its builder's worktree takes it back`. JSON names
+  `fid next --claim in the builder's worktree`. Text gives the full command
+  `fid next --claim --actor <actor> --model <family>/<model>`; the reason
+  names the builder's worktree as the place to run it. A person's
   takeover releases that reservation, so the existing approval or merge
   item applies again.
   This is local evidence only: fid never fetches.
@@ -577,6 +612,7 @@ columns takes its own line under the existing rule. The box is headed
   raw integers below 1,000, whole thousands (`950K tokens`), or millions to
   one decimal (`82.5M tokens`). They are omitted when no session exists.
   Current held work keeps its existing NEEDS YOU item.
+  One blank line separates each task's row and details from the next task.
 - **`--since`** changes only MERGED. A date `YYYY-MM-DD` starts at local
   midnight on that day. A duration is a nonnegative whole number of hours
   or days, such as `36h` or `7d`; a day is 24 hours. The header for a duration
@@ -616,6 +652,9 @@ columns takes its own line under the existing rule. The box is headed
   row, since unblocking work comes first. While this worktree already
   holds a task, that task shows `working here` and no task says `next`.
   A lapsed hold on an unstarted task frees it for anyone.
+  One blank line separates each epic and its task lines from the next epic,
+  including epics with no tasks. There are no blank lines between an epic's
+  tasks. Standalone task spacing is unchanged.
 - The text shows at most 10 task rows in READY, then
   `+N more: fid status --all`, where N counts the hidden task rows and any
   hidden epic with no tasks. Epic lines don't count toward the 10. `--all`
@@ -627,6 +666,9 @@ columns takes its own line under the existing rule. The box is headed
   tasks at all shows `○ No tasks yet` and the command that creates a task,
   `fid issue create --kind task --title <title> --actor human:<name>
   --idempotency-key <key>`.
+  Section headings keep their existing spacing: a single blank line before
+  each section, no blank line between its heading and its first item, and
+  none before the box's bottom edge.
 - Rows run to two columns inside the box (column 70 at the default width),
   the right-hand text flush right. A title too long for its column ends
   in `…`, dropping whole an escape (below) that would
@@ -1780,7 +1822,8 @@ directory. It never fetches or releases kept work. Confirmed absence or
 replacement adds NEEDS YOU kind `worktree-missing`, subject the task:
 
 ```text
-  ✗ FID-9f13aa is kept for a worktree that no longer exists: /w/old
+  ✗ FID-9f13aa  Harden login rate limiting
+    is kept for a worktree that no longer exists: /w/old
       → fid takeover FID-9f13aa --actor human:<name> --reason "<why>"
 ```
 
@@ -1804,8 +1847,9 @@ builder's actor, the local lapse time (`YYYY-MM-DD HH:MM`), and the
 worktree's directory name. The next action is the person's takeover:
 
 ```text
-  ✗ FID-9f13aa stopped: agent:sol-builder's hold lapsed at
-    2026-11-29 14:05 without a park, in fid-wt2
+  ✗ FID-9f13aa  Harden login rate limiting
+    stopped: agent:sol-builder's hold lapsed at 2026-11-29 14:05
+    without a park, in fid-wt2
       → fid takeover FID-9f13aa --actor human:<name> --reason "<why>"
 ```
 
