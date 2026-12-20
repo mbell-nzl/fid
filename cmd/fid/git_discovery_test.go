@@ -60,8 +60,8 @@ func assertEveryProjectCommandRefuses(t *testing.T, start string, want repositor
 	t.Helper()
 	inputs := t.TempDir()
 	cases := projectCommandRefusalCases(t, start, inputs)
-	if len(cases) != 55 {
-		t.Fatalf("project commands = %d, want every live leaf except export validate and maintenance vacuum (55)", len(cases))
+	if len(cases) != 56 {
+		t.Fatalf("project commands = %d, want every live leaf except export validate and maintenance vacuum (56)", len(cases))
 	}
 	before := make([]map[string]workspaceSnapshotEntry, len(watched))
 	for index, directory := range watched {
