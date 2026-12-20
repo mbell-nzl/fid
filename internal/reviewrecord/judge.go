@@ -90,7 +90,8 @@ func JudgeDue(conn Queryer, h handoffrecord.Record, fp Binding) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return len(majors) == 0 && (len(profiles) == 0 || satisfied["primary"]) && (h.Lane != "assured" || satisfied["separate"]), nil
+	separateRequired := h.Lane == "assured" && p.Lanes["assured"].SeparateReviewRequired()
+	return len(majors) == 0 && (len(profiles) == 0 || satisfied["primary"]) && (!separateRequired || satisfied["separate"]), nil
 }
 
 func JudgeIndependent(conn Queryer, task, actor, session string) (bool, error) {

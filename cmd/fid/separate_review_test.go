@@ -50,7 +50,7 @@ func TestSeparateReviewPresentationAndSelection(t *testing.T) {
 	f.workspace = gittest.AddWorktree(t, f.workspace)
 	assertReviewWork(t, selectionNext(t, f, ""), "FID-9f13aa", "primary")
 	lifecycleResult(t, recordReview(t, f, reviewInput(), "primary", "human:courier"), "review.record")
-	if got := selectionNext(t, f, ""); got["kind"] == "review" {
-		t.Fatalf("served extra review: %v", got)
+	if got := selectionNext(t, f, ""); got["kind"] != "judge" {
+		t.Fatalf("approved task needs shadow judge: %v", got)
 	}
 }
