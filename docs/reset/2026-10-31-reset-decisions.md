@@ -3776,10 +3776,11 @@ for confirmation".
 | Standard | Plus a code review (other model) with no open major finding; the judge's call is recorded in shadow, never required (amended 11 November 2026, item 8) | Mark, until `auto_merge` is enabled for the lane |
 | Assured | Plus a separate review on the other model by default (amended 11 November 2026), Mark's approval and a rollback note: a `## Rollback` section in the PR description, which `done` checks for (item 8) | Mark |
 
-- **Through the trial, Mark merges everything.** A merge judge (fresh
-  frontier-model session, MERGE or HOLD, hold-only) runs in shadow and is
-  recorded as a review with profile `merge`. Mark records his own call before
-  reading the judge's, so agreement isn't anchored.
+- **Through the trial, Mark merges everything.** (amended 2026-12-20, below)
+  A merge judge (fresh frontier-model session, MERGE or HOLD, hold-only)
+  runs in shadow and is recorded as a review with profile `merge`. Mark
+  records his own call before reading the judge's, so agreement isn't
+  anchored.
 - **Enabling agent merges** is a manual per-lane `auto_merge` key in
   `.fid.toml`. Changing it is an Assured change, so it needs Mark. When on, the
   loop script (never an agent) merges with
@@ -5199,3 +5200,28 @@ or U+2029 stays inside its item, so fid's own checks decide whether the item
 can be filed. Reports containing one of those may file differently from
 v0.1.0; every other report files exactly as before. `FID-dcd7d6` also applies
 this choice.
+
+## Decided 2026-12-20 (merge delegation)
+
+Mark delegated merging to the orchestrator on 2026-12-05, and on 2026-12-20
+agreed to update the rules to match. This amends D5's "Through the trial,
+Mark merges everything" and ADR-0013's merging bullet.
+
+1. **What the orchestrator merges.** Since 2026-12-05 the orchestrator merges
+   Routine and Standard PRs on his delegation, with
+   `gh pr merge --match-head-commit`, when fid lists the task for merge, the
+   required reviews approve, the merge judge's call on the current hand-off
+   is MERGE, no merge hold is open, CI is green on that head and the PR head
+   is the hand-off head. A HOLD, or any other missing condition, leaves the
+   PR for Mark. Builders and reviewers never merge.
+2. **Assured work stays Mark's.** He approves and merges it; fid refuses
+   `lanes.assured.auto_merge`, and `fid approve` refuses agents.
+3. **The record.** fid takes an observed merge as the person's call on that
+   hand-off (`internal/reviewrecord/judge.go`, `PersonCall`), so a delegated
+   merge looks like Mark's in the ledger. The orchestrator logs each one
+   (task, PR and merge commit), and the evaluation leaves them out of Mark's
+   ledger calls (Decided 2026-12-16, item 6) and of agreement between Mark
+   and the judge.
+4. **`auto_merge` is unchanged.** D5's per-lane `auto_merge` route still
+   stands as the design; fid parses and records the key, but nothing merges
+   on it yet.

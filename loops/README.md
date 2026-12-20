@@ -192,7 +192,9 @@ A run proceeds as follows:
    reviews have been recorded. Already-ready PRs stay ready. Review streams are selected
    by fid. Separate review context excludes primary rounds and findings,
    except open majors with their evidence, fix and responses. Mark reads
-   `fid status`, approves when needed and merges; this loop never merges.
+   `fid status`, approves when needed and merges Assured work; the
+   orchestrator may merge Routine and Standard work on his delegation; this
+   loop never merges.
 8. For `judge`, check out the hand-off head in the review worktree and run
    a fresh judge with the whole diff, brief, PR and fid receipts. Before
    launching it, read the hand-off PR through `gh pr view --repo` into

@@ -15,6 +15,8 @@ date: 2026-10-31
 
 > **Amended on 2026-12-13:** the trial and its kill criteria are now the evaluation in RESET.md (decisions record, Decided 2026-12-13).
 
+> **Amended on 2026-12-20:** the orchestrator merges Routine and Standard PRs on Mark's delegation, given on 2026-12-05; Mark still merges Assured work (decisions record, Decided 2026-12-20).
+
 fid becomes a local-first work ledger with receipts for agent-written code. It
 tracks Issues with lanes and validations, records observed evidence,
 independent reviews and approvals bound to the change, and refuses "done"
