@@ -89,7 +89,7 @@ func assertTakeoverConflictStatus(t *testing.T, f *statusFixture, task string, c
 			continue
 		}
 		items++
-		if item["kind"] != wantKind || item["next_action"] != wantAction {
+		if item["kind"] != wantKind || item["next_action"] != wantAction || !conflict && item["summary"] != wantSummary {
 			t.Errorf("status action for task=%v, want kind=%s action=%s", item, wantKind, wantAction)
 		}
 	}
@@ -100,11 +100,18 @@ func assertTakeoverConflictStatus(t *testing.T, f *statusFixture, task string, c
 	if text.err != nil {
 		t.Fatal(text)
 	}
+	subjectLine := "  ✗ " + task + "  Review freshness\n"
+	if !strings.Contains(text.stdout, subjectLine) {
+		t.Errorf("status text must name the task and title:\n%s", text.stdout)
+	}
 	if conflict {
-		if !strings.Contains(text.stdout, wantAction) || !strings.Contains(text.stdout, "PR no longer merges") {
+		command := "      → fid next --claim --actor <actor> --model <family>/<model>\n"
+		if !strings.Contains(text.stdout, command) || !strings.Contains(text.stdout, subjectLine+"    PR no longer merges") {
 			t.Errorf("status text must name the builder's fid next --claim action:\n%s", text.stdout)
 		}
-	} else if strings.Contains(text.stdout, "PR no longer merges") || strings.Contains(text.stdout, "fid next --claim") || !strings.Contains(text.stdout, wantSummary) {
+	} else if strings.Contains(text.stdout, "PR no longer merges") || strings.Contains(text.stdout, "fid next --claim") ||
+		!strings.Contains(text.stdout, subjectLine+"    "+strings.TrimPrefix(wantSummary, task+": ")+"\n") ||
+		!strings.Contains(text.stdout, "      → "+wantAction+"\n") {
 		t.Errorf("status text must keep the existing %s action without a builder update:\n%s", wantKind, text.stdout)
 	}
 }
