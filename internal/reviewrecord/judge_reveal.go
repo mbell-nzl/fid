@@ -13,7 +13,7 @@ import (
 // default-update ancestry as currency. This requires no historical Git objects.
 func firstJudgeCall(conn Queryer, r Round) (*PersonCall, error) {
 	call, err := FirstCall(conn, r.HandoffID)
-	if err != nil || call != nil || r.Binding.Algorithm == "" {
+	if err != nil || r.Binding.Algorithm == "" {
 		return call, err
 	}
 	rows, err := conn.Query(`SELECT h.record_json,c.handoff_id,c.verdict,c.actor,c.reason,c.source_id,c.at
@@ -44,7 +44,14 @@ func firstJudgeCall(conn Queryer, r Round) (*PersonCall, error) {
 	}
 	_ = rows.Close()
 	for _, c := range candidates {
-		inherited, err := JudgeCurrent(conn, r, c.handoff, r.Binding)
+		if c.handoff.ID == r.HandoffID {
+			return &c.call, nil
+		}
+		fp := c.handoff.JudgeBinding
+		if fp == nil || fp.Base != c.handoff.Base || fp.Head != c.handoff.Head {
+			continue
+		}
+		inherited, err := JudgeCurrent(conn, r, c.handoff, Bind(*fp))
 		if err != nil {
 			return nil, err
 		}
@@ -52,5 +59,5 @@ func firstJudgeCall(conn Queryer, r Round) (*PersonCall, error) {
 			return &c.call, nil
 		}
 	}
-	return nil, nil
+	return call, nil
 }

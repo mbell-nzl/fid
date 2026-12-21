@@ -433,8 +433,15 @@ Replay, rebuild and export/import derive the same first call and reveal.
 A person call on a hand-off linked through `default-behind` update receipts
 also reveals the inherited round. The receipts must retain the judged
 fingerprint throughout the chain, including any interrupted or lapsed hold
-replacements. The earliest qualifying call in journal order supplies the
-comparison; later updates and calls never replace it. An ordinary new
+replacements. The called hand-off must also have its own observed fingerprint
+matching the judge: a return receipt only describes the pre-update change.
+New hand-offs with an existing judge record this optional `judge_binding`
+observation (algorithm, fingerprint and exact base/head) in their immutable
+receipt, so reveal works after rebuild or import without Git objects. An
+unavailable observation provides no proof for inherited reveal. An edited
+update's first person call leaves the stale judge sealed. The earliest
+qualifying call in journal order supplies the comparison; later updates and
+calls never replace it. An ordinary new
 hand-off without those receipts cannot reveal an earlier sealed round.
 The merged digest selects the judge current for its recorded merged
 hand-off, including an inherited round, and preserves its sealing and

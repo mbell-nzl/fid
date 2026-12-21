@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
@@ -34,15 +35,18 @@ type View struct {
 
 type Record struct {
 	View
-	TaskID            string            `json:"task_id"`
-	HoldID            string            `json:"hold_id"`
-	Actor             string            `json:"actor"`
-	Tree              string            `json:"tree"`
-	Lane              string            `json:"lane"`
-	PolicySnapshot    int               `json:"policy_snapshot"`
-	DefinitionDigests map[string]string `json:"definition_digests"`
-	ChangedPathBytes  [][]byte          `json:"changed_path_bytes,omitempty"`
-	ChangedPaths      []string          `json:"changed_paths"`
+	// JudgeBinding observes this resulting comparison, independently of the
+	// default-return receipt's pre-update fingerprint. Optional for history.
+	JudgeBinding      *fingerprint.Result `json:"judge_binding,omitempty"`
+	TaskID            string              `json:"task_id"`
+	HoldID            string              `json:"hold_id"`
+	Actor             string              `json:"actor"`
+	Tree              string              `json:"tree"`
+	Lane              string              `json:"lane"`
+	PolicySnapshot    int                 `json:"policy_snapshot"`
+	DefinitionDigests map[string]string   `json:"definition_digests"`
+	ChangedPathBytes  [][]byte            `json:"changed_path_bytes,omitempty"`
+	ChangedPaths      []string            `json:"changed_paths"`
 }
 
 func (record Record) Validate() error {
@@ -54,6 +58,11 @@ func (record Record) Validate() error {
 	}
 	if _, err := time.Parse(time.RFC3339, record.At); err != nil {
 		return fmt.Errorf("hand-off time: %w", err)
+	}
+	if b := record.JudgeBinding; b != nil {
+		if b.Algorithm != fingerprint.Algorithm || !fingerprintPattern.MatchString(b.Fingerprint) || b.Base != record.Base || b.Head != record.Head {
+			return fmt.Errorf("invalid hand-off judge fingerprint binding")
+		}
 	}
 	if record.RequiredChecks == nil || record.ResultIDs == nil || record.DefinitionDigests == nil || record.ChangedPaths == nil || len(record.RequiredChecks) != len(record.ResultIDs) || len(record.DefinitionDigests) != len(record.RequiredChecks) || !slices.IsSorted(record.RequiredChecks) {
 		return fmt.Errorf("incomplete hand-off evidence")
@@ -75,6 +84,8 @@ func (record Record) Validate() error {
 	}
 	return nil
 }
+
+var fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // SetPaths preserves otherwise unrepresentable Git names alongside the readable
 // list. Ordinary receipts keep only the existing changed_paths strings.

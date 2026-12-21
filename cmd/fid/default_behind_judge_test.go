@@ -35,7 +35,7 @@ func TestDefaultBehindJudgeReveal(t *testing.T) {
 					callHandoff = shown["handoff"].(map[string]any)["id"].(string)
 				}
 				for update := range updates {
-					behindJudgeUpdate(t, f, task, update)
+					behindJudgeUpdate(t, f, task, update, false)
 					if trigger == "middle-approval" && update == 0 {
 						approveSuccess(t, approveForTest(f, task, task+"\n", true))
 						shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
@@ -126,7 +126,7 @@ func behindJudgeFixture(t *testing.T) (*statusFixture, string, string) {
 	return f, task, r["round"].(map[string]any)["id"].(string)
 }
 
-func behindJudgeUpdate(t *testing.T, f *statusFixture, task string, update int) {
+func behindJudgeUpdate(t *testing.T, f *statusFixture, task string, update int, edited bool) {
 	t.Helper()
 	other := gittest.AddWorktree(t, f.workspace)
 	runGitForTest(t, other, "checkout", "--detach", "origin/trunk")
@@ -139,6 +139,11 @@ func behindJudgeUpdate(t *testing.T, f *statusFixture, task string, update int) 
 		t.Fatalf("expected default update: %v", claimed)
 	}
 	runGitForTest(t, f.workspace, "merge", "--no-edit", "origin/trunk")
+	if edited {
+		writeBackupTestFile(t, filepath.Join(f.workspace, "edited.txt"), "Changed implementation during update\n")
+		runGitForTest(t, f.workspace, "add", "edited.txt")
+		runGitForTest(t, f.workspace, "commit", "-m", "Edit during update")
+	}
 	reviewHandoffTask(t, f, fmt.Sprintf("updated-handoff-%d", update), task)
 }
 
@@ -250,7 +255,7 @@ func assertBehindDelivery(t *testing.T, root, judge string, sealed bool) {
 func TestDefaultBehindJudgeOrdinaryHandoffStaysSealed(t *testing.T) {
 	t.Parallel()
 	f, task, judge := behindJudgeFixture(t)
-	behindJudgeUpdate(t, f, task, 0)
+	behindJudgeUpdate(t, f, task, 0, false)
 	lifecycleResult(t, recordReviewTask(t, f, changesInput("primary"), "ordinary-rework", "human:courier", task), "review.record")
 	prepareSecondReviewHandoff(t, f, task)
 	reviewHandoffTask(t, f, "ordinary-handoff", task)
