@@ -5270,6 +5270,25 @@ unprotected repositories alike:
    red CI on the default branch stops automatic merges in that project until
    a person clears it.
 
+**fid's required check (Mark, 2026-12-21; FID-e3a6c9).** Keep
+`[merge] required_github_checks = ["quality"]`, as FID-dd50cc set it. This
+supersedes the proposed list of `checks`, `tests (0)`, `tests (1)`, `tests (2)`,
+`tests (3)` and `quality` in fid's policy. On a pull request,
+`.github/workflows/ci.yml` requires `checks` and every test shard to succeed
+before `quality` passes. Its `.github/scripts/ci_tests.py gate` refuses any
+other job results; the subsequent `merge --count 4` verifies that all four
+shards ran to completion against the same source and inventory. This is
+stronger evidence than naming the jobs alone, and `["quality"]` does not
+drift when the shard count changes. The loop requires a completed `success`,
+so a skipped draft check cannot satisfy it. The `main` ruleset keeps its six
+checks as the recommended extra layer under the 2026-12-09 decision; branch
+protection is no longer a precondition for enabling automatic merges.
+
+**fid's switch (2026-12-22; FID-e3a6c9, Assured).** Enable `auto_merge = true`
+in `.fid.toml` for Routine and Standard. It takes effect once merged into
+`main` and fetched. Assured remains for Mark to approve and merge. Set both
+keys back to false, merge and fetch to revoke automatic merge delegation.
+
 **Built for FID-08ec51, 2026-12-21 (Assured).** A clean hand-off that is
 merge-ready except for its base returns to its kept builder worktree with
 `rework.cause: default-behind`. Eligibility uses the shared merge-readiness

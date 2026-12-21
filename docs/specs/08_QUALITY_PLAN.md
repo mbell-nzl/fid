@@ -269,16 +269,25 @@ thresholds and assertions are unchanged. Setup reuse requires distinct writable
 copies; migration, rebuild and import tests still execute their actual
 operations. See `python3 .github/scripts/ci_tests.py --help` for local usage.
 
-**Required status checks on `main` (Mark, 2026-12-09; FID-9c2d78).** The
-`main` ruleset must require `checks`, `tests (0)`, `tests (1)`, `tests (2)`,
-`tests (3)` and `quality`, with GitHub Actions as their source, before any lane
-gets `auto_merge`. Mark configures these requirements in GitHub.
+**Required status checks on `main` (Mark, 2026-12-09; FID-9c2d78; amended
+2026-12-21, D5).** The `main` ruleset keeps `checks`, `tests (0)`, `tests (1)`,
+`tests (2)`, `tests (3)` and `quality`, with GitHub Actions as their source,
+as a recommended extra layer. Branch protection is no longer a precondition
+for `auto_merge`. Mark configures these requirements in GitHub.
 
 Draft pull request runs skip every job, and GitHub counts a skipped check as
 passing. In a full run, the `quality` job is created only after its dependencies,
 including all test shards, finish. Requiring `quality` alone therefore leaves a
 window after a draft becomes ready when the old skipped check can satisfy the
-rule. Require `checks` and every test shard as well as `quality`.
+rule. The ruleset therefore retains `checks` and every test shard as well as
+`quality`.
+
+fid's `.fid.toml` separately keeps `merge.required_github_checks = ["quality"]`
+(Mark, 2026-12-21; FID-e3a6c9). The loop requires a completed `success`, so a
+skipped draft check cannot satisfy it. On a pull request, `quality` requires
+`checks` and every shard to succeed, then verifies complete execution of all
+four shards. Naming this aggregate check also avoids policy drift when the
+shard count changes.
 
 The required names follow `.github/workflows/ci.yml`. Changing CI job names or
 the test shard count means updating the `main` ruleset's required checks too.

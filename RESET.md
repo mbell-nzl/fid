@@ -92,6 +92,16 @@ criteria below.
   Other reported checks and commit statuses must also finish green. A changed
   default tip leaves the task for the `default-behind` route, which merges the
   declared default ref, checks and hands off again like `default-conflict`.
+- **fid's automatic merge switch (2026-12-22, FID-e3a6c9).** `.fid.toml`
+  enables `auto_merge = true` for Routine and Standard, effective once merged
+  into `main` and fetched. Assured work still needs Mark's approval and merge.
+  `merge.required_github_checks` stays `["quality"]`: on a pull request,
+  `quality` requires `checks` and every test shard to succeed and verifies
+  complete execution of all four shards. The list stays valid when the shard
+  count changes. The `main` ruleset retains its six checks as the recommended
+  extra layer; it is not a precondition for automatic merges (D5 amendment,
+  2026-12-21). To revoke delegation, set both lanes' `auto_merge` keys to false
+  and merge and fetch that policy change.
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
 - **History stays out of context.** Agents don't read the V1 phase archives.
 
