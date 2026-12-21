@@ -164,6 +164,13 @@ func (text textWriter) rows(result Result) []string {
 	if merge := result.Merge; merge != nil && merge.Summary() != "" {
 		lines = append(lines, text.value("Merge", merge.Summary())...)
 	}
+	if ready := result.MergeReadiness; ready != nil {
+		message := "ledger conditions satisfied at " + short(ready.Head) + "; loop must check PR head and CI"
+		if !ready.Ready {
+			message = "missing: " + strings.Join(ready.Missing, ", ")
+		}
+		lines = append(lines, text.value("Auto-merge", message)...)
+	}
 	if hold := result.Working; hold != nil {
 		clock := func(stamp string) string { return display.Clock(stamp, result.Now) }
 		value := fmt.Sprintf("here, since %s, until %s", clock(hold.Since), clock(hold.ExpiresAt))

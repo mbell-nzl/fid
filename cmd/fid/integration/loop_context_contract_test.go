@@ -3,10 +3,42 @@
 package integration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
+
+func TestLoopMergeReadinessContract(t *testing.T) {
+	t.Parallel()
+	c := &loopContract{t: t, decl: readLoopDeclaration(t)}
+	root, binary := gittest.NewWorkspace(t), integrationFIDBinary(t)
+	p21Run(t, binary, root, "init", "--prefix", "FID", "--json")
+	p22Write(t, root, ".fid.toml", "[lanes.standard]\nchecks=[]\nauto_merge=true\n[review]\ntest_adequacy=[]\n[merge]\nrequired_github_checks=['quality']\n")
+	closureRun(t, root, "git", "add", ".fid.toml")
+	closureRun(t, root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "commit", "-qm", "Trusted merge policy")
+	closureRun(t, root, "git", "remote", "add", "origin", "/no/such/offline-origin")
+	closureRun(t, root, "git", "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	closureRun(t, root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	w := loopWorker{t, binary, root, "agent:builder"}
+	task := w.create("task", "Delegated merge", "")
+	handoff := w.build("", task, "merge-readiness")
+	c.observe("show-merge-missing", w.call("show", task), 0)
+	reviewer := loopWorker{t, binary, gittest.AddWorktree(t, root), "agent:reviewer"}
+	loopRound(reviewer, task, "APPROVE", "merge-approved", []string{"code"})
+	in := map[string]any{"reviewer": map[string]any{"actor": "agent:judge", "model": "openai/gpt-6.1-sol", "session_id": "merge-judge"}, "stream": "judge", "profiles": []string{"merge"}, "verdict": "MERGE", "reason": "Evidence supports merging", "purpose": "Judge the merge", "verification": "Reviews checked", "findings": []any{}}
+	input := p21Input(t, t.TempDir(), "judge", in)
+	w.call("review", "record", task, "--input", input, "--actor", "agent:judge", "--idempotency-key", "merge-judge")
+	shown := w.call("show", task)
+	c.observe("show-merge-ready", shown, 0)
+	if p21Path(t, shown, "result", "merge_readiness", "ready") != true || p21PathString(t, shown, "result", "merge_readiness", "head") != p21PathString(t, handoff, "result", "head") {
+		t.Fatalf("merge readiness does not permit the hand-off head: %v", shown)
+	}
+	status := w.call("status")
+	if !strings.Contains(string(p21JSON(t, status)), `"kind": "merge"`) {
+		t.Fatalf("ready task not listed for merge: %v", status)
+	}
+}
 
 func TestLoopContextContract(t *testing.T) {
 	t.Parallel()

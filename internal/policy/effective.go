@@ -38,15 +38,16 @@ func Allows(actor string, set ActionSet) bool {
 }
 
 type Effective struct {
-	RulesVersion    int                     `json:"rules_version"`
-	HardAssured     []string                `json:"hard_assured"`
-	ActorRules      map[string][]ActionSet  `json:"actor_rules"`
-	ActionSets      map[ActionSet][]string  `json:"action_sets"`
-	Checks          map[string]config.Check `json:"checks"`
-	Lanes           map[string]config.Lane  `json:"lanes"`
-	TestAdequacy    []string                `json:"test_adequacy"`
-	TestAdequacySet bool                    `json:"test_adequacy_set"`
-	Orchestrators   []string                `json:"orchestrators,omitempty"`
+	RulesVersion         int                     `json:"rules_version"`
+	HardAssured          []string                `json:"hard_assured"`
+	ActorRules           map[string][]ActionSet  `json:"actor_rules"`
+	ActionSets           map[ActionSet][]string  `json:"action_sets"`
+	Checks               map[string]config.Check `json:"checks"`
+	Lanes                map[string]config.Lane  `json:"lanes"`
+	TestAdequacy         []string                `json:"test_adequacy"`
+	TestAdequacySet      bool                    `json:"test_adequacy_set"`
+	Orchestrators        []string                `json:"orchestrators,omitempty"`
+	RequiredGitHubChecks []string                `json:"required_github_checks,omitempty"`
 }
 
 // Resolve combines the validated file with the rules a project cannot waive.
@@ -64,6 +65,7 @@ func Resolve(file config.ProjectFile) Effective {
 		result.Checks[name] = check
 	}
 	result.Orchestrators = canonicalSet(file.Orchestrators)
+	result.RequiredGitHubChecks = canonicalSet(file.RequiredGitHubChecks)
 	for name, lane := range file.Lanes {
 		lane.Paths, lane.Checks = canonicalSet(lane.Paths), canonicalSet(lane.Checks)
 		result.Lanes[name] = lane

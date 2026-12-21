@@ -9,4 +9,6 @@
               no other-model review
   Checks      ✓ always passed at 22:00 · required · counts on HEAD
   Hand-off    22:00 · PR #63 · always passed on <head>
+  Auto-merge  missing: assured-lane, github-checks-not-configured,
+              reviews-not-approved, judge-not-merge
 ╰──────────────────────────────────────────────────────────────────────╯

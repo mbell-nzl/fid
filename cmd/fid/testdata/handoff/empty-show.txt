@@ -5,4 +5,7 @@
   Epic        ◆ FID-e3a1c0  Planned epic                      0/1 done
   Lane        Standard
   Hand-off    22:00 · PR #63 · no checks required on <head>
+  Auto-merge  missing: auto-merge-disabled,
+              github-checks-not-configured, reviews-not-approved,
+              judge-not-merge
 ╰──────────────────────────────────────────────────────────────────────╯

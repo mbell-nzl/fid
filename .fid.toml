@@ -8,6 +8,11 @@ id = "project-5e1b9c41fba0f1104438c7886c68de74"
 [actors]
 orchestrators = ["agent:orchestrator"]
 
+# GitHub check names the loop must observe green on the PR head before merging.
+# This does not enable auto_merge in any lane.
+[merge]
+required_github_checks = ["quality"]
+
 # Checks fid runs itself. defined_by: files that change what the check
 # does; a change to any of them is Assured.
 [checks.fmt]
@@ -140,6 +145,7 @@ paths = [
   "internal/persondecision/**", "internal/approvalrecord/**", "internal/approvalwork/**", "cmd/fid/approve.go",
   "internal/waiverrecord/**", "internal/waiverwork/**", "cmd/fid/waive.go",
   "internal/doneeval/**", "internal/donework/**", "internal/mergerecord/**", "internal/mergework/**",
+  "internal/mergeready/**",
   "internal/github/**",
   "internal/reviewrecord/**", "internal/reviewwork/**",
   "internal/checkrun/**", "internal/checkrecord/**", "internal/checkread/**",

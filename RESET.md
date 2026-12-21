@@ -73,6 +73,14 @@ criteria below.
   on that head and the PR head is the hand-off head. A HOLD, or any other
   missing condition, leaves the PR for Mark. Builders and reviewers never
   merge.
+- **Automatic merge safety (2026-12-21).** Branch protection is a recommended
+  extra layer, not a precondition, for protected and unprotected repositories
+  alike. Projects name required GitHub checks in `.fid.toml` under
+  `[merge] required_github_checks`; an empty list prevents automatic merges.
+  The loop requires every named check to finish green on the PR head (a
+  missing check has not passed), re-checks that the branch is up to date
+  immediately before merging, and stops automatic merges in the project after
+  red default-branch CI following an automatic merge until a person clears it.
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
 - **History stays out of context.** Agents don't read the V1 phase archives.
 
