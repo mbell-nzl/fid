@@ -75,7 +75,7 @@ A run proceeds as follows:
    slug>` from `origin/HEAD`, dropping a leading stem from the title before
    making the slug (`2.6 Usage capture` becomes `reset-2.6-usage-capture`).
    For `resume`, continue the kept work. For
-   `rework` caused by `default-conflict`, merge the declared default ref
+   `rework` caused by `default-conflict` or `default-behind`, merge the declared default ref
    first; the fixer resolves any merge conflicts. Pass the task's ID, title,
    acceptance criteria and spec path from `show`, the brief's contents,
    earlier findings from `review list`, the answer and rework allowance.

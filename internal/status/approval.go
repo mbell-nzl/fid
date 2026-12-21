@@ -96,8 +96,11 @@ func (result *Result) addReviewAction(root string, conn reviewrecord.Queryer, ta
 		}
 		if conflict != nil {
 			summary := task + ": PR no longer merges into " + conflict.DefaultRef + "; its builder's worktree takes it back"
+			if conflict.Cause == "default-behind" {
+				summary = task + ": PR base is behind " + conflict.DefaultRef + "; its builder's worktree takes it back"
+			}
 			action := "fid next --claim in the builder's worktree"
-			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "default-conflict", Summary: summary, NextAction: &action, Subject: &Subject{Type: "task", ID: task}})
+			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: conflict.Cause, Summary: summary, NextAction: &action, Subject: &Subject{Type: "task", ID: task}})
 			return nil
 		}
 	}

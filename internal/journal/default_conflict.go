@@ -11,6 +11,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
+	"github.com/mbell-nzl/fid/internal/mergeready"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -48,8 +49,11 @@ func validateDefaultConflict(tx *sql.Tx, event Event) error {
 	if err := decodeCheckJSON(insert.Values["record_json"], &evidence); err != nil {
 		return err
 	}
-	if insert.PK["id"] != event.Aggregate.ID || evidence.Cause != "default-conflict" || !strings.HasPrefix(evidence.DefaultRef, "origin/") || evidence.DefaultRef == "origin/HEAD" || !oidForHandoff(evidence.DefaultCommit) || !oidForHandoff(evidence.Head) || len(evidence.ConflictingPaths) == 0 {
+	if insert.PK["id"] != event.Aggregate.ID || !strings.HasPrefix(evidence.DefaultRef, "origin/") || evidence.DefaultRef == "origin/HEAD" || !oidForHandoff(evidence.DefaultCommit) || !oidForHandoff(evidence.Head) {
 		return fmt.Errorf("invalid default conflict evidence")
+	}
+	if err := validateDefaultReturn(tx, insert, evidence); err != nil {
+		return err
 	}
 	if err := validateConflictPaths(evidence.Evidence); err != nil {
 		return err
@@ -91,6 +95,33 @@ func validateDefaultConflict(tx *sql.Tx, event Event) error {
 	}
 	if !currentValuesEqual(event.Effects, expected) {
 		return fmt.Errorf("default conflict Effects differ from the atomic return")
+	}
+	return nil
+}
+
+func validateDefaultReturn(conn reviewrecord.Queryer, insert Effect, e defaultconflict.Record) error {
+	switch e.Cause {
+	case "default-conflict":
+		if len(e.ConflictingPaths) == 0 || e.Policy != nil {
+			return fmt.Errorf("default conflict requires conflicting paths")
+		}
+	case "default-behind":
+		if e.Policy == nil || e.ConflictingPaths == nil || len(e.ConflictingPaths) != 0 || e.PathBytes != nil {
+			return fmt.Errorf("default behind requires policy and no conflicting paths")
+		}
+		if err := e.Policy.ValidateRecorded(); err != nil {
+			return err
+		}
+		task, _ := insert.Values["task_id"].(string)
+		ready, err := mergeready.RecordedEvidence(conn, task, e.Binding, *e.Policy, e.DefaultCommit)
+		if err != nil {
+			return err
+		}
+		if !ready.DefaultBehind() {
+			return fmt.Errorf("default behind requires merge readiness except for the base")
+		}
+	default:
+		return fmt.Errorf("invalid default return cause")
 	}
 	return nil
 }

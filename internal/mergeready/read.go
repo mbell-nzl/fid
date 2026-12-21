@@ -23,7 +23,13 @@ func Read(root string, conn reviewrecord.Queryer, task string) (*Result, error) 
 // Recorded re-evaluates an intent against journal evidence without git or files.
 func Recorded(conn reviewrecord.Queryer, intent mergerecord.Intent) (*Result, error) {
 	fp := fingerprint.Result{Algorithm: intent.Binding.Algorithm, Fingerprint: intent.Binding.Fingerprint, Base: intent.Binding.Base, Head: intent.Binding.Head}
-	return read("", conn, intent.TaskID, &fp, &intent.Policy, intent.DefaultCommit)
+	return RecordedEvidence(conn, intent.TaskID, fp, intent.Policy, intent.DefaultCommit)
+}
+
+// RecordedEvidence applies the same merge conditions to an offline observation,
+// including a builder return that is ready except for the default tip.
+func RecordedEvidence(conn reviewrecord.Queryer, task string, fp fingerprint.Result, p policy.Effective, defaultCommit string) (*Result, error) {
+	return read("", conn, task, &fp, &p, defaultCommit)
 }
 
 func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.Result, recorded *policy.Effective, recordedDefault string) (*Result, error) {
@@ -59,8 +65,15 @@ func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.R
 		return nil, fmt.Errorf("read merge judge: %w", err)
 	}
 	for _, round := range rounds {
-		if round.Stream == "judge" && round.HandoffID == s.Handoff.ID {
-			input.judge = &round
+		if round.Stream == "judge" {
+			current, err := reviewrecord.JudgeCurrent(conn, round, *s.Handoff, reviewrecord.Bind(s.Fingerprint))
+			if err != nil {
+				return nil, err
+			}
+			if current {
+				input.judge = &round
+				input.judgeInherited = round.HandoffID != s.Handoff.ID
+			}
 		}
 	}
 	hold, err := reviewrecord.LatestHold(conn, s.Handoff.ID)

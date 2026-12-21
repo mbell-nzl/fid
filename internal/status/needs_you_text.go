@@ -44,7 +44,7 @@ func (item NeedsYouItem) textActions() []string {
 	switch item.Kind {
 	case "accept", "rework-cap":
 		return strings.Split(*item.NextAction, " or ")
-	case "default-conflict":
+	case "default-conflict", "default-behind":
 		// The reason names the builder's worktree; this line is a command.
 		return []string{"fid next --claim --actor <actor> --model <family>/<model>"}
 	case NeedsYouBackup:

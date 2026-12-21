@@ -75,8 +75,11 @@ func JudgeDue(conn Queryer, h handoffrecord.Record, fp Binding) (bool, error) {
 	}
 	satisfied := map[string]bool{}
 	for _, r := range rounds {
-		if r.Stream == "judge" && r.HandoffID == h.ID {
-			return false, nil
+		if r.Stream == "judge" {
+			current, err := JudgeCurrent(conn, r, h, fp)
+			if err != nil || current {
+				return false, err
+			}
 		}
 		if r.Stream == "judge" || r.Binding.Algorithm != fp.Algorithm || r.Binding.Fingerprint != fp.Fingerprint {
 			continue
@@ -140,7 +143,7 @@ func VisibleRound(conn Queryer, r Round) (RoundView, error) {
 	if r.Stream != "judge" {
 		return v, nil
 	}
-	call, err := FirstCall(conn, r.HandoffID)
+	call, err := firstJudgeCall(conn, r)
 	if err != nil {
 		return v, err
 	}
@@ -170,9 +173,9 @@ func (v RoundView) JudgeText() string {
 	return message
 }
 
-// JudgeViews binds shadow currency to the hand-off, without needing git objects.
-// Ordinary review currency still follows the change fingerprint.
-func JudgeViews(conn Queryer, task string) ([]RoundView, error) {
+// JudgeViews retains direct hand-off currency without git. Inherited calls
+// require the latest comparison objects to establish an unchanged fingerprint.
+func JudgeViews(root string, conn Queryer, task string) ([]RoundView, error) {
 	rounds, err := Read(conn, task)
 	if err != nil {
 		return nil, err
@@ -190,7 +193,14 @@ func JudgeViews(conn Queryer, task string) ([]RoundView, error) {
 		if err != nil {
 			return nil, err
 		}
-		v.Current = r.HandoffID == h.ID
+		var fp fingerprint.Result
+		if r.HandoffID != h.ID {
+			fp, _ = fingerprint.Compute(root, h.Base, h.Head)
+		}
+		v.Current, err = JudgeCurrent(conn, r, h, Bind(fp))
+		if err != nil {
+			return nil, err
+		}
 		views = append(views, v)
 	}
 	return views, nil
@@ -208,7 +218,7 @@ func RoundSealed(conn Queryer, id string) (bool, error) {
 	if r.Stream != "judge" {
 		return false, nil
 	}
-	c, err := FirstCall(conn, r.HandoffID)
+	c, err := firstJudgeCall(conn, r)
 	return c == nil, err
 }
 

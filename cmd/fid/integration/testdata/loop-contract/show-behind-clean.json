@@ -1,0 +1,46 @@
+{
+  "contract_version": "fid-cli.v2",
+  "exit": 0,
+  "ok": true,
+  "operation": "issue.show",
+  "result": {
+    "checks[].name": [
+      "test"
+    ],
+    "checks[].required": [
+      true
+    ],
+    "checks[].satisfied": [
+      true
+    ],
+    "handoff.pr": "https://github.com/mbell-nzl/fid/pull/63",
+    "issue.acceptance_criteria[].id": [],
+    "issue.acceptance_criteria[].ordinal": [],
+    "issue.acceptance_criteria[].text": [],
+    "issue.id": "\u003cFID\u003e",
+    "issue.parent_id": null,
+    "issue.spec_md_path": null,
+    "issue.title": "Update before merge",
+    "judge_rounds?[].agrees?": [
+      true
+    ],
+    "judge_rounds?[].person_call?.verdict": [
+      "MERGE"
+    ],
+    "judge_rounds?[].reason?": [
+      "Ready"
+    ],
+    "judge_rounds?[].sealed?": [
+      null
+    ],
+    "judge_rounds?[].verdict": [
+      "MERGE"
+    ],
+    "merge_readiness?.head": "\u003ccommit\u003e",
+    "merge_readiness?.missing[]": [],
+    "merge_readiness?.ready": true,
+    "merge_readiness?.required_github_checks[]": [
+      "quality"
+    ]
+  }
+}

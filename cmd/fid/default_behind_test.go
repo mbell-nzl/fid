@@ -1,0 +1,103 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/gittest"
+)
+
+func TestDefaultBehindSelection(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, lane string
+		want       bool
+	}{
+		{"standard", "standard", true},
+		{"routine", "routine", true},
+		{"disabled", "standard", false},
+		{"assured", "assured", false},
+		{"review due", "standard", false},
+		{"judge missing", "standard", false},
+		{"judge hold", "standard", false},
+		{"merge held", "standard", false},
+		{"checks missing", "standard", false},
+		{"already current", "standard", false},
+		{"recorded merge", "standard", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, task := mergePolicyFixture(t, tc.lane, func(raw string) string {
+				raw = strings.ReplaceAll(raw, "[lanes."+tc.lane+"]", "[lanes."+tc.lane+"]\nrework_cap=0")
+				if tc.name == "disabled" {
+					raw = strings.ReplaceAll(raw, "auto_merge = true", "auto_merge = false")
+				}
+				if tc.name == "checks missing" {
+					raw = strings.ReplaceAll(raw, "required_github_checks = ['quality']", "required_github_checks = []")
+				}
+				return raw
+			})
+			if tc.name != "review due" {
+				approveMergeFixture(t, f, task, tc.lane)
+				if tc.name != "judge missing" {
+					verdict := "MERGE"
+					if tc.name == "judge hold" {
+						verdict = "HOLD"
+					}
+					in := judgeInput(verdict)
+					delete(in, "lane_raise")
+					lifecycleResult(t, recordReviewTask(t, f, in, "judge", "agent:sol-judge", task), "review.record")
+				}
+			}
+			if tc.name == "merge held" {
+				lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Wait", "--idempotency-key", "hold"), "task.hold")
+			}
+			if tc.name == "recorded merge" {
+				startSQL(t, f, fmt.Sprintf(`INSERT INTO merge_observations(id,task_id,handoff_id,merge_commit,record_json) SELECT 'MRG-abcdef',task_id,id,'%s','{}' FROM handoffs WHERE task_id='%s'`, strings.Repeat("a", 40), task))
+			}
+			commit := ""
+			if tc.name != "already current" {
+				commit = moveConflictDefault(t, f, false)
+			}
+			before := startEventCount(t, f.workspace)
+			peek, _ := lifecycleResult(t, f.run("--json", "next"), "next.get")
+			if (peek["kind"] == "rework") != tc.want {
+				t.Fatalf("next=%v, want update=%t", peek, tc.want)
+			}
+			if startEventCount(t, f.workspace) != before {
+				t.Fatal("peek wrote to the ledger")
+			}
+			if !tc.want {
+				return
+			}
+			evidence := peek["rework"].(map[string]any)
+			if evidence["cause"] != "default-behind" || evidence["default_commit"] != commit || evidence["default_ref"] != "origin/trunk" || fmt.Sprint(evidence["conflicting_paths"]) != "[]" {
+				t.Fatalf("update evidence=%v", evidence)
+			}
+			text := f.run("next", "--explain")
+			if text.err != nil || !strings.Contains(text.stdout, "default-behind") || !strings.Contains(text.stdout, "origin/trunk") {
+				t.Fatalf("update explanation=%+v", text)
+			}
+			status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+			if !strings.Contains(fmt.Sprint(status["needs_you"]), "default-behind") || !strings.Contains(fmt.Sprint(status["needs_you"]), "PR base is behind origin/trunk") {
+				t.Fatalf("status did not describe builder update: %v", status)
+			}
+			original := f.workspace
+			f.workspace = gittest.AddWorktree(t, original)
+			other, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:other", "--model", "codex/gpt-6.1-sol"), "next.claim")
+			if other["kind"] != "none" {
+				t.Fatalf("other worktree got update: %v", other)
+			}
+			f.workspace = original
+			claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+			if claimed["kind"] != "rework" || claimed["hold"].(map[string]any)["replaces"] == nil || claimed["task"].(map[string]any)["status"] != "in_progress" {
+				t.Fatalf("update claim=%v", claimed)
+			}
+			again, event := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+			if again["kind"] != "resume" || event != nil {
+				t.Fatalf("update charged rework cap: %v", again)
+			}
+		})
+	}
+}

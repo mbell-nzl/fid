@@ -107,6 +107,9 @@ func (text textWriter) message(result Result, explain bool) []string {
 		message := "Rework here: fix the review findings, then check and hand off again."
 		if result.Rework != nil {
 			message = "Rework here (default-conflict): PR no longer merges into " + result.Rework.DefaultRef + ". Merge the default branch, then check and hand off again."
+			if result.Rework.Cause == "default-behind" {
+				message = "Rework here (default-behind): PR base is behind " + result.Rework.DefaultRef + ". Merge the default branch, then check and hand off again."
+			}
 		}
 		lines := text.prose(indent, message)
 		if result.ReworkAllowance != nil {

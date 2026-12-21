@@ -5269,3 +5269,22 @@ unprotected repositories alike:
 4. **Red default-branch CI stops automatic merges.** After an automatic merge,
    red CI on the default branch stops automatic merges in that project until
    a person clears it.
+
+**Built for FID-08ec51, 2026-12-21 (Assured).** A clean hand-off that is
+merge-ready except for its base returns to its kept builder worktree with
+`rework.cause: default-behind`. Eligibility uses the shared merge-readiness
+evaluator and current trusted policy, so disabling delegation leaves the old
+clean-merge behavior in place. The existing `task.default-conflict` event and
+`default_conflicts` receipt table carry this second default-update cause,
+with an empty conflicting-path list and the observed delegation policy for
+offline admission. No migration or dependency is added. The loop merges the
+declared default ref before invoking the builder for either cause.
+
+An unchanged fingerprint preserves reviews and person approvals as before.
+The judge's call also survives a `default-behind` update, following the linked
+hold/receipt chain; every link must retain the judged fingerprint. Generic
+new hand-offs still receive a new judge call. An edited update makes the
+prior call stale. Neither default-update cause creates a review round or
+charges the rework cap. `fid-cli.v2` keeps its existing optional `rework`
+fields and adds the cause value; its integration goldens cover both currency
+outcomes, repeated clean updates, replay and import without comparison objects.

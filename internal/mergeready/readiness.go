@@ -15,12 +15,18 @@ type Result struct {
 	RequiredGitHubChecks []string `json:"required_github_checks"`
 }
 
+// DefaultBehind means updating the base is the only missing ledger condition.
+func (r *Result) DefaultBehind() bool {
+	return r != nil && len(r.Missing) == 1 && r.Missing[0] == "base-not-current"
+}
+
 type snapshot struct {
 	reviews          doneeval.Snapshot
 	reviewsAvailable bool
 	policy           *policy.Effective
 	defaultCommit    string
 	judge            *reviewrecord.Round
+	judgeInherited   bool
 	held             bool
 	stopped          bool
 }
@@ -52,7 +58,7 @@ func evaluate(s snapshot) Result {
 	if !s.reviewsAvailable || !reviewsApproved(s.reviews) {
 		r.Missing = append(r.Missing, "reviews-not-approved")
 	}
-	if s.judge == nil || s.judge.HandoffID != h.ID || s.judge.Verdict != "MERGE" {
+	if s.judge == nil || s.judge.HandoffID != h.ID && !s.judgeInherited || s.judge.Verdict != "MERGE" {
 		r.Missing = append(r.Missing, "judge-not-merge")
 	}
 	if s.held {
