@@ -3,6 +3,7 @@ package reviewrecord
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
@@ -21,16 +22,12 @@ func JudgeCurrent(conn Queryer, r Round, h handoffrecord.Record, fp Binding) (bo
 	seen := map[string]bool{}
 	for !seen[h.ID] {
 		seen[h.ID] = true
-		var receipt, prior string
-		err := conn.QueryRow(`SELECT d.record_json,p.record_json FROM holds c
-			JOIN default_conflicts d ON d.hold_id=c.replaces_hold_id
-			JOIN handoffs p ON p.id=json_extract(d.record_json,'$.handoff_id')
-			WHERE c.id=? AND d.task_id=?`, h.HoldID, r.TaskID).Scan(&receipt, &prior)
+		receipt, prior, err := previousDefaultReturn(conn, r.TaskID, h.HoldID)
 		if err == sql.ErrNoRows {
 			return false, nil
 		}
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("read default update ancestry: %w", err)
 		}
 		var e defaultconflict.Record
 		if err := json.Unmarshal([]byte(receipt), &e); err != nil {
@@ -47,4 +44,33 @@ func JudgeCurrent(conn Queryer, r Round, h handoffrecord.Record, fp Binding) (bo
 		}
 	}
 	return false, nil
+}
+
+// Resumes replace the update hold after interruptions or lapses. Walk those
+// same-task links to the nearest prior hand-off, which must have its own
+// default-return receipt; an ordinary hand-off ends inheritance.
+func previousDefaultReturn(conn Queryer, task, hold string) (string, string, error) {
+	seen := map[string]bool{}
+	for !seen[hold] {
+		seen[hold] = true
+		var previous string
+		var receipt, prior sql.NullString
+		err := conn.QueryRow(`SELECT p.id,d.record_json,h.record_json FROM holds c
+			JOIN holds p ON p.id=c.replaces_hold_id AND p.task_id=c.task_id
+			LEFT JOIN handoffs h ON h.hold_id=p.id AND h.task_id=p.task_id
+			LEFT JOIN default_conflicts d ON d.hold_id=p.id AND d.task_id=p.task_id
+				AND json_extract(d.record_json,'$.handoff_id')=h.id
+			WHERE c.id=? AND c.task_id=?`, hold, task).Scan(&previous, &receipt, &prior)
+		if err != nil {
+			return "", "", err
+		}
+		if prior.Valid {
+			if !receipt.Valid {
+				return "", "", sql.ErrNoRows
+			}
+			return receipt.String, prior.String, nil
+		}
+		hold = previous
+	}
+	return "", "", sql.ErrNoRows
 }

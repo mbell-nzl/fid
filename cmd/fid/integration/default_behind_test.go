@@ -16,9 +16,13 @@ import (
 
 func TestLoopDefaultBehindContract(t *testing.T) {
 	t.Parallel()
-	for _, edited := range []bool{false, true} {
-		t.Run(fmt.Sprintf("edited=%t", edited), func(t *testing.T) {
+	for _, tc := range []struct {
+		edited        bool
+		interruptions int
+	}{{false, 0}, {true, 0}, {false, 2}, {true, 2}} {
+		t.Run(fmt.Sprintf("edited=%t/interruptions=%d", tc.edited, tc.interruptions), func(t *testing.T) {
 			t.Parallel()
+			edited := tc.edited
 			c := &loopContract{t: t, decl: readLoopDeclaration(t)}
 			root, binary := handoffJourneyRepo(t, true)
 			policy := string(readP21File(t, filepath.Join(root, ".fid.toml"))) + "\n[merge]\nrequired_github_checks=['quality']\n"
@@ -62,6 +66,14 @@ func TestLoopDefaultBehindContract(t *testing.T) {
 				p22Write(t, root, "behind.txt", "Changed the implementation\n")
 				behindGit(t, root, "add", "behind.txt")
 				behindGit(t, root, "commit", "-qm", "Edit during update")
+			}
+			for interruption := range tc.interruptions {
+				w.call("park", "--hold", hold, "--actor", w.actor, "--interrupted", "--reason", "Usage limit", "--idempotency-key", fmt.Sprintf("update-interrupt-%d", interruption))
+				resumed := w.wantNext("", true, "resume", task)
+				if p21PathString(t, resumed, "result", "hold", "replaces") != hold {
+					t.Fatalf("resume lost the interrupted hold: %v", resumed)
+				}
+				hold = p21PathString(t, resumed, "result", "hold", "id")
 			}
 			w.call("check", "--hold", hold, "--actor", w.actor, "--idempotency-key", "update-check")
 			updated := w.call("handoff", "--hold", hold, "--actor", w.actor, "--pr", "https://github.com/mbell-nzl/fid/pull/63", "--idempotency-key", "update-handoff")

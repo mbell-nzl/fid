@@ -148,7 +148,9 @@ missing local comparison; `--explain` shows that problem in text. Reads never
 fetch. Review and person-approval currency still follows the new hand-off's
 fingerprint. A clean `default-behind` update also retains the judge's call;
 an edited fingerprint needs review and a new judge call. This inheritance
-follows the linked update receipts, including repeated clean updates. Other
+follows the linked update receipts, including repeated clean updates and
+same-task hold replacements when an update is interrupted or lapses before
+hand-off. It stops at an ordinary hand-off without an update receipt. Other
 new hand-offs still receive their own judge call. The added fields are
 optional; the version stays `fid-cli.v2`.
 
