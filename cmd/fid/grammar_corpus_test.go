@@ -126,7 +126,7 @@ func grammarClassRows(t *testing.T) []grammarRow {
 	t.Helper()
 	root := newRootCommandAt(t.TempDir())
 	leaves, groups := grammarCommands(root)
-	if len(leaves) != 56 || len(groups) != 17 {
+	if len(leaves) != 58 || len(groups) != 18 {
 		t.Fatalf("live registry = %d leaves / %d groups", len(leaves), len(groups))
 	}
 	rows := []grammarRow{
@@ -194,7 +194,9 @@ func grammarClassRows(t *testing.T) []grammarRow {
 			}
 		} else {
 			switch strings.Join(parts, " ") {
-			case "epic approve", "epic validation pass":
+			case "merge record":
+				required = []string{"actor", "head", "handoff"}
+			case "merge clear", "epic approve", "epic validation pass":
 				required = []string{"actor", "reason"}
 			case "epic validation add", "epic validation update":
 				required = []string{"actor", "idempotency-key", "claim", "verifier"}

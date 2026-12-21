@@ -68,6 +68,14 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 				// Migration 45 expanded these CHECK constraints; retain every row.
 				before["person_decisions"][0] = after["person_decisions"][0]
 			}
+			// Migration 49 adds schema only for historical journals. Assert that
+			// every new table is empty while retaining the complete schema comparison.
+			for _, table := range []string{"automatic_merge_intents", "automatic_merge_clears", "automatic_merge_stops"} {
+				if len(after[table]) != 1 {
+					t.Fatalf("historical Events populated %s: %v", table, after[table])
+				}
+				before[table] = []string{after[table][0]}
+			}
 			var admissionCount int
 			if err := conn.QueryRow(`SELECT count(*) FROM projection_event_ids`).Scan(&admissionCount); err != nil || admissionCount != 3 {
 				t.Fatalf("rebuilt admission records = %d/%v", admissionCount, err)

@@ -30,7 +30,7 @@ func TestRootHelpGroups(t *testing.T) {
 	}{
 		{"See where things stand:", []string{"activity", "artifact", "journal", "show", "sql", "status"}},
 		{"Plan work:", []string{"issue", "label", "link"}},
-		{"Work a task (agents and the loop):", []string{"check", "done", "handoff", "heartbeat", "next", "park", "review", "start", "usage"}},
+		{"Work a task (agents and the loop):", []string{"check", "done", "handoff", "heartbeat", "merge", "next", "park", "review", "start", "usage"}},
 		{"Decide as a person:", []string{"accept", "answer", "approve", "epic", "finding", "hold", "rework", "takeover", "waive"}},
 		{"Look after the ledger:", []string{"backup", "export", "init", "maintenance", "rebuild", "restore"}},
 		{"Additional Commands:", []string{"completion", "help"}},

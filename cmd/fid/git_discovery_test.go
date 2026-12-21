@@ -60,8 +60,8 @@ func assertEveryProjectCommandRefuses(t *testing.T, start string, want repositor
 	t.Helper()
 	inputs := t.TempDir()
 	cases := projectCommandRefusalCases(t, start, inputs)
-	if len(cases) != 56 {
-		t.Fatalf("project commands = %d, want every live leaf except export validate and maintenance vacuum (56)", len(cases))
+	if len(cases) != 58 {
+		t.Fatalf("project commands = %d, want every live leaf except export validate and maintenance vacuum (58)", len(cases))
 	}
 	before := make([]map[string]workspaceSnapshotEntry, len(watched))
 	for index, directory := range watched {
@@ -165,6 +165,10 @@ func projectCommandPositionals(key, inputs string, count int) []string {
 // projectCommandFlags supplies the required flags of leaves without --input.
 func projectCommandFlags(key, outside string) []string {
 	switch key {
+	case "merge record":
+		return []string{"--head", strings.Repeat("a", 40), "--handoff", "HOF-aaaaaa"}
+	case "merge clear":
+		return []string{"--reason", "Refusal"}
 	case "epic validation add", "epic validation update":
 		return []string{"--claim", "Claim", "--verifier", "review:code"}
 	case "epic validation pass":

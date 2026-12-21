@@ -83,7 +83,7 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd.AddCommand(newApproveCommandWithTerminal(nil))
 	cmd.AddCommand(newEpicCommandWithTerminal(nil))
 	cmd.AddCommand(newMergeHoldCommand())
- cmd.AddCommand(newAutomaticMergeCommand())
+	cmd.AddCommand(newAutomaticMergeCommand())
 	cmd.AddCommand(newWaiveCommandWithTerminal(nil))
 	cmd.AddCommand(newAnswerCommand())
 	cmd.AddCommand(newAcceptCommand())
@@ -118,7 +118,7 @@ func configureRootHelpGroups(cmd *cobra.Command) {
 	}{
 		{"observe", "See where things stand:", []string{"activity", "artifact", "journal", "show", "sql", "status"}},
 		{"plan", "Plan work:", []string{"issue", "label", "link"}},
-		{"work", "Work a task (agents and the loop):", []string{"check", "done", "handoff", "heartbeat", "next", "park", "review", "start", "usage"}},
+		{"work", "Work a task (agents and the loop):", []string{"check", "done", "handoff", "heartbeat", "merge", "next", "park", "review", "start", "usage"}},
 		{"decide", "Decide as a person:", []string{"accept", "answer", "approve", "epic", "finding", "hold", "rework", "takeover", "waive"}},
 		{"ledger", "Look after the ledger:", []string{"backup", "export", "init", "maintenance", "rebuild", "restore"}},
 	} {
