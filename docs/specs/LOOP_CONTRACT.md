@@ -197,8 +197,9 @@ is restored. Unscoped selection is unchanged.
   ledger conditions), and `required_github_checks` (an array of exact GitHub
   check names from current `origin/<default>` policy). It is absent for other
   issues. `ready: true` means the ledger permits the loop to merge that head:
-  the task and hand-off are not Assured, the task lane has `auto_merge` enabled,
-  GitHub check names are configured, the required reviews approve the current
+  the task and hand-off have the same lane and are not Assured, the task lane
+  has `auto_merge` enabled, GitHub check names are configured, the required
+  reviews approve the current
   change with no open major findings (the latest current round of each required
   stream must say `APPROVE`, even after a person closes a `CHANGES` finding),
   the judge's call on this hand-off is
@@ -206,7 +207,9 @@ is restored. Unscoped selection is unchanged.
   `origin/<default>`. Reviews use the hand-off's frozen policy; delegation and
   GitHub check names use current trusted policy. Judge payloads remain sealed
   until the person's call; readiness uses the recorded call regardless of
-  sealing. The missing condition names, in output order, are `assured-lane`,
+  sealing. A lane change after hand-off reports `lane-changed`; readiness
+  requires a new hand-off at the current lane and its required review approvals.
+  The missing condition names, in output order, are `assured-lane`, `lane-changed`,
   `policy-unavailable`, `auto-merge-disabled`, `github-checks-not-configured`,
   `reviews-not-approved`, `judge-not-merge`, `merge-held`, `base-not-current`.
   Unknown policy blocks readiness with `policy-unavailable`; unavailable local

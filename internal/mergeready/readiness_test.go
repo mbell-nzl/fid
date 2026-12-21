@@ -2,6 +2,7 @@ package mergeready
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
@@ -28,8 +29,12 @@ func TestMergeReadinessConditions(t *testing.T) {
 	}{
 		{"ready", "", func(*snapshot) {}},
 		{"auto merge off", "auto-merge-disabled", func(s *snapshot) { s.policy.Lanes["standard"] = config.Lane{} }},
-		{"assured", "assured-lane", func(s *snapshot) { s.reviews.Task.Lane = "assured" }},
-		{"assured handoff", "assured-lane", func(s *snapshot) {
+		{"lane raised after handoff", "lane-changed", func(s *snapshot) {
+			s.reviews.Handoff.Lane = "routine"
+			s.policy.Lanes["routine"] = config.Lane{AutoMerge: true}
+		}},
+		{"assured", "assured-lane lane-changed", func(s *snapshot) { s.reviews.Task.Lane = "assured" }},
+		{"assured handoff", "assured-lane lane-changed", func(s *snapshot) {
 			s.reviews.Handoff.Lane = "assured"
 			off := false
 			s.policy.Lanes["assured"] = config.Lane{SeparateReview: &off}
@@ -55,10 +60,7 @@ func TestMergeReadinessConditions(t *testing.T) {
 			s := readySnapshot()
 			tc.change(&s)
 			got := evaluate(s)
-			want := []string{}
-			if tc.missing != "" {
-				want = append(want, tc.missing)
-			}
+			want := strings.Fields(tc.missing)
 			if got.Ready != (len(want) == 0) || got.Head != "head" || !reflect.DeepEqual(got.Missing, want) {
 				t.Fatalf("readiness=%+v, want missing=%v", got, want)
 			}

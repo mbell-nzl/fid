@@ -31,6 +31,9 @@ func evaluate(s snapshot) Result {
 	if assured {
 		r.Missing = append(r.Missing, "assured-lane")
 	}
+	if s.reviews.Task.Lane != h.Lane {
+		r.Missing = append(r.Missing, "lane-changed")
+	}
 	if s.policy == nil {
 		r.Missing = append(r.Missing, "policy-unavailable")
 	} else {

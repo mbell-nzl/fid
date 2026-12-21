@@ -58,6 +58,7 @@ func TestShowMergeReadiness(t *testing.T) {
 	for _, tc := range []struct{ name, lane, missing string }{
 		{"ready routine", "routine", ""},
 		{"ready standard", "standard", ""},
+		{"lane raised", "routine", "lane-changed"},
 		{"disabled", "standard", "auto-merge-disabled"},
 		{"assured", "assured", "assured-lane"},
 		{"checks unset", "standard", "github-checks-not-configured"},
@@ -71,6 +72,8 @@ func TestShowMergeReadiness(t *testing.T) {
 			t.Parallel()
 			f, task := mergePolicyFixture(t, tc.lane, func(raw string) string {
 				switch tc.name {
+				case "lane raised":
+					return strings.Replace(raw, "[lanes.standard]", "[lanes.standard]\nauto_merge = true", 1)
 				case "disabled":
 					return strings.Replace(raw, "auto_merge = true", "auto_merge = false", 1)
 				case "checks empty":
@@ -91,6 +94,8 @@ func TestShowMergeReadiness(t *testing.T) {
 				lifecycleResult(t, recordReviewTask(t, f, in, "judge", "agent:sol-judge", task), "review.record")
 			}
 			switch tc.name {
+			case "lane raised":
+				lifecycleResult(t, f.run("--json", "issue", "update", task, "--lane", "standard", "--actor", "human:mark", "--idempotency-key", "raise-lane"), "issue.update")
 			case "merge hold":
 				lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Wait", "--idempotency-key", "hold"), "task.hold")
 			case "base behind":
