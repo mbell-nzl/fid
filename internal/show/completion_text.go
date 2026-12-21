@@ -22,7 +22,11 @@ func (text textWriter) completion(result Result) []string {
 		add(display.Clock(c.At, result.Now) + " · " + c.ID + " · " + c.Actor)
 	}
 	if m := c.Merge; m != nil {
-		add(fmt.Sprintf("PR #%d merged as %s · %s", m.Number, short(m.MergeCommit), display.Clock(m.MergedAt, result.Now)))
+		automatic := ""
+		if m.Automatic {
+			automatic = " automatically"
+		}
+		add(fmt.Sprintf("PR #%d merged%s as %s · %s", m.Number, automatic, short(m.MergeCommit), display.Clock(m.MergedAt, result.Now)))
 	}
 	for _, ci := range c.CIResults {
 		mark := "✗"

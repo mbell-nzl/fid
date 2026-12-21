@@ -28,6 +28,7 @@ func TestMergeReadinessConditions(t *testing.T) {
 		change        func(*snapshot)
 	}{
 		{"ready", "", func(*snapshot) {}},
+		{"stopped", "automatic-merges-stopped", func(s *snapshot) { s.stopped = true }},
 		{"auto merge off", "auto-merge-disabled", func(s *snapshot) { s.policy.Lanes["standard"] = config.Lane{} }},
 		{"lane raised after handoff", "lane-changed", func(s *snapshot) {
 			s.reviews.Handoff.Lane = "routine"

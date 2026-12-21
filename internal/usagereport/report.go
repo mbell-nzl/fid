@@ -41,6 +41,7 @@ type Usage struct {
 
 type Task struct {
 	ID          string `json:"id"`
+	Automatic   bool   `json:"automatic"`
 	Lane        string `json:"lane"`
 	CompletedAt string `json:"completed_at"`
 	Usage
@@ -112,8 +113,8 @@ func readProjection(conn *sql.DB, filters Filters) (Result, error) {
 		return Result{}, err
 	}
 	result := Result{Filters: filters, Tasks: []Task{}, Summary: Summary{ByLane: map[string]Comparison{}}}
-	query := `SELECT i.id, COALESCE(i.lane,''), json_extract(c.record_json,'$.at'), u.record_json
- FROM issues i JOIN completions c ON c.task_id=i.id JOIN usage_sessions u ON u.task_id=i.id
+	query := `SELECT i.id, COALESCE(i.lane,''), json_extract(c.record_json,'$.at'), u.record_json, COALESCE(json_extract(m.record_json,'$.automatic'),0)
+ FROM issues i JOIN completions c ON c.task_id=i.id JOIN usage_sessions u ON u.task_id=i.id LEFT JOIN merge_observations m ON m.id=c.merge_id
  WHERE i.kind='task' AND i.status='done'`
 	args := []any{}
 	if filters.Epic != "" {
@@ -129,7 +130,8 @@ func readProjection(conn *sql.DB, filters Filters) (Result, error) {
 	indices := map[string]int{}
 	for rows.Next() {
 		var id, lane, at, raw string
-		if err := rows.Scan(&id, &lane, &at, &raw); err != nil {
+		var automatic bool
+		if err := rows.Scan(&id, &lane, &at, &raw, &automatic); err != nil {
 			return Result{}, fmt.Errorf("scan usage report: %w", err)
 		}
 		completed, err := time.Parse(time.RFC3339Nano, at)
@@ -143,7 +145,7 @@ func readProjection(conn *sql.DB, filters Filters) (Result, error) {
 		index, exists := indices[id]
 		if !exists {
 			index, indices[id] = len(result.Tasks), len(result.Tasks)
-			result.Tasks = append(result.Tasks, Task{ID: id, Lane: lane, CompletedAt: completed.UTC().Format(time.RFC3339Nano), completed: completed,
+			result.Tasks = append(result.Tasks, Task{ID: id, Automatic: automatic, Lane: lane, CompletedAt: completed.UTC().Format(time.RFC3339Nano), completed: completed,
 				ByRole: map[string]Usage{}, ByModel: map[string]Usage{}, ByTool: map[string]Usage{}})
 		}
 		if err := result.Tasks[index].addRecord(raw); err != nil {

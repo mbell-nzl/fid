@@ -11,17 +11,25 @@ import (
 // attempts in progress are not receipts: this is an offline view, never fresh
 // confirmation that the task can complete.
 type ReviewState struct {
+	Automatic   bool           `json:"automatic,omitempty"`
 	MergeCommit string         `json:"merge_commit"`
 	CI          github.Verdict `json:"ci"`
 }
 
 func (s ReviewState) Summary() string {
+	prefix := "merged"
+	if s.Automatic {
+		prefix = "merged automatically"
+	}
 	switch s.CI {
 	case github.Waiting:
-		return "merged, waiting for CI"
+		return prefix + ", waiting for CI"
 	case github.NotGreen:
-		return "merged, CI not green"
+		return prefix + ", CI not green"
 	default:
+		if s.Automatic {
+			return prefix
+		}
 		return ""
 	}
 }
@@ -44,5 +52,5 @@ func ReadReviewState(conn Reader, task string) (*ReviewState, error) {
 	for _, r := range receipts {
 		runs = append(runs, github.WorkflowRun{ID: r.RunID, Attempt: r.Attempt, WorkflowID: r.WorkflowID, Name: r.Name, Path: r.Path, Event: r.Event, HeadSHA: r.HeadSHA, Status: r.Status, Conclusion: r.Conclusion, URL: r.URL})
 	}
-	return &ReviewState{MergeCommit: m.MergeCommit, CI: github.EvaluateCI(m.MergeCommit, runs).Verdict}, nil
+	return &ReviewState{Automatic: m.Automatic, MergeCommit: m.MergeCommit, CI: github.EvaluateCI(m.MergeCommit, runs).Verdict}, nil
 }

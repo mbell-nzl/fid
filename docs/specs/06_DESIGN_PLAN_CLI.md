@@ -3704,5 +3704,57 @@ tokens overflow signed 64-bit counts refuses instead of wrapping.
 
 Text lists the same tasks, splits and lane medians with exact counts, escaping
 controls before wrapping to stdout's resolved width. It never pages. This
-report counts no person's ledger calls and makes no judgement about whether
-a merge was delegated.
+report counts no person's ledger calls. Its per-task `automatic` flag identifies
+recorded automatic merges as described below.
+
+### Recording automatic merges and clearing their stop (FID-a3634b)
+
+```sh
+fid merge record <task> --handoff <handoff-id> --head <sha> --actor agent:<loop>
+fid merge clear --actor human:<person> --reason "<why automatic merges may resume>"
+```
+
+Both commands support `--project` and `--json`. `merge record` records an
+agent's intention immediately before attempting the merge; it never contacts
+GitHub or merges a branch. It requires current `merge_readiness.ready: true`
+for the latest specified hand-off at the exact specified head and rechecks
+under the ledger lock. The loop must still verify the PR head, all configured
+GitHub checks and the branch's currency immediately before merging. Refusal
+changes no task or merge record. JSON operation `merge.record` returns the
+intent's `id`, `task_id`, `handoff_id`, `head`, `actor`, `at`, `source_ref`,
+`default_commit`, `policy` and `binding`. The natural hand-off/head key makes
+retries return the original intent while readiness still permits the attempt;
+there is no `--idempotency-key` flag.
+
+Only an observed merge matching that hand-off and exact head is automatic.
+An unused intent has no other effect. A merge observed at another head stays
+the person's call. Automatic merges create no person call and contribute no
+person/judge agreement; a judge without a person call stays sealed. `status`'s
+MERGED entries add optional `automatic: true` and text `merged automatically`.
+`show`'s in-review `merge` and completed `completion.merge_observation` carry
+that flag, and their text says `merged automatically`. Merge observations
+also retain `intent_id` to identify the loop's actor. Existing person merges
+keep their display and omit these optional fields.
+
+Failed CI recorded on an automatic merge's merge commit stops automatic
+merges project-wide. While stopped, every applicable `merge_readiness` includes
+`automatic-merges-stopped` as its first missing condition, and `merge record`
+refuses. `status` adds a NEEDS YOU item with kind `automatic-merges-stopped`,
+no task subject, a summary naming the failed CI result and the full next action
+`fid merge clear --actor human:mark --reason "<why automatic merges may resume>"`.
+`merge clear` requires a person and a nonblank reason. JSON operation
+`merge.clear` returns `id`, `stop_id`, `actor`, `reason` and `at`. Agents are
+refused with `authority-denied`; a blank reason is `invalid-argument`.
+Clearing with no active stop refuses. Clearing is recorded, covers all stops
+through the current one, and does not erase any CI result or merge attribution.
+A later newly recorded red result stops merges again. Success does not clear
+it. Neither command accepts a command retry key. Invalid hand-off/head or
+readiness is `invalid-argument`; ordinary ledger/repository failures retain
+their existing codes.
+
+`usage report` adds `automatic` (boolean) per completed task, from its
+completion's merge observation, default false for historical person merges.
+Text marks automatic tasks `merged automatically`; token totals and medians
+continue to include them. Evaluation queries can filter the merge observation's
+`automatic` field and join `intent_id` to its agent, independently of session
+usage. These are additive `fid-cli.v2` fields.

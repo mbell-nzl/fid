@@ -31,6 +31,10 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	// imported journal checkpoint (archive chunk names replace writer filenames).
 	delete(want, "schema_migrations")
 	delete(want, "projection_meta")
+	// Migration 49 adds these tables; historical Events produce no rows in them.
+	for _, table := range []string{"automatic_merge_intents", "automatic_merge_clears", "automatic_merge_stops"} {
+		want[table] = []string{}
+	}
 	root := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	result, err := Import(ImportOptions{ArchivePath: "testdata/real-shaped-45.zip", RepositoryRoot: root, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "baseline-journey"})
 	if err != nil || result.EventCount != 80 {

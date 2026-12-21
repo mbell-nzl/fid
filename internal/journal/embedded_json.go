@@ -62,6 +62,7 @@ var embeddedJSONTypes = map[string]reflect.Type{
 	"completions.record_json":                        reflect.TypeFor[completionrecord.Record](),
 	"review_rounds.record_json":                      reflect.TypeFor[reviewrecord.Round](),
 	"round_findings.record_json":                     reflect.TypeFor[reviewrecord.Finding](),
+	"automatic_merge_intents.record_json":            reflect.TypeFor[mergerecord.Intent](),
 	"merge_observations.record_json":                 reflect.TypeFor[mergerecord.Merge](),
 	"ci_results.record_json":                         reflect.TypeFor[mergerecord.CIResult](),
 	"handoffs.record_json":                           reflect.TypeFor[handoffrecord.Record](),

@@ -209,7 +209,8 @@ is restored. Unscoped selection is unchanged.
   until the person's call; readiness uses the recorded call regardless of
   sealing. A lane change after hand-off reports `lane-changed`; readiness
   requires a new hand-off at the current lane and its required review approvals.
-  The missing condition names, in output order, are `assured-lane`, `lane-changed`,
+  The missing condition names, in output order, are `automatic-merges-stopped`,
+  `assured-lane`, `lane-changed`,
   `policy-unavailable`, `auto-merge-disabled`, `github-checks-not-configured`,
   `reviews-not-approved`, `judge-not-merge`, `merge-held`, `base-not-current`.
   Unknown policy blocks readiness with `policy-unavailable`; unavailable local
@@ -221,6 +222,29 @@ is restored. Unscoped selection is unchanged.
   is recommended, never a precondition. A red default-branch CI after an
   automatic merge stops that project's automatic merges until a person clears
   it, for protected and unprotected repositories alike.
+- `merge record <task> --handoff <id> --head <sha> --actor agent:<loop>`:
+  immediately before the attempt, record the loop's automatic merge intent.
+  `merge.record` returns `id`, `task_id`, `handoff_id`, `head`, `actor`, `at`,
+  `source_ref`, `default_commit`, `policy` and `binding`. Permission is rechecked
+  under the ledger lock against the current readiness and exact latest
+  hand-off/head. The natural hand-off/head key is retry-safe while still ready;
+  no `--idempotency-key` is accepted. No network or merge happens in fid.
+  An observed merge of that exact head carries `automatic: true` and `intent_id`,
+  creates no person call and counts as no judge agreement with a person. An
+  unused intent changes nothing else; a merge without a matching intent stays
+  the person's call. The MERGED status and show views say `merged automatically`.
+  Completed tasks in `usage.report.tasks[]` carry `automatic` (boolean).
+- Failed CI recorded on an automatic merge's merge commit stops automatic
+  merges in the project, even across worktrees. While stopped, readiness has
+  `automatic-merges-stopped` and `merge record` refuses. `status.needs_you[]`
+  includes that kind, with the failed result as its reason and the full next
+  action `fid merge clear --actor human:mark --reason "<why automatic merges may resume>"`.
+  The loop must leave it for a person. `merge.clear` requires a human actor and
+  nonblank reason and returns `id`, `stop_id`, `actor`, `reason`, `at`. It records
+  the clear through the latest active stop; a later new failed result stops
+  merges again, but a retry of an already recorded CI result does not. Success
+  does not clear a stop. Intent, attribution, stop and clear survive replay
+  and backup/restore. Agents' clears are `authority-denied`.
 - `status`: `needs_you[]` with `kind` and nullable `subject`, whose `id`
   identifies the task when `kind` is `merge` or `approval`. These two kinds
   mean fid has satisfied the current hand-off's required reviews and open
@@ -433,6 +457,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "rework-cap"
   ],
   "fields": {
+    "merge.record": ["id", "task_id", "handoff_id", "head", "actor", "at", "source_ref", "default_commit", "policy", "binding"],
+    "merge.clear": ["id", "stop_id", "actor", "reason", "at"],
     "issue.create": ["issue.id"],
     "issue.ac.add": ["acceptance_criterion.id", "acceptance_criterion.issue_id", "acceptance_criterion.ordinal", "acceptance_criterion.text"],
     "link.add": ["link.from_type", "link.from_id", "link.relation", "link.to_type", "link.to_id"],

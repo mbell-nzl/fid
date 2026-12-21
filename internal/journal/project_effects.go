@@ -27,6 +27,9 @@ func applyEventEffects(tx *sql.Tx, input ProjectionInput, executor fiddb.Project
 	if err := projectIssueCreator(tx, input.Event); err != nil {
 		return err
 	}
+	if err := projectAutomaticMergeStop(tx, input.Event); err != nil {
+		return err
+	}
 	if err := projectMergeCall(tx, input.Event); err != nil {
 		return err
 	}

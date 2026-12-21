@@ -106,3 +106,14 @@ func TestCompletionCIText(t *testing.T) {
 		})
 	}
 }
+
+func TestAutomaticCompletionText(t *testing.T) {
+	t.Parallel()
+	r := completionMock("standard", false)
+	r.Completion.Merge.Automatic = true
+	r.Completion.Merge.IntentID = "AMI-123456"
+	got := writeText(t, r, display.Renderer{})
+	if !strings.Contains(got, "merged automatically as") {
+		t.Fatalf("automatic completion=%s", got)
+	}
+}

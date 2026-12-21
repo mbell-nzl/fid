@@ -43,6 +43,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	// aliases, and Event-v1 Effects outside the Issue tables; these guards
 	// stay as defence in depth before the Event-v1 compatibility return.
 	for _, effect := range event.Effects {
+		if strings.HasPrefix(strings.ToLower(effect.Table), "automatic_merge_") && (!event.IsV2() || (effect.Table != "automatic_merge_intents" || event.EventType != "merge.automatic-recorded") && (effect.Table != "automatic_merge_clears" || event.EventType != "merge.automatic-cleared")) {
+			return fmt.Errorf("automatic merge tables require their immutable Event-v2 family; stops are derived")
+		}
 		if err := validateEpicCloseOwnership(tx, event, effect); err != nil {
 			return err
 		}
@@ -118,6 +121,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 			return fmt.Errorf("artifact availability requires Event-v2")
 		}
 		return nil
+	}
+	if event.EventType == "merge.automatic-recorded" || event.EventType == "merge.automatic-cleared" {
+		return validateAutomaticMerge(tx, event)
 	}
 	if event.EventType == "issue.moved" {
 		return validateIssueMove(tx, event)

@@ -156,6 +156,10 @@ func reviewFailure(cmd *cobra.Command, operation string, cause error, actor stri
 	}
 	argument, allowed := "input", "an independent review of the latest hand-off"
 	switch operation {
+	case "merge.record":
+		argument, allowed = "task", "an agent recording a ready hand-off at its exact head"
+	case "merge.clear":
+		argument, allowed = "request", "a person clearing an active automatic merge stop with a reason"
 	case "task.hold":
 		argument, allowed = "task", "a person holding a task in review with a reason"
 	case "task.approve":

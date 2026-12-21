@@ -18,6 +18,7 @@ import (
 
 // MergedTask describes a recorded merge, independently of task completion.
 type MergedTask struct {
+	Automatic   bool    `json:"automatic,omitempty"`
 	ID          string  `json:"id"`
 	Title       string  `json:"title"`
 	Lane        string  `json:"lane"`
@@ -117,6 +118,7 @@ func (task *MergedTask) readDetails(root string, q reviewrecord.Queryer, merge m
 	if err := json.Unmarshal([]byte(raw), &h); err != nil {
 		return err
 	}
+	task.Automatic = merge.Automatic
 	task.Lane, task.PRNumber, task.PRURL = h.Lane, merge.Number, merge.PR
 	task.Done = task.DoneState == "done"
 	if !task.Done {
