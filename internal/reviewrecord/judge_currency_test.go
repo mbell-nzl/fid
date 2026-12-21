@@ -23,6 +23,10 @@ func TestJudgeCurrencyAcrossResumedUpdate(t *testing.T) {
 		{"original hold belongs to another task", "UPDATE holds SET task_id='FID-other' WHERE id='original'", false},
 		{"ordinary handoff interrupts inheritance", `INSERT INTO handoffs VALUES('HOF-middle','FID-task','updating','{"id":"HOF-middle","task_id":"FID-task","hold_id":"updating"}')`, false},
 		{"missing receipt", "DELETE FROM default_conflicts", false},
+		{"changed receipt fingerprint", `UPDATE default_conflicts SET record_json=json_set(record_json,'$.binding.fingerprint','edited')`, false},
+		{"changed receipt algorithm", `UPDATE default_conflicts SET record_json=json_set(record_json,'$.binding.algorithm','different')`, false},
+		{"conflict receipt", `UPDATE default_conflicts SET record_json=json_set(record_json,'$.cause','default-conflict')`, false},
+		{"mismatched receipt handoff", `UPDATE default_conflicts SET record_json=json_set(record_json,'$.handoff_id','HOF-other')`, false},
 		{"broken replacement", "UPDATE holds SET replaces_hold_id='missing' WHERE id='updating'", false},
 		{"replacement cycle", "UPDATE holds SET replaces_hold_id='updating' WHERE id='updating'", false},
 	} {
@@ -37,12 +41,14 @@ func TestJudgeCurrencyAcrossResumedUpdate(t *testing.T) {
 			_, err = conn.Exec(`CREATE TABLE holds(id TEXT PRIMARY KEY, task_id TEXT, replaces_hold_id TEXT);
 CREATE TABLE handoffs(id TEXT PRIMARY KEY, task_id TEXT, hold_id TEXT, record_json TEXT);
 CREATE TABLE default_conflicts(hold_id TEXT, task_id TEXT, record_json TEXT);
+CREATE TABLE merge_calls(handoff_id TEXT,verdict TEXT,actor TEXT,reason TEXT,source_id TEXT,at TEXT);
+INSERT INTO merge_calls VALUES('HOF-current','HOLD','human:mark','Inspect update','call','2026-12-21T00:00:00Z');
 INSERT INTO holds VALUES('original','FID-task',NULL),('updating','FID-task','original'),('resumed','FID-task','updating');`)
 			if err != nil {
 				t.Fatal(err)
 			}
 			fp := Binding{Algorithm: "algorithm", Fingerprint: "unchanged"}
-			r := Round{TaskID: "FID-task", HandoffID: "HOF-original", Binding: fp}
+			r := Round{TaskID: "FID-task", HandoffID: "HOF-original", Binding: fp, Stream: "judge", Verdict: "MERGE"}
 			original := handoffrecord.Record{View: handoffrecord.View{ID: r.HandoffID}, TaskID: r.TaskID, HoldID: "original"}
 			h := handoffrecord.Record{View: handoffrecord.View{ID: "HOF-current"}, TaskID: r.TaskID, HoldID: "resumed"}
 			for _, handoff := range []handoffrecord.Record{original, h} {
@@ -71,6 +77,13 @@ INSERT INTO holds VALUES('original','FID-task',NULL),('updating','FID-task','ori
 			current, err := JudgeCurrent(conn, r, h, fp)
 			if err != nil || current != tc.want {
 				t.Fatalf("judge currency=%t, %v; want %t", current, err, tc.want)
+			}
+			view, err := VisibleRound(conn, r)
+			if err != nil || view.Sealed == tc.want {
+				t.Fatalf("judge reveal=%+v, %v; want revealed=%t", view, err, tc.want)
+			}
+			if tc.want && (view.PersonCall == nil || view.PersonCall.HandoffID != h.ID || view.Agrees == nil || *view.Agrees) {
+				t.Fatalf("inherited call lost its comparison: %+v", view)
 			}
 		})
 	}

@@ -430,6 +430,15 @@ A later approval or merge is allowed but preserves that comparison. After
 the person's call the round shows `person_call` and `agrees` with its full
 judge payload, and delivery posts its canonical comment with a receipt.
 Replay, rebuild and export/import derive the same first call and reveal.
+A person call on a hand-off linked through `default-behind` update receipts
+also reveals the inherited round. The receipts must retain the judged
+fingerprint throughout the chain, including any interrupted or lapsed hold
+replacements. The earliest qualifying call in journal order supplies the
+comparison; later updates and calls never replace it. An ordinary new
+hand-off without those receipts cannot reveal an earlier sealed round.
+The merged digest selects the judge current for its recorded merged
+hand-off, including an inherited round, and preserves its sealing and
+automatic-merge attribution. Canonical delivery uses the same reveal rule.
 A new hand-off can receive another judge call, even for an unchanged diff,
 except when a clean `default-behind` update retains its current call;
 completed tasks receive none. No CI wait or judge call is required by `done`.

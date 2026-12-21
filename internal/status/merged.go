@@ -141,17 +141,9 @@ func (task *MergedTask) readDetails(root string, q reviewrecord.Queryer, merge m
 		if r.Verdict == "CHANGES" {
 			task.ReworkCount++
 		}
-		if r.Stream != "judge" || r.HandoffID != merge.HandoffID {
-			continue
-		}
-		view, err := reviewrecord.VisibleRound(q, r)
-		if err != nil {
-			return err
-		}
-		task.JudgeSealed = view.Sealed
-		if !view.Sealed {
-			task.JudgeCall, task.JudgeAgrees = &view.Verdict, view.Agrees
-		}
+	}
+	if err := task.readJudge(root, q, h, rounds); err != nil {
+		return err
 	}
 	task.Tokens, err = mergedTokens(q, task.ID)
 	if err != nil {
@@ -162,6 +154,49 @@ func (task *MergedTask) readDetails(root string, q reviewrecord.Queryer, merge m
 		task.Lane = lane
 	}
 	return err
+}
+
+func (task *MergedTask) readJudge(root string, q reviewrecord.Queryer, h handoffrecord.Record, rounds []reviewrecord.Round) error {
+	// A direct round needs no Git evidence, even if earlier rounds exist.
+	for _, r := range rounds {
+		if r.Stream == "judge" && r.HandoffID == h.ID {
+			return task.setJudge(q, r)
+		}
+	}
+	var fp reviewrecord.Binding
+	for _, r := range rounds {
+		if r.Stream != "judge" || r.Binding.Algorithm == "" {
+			continue
+		}
+		if fp.Algorithm == "" {
+			computed, err := fingerprint.Compute(root, h.Base, h.Head)
+			if err != nil {
+				return err
+			}
+			fp = reviewrecord.Bind(computed)
+		}
+		current, err := reviewrecord.JudgeCurrent(q, r, h, fp)
+		if err != nil {
+			return err
+		}
+		if !current {
+			continue
+		}
+		return task.setJudge(q, r)
+	}
+	return nil
+}
+
+func (task *MergedTask) setJudge(q reviewrecord.Queryer, r reviewrecord.Round) error {
+	view, err := reviewrecord.VisibleRound(q, r)
+	if err != nil {
+		return err
+	}
+	task.JudgeSealed = view.Sealed
+	if !view.Sealed {
+		task.JudgeCall, task.JudgeAgrees = &view.Verdict, view.Agrees
+	}
+	return nil
 }
 
 func mergedTokens(q reviewrecord.Queryer, task string) (*int64, error) {

@@ -143,7 +143,7 @@ func VisibleRound(conn Queryer, r Round) (RoundView, error) {
 	if r.Stream != "judge" {
 		return v, nil
 	}
-	call, err := FirstCall(conn, r.HandoffID)
+	call, err := firstJudgeCall(conn, r)
 	if err != nil {
 		return v, err
 	}
@@ -218,7 +218,7 @@ func RoundSealed(conn Queryer, id string) (bool, error) {
 	if r.Stream != "judge" {
 		return false, nil
 	}
-	c, err := FirstCall(conn, r.HandoffID)
+	c, err := firstJudgeCall(conn, r)
 	return c == nil, err
 }
 

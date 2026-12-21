@@ -90,7 +90,7 @@ func TestMergedDigest(t *testing.T) {
 		mergedExec(t, q, `INSERT INTO merge_holds VALUES(?,?,?)`, h.task, h.handoff, now.Add(-h.ago).UTC().Format(time.RFC3339))
 	}
 	for _, r := range []reviewrecord.Round{
-		{ID: "judge-old", TaskID: "FID-held", HandoffID: "older-handoff", Stream: "judge", Verdict: "HOLD"},
+		{ID: "judge-old", TaskID: "FID-held", HandoffID: "older-handoff", Stream: "judge", Verdict: "HOLD", Binding: reviewrecord.Binding{Algorithm: "recorded", Fingerprint: "stale"}},
 		{ID: "judge", TaskID: "FID-held", HandoffID: "H-FID-held", Stream: "judge", Verdict: "MERGE"},
 		{ID: "secret", TaskID: "FID-sealed", HandoffID: "H-FID-sealed", Stream: "judge", Verdict: "SECRET CALL", Reason: "secret reason"},
 		{TaskID: "FID-held", Stream: "primary", Verdict: "CHANGES"},
