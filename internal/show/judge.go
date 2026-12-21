@@ -14,6 +14,6 @@ func (result *Result) readJudges(root string) error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	result.JudgeRounds, err = reviewrecord.JudgeViews(conn, result.Issue.ID)
+	result.JudgeRounds, err = reviewrecord.JudgeViews(root, conn, result.Issue.ID)
 	return err
 }

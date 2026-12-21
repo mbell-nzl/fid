@@ -67,8 +67,10 @@ func currentViews(conn Queryer, rounds []Round, fp Binding) ([]RoundView, error)
 			if err != nil {
 				return nil, err
 			}
-			// A new hand-off earns its own judge call, even for the same change.
-			visible.Current = r.HandoffID == h.ID
+			visible.Current, err = JudgeCurrent(conn, r, h, fp)
+			if err != nil {
+				return nil, err
+			}
 			v = visible
 		}
 		views = append(views, v)

@@ -96,7 +96,7 @@ worktree's hold atomically. Both have exactly these kinds:
 - `new`: build the task, beginning with `start`.
 - `resume`: continue interrupted work, or the worktree's live hold.
 - `rework`: fix the task after changes were requested or update an approved
-  PR that conflicts with the local default branch, check and hand off
+  PR that conflicts with or is behind the local default branch, check and hand off
   again; it is already started.
 - `review`: review the declared stream and all required profiles.
 - `judge`: judge merge readiness after required reviews approve, once per
@@ -129,16 +129,28 @@ until a newer question replaces it.
 
 Approved work whose latest hand-off no longer merges into the locally known
 `origin/<default>` returns only to its kept builder worktree as `rework`.
-Its optional `rework` object contains `cause: default-conflict`, `default_ref`,
+When current trusted policy enables `auto_merge` for the task's lane, a
+hand-off that is merge-ready except for `base-not-current` also returns there,
+with cause `default-behind`. With `auto_merge` off, clean merges stay reserved
+for review as before. Missing reviews, a missing or HOLD judge call, a merge
+hold, an automatic-merge stop, missing required GitHub check names, a changed
+lane or Assured work cannot produce a `default-behind` return.
+Its optional `rework` object contains `cause` (`default-conflict` or
+`default-behind`), `default_ref`,
 `default_commit`, `handoff_id`, `head` and `conflicting_paths` (an array).
+For `default-behind`, `conflicting_paths` is empty.
 Non-UTF-8 paths also have optional `conflicting_path_bytes` (base64 per path).
 The loop merges the default branch, checks and hands off again. No review
 round or allowance is required by this return; only CHANGES rounds count
-against the cap. A clean merge, review still due, or missing local comparison
-never produces this return. `rework_unavailable`, when present, explains a
+against the cap. A review still due or missing local comparison
+never produces either return. `rework_unavailable`, when present, explains a
 missing local comparison; `--explain` shows that problem in text. Reads never
 fetch. Review and person-approval currency still follows the new hand-off's
-fingerprint. The added fields are optional; the version stays `fid-cli.v2`.
+fingerprint. A clean `default-behind` update also retains the judge's call;
+an edited fingerprint needs review and a new judge call. This inheritance
+follows the linked update receipts, including repeated clean updates. Other
+new hand-offs still receive their own judge call. The added fields are
+optional; the version stays `fid-cli.v2`.
 
 When a served task has any rework allowance, both forms of `next` include
 the optional object `rework_allowance: {decision_id, rounds, reason, actor,
@@ -202,7 +214,7 @@ is restored. Unscoped selection is unchanged.
   reviews approve the current
   change with no open major findings (the latest current round of each required
   stream must say `APPROVE`, even after a person closes a `CHANGES` finding),
-  the judge's call on this hand-off is
+  the judge's current call is
   MERGE, no merge hold exists on it, and its base equals locally known
   `origin/<default>`. Reviews use the hand-off's frozen policy; delegation and
   GitHub check names use current trusted policy. Judge payloads remain sealed
@@ -416,7 +428,8 @@ A later approval or merge is allowed but preserves that comparison. After
 the person's call the round shows `person_call` and `agrees` with its full
 judge payload, and delivery posts its canonical comment with a receipt.
 Replay, rebuild and export/import derive the same first call and reveal.
-A new hand-off can receive another judge call, even for an unchanged diff;
+A new hand-off can receive another judge call, even for an unchanged diff,
+except when a clean `default-behind` update retains its current call;
 completed tasks receive none. No CI wait or judge call is required by `done`.
 Judge usage has `role: judge` and `stream: judge`.
 

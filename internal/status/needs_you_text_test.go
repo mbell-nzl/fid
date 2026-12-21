@@ -30,6 +30,7 @@ func TestNeedsYouNamesEverySubject(t *testing.T) {
 		{"merge", id + ": merge PR #63", "merge PR #63"},
 		{"held", id + ": held by human:mark: Check the fixture", "held by human:mark: Check the fixture"},
 		{"default-conflict", id + ": PR no longer merges into origin/main", "PR no longer merges into origin/main"},
+		{"default-behind", id + ": PR base is behind origin/main", "PR base is behind origin/main"},
 		{"rework-cap", id + " reached its rework cap", "reached its rework cap"},
 		{"waiting-for-you", id + " is waiting for you: Which option?", "is waiting for you: Which option?"},
 		{"worktree-missing", id + " is kept for a worktree that no longer exists: /w/old", "is kept for a worktree that no longer exists: /w/old"},
@@ -72,6 +73,7 @@ func TestNeedsYouCommandsAreSeparateAndComplete(t *testing.T) {
 		{"rework-cap", allow + " or " + takeover + " or " + strings.TrimSuffix(cancel, " --idempotency-key <key>"), []string{allow, takeover, strings.TrimSuffix(cancel, " --idempotency-key <key>")}},
 		{"worktree-missing", `fid takeover ` + id + ` --actor human:<name> --reason "<why>"`, []string{`fid takeover ` + id + ` --actor human:<name> --reason "<why>"`}},
 		{"default-conflict", "fid next --claim in the builder's worktree", []string{"fid next --claim --actor <actor> --model <family>/<model>"}},
+		{"default-behind", "fid next --claim in the builder's worktree", []string{"fid next --claim --actor <actor> --model <family>/<model>"}},
 		{"backup", "fix or remove /backup/record, then fid backup", []string{"fix or remove /backup/record", "fid backup"}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {

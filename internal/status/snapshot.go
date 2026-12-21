@@ -61,7 +61,7 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 		tasks = append(tasks, epic.Tasks...)
 	}
 	for _, task := range tasks {
-		result.judges[task.ID], err = reviewrecord.JudgeViews(tx, task.ID)
+		result.judges[task.ID], err = reviewrecord.JudgeViews(options.WorkspaceRoot, tx, task.ID)
 		if err != nil {
 			return issues.Overview{}, next.Result{}, nil, err
 		}

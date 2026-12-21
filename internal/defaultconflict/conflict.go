@@ -32,6 +32,9 @@ type Evidence struct {
 type Record struct {
 	Evidence
 	Binding fingerprint.Result `json:"binding"`
+	// Policy records current delegation for a default-behind return. Conflict
+	// returns predate automatic merging and need no delegation.
+	Policy *policy.Effective `json:"policy,omitempty"`
 }
 
 // Inspect uses the same origin/HEAD resolution as policy. A missing ref or

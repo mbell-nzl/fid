@@ -104,12 +104,18 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 				inspect = defaultconflict.Inspect
 			}
 			evidence, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
-			candidate.observation.Conflict = evidence
 			candidate.observation.MergeInspected = true
+			if err == nil && evidence == nil {
+				candidate.conflict, err = defaultBehind(options, conn, candidate.observation.Snapshot)
+				if candidate.conflict != nil {
+					evidence = &candidate.conflict.Evidence
+				}
+			}
+			candidate.observation.Conflict = evidence
 			if err != nil {
 				candidate.unavailable = err.Error()
 			}
-			if evidence != nil {
+			if evidence != nil && candidate.conflict == nil {
 				fp := s.Fingerprint
 				// Routine work may require no reviews, so the shared reader has no
 				// binding yet. A conflict still needs a complete historical receipt.

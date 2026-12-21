@@ -402,7 +402,7 @@ def main():
                 run(cwd, "git", "switch", "-c", task_branch(task), run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD"))
             branch = run(cwd, "git", "branch", "--show-current")
             if branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
-            if work.get("rework", {}).get("cause") == "default-conflict":
+            if work.get("rework", {}).get("cause") in ("default-conflict", "default-behind"):
                 run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
         context = agent(cwd, role, actor, model, work, output)
         if is_review:
