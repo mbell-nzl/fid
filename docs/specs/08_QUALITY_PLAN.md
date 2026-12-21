@@ -269,6 +269,12 @@ thresholds and assertions are unchanged. Setup reuse requires distinct writable
 copies; migration, rebuild and import tests still execute their actual
 operations. See `python3 .github/scripts/ci_tests.py --help` for local usage.
 
+On ready pull requests, `reuse` succeeds without checking out code or looking
+up reusable runs; only pushes to `main` perform the lookup. This lets every
+reported PR check finish green, as the loop's automatic-merge gate requires.
+Drafts still skip every job, and a skipped required `quality` check never
+satisfies that gate.
+
 **Required status checks on `main` (Mark, 2026-12-09; FID-9c2d78; amended
 2026-12-21, D5).** The `main` ruleset keeps `checks`, `tests (0)`, `tests (1)`,
 `tests (2)`, `tests (3)` and `quality`, with GitHub Actions as their source,

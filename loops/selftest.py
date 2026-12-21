@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -19,6 +20,16 @@ from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
 
 SOURCE = Path(__file__).resolve().parent
 STUB_SOURCE = SOURCE / "selftest_stubs.py"
+
+
+def workflow_runs(condition, event, draft=False):
+    """Evaluate the workflow's boolean guards for a fixture event."""
+    expression = condition.removeprefix("${{").removesuffix("}}").strip()
+    expression = expression.replace("github.event_name", repr(event))
+    expression = expression.replace("github.event.pull_request.draft", repr(draft))
+    expression = expression.replace("&&", " and ").replace("||", " or ")
+    expression = re.sub(r"!(?!=)", " not ", expression)
+    return eval(expression.strip(), {"__builtins__": {}})
 
 
 def isolated_env(root):
@@ -417,6 +428,46 @@ class Selftest(unittest.TestCase):
                 apis = [c[2] for c in calls if c[0] == "gh" and c[2][:1] == ["api"]]
                 self.assertTrue(apis)
                 self.assertTrue(all(head in a[1] and "--paginate" in a and "--slurp" in a for a in apis))
+
+    def test_fid_workflow_checks_allow_automatic_merges(self):
+        workflow = (SOURCE.parent / ".github/workflows/ci.yml").read_text()
+        jobs = dict(re.findall(r"^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)", workflow.split("\njobs:\n", 1)[1], re.M | re.S))
+        shards = json.loads(re.search(r"^        shard: (\[.*\])$", jobs["tests"], re.M)[1])
+        names = [job for job in jobs if job != "tests"] + [f"tests ({shard})" for shard in shards]
+        reuse_condition = re.search(r"^    if: (.+)$", jobs["reuse"], re.M)[1]
+        reuse_passes = workflow_runs(reuse_condition, "pull_request")
+        checks = [{"name": name, "conclusion": "success" if name != "reuse" or reuse_passes else "skipped"}
+                  for name in names]
+        for lane, quality in (("routine", "success"), ("standard", "success"),
+                              ("routine", "skipped"), ("standard", "skipped")):
+            with self.subTest(lane=lane, quality=quality):
+                reported = [{**check, "conclusion": quality} if check["name"] == "quality" else check for check in checks]
+                result, calls = self.run_loop("merge-" + lane, usage="none",
+                                              settings={"STUB_CHECK_RUNS": json.dumps(reported)})
+                records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
+                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(len(records), int(quality == "success"), result.stdout + result.stderr)
+                self.assertEqual(len(merges), int(quality == "success"), result.stdout + result.stderr)
+                if quality != "success":
+                    self.assertIn("GitHub check quality: skipped", result.stdout)
+                    continue
+                head = records[0][2][records[0][2].index("--head") + 1]
+                self.assertEqual(merges[0][2], ["pr", "merge", JUDGE_PR["url"], "--repo", "test/project",
+                                               "--merge", "--match-head-commit", head])
+
+    def test_fid_workflow_reuse_lookup_only_runs_on_pushes(self):
+        workflow = (SOURCE.parent / ".github/workflows/ci.yml").read_text()
+        reuse = re.search(r"^  reuse:\n(.*?)(?=^  \w+:\n)", workflow, re.M | re.S)[1]
+        job_condition = re.search(r"^    if: (.+)$", reuse, re.M)[1]
+        self.assertFalse(workflow_runs(job_condition, "pull_request", draft=True))
+        self.assertTrue(workflow_runs(job_condition, "push"))
+        steps = re.split(r"^      - name: ", reuse, flags=re.M)[1:]
+        lookup = next(step for step in steps if "ci_tests.py reuse" in step)
+        condition = re.search(r"^        if: (.+)$", lookup, re.M)
+        self.assertIsNotNone(condition, "reuse lookup needs its own push guard")
+        self.assertTrue(workflow_runs(condition[1], "push"))
+        self.assertFalse(workflow_runs(condition[1], "pull_request"))
 
     def test_automatic_merge_refusals(self):
         cases = [("merge-" + reason, reason) for reason in MERGE_MISSING]

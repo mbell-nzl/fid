@@ -5289,6 +5289,11 @@ in `.fid.toml` for Routine and Standard. It takes effect once merged into
 `main` and fetched. Assured remains for Mark to approve and merge. Set both
 keys back to false, merge and fetch to revoke automatic merge delegation.
 
+For compatibility with the loop's all-reported-checks-green rule, the `reuse`
+job succeeds on ready pull requests without checking out code or looking up
+reusable runs. Only pushes to `main` perform that lookup. Draft PRs still
+skip every job, and a skipped required `quality` check still blocks merging.
+
 **Built for FID-08ec51, 2026-12-21 (Assured).** A clean hand-off that is
 merge-ready except for its base returns to its kept builder worktree with
 `rework.cause: default-behind`. Eligibility uses the shared merge-readiness
