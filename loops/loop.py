@@ -2,6 +2,7 @@
 import contextlib, hashlib, json, os, re, shlex, signal, sys, threading, time, uuid
 from pathlib import Path
 import subprocess as sp
+from loop_merge import merge_if_ready
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -26,7 +27,7 @@ def fid(cwd, *args):
         try:
             if not raw.strip(): raise ValueError("empty output")
             reply = json.loads(raw)
-            expected = ".".join(args[:3]) if args[:2] == ("issue", "ac") else "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding", "issue", "link") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
+            expected = ".".join(args[:3]) if args[:2] == ("issue", "ac") else "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding", "issue", "link", "merge") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
             if reply["operation"] != expected: raise ValueError("unexpected operation")
             if p.returncode != 0 and reply["ok"] is False:
                 error = reply["error"]
@@ -279,8 +280,16 @@ def done(cwd, actor):
             shown = fid(cwd, "show", item["subject"]["id"])
             if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
             pr = shown["handoff"]["pr"]
-            if json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]:
+            try:
+                draft = json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]
+            except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
+                if item["kind"] != "merge": raise
+                print(f"merge: {shown['issue']['id']}: left for Mark; PR read: {error}", flush=True)
+                continue
+            if draft:
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
+            if item["kind"] == "merge":
+                merge_if_ready(cwd, actor, shown, fid=fid, run=run, repo=REPO)
 def agent_settings(role):
     prefix = "LOOP_" + role.upper()
     command = shlex.split(os.getenv(prefix + "_COMMAND", "codex exec --json -m {model} --add-dir {git_dir} --add-dir {common_dir} --add-dir {output_dir} -"))
