@@ -273,6 +273,12 @@ arm could not measure catches or seeded defects.
 If these fail: keep the receipts core as a small library or hook pack, and
 stop building fid as a product.
 
+**Result (2026-12-21).** The evaluation was decided on 2026-12-21, when
+kauri reached ten done tasks. All six criteria passed, so fid continues as
+a product; the "If these fail" branch is not taken. The figures and sources
+are in the decisions record's
+[evaluation result](docs/reset/2026-10-31-reset-decisions.md#decided-2026-12-21-evaluation-result).
+
 ## Friction log
 
 | Date | Task | Friction | Fix or later |

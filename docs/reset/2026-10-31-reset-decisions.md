@@ -5288,3 +5288,62 @@ prior call stale. Neither default-update cause creates a review round or
 charges the rework cap. `fid-cli.v2` keeps its existing optional `rework`
 fields and adds the cause value; its integration goldens cover both currency
 outcomes, repeated clean updates, replay and import without comparison objects.
+
+## Decided 2026-12-21 (evaluation result)
+
+Mark decided the evaluation on 2026-12-21, when kauri reached ten done
+tasks. All six kill criteria in RESET.md passed, so fid continues as a
+product. The "If these fail" branch is not taken. What follows is not
+decided here.
+
+1. **Workflow words: passed.** kauri's median was 3,864 words per task,
+   77% below V1's roughly 17k (the Phase 24 baseline in RESET.md). Every
+   task was at least 70% below except 0R.2 (`KAU-934222`), at 69%; Mark
+   ruled on 2026-12-21 that it counts. Sources: kauri's ten-task workflow-word
+   figures and Mark's ruling.
+2. **Catch audit: passed.** Mark's spot-check on 2026-12-21, made on a
+   combined check sheet, found seven catches that hold up, three on kauri
+   tasks and four on fid's own tasks. This exceeds the minimum of two,
+   including at least one project task:
+
+   - `KAU-e88e12`: the judge's HOLD on a retention claim withheld a delegated
+     Routine merge.
+   - `KAU-d120d2`: `done` refused while a major finding was still open after
+     its fix.
+   - `KAU-72a2a1`: the judge's HOLD stopped the approve-and-merge line on a
+     stale report.
+   - `FID-68cd27` (#139): the judge measured duplicate restore reads that
+     both reviews missed.
+   - `FID-cb1a65` (#216): the judge refused a deferred width requirement.
+   - `FID-b8d972` and `FID-52d02c` (#159 and #204): the path floor corrected
+     planned lanes; counted once.
+   - `FID-47f764` (#116): `done` required an explicit approval after the
+     merge.
+
+   Mark judged `KAU-3f5d1a`'s report hold and `FID-2765ec`'s dirty-worktree
+   refusal not to hold up. Both catch audits ran through jig's `retro`
+   skill on isolated ledger copies: fid's had 1,928 rows and kauri's 383.
+   Sources: the catch audits and Mark's combined spot-check sheet.
+3. **Seeded defects: passed.** Four defects were planted in kauri and all
+   four were caught before merge; none escaped an Assured task. Source:
+   kauri orchestrator log O57.
+4. **Ledger calls and fresh tokens: passed.** Across kauri's ten tasks,
+   Mark made two ledger calls per task at the median (maximum five), below
+   the limit of three at the median. Every task used under 0.55M fresh
+   tokens: the Standard maximum was 0.49M and the Assured maximum 0.52M,
+   below the criterion's lane bounds of about 1.4M and 2.3M respectively
+   (three times fid's lane medians). Source: kauri's ten-task ledger-call
+   and fresh-token figures.
+5. **Resume and take control: passed.** kauri had five natural resumes
+   from fid alone: `HLD-c799f0` and `HLD-406312` on `KAU-d120d2`,
+   `HLD-0c75e5` and `HLD-c0bf9b` on `KAU-3f5d1a`, and `HLD-1149b2` on
+   `KAU-b70c95`. Mark took over the stuck task in the
+   `docs/recipes/v1-stuck-task.md` fixture in 50 seconds, unaided, with the
+   builder's commit and uncommitted edit intact. Sources: those kauri hold
+   records and Mark's take-control drill on 2026-12-21 with fid `4693201a`.
+6. **Mark's verdict: passed.** On 2026-12-21 he answered "yes, much better
+   than v1". Source: Mark's verdict that day.
+
+The practice audit was due after kauri's third done task and was missed
+then. It ran late on 2026-12-21, just before the real audit; its rows do not
+count toward the catch criterion. Source: kauri orchestrator log O57–O58.
