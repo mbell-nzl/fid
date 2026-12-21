@@ -38,6 +38,14 @@ func TestLoopMergeReadinessContract(t *testing.T) {
 	if !strings.Contains(string(p21JSON(t, status)), `"kind": "merge"`) {
 		t.Fatalf("ready task not listed for merge: %v", status)
 	}
+
+	intent := w.call("merge", "record", task, "--handoff", p21PathString(t, handoff, "result", "handoff_id"), "--head", p21PathString(t, handoff, "result", "head"), "--actor", "agent:loop")
+	for _, path := range c.decl.Fields["merge.record"] {
+		loopField(t, intent["result"], strings.Split(path, "."))
+	}
+	if p21PathString(t, intent, "operation") != "merge.record" || p21PathString(t, intent, "result", "actor") != "agent:loop" || p21PathString(t, intent, "result", "head") != p21PathString(t, handoff, "result", "head") {
+		t.Fatalf("intent attribution=%v", intent)
+	}
 }
 
 func TestLoopContextContract(t *testing.T) {

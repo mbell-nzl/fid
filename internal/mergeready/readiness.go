@@ -22,11 +22,15 @@ type snapshot struct {
 	defaultCommit    string
 	judge            *reviewrecord.Round
 	held             bool
+	stopped          bool
 }
 
 func evaluate(s snapshot) Result {
 	h := s.reviews.Handoff
 	r := Result{Head: h.Head, Missing: []string{}, RequiredGitHubChecks: []string{}}
+	if s.stopped {
+		r.Missing = append(r.Missing, "automatic-merges-stopped")
+	}
 	assured := s.reviews.Task.Lane == "assured" || h.Lane == "assured"
 	if assured {
 		r.Missing = append(r.Missing, "assured-lane")

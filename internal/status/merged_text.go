@@ -20,6 +20,9 @@ func (text textWriter) merged(result Result) []string {
 		}
 		lines = append(lines, text.row(topIndent, display.SymbolSuccess, task.ID, task.Title, right, display.RoleMuted)...)
 		parts := []string{task.Lane, fmt.Sprintf("PR #%d", task.PRNumber), "merged " + task.mergedAt.In(result.GeneratedAt.Location()).Format("2006-01-02 15:04")}
+		if task.Automatic {
+			parts = append(parts, "merged automatically")
+		}
 		judge := "no judge"
 		if task.JudgeSealed {
 			judge = "judge sealed"

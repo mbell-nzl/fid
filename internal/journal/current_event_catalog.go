@@ -36,13 +36,15 @@ func currentEffectKey(table, op string) string { return table + "/" + op }
 // Retained Event-v2 families keep their accepted Effect grammar. Lean families
 // check every stage in order; older Issue writers also retain SQL guards.
 var retainedCurrentRules = map[string]currentEventRule{
-	"issue.moved":            currentRule("issue", workActors, currentStage(1, currentEffectKey("issues", "update")), currentStage(1, currentEffectKey("activity_log", "activity")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
-	"epic.validation.pass":   currentRule("epic", personActors, currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(1, currentEffectKey("epic_validation_results", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
-	"epic.validation.verify": currentRule("epic", workActors, currentStage(0, currentEffectKey("epic_validation_results", "insert"), currentEffectKey("referenced_artifacts", "insert"), currentEffectKey("referenced_artifacts", "update")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
-	"epic.validation.add":    currentRule("epic", workActors, currentStage(1, currentEffectKey("epic_validation_changes", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
-	"epic.validation.update": currentRule("epic", workActors, currentStage(1, currentEffectKey("epic_validation_changes", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
-	"epic.validation.remove": currentRule("epic", workActors, currentStage(1, currentEffectKey("epic_validation_changes", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
-	"epic.approve":           currentRule("epic", personActors, currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(0, currentEffectKey("epic_plan_acceptances", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
+	"merge.automatic-recorded": currentRule("merge-intent", "agent", currentStage(1, currentEffectKey("automatic_merge_intents", "insert"))),
+	"merge.automatic-cleared":  currentRule("merge-clear", personActors, currentStage(1, currentEffectKey("automatic_merge_clears", "insert"))),
+	"issue.moved":              currentRule("issue", workActors, currentStage(1, currentEffectKey("issues", "update")), currentStage(1, currentEffectKey("activity_log", "activity")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
+	"epic.validation.pass":     currentRule("epic", personActors, currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(1, currentEffectKey("epic_validation_results", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
+	"epic.validation.verify":   currentRule("epic", workActors, currentStage(0, currentEffectKey("epic_validation_results", "insert"), currentEffectKey("referenced_artifacts", "insert"), currentEffectKey("referenced_artifacts", "update")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
+	"epic.validation.add":      currentRule("epic", workActors, currentStage(1, currentEffectKey("epic_validation_changes", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
+	"epic.validation.update":   currentRule("epic", workActors, currentStage(1, currentEffectKey("epic_validation_changes", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
+	"epic.validation.remove":   currentRule("epic", workActors, currentStage(1, currentEffectKey("epic_validation_changes", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
+	"epic.approve":             currentRule("epic", personActors, currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(0, currentEffectKey("epic_plan_acceptances", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
 
 	"usage.recorded":                 currentRule("usage", workActors, currentStage(1, currentEffectKey("usage_sessions", "insert")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
 	"review.posted":                  currentRule("review-post", fidActors, currentStage(1, currentEffectKey("review_posts", "insert"))),

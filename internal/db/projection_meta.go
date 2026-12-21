@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	ProjectionSchemaVersion = 29
-	ActiveMigrationVersion  = 48
+	ProjectionSchemaVersion = 30
+	ActiveMigrationVersion  = 49
 
 	ReplayStatusClean      = "clean"
 	ReplayStatusCatchingUp = "catching_up"

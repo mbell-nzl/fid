@@ -83,6 +83,7 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd.AddCommand(newApproveCommandWithTerminal(nil))
 	cmd.AddCommand(newEpicCommandWithTerminal(nil))
 	cmd.AddCommand(newMergeHoldCommand())
+ cmd.AddCommand(newAutomaticMergeCommand())
 	cmd.AddCommand(newWaiveCommandWithTerminal(nil))
 	cmd.AddCommand(newAnswerCommand())
 	cmd.AddCommand(newAcceptCommand())

@@ -267,3 +267,32 @@ func seedUsage(t *testing.T, conn *sql.DB, task, role, stream, tool, model, raw 
 func codexReport(input, cached, write, output int64) string {
 	return fmt.Sprintf(`{"type":"turn.completed","usage":{"input_tokens":%d,"cached_input_tokens":%d,"cache_write_input_tokens":%d,"output_tokens":%d,"reasoning_output_tokens":0}}`, input, cached, write, output)
 }
+
+func TestReportDistinguishesAutomaticMerges(t *testing.T) {
+	t.Parallel()
+	conn := reportDatabase(t)
+	for _, id := range []string{"automatic", "person"} {
+		seedTask(t, conn, id, "standard", "done", "2026-12-20T01:00:00Z", "")
+		seedUsage(t, conn, id, "build", "", "codex", "model", codexReport(100, 40, 0, 20))
+		raw := `{}`
+		if id == "automatic" {
+			raw = `{"automatic":true}`
+		}
+		if _, err := conn.Exec(`INSERT INTO merge_observations(id,task_id,handoff_id,merge_commit,record_json) VALUES(?,?,'handoff',?,?)`, id, id, id, raw); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(`UPDATE completions SET merge_id=? WHERE task_id=?`, id, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := readProjection(conn, Filters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Tasks) != 2 || !result.Tasks[0].Automatic || result.Tasks[1].Automatic {
+		t.Fatalf("tasks=%+v", result.Tasks)
+	}
+	if result.Summary.All.Tasks != 2 {
+		t.Fatalf("summary=%+v", result.Summary)
+	}
+}

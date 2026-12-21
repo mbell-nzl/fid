@@ -13,6 +13,8 @@ import (
 )
 
 type Merge struct {
+	Automatic   bool   `json:"automatic,omitempty"`
+	IntentID    string `json:"intent_id,omitempty"`
 	ID          string `json:"id"`
 	TaskID      string `json:"task_id"`
 	HandoffID   string `json:"handoff_id"`
@@ -48,6 +50,9 @@ type CIResult struct {
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func (m Merge) Validate() error {
+	if m.Automatic != (m.IntentID != "") {
+		return fmt.Errorf("automatic merge requires its intent identity")
+	}
 	identity, err := github.ParsePRURL(m.PR)
 	if err != nil || identity.Number != m.Number || identity.Repository.String() != m.Repository {
 		return fmt.Errorf("merge observation PR identity mismatch")

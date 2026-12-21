@@ -64,6 +64,9 @@ func writeUsageReport(w io.Writer, result usagereport.Result, renderer display.R
 	}
 	for _, task := range result.Tasks {
 		lane := usageReportLabel(task.Lane, "unknown lane")
+		if task.Automatic {
+			lane += " · merged automatically"
+		}
 		lines = append(lines, task.ID+" · "+lane+" · "+task.CompletedAt, "  "+usageReportCounts(task.Usage))
 		for i, groups := range []map[string]usagereport.Usage{task.ByRole, task.ByModel, task.ByTool} {
 			keys := make([]string, 0, len(groups))

@@ -161,8 +161,18 @@ func (c *loopContract) sets() {
 func TestLoopContractDeclaration(t *testing.T) {
 	t.Parallel()
 	d := readLoopDeclaration(t)
-	if d.Version != "fid-cli.v2" || len(d.Fields) != 23 {
+	if d.Version != "fid-cli.v2" || len(d.Fields) != 25 {
 		t.Fatalf("incomplete declaration: %+v", d)
+	}
+	for operation, paths := range map[string][]string{
+		"merge.record": {"id", "task_id", "handoff_id", "head", "actor", "at"},
+		"merge.clear":  {"id", "stop_id", "actor", "reason", "at"},
+	} {
+		for _, path := range paths {
+			if !slices.Contains(d.Fields[operation], path) {
+				t.Errorf("%s missing declared field %s", operation, path)
+			}
+		}
 	}
 	for _, path := range []string{"issue.parent_id", "checks[].name", "checks[].required", "checks[].satisfied", "merge_readiness?.ready", "merge_readiness?.head", "merge_readiness?.missing[]", "merge_readiness?.required_github_checks[]"} {
 		if !slices.Contains(d.Fields["issue.show"], path) {

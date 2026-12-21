@@ -73,6 +73,20 @@ func validateMergeInsert(tx *sql.Tx, event Event, effect Effect) error {
 	if task != record.TaskID || handoff.TaskID != record.TaskID || handoff.ID != record.HandoffID || identity.Repository.String() != record.Repository || identity.Number != record.Number || handoff.Tree != record.HeadTree {
 		return fmt.Errorf("merge observation does not bind to its task's hand-off PR and tree")
 	}
+	var installed int
+	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='automatic_merge_intents'`).Scan(&installed); err != nil {
+		return err
+	}
+	intent := ""
+	if installed > 0 {
+		intent, err = mergerecord.MatchingIntent(tx, record.HandoffID, record.HeadSHA)
+		if err != nil {
+			return err
+		}
+	}
+	if record.Automatic != (intent != "") || record.IntentID != intent {
+		return fmt.Errorf("automatic merge attribution differs from matching intent")
+	}
 	return nil
 }
 
