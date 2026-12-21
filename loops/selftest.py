@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ import io
 import loop
 from selftest_leftovers import LeftoversTest
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
-                            HEARTBEAT_SCENARIOS, JUDGE_PR, READY_TASKS, reviewer_input)
+                            HEARTBEAT_SCENARIOS, JUDGE_PR, MERGE_MISSING, READY_TASKS, reviewer_input)
 
 SOURCE = Path(__file__).resolve().parent
 STUB_SOURCE = SOURCE / "selftest_stubs.py"
@@ -333,6 +334,24 @@ class Selftest(unittest.TestCase):
                             "commit", "-qm", "fixture", "--allow-empty"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], env=git_env, check=True)
+            if scenario.startswith("merge-") or scenario == "default-behind":
+                base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip()
+                (root / ".git/base").write_text(base)
+                for key, value in (("user.name", "fid test"), ("user.email", "fid@example.test")):
+                    subprocess.run(["git", "-C", str(root), "config", key, value], env=git_env, check=True)
+                if scenario in ("merge-default-moved", "default-behind"):
+                    (root / "default.txt").write_text("New default commit\n")
+                    subprocess.run(["git", "-C", str(root), "add", "default.txt"], env=git_env, check=True)
+                    subprocess.run(["git", "-C", str(root), "commit", "-qm", "default update"], env=git_env, check=True)
+                remote = Path(tmp) / "remote.git"
+                subprocess.run(["git", "clone", "--bare", "-q", str(root), str(remote)], env=git_env, check=True)
+                subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(remote)], env=git_env, check=True)
+                if scenario == "default-behind":
+                    subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], env=git_env, check=True)
+                subprocess.run(["git", "-C", str(root), "switch", "-qc", "reset-test-task", base], env=git_env, check=True)
+                (root / "task.txt").write_text("Task commit\n")
+                subprocess.run(["git", "-C", str(root), "add", "task.txt"], env=git_env, check=True)
+                subprocess.run(["git", "-C", str(root), "commit", "-qm", "feat: task"], env=git_env, check=True)
             if scenario in ANSWER_SCENARIOS:
                 subprocess.run(["git", "-C", str(root), "switch", "-qc", "reset-test-task"], env=git_env, check=True)
             bin_dir = root / ".git" / "stubs"
@@ -340,12 +359,15 @@ class Selftest(unittest.TestCase):
             if scenario in HEARTBEAT_SCENARIOS:
                 for name in ("agent-ready", "renewing", "agent-exit"):
                     os.mkfifo(root / ".git" / name)
-            for name in ("fid", "gh", "agent", "codex", "claude"):
+            names = ("fid", "gh", "agent", "codex", "claude")
+            if scenario.startswith("merge-") or scenario == "default-behind": names += ("git",)
+            for name in names:
                 script = bin_dir / name
                 script.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(STUB_SOURCE), name]) + ' "$@"\n')
                 script.chmod(0o700)
             env = {**git_env, "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
                    "STUB_ROOT": str(root / ".git"),
+                   "STUB_GIT": shutil.which("git"),
                    "LOOP_JUDGE_ACTOR": "agent:sol-judge", "LOOP_JUDGE_MODEL": "openai/gpt-6.1-sol",
                    "LOOP_BUILDER_USAGE": usage, "LOOP_REVIEWER_USAGE": usage, "LOOP_JUDGE_USAGE": "none",
                    "STUB_VERSION_FAILURE": str(int(version_failure)), "STUB_USAGE_FAILURE": str(int(usage_failure)), "STUB_SCENARIO": scenario, "LOOP_FID": str(bin_dir / "fid"),
@@ -372,6 +394,82 @@ class Selftest(unittest.TestCase):
             calls_path = root / ".git" / "calls"
             calls = [json.loads(line) for line in calls_path.read_text().splitlines()] if calls_path.exists() else []
             return result, calls
+
+    def test_automatic_merges(self):
+        for scenario in ("merge-standard", "merge-routine", "merge-skipped-success", "merge-status-success"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
+                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                self.assertEqual(len(records), 1, result.stdout + result.stderr)
+                self.assertEqual(len(merges), 1, result.stdout + result.stderr)
+                record, merge = records[0], merges[0]
+                head = record[2][record[2].index("--head") + 1]
+                self.assertEqual(merge[2], ["pr", "merge", JUDGE_PR["url"], "--repo", "test/project",
+                                            "--merge", "--match-head-commit", head])
+                self.assertEqual(record[2], ["--json", "merge", "record", "FID-123abc", "--handoff", "HOF-123abc",
+                                             "--head", head, "--actor", "agent:sol-builder"])
+                fetch = next(c for c in calls if c[0] == "git" and c[2][:1] == ["fetch"])
+                self.assertLess(calls.index(fetch), calls.index(record))
+                self.assertLess(calls.index(record), calls.index(merge))
+                self.assertIn("merged automatically", result.stdout)
+                apis = [c[2] for c in calls if c[0] == "gh" and c[2][:1] == ["api"]]
+                self.assertTrue(apis)
+                self.assertTrue(all(head in a[1] and "--paginate" in a and "--slurp" in a for a in apis))
+
+    def test_automatic_merge_refusals(self):
+        cases = [("merge-" + reason, reason) for reason in MERGE_MISSING]
+        cases += [("merge-" + scenario, diagnostic) for scenario, diagnostic in (
+            ("no-readiness", "readiness"), ("assured-ready", "assured"), ("empty-checks", "github-checks-not-configured"),
+            ("head-moved", "head"), ("handoff-moved", "head"), ("red", "quality"),
+            ("pending", "quality"), ("queued", "quality"), ("missing-check", "quality"),
+            ("skipped", "quality"), ("neutral", "quality"), ("cancelled", "quality"), ("timed-out", "quality"),
+            ("later-failure", "quality"), ("later-skipped", "quality"), ("earlier-pending", "quality"),
+            ("extra-red", "extra"), ("status-red", "legacy"), ("status-pending", "legacy"),
+            ("wrong-check-head", "head"), ("closed", "OPEN"), ("api-failed", "API unavailable"),
+            ("pr-failed", "PR unavailable"), ("pr-invalid", "Expecting"), ("missing-second", "security"),
+            ("api-invalid", "GitHub"), ("fetch-failed", "fetch unavailable"), ("default-moved", "base-not-current"),
+            ("record-refused", "merge-not-ready"), ("failed", "merge failed"), ("head-race", "head changed"))]
+        for scenario, diagnostic in cases:
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(diagnostic, result.stdout)
+                self.assertIn("Mark", result.stdout)
+                records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
+                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                self.assertEqual(bool(records), scenario in ("merge-record-refused", "merge-failed", "merge-head-race"))
+                self.assertEqual(bool(merges), scenario in ("merge-failed", "merge-head-race"))
+                self.assertNotIn("merged automatically", result.stdout)
+
+    def test_automatic_merge_requires_merge_item_in_scope(self):
+        for scenario, settings in (("merge-unlisted", {}), ("merge-approval", {}),
+                                   ("merge-standard", {"LOOP_EPIC": "FID-other"})):
+            with self.subTest(scenario=scenario, settings=settings):
+                result, calls = self.run_loop(scenario, usage="none", settings=settings)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["merge", "record"] or
+                                     c[0] == "gh" and c[2][:2] == ["pr", "merge"] for c in calls))
+
+    def test_automatic_merge_targets_default(self):
+        result, calls = self.run_loop("merge-wrong-base", usage="none")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PR base is not the default branch", result.stdout)
+        self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["merge", "record"] or
+                             c[0] == "gh" and c[2][:2] == ["pr", "merge"] for c in calls))
+
+    def test_default_behind_rework_checks_and_hands_off(self):
+        result, calls = self.run_loop("default-behind", usage="none")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        merge = next(c for c in calls if c[0] == "git" and c[2][:2] == ["merge", "--no-edit"])
+        self.assertEqual(merge[2][2], "refs/remotes/origin/main")
+        agent = next(c for c in calls if c[0] == "agent" and c[2] != ["--version"])
+        check = next(c for c in calls if c[0] == "fid" and c[2][1] == "check")
+        handoff = next(c for c in calls if c[0] == "fid" and c[2][1] == "handoff")
+        self.assertLess(calls.index(merge), calls.index(agent))
+        self.assertLess(calls.index(agent), calls.index(check))
+        self.assertLess(calls.index(check), calls.index(handoff))
 
     def test_finding_recording_guards(self):
         for scenario, diagnostic in (("answers-missing", "answers.json"), ("answers-invalid", "answers.json"),

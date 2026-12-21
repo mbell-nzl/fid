@@ -18,6 +18,9 @@ READY_TASKS = {
     "FID-reviewed": ("review", "FID-epic", True),
     "FID-already-ready": ("merge", "FID-epic", False),
 }
+MERGE_MISSING = ("automatic-merges-stopped", "assured-lane", "lane-changed", "policy-unavailable",
+                 "auto-merge-disabled", "github-checks-not-configured", "reviews-not-approved",
+                 "judge-not-merge", "merge-held", "base-not-current")
 JUDGE_PR = {
     "url": "https://github.com/test/project/pull/17", "title": "Judge PR fixture",
     "body": "PR body with `evidence`\nSecond line.",
@@ -60,6 +63,14 @@ def stub(name):
     args = sys.argv[2:]
     with (root / "calls").open("a") as log:
         log.write(json.dumps([name, str(Path.cwd()), args]) + "\n")
+    if name == "git":
+        if args[:1] == ["push"]:
+            assert scenario == "default-behind", "tests never push"
+            return
+        if args[:1] == ["fetch"] and scenario == "merge-fetch-failed":
+            print("fetch unavailable", file=sys.stderr)
+            sys.exit(1)
+        os.execv(os.environ["STUB_GIT"], [os.environ["STUB_GIT"], *args])
     if name == "agent":
         if args == ["--version"]:
             if os.getenv("STUB_VERSION_FAILURE") == "1":
@@ -94,12 +105,81 @@ def stub(name):
             os.open(root / "agent-exit", os.O_WRONLY)
             os._exit(42)
         Path(os.environ["LOOP_REPORT"]).write_text("Report\n")
+        if scenario == "default-behind":
+            context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
+            assert context["work"]["rework"]["cause"] == "default-behind"
+            assert (Path.cwd() / "default.txt").read_text() == "New default commit\n"
+            assert not subprocess.check_output([os.environ["STUB_GIT"], "status", "--porcelain"], text=True)
+            Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
         if scenario in ANSWER_SCENARIOS and scenario != "answers-missing":
             Path(os.environ["LOOP_ANSWERS"]).write_text("{bad-json" if scenario == "answers-invalid" else
                 json.dumps([{"finding_id": "RND-123abc-1", "answer": "Fixed in `abc123`."}]))
         log_event(root, "agent-completed")
         return
     if name == "gh":
+        if scenario == "default-behind":
+            if args[:2] == ["pr", "list"]:
+                print(json.dumps([{"url": JUDGE_PR["url"]}]))
+            else:
+                assert args[:2] == ["pr", "edit"], args
+            return
+        if scenario.startswith("merge-"):
+            head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
+            if args[:2] == ["pr", "view"]:
+                if scenario == "merge-pr-failed":
+                    print("PR unavailable", file=sys.stderr)
+                    sys.exit(1)
+                if scenario == "merge-pr-invalid":
+                    print("{bad-json")
+                    return
+                print(json.dumps({"isDraft": False, "headRefOid": "a" * 40 if scenario == "merge-head-moved" else head,
+                                  "baseRefName": "release" if scenario == "merge-wrong-base" else "main",
+                                  "state": "CLOSED" if scenario == "merge-closed" else "OPEN"}))
+            elif args[:2] == ["pr", "merge"]:
+                if scenario in ("merge-failed", "merge-head-race"):
+                    print("head changed" if scenario == "merge-head-race" else "merge failed", file=sys.stderr)
+                    sys.exit(1)
+                (root / "merged").touch()
+            elif args[:1] == ["api"]:
+                assert f"/commits/{head}/" in args[1], args
+                assert "--paginate" in args and "--slurp" in args, args
+                if scenario == "merge-api-failed":
+                    print("API unavailable", file=sys.stderr)
+                    sys.exit(1)
+                if scenario == "merge-api-invalid":
+                    print("{bad-json")
+                    return
+                if "/check-runs?" in args[1]:
+                    check = {"id": 2, "name": "quality", "head_sha": head, "status": "completed", "conclusion": "success",
+                             "started_at": "2026-12-21T01:00:00Z", "completed_at": "2026-12-21T01:01:00Z"}
+                    conclusions = {"merge-red": "failure", "merge-skipped": "skipped", "merge-neutral": "neutral",
+                                   "merge-cancelled": "cancelled", "merge-timed-out": "timed_out"}
+                    if scenario in conclusions: check["conclusion"] = conclusions[scenario]
+                    if scenario in ("merge-pending", "merge-queued"):
+                        check.update(status="queued" if scenario == "merge-queued" else "in_progress", conclusion=None, completed_at=None)
+                    if scenario == "merge-wrong-check-head": check["head_sha"] = "b" * 40
+                    checks = [] if scenario == "merge-status-success" else [check]
+                    if scenario == "merge-missing-check": checks[0]["name"] = "unrelated"
+                    extra = []
+                    if scenario == "merge-skipped-success":
+                        extra = [{**check, "id": 1, "conclusion": "skipped", "completed_at": "2026-12-21T00:01:00Z"}]
+                    if scenario in ("merge-later-failure", "merge-later-skipped", "merge-earlier-pending", "merge-extra-red"):
+                        extra = [{**check, "id": 3, "conclusion": "skipped" if scenario == "merge-later-skipped" else "failure",
+                                  "completed_at": "2026-12-21T02:01:00Z"}]
+                        if scenario == "merge-earlier-pending": extra[0].update(id=1, status="in_progress", conclusion=None, completed_at=None)
+                        if scenario == "merge-extra-red": extra[0]["name"] = "extra"
+                    # Split duplicates across pages and put older evidence last.
+                    print(json.dumps([{"check_runs": checks}, {"check_runs": extra}]))
+                else:
+                    assert "/status?" in args[1], args
+                    statuses = []
+                    if scenario == "merge-status-success": statuses = [{"context": "quality", "state": "success"}]
+                    if scenario in ("merge-status-red", "merge-status-pending"):
+                        statuses = [{"context": "legacy", "state": "failure" if scenario == "merge-status-red" else "pending"}]
+                    print(json.dumps([{"sha": head, "statuses": statuses}]))
+            else:
+                raise AssertionError(args)
+            return
         if scenario.startswith("ready-"):
             task = args[2].rsplit("/", 1)[1]
             marker = root / ("ready-" + task)
@@ -131,11 +211,14 @@ def stub(name):
                  "done": "task.done", "start": "task.start", "epic":"epic.validation.verify",
                  "heartbeat": "hold.heartbeat", "park": "hold.park",
                  "show": "issue.show", "status": "project.status", "backup": "project.backup",
-                 "review": "review." + (args[1] if command == "review" else ""), "usage": "usage.record", "finding": "finding." + (args[1] if command == "finding" else ""), "check": "check.execute"}[command]
+                 "review": "review." + (args[1] if command == "review" else ""), "usage": "usage.record", "finding": "finding." + (args[1] if command == "finding" else ""), "check": "check.execute",
+                 "merge": "merge.record", "handoff": "task.handoff"}[command]
     result = {}
     if command == "next":
         kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat") else "none"
         if scenario in ANSWER_SCENARIOS and Path.cwd().name == "build":
+            kind = "rework"
+        if scenario == "default-behind" and Path.cwd().name == "build" and not (root / "handed-off").exists():
             kind = "rework"
         if scenario in JUDGE_SCENARIOS and Path.cwd().name != "build" and not (root / "judged").exists():
             kind="judge"
@@ -146,6 +229,10 @@ def stub(name):
         result = {"kind": kind, "task": {"id": "FID-123abc"} if kind in ("new", "rework") else None,
                   "hold": {"id": "HLD-123abc"} if kind in ("new", "rework") and "--claim" in args else None,
                   "waiting": {"kind": "waiting-for-you"} if kind == "none" else None, "answer": None}
+        if scenario == "default-behind" and kind == "rework":
+            result["rework"] = {"cause": "default-behind", "default_ref": "refs/remotes/origin/main",
+                                "default_commit": "b" * 40, "handoff_id": "HOF-123abc", "head": "a" * 40,
+                                "conflicting_paths": []}
         if kind in ("review", "judge"):
             result["task"] = {"id": "FID-123abc"}
             result["review"] = {"handoff": {"id": "HOF-123abc", "head": "unused", "base": "unused", "pr": "unused"},
@@ -180,17 +267,45 @@ def stub(name):
     if command == "show":
         result = {"issue": {"id": "FID-123abc", "parent_id": None, "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
+        if scenario.startswith("merge-"):
+            head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
+            result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
+                                   "routine" if scenario == "merge-routine" else "standard", parent_id="FID-epic")
+            result["handoff"] = {"id": "HOF-123abc", "head": "b" * 40 if scenario == "merge-handoff-moved" else head,
+                                 "base": (root / "base").read_text(), "pr": JUDGE_PR["url"]}
+            missing = [scenario.removeprefix("merge-")] if scenario.removeprefix("merge-") in MERGE_MISSING else []
+            if scenario != "merge-no-readiness":
+                result["merge_readiness"] = {"ready": not missing, "head": head, "missing": missing,
+                                             "required_github_checks": [] if scenario == "merge-empty-checks" else ["quality"]}
+                if scenario == "merge-missing-second": result["merge_readiness"]["required_github_checks"].append("security")
         if scenario.startswith("ready-"):
             task = args[1]
             result["issue"].update(id=task, parent_id=READY_TASKS[task][1])
             result["handoff"] = {"pr": "https://github.com/test/project/pull/" + task}
     if command == "status":
         result = {"needs_you": []}
+        if scenario.startswith("merge-") and scenario != "merge-unlisted" and not (root / "merged").exists():
+            result["needs_you"] = [{"kind": "approval" if scenario == "merge-approval" else "merge",
+                                    "subject": {"type": "task", "id": "FID-123abc"}}]
         if scenario == "epic-verify":
             result["needs_you"] = [{"kind":"epic-validation-verify","subject":{"type":"epic","id":epic}} for epic in ("FID-epic","FID-epic","FID-other")]
         if scenario.startswith("ready-"):
             result["needs_you"] = [{"kind": kind, "subject": {"type": "task", "id": task}}
                                    for task, (kind, _, _) in READY_TASKS.items()]
+    if command == "merge":
+        if scenario == "merge-record-refused":
+            print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                              "error": {"code": "merge-not-ready", "retryable": False}}), file=sys.stderr)
+            sys.exit(4)
+        result = {"id": "AMI-123abc", "task_id": "FID-123abc", "handoff_id": "HOF-123abc", "head": args[args.index("--head") + 1],
+                  "actor": "agent:sol-builder", "at": "2026-12-21T00:00:00Z", "source_ref": "refs/remotes/origin/main",
+                  "default_commit": (root / "base").read_text(), "policy": {}, "binding": {}}
+    if command == "handoff":
+        (root / "handed-off").touch()
+        result = {"task_id": "FID-123abc", "status": "in_review", "handoff_id": "HOF-123abc", "pr": JUDGE_PR["url"],
+                  "head": "a" * 40, "base": "b" * 40, "required_checks": [], "result_ids": []}
+    if command == "check" and scenario == "default-behind":
+        result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "commit": "a" * 40, "checks": []}
     if command == "epic":
         result = {"epic_id":args[3],"checks":[{"id":"EVR-123abc","validation_id":"V1","outcome":"failed","commit":"a"*40}]}
     if command == "review":
@@ -229,7 +344,7 @@ def stub(name):
             operation = "finding.defer"
         if scenario == "answer-missing-field":
             del result["response"]["text"]
-    if command == "check" or command == "finding" and scenario == "answer-refused":
+    if command == "check" and scenario != "default-behind" or command == "finding" and scenario == "answer-refused":
         print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                           "error": {"code": "check-probe-stopped" if command == "check" else "invalid-argument", "retryable": False}}), file=sys.stderr)
         sys.exit(4)
@@ -273,7 +388,7 @@ def stub(name):
             sys.exit(4)
         count.touch()
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "last_heartbeat_at": "2026-11-25T00:00:00Z",
-                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS else 0.01}
+                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario == "default-behind" else 0.01}
     if command == "next" and scenario in ("empty", "malformed"):
         print("" if scenario == "empty" else "{bad-json")
         return

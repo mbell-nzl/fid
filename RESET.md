@@ -66,13 +66,18 @@ criteria below.
   fingerprint without editing the task lane. An edit makes the waiver stale.
   `.fid.toml` and `.github/workflows/**` cannot be waived.
 - **Merging.** Mark merges Assured PRs, after his approval, and reads their
-  diffs in full. Since 2026-12-05 the orchestrator merges Routine and Standard
-  PRs on his delegation, with `gh pr merge --match-head-commit`, when fid
-  lists the task for merge, the required reviews approve, the merge judge's
-  call on the current hand-off is MERGE, no merge hold is open, CI is green
-  on that head and the PR head is the hand-off head. A HOLD, or any other
-  missing condition, leaves the PR for Mark. Builders and reviewers never
-  merge.
+  diffs in full. For Routine and Standard lanes with `auto_merge` enabled,
+  the loop merges only tasks fid lists for merge with `merge_readiness.ready`:
+  required reviews approve, the judge's current call is MERGE, no merge hold
+  or automatic-merge stop is open, and the hand-off base is current. It checks
+  the exact PR head and GitHub checks, fetches the default branch and confirms
+  the hand-off base is still its tip, records intent with `fid merge record`,
+  then runs `gh pr merge --merge --match-head-commit <head>`. A HOLD, missing
+  condition or failed attempt leaves the PR for Mark with a printed reason.
+  With `auto_merge` off, the orchestrator's delegation since 2026-12-05
+  remains: it may merge Routine and Standard PRs with the same review, judge,
+  hold, CI and exact-head conditions using `gh pr merge --match-head-commit`.
+  Builders and reviewers never merge.
 - **Automatic merge safety (2026-12-21).** Branch protection is a recommended
   extra layer, not a precondition, for protected and unprotected repositories
   alike. Projects name required GitHub checks in `.fid.toml` under
@@ -81,6 +86,12 @@ criteria below.
   missing check has not passed), re-checks that the branch is up to date
   immediately before merging, and stops automatic merges in the project after
   red default-branch CI following an automatic merge until a person clears it.
+  Each named check's latest completed run must conclude `success`; skipped,
+  neutral, cancelled and timed-out runs do not pass, and unfinished runs block
+  merging. A skipped draft run beside a later successful run does not block it.
+  Other reported checks and commit statuses must also finish green. A changed
+  default tip leaves the task for the `default-behind` route, which merges the
+  declared default ref, checks and hands off again like `default-conflict`.
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
 - **History stays out of context.** Agents don't read the V1 phase archives.
 

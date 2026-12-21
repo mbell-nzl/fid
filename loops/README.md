@@ -23,7 +23,8 @@ This prevents background maintenance from racing fixture cleanup over
 
 Before starting, initialise fid, configure a backup target and git identity, authenticate gh,
 and refresh `origin/<default>` yourself (`git fetch origin`). The loop reads
-that local policy and base; it never fetches. Set `origin/HEAD` to the default
+that local policy and base. It fetches the default branch only immediately
+before an automatic merge; fid itself never fetches. Set `origin/HEAD` to the default
 branch. Briefs must already be on that branch, as described in
 [docs/briefs/README.md](../docs/briefs/README.md). Start with a clean build
 worktree for new work; interrupted work may have changes to resume.
@@ -66,7 +67,9 @@ A run proceeds as follows:
 1. Read `next` to check the contract, then reconcile completed work with
    batch `done`. Keep a detached review worktree beside the build worktree,
    outside git metadata. Each build worktree has its own review worktree
-   and outputs.
+   and outputs. At startup and idle, make merge/approval PRs ready within
+   `LOOP_EPIC`, when set. For a task listed for merge, attempt the automatic
+   merge described below.
 2. Peek in the review worktree. Claim review work there as the reviewer and judge work as the judge;
    claim other work in the build worktree as the builder. `LOOP_EPIC` scopes
    all selections. fid keeps a handed-off task in its build worktree for
@@ -193,8 +196,8 @@ A run proceeds as follows:
    by fid. Separate review context excludes primary rounds and findings,
    except open majors with their evidence, fix and responses. Mark reads
    `fid status`, approves when needed and merges Assured work; the
-   orchestrator may merge Routine and Standard work on his delegation; this
-   loop never merges.
+   orchestrator may merge Routine and Standard work on his delegation when
+   `auto_merge` is off. The loop's automatic path applies when it is on.
 8. For `judge`, check out the hand-off head in the review worktree and run
    a fresh judge with the whole diff, brief, PR and fid receipts. Before
    launching it, read the hand-off PR through `gh pr view --repo` into
@@ -210,6 +213,35 @@ A run proceeds as follows:
    `none`, print the `waiting` object as the reason, reconcile with batch
    `done` again and exit 0. `waiting: null` means there is no declared wait
    for this worktree. Dependencies, caps and acceptance remain fid's rules.
+
+For an automatic merge, the task must appear as a `merge` NEEDS YOU item,
+belong to `LOOP_EPIC` when set, and have Routine or Standard lane and
+`show.merge_readiness.ready: true`. fid owns the required reviews, current
+MERGE judge call, holds, delegation, project stop and locally known base
+conditions. The loop prints the missing conditions and leaves the PR for
+Mark when permission is absent; it never merges Assured work.
+
+The loop reads the PR head and its paginated check runs and commit statuses
+from GitHub. The head must equal the ready hand-off head and the PR must target
+the declared default branch. Every exact name in
+`merge_readiness.required_github_checks` must be present and green; an empty
+list blocks merging. For repeated check names, the latest completed run
+(completion time, then run ID) must conclude `success`. Skipped, neutral,
+cancelled and timed-out runs do not count as passed. A skipped draft run
+beside a later successful run is allowed. Any unfinished run blocks merging,
+and other reported checks and latest commit statuses must also finish green.
+These checks apply with or without branch protection.
+
+Immediately before the attempt, the loop fetches the default branch and
+compares its tip to the hand-off base. A moved default tip leaves the merge
+for `default-behind` rework. Otherwise it records intent through
+`fid merge record <task> --handoff <id> --head <head> --actor <loop actor>`,
+then runs `gh pr merge --merge --match-head-commit <head>`. fid rechecks
+permission while recording; GitHub refuses a head that moves during the
+attempt. A refused record, failed fetch, unavailable evidence or failed merge
+prints its reason and leaves the PR for Mark. Unused intents do not count as
+automatic merges. Subsequent `done` reconciliation observes the merge and CI;
+red default-branch CI stops automatic merges until a person clears the stop.
 
 Agent failure (including a usage limit) and Ctrl-C stop the agent's process
 group, even after its leader has exited, park the build hold as interrupted,
