@@ -109,9 +109,10 @@ is also marked in the section its topic belongs to, and the tasks' rows in
    whether Concerns, requirement and decision references and
    `fid capabilities` go with the kernel.
 7. **No `fid admin`.** Nothing would be under it once the kernel is gone.
-   D5's agent hook still denies agents `fid approve`, `fid waive` and
-   `gh pr merge`, and only `--json` and `--verbose` stay exempt from D9's
-   leak test.
+   D5 still called for an agent hook to deny `fid approve`, `fid waive` and
+   `gh pr merge`. Only `--json` and `--verbose` stay exempt from D9's leak
+   test. **Amended 2026-12-22.** See
+   [work rules and loop models](#decided-2026-12-22-work-rules-and-loop-models).
 8. **What `done` requires** (1.6). As in the work model's table, each lane
    adds to the one before:
    - Every lane: the PR is merged; CI is green on the merge commit; and
@@ -3677,11 +3678,13 @@ missing and competing records, and a built-binary journey with fake `gh`.
 
 **D5 / F4 Threat model: honest but fallible agents** on a single-user
 machine. Not defending against deliberately adversarial agents. A deceptive
-agent could forge a local approval; that is accepted. Friction: a hook denies
-agents `fid approve`, `fid waive` and `gh pr merge` (amended 11 November
-2026, item 7: it named `fid admin` too, and there's no `fid admin`); fid
-refuses approval without an interactive person and refuses `agent:*`
-actors; the approval prompt shows the diffstat, checks and review verdicts.
+agent could forge a local approval; that is accepted. The original decision
+called for an agent hook to deny `fid approve`, `fid waive` and `gh pr merge`
+(amended 11 November 2026, item 7, to drop `fid admin`).
+**Amended 2026-12-22.** See
+[work rules and loop models](#decided-2026-12-22-work-rules-and-loop-models).
+fid refuses approval without an interactive person and refuses `agent:*`
+actors. The approval prompt shows the diffstat, checks and review verdicts.
 atlas is out of scope for now.
 
 - **Trust by actor type** (amended 10 November 2026, ADR-0014). Any
@@ -5402,3 +5405,44 @@ checks bind to the merged head; GitHub CI still has to pass there. A conflict,
 changed/unknown fingerprint or failed/unqualified check starts the builder.
 Other command failures still interrupt the loop. No dependency or migration
 is added; historical policy snapshots keep their canonical bytes.
+
+## Decided 2026-12-22 (work rules and loop models)
+
+Mark approved these changes with the
+[quality layers epic](../briefs/FID-044b2a.md).
+
+- Mark approves and merges every Assured PR. In practice, he seldom reads
+  the whole diff. The orchestrator reads the change and gives him a short
+  report so he can decide whether the product, policy, usage and risk are
+  acceptable. Mark reads the specific lines the report points him to.
+- The Claude and Codex settings checked on 2026-12-22 have no agent hook
+  installed to deny `fid approve`, `fid waive` or `gh pr merge`. None is
+  planned while the orchestrator makes delegated merges. fid refuses
+  `agent:*` actors and requires interactive confirmation for `fid approve`
+  and `fid waive`. The project's rules and agent prompts govern use of
+  `gh pr merge`.
+- Each epic plan names at least one validation of the whole outcome. If none
+  is needed, its brief gives the reason in one line. Only three of 23 closed
+  epics had a validation. This rule applies at planning, and fid accepts an
+  empty validation list.
+- The orchestrator reads each of fid's first ten automatic merges after it
+  lands and logs the task, PR and result for Mark to read. The
+  [automatic merge review recipe](../recipes/automatic-merge-review.md)
+  defines a serious defect and how to stop automatic merges if one is found.
+
+Mark approved the following models and fallbacks to reduce shared blind
+spots across the loop's roles.
+
+| Role | Approved model | Fallback |
+|---|---|---|
+| Builder and fixer | `openai/gpt-6.2-sol` | `openai/gpt-6.1-sol` |
+| Primary review | `openai/gpt-6.3-astra`, high effort | `openai/gpt-6.1-sol` |
+| Separate review | `openai/gpt-6.2-sol` | `openai/gpt-6.1-sol` |
+| Judge | `claude/claude-opus-5-6` | `openai/gpt-6.3-astra` |
+
+Mark chose to keep the builder and separate reviewer on the same model for
+now. A flagged `gpt-6.2-sol` build or review falls back to `gpt-6.1-sol`.
+The judge is an exception to Mark's 2026-12-16 rule reserving Opus for the
+orchestrator. Both review streams share `LOOP_REVIEWER_*` until `FID-c07753`
+merges. The brief records the orchestrator's rollout and the Claude judge
+trial.
