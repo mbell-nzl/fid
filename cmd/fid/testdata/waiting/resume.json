@@ -30,6 +30,7 @@
         "sequence": null,
         "priority": 1,
         "blocked_by": [],
+        "lane": null,
         "reason": null,
         "after": null,
         "working": null,
@@ -57,6 +58,7 @@
         "blocked_by": [
           "FID-71a0c2"
         ],
+        "lane": null,
         "reason": "blocked",
         "after": null,
         "working": null,
@@ -72,6 +74,7 @@
         "sequence": null,
         "priority": 1,
         "blocked_by": [],
+        "lane": null,
         "reason": null,
         "after": null,
         "working": null,
@@ -87,6 +90,7 @@
         "sequence": null,
         "priority": 2,
         "blocked_by": [],
+        "lane": null,
         "reason": null,
         "after": null,
         "working": null,
@@ -102,6 +106,7 @@
         "sequence": 1,
         "priority": null,
         "blocked_by": [],
+        "lane": null,
         "reason": "held-elsewhere",
         "after": null,
         "working": {
@@ -127,6 +132,7 @@
         "sequence": 2,
         "priority": null,
         "blocked_by": [],
+        "lane": null,
         "reason": "not-next-in-sequence",
         "after": "FID-1f2e3d",
         "working": null,
@@ -142,6 +148,7 @@
         "sequence": 3,
         "priority": null,
         "blocked_by": [],
+        "lane": null,
         "reason": "not-next-in-sequence",
         "after": "FID-1f2e3d",
         "working": null,
@@ -157,6 +164,7 @@
         "sequence": null,
         "priority": 2,
         "blocked_by": [],
+        "lane": null,
         "reason": null,
         "after": null,
         "working": null,
@@ -172,7 +180,8 @@
       "epic_id": "FID-e3a1c0",
       "sequence": null,
       "priority": 1,
-      "blocked_by": []
+      "blocked_by": [],
+      "lane": null
     },
     "waiting": null,
     "worktree": "<ROOT>"

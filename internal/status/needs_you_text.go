@@ -15,10 +15,15 @@ func (text textWriter) needsYou(result Result, item NeedsYouItem) []string {
 	switch {
 	case item.Subject != nil:
 		id := item.Subject.ID
-		lines = text.renderer.ReferenceRow(display.ReferenceRow{
+		row := display.ReferenceRow{
 			Prefix: topIndent, Symbol: display.SymbolError, SymbolRole: display.RoleError,
 			ID: id, Title: result.titles[id], IDWidth: text.idWidth, Width: text.rowWidth,
-		})
+		}
+		if lane, task := result.lanes[id]; task {
+			lines = text.renderer.TaskReferenceRow(row, lane)
+		} else {
+			lines = text.renderer.ReferenceRow(row)
+		}
 		reason = strings.TrimLeft(strings.TrimPrefix(reason, id), ":, ")
 	case item.Kind == NeedsYouBackup:
 		lines = []string{topIndent + text.renderer.Line(display.RoleError, display.SymbolError, "Backup")}

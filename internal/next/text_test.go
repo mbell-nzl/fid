@@ -83,7 +83,7 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		{"fid next", Result{Kind: KindNew, Queue: mockQueue(nil), Served: 1, Epic: operating, Now: at("09:02:11")}, false, `
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ○ FID-9f13aa  Harden login rate limiting                       to do
+  ○ FID-9f13aa  [no lane]   Harden login rate limiting           to do
 
   Epic        ◆ FID-e3a1c0  Operating experience              0/3 done
   Priority    P1
@@ -95,7 +95,7 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		{"taken", Result{Kind: KindNew, Queue: mockQueue(taken), Served: 1, Epic: operating, Now: at("09:02:11"), Claimed: true}, false, `
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ○ FID-9f13aa  Harden login rate limiting                       to do
+  ○ FID-9f13aa  [no lane]   Harden login rate limiting           to do
 
   Epic        ◆ FID-e3a1c0  Operating experience              0/3 done
   Priority    P1
@@ -106,7 +106,7 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		{"live hold", Result{Kind: KindResume, Queue: resume(live), Served: 0, Epic: loop, Now: at("09:00:00"), Claimed: true}, false, `
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ● FID-1f2e3d  Contract fields and exit codes             in progress
+  ● FID-1f2e3d  [no lane]   Contract fields and exit cod…  in progress
 
   Epic        ◆ FID-8a1b2c  Loop contract                     0/3 done
   Working     here, since 08:40, until 09:40
@@ -118,7 +118,7 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		{"interrupted", Result{Kind: KindResume, Queue: resume(resumed), Served: 0, Epic: loop, Now: at("11:15:00"), Claimed: true, Interrupted: &holds.Kept{Since: interrupted.Since}}, false, `
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ● FID-1f2e3d  Contract fields and exit codes             in progress
+  ● FID-1f2e3d  [no lane]   Contract fields and exit cod…  in progress
 
   Epic        ◆ FID-8a1b2c  Loop contract                     0/3 done
   Working     here, since 11:15, until 12:15
@@ -139,19 +139,19 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		{"explain", Result{Kind: KindNew, Queue: mockQueue(nil), Served: 1, Epic: operating, Now: at("09:02:11")}, true, `
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ○ FID-9f13aa  Harden login rate limiting                       to do
+  ○ FID-9f13aa  [no lane]   Harden login rate limiting           to do
 
   Epic        ◆ FID-e3a1c0  Operating experience              0/3 done
   Priority    P1
 
   IN ORDER
-  ○ FID-9f13aa  Harden login rate limiting                        next
-  ○ FID-0d4e8b  Document backup age                              ready
-  ○ FID-77aa01  Tidy help text                                   ready
-  ○ FID-c2d4e5  Retry a rejected backup push     blocked by FID-71a0c2
-  ● FID-1f2e3d  Contract fields and exit codes      working in fid-wt2
-  ○ FID-2f2e3d  Golden tests for the contract         after FID-1f2e3d
-  ○ FID-3f2e3d  Scenario test for rework              after FID-1f2e3d
+  ○ FID-9f13aa  [no lane]   Harden login rate limiting            next
+  ○ FID-0d4e8b  [no lane]   Document backup age                  ready
+  ○ FID-77aa01  [no lane]   Tidy help text                       ready
+  ○ FID-c2d4e5  [no lane]   Retry a rejected b…  blocked by FID-71a0c2
+  ● FID-1f2e3d  [no lane]   Contract fields and e…  working in fid-wt2
+  ○ FID-2f2e3d  [no lane]   Golden tests for the co…  after FID-1f2e3d
+  ○ FID-3f2e3d  [no lane]   Scenario test for rework  after FID-1f2e3d
 ╰──────────────────────────────────────────────────────────────────────╯
 `},
 	} {

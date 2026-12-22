@@ -79,7 +79,7 @@ func TestStatusReadyOmitsTasksInBlockedEpics(t *testing.T) {
 				if strings.Contains(readyText, "Held back") == test.blocked {
 					t.Fatalf("READY with blocked=%v:\n%s", test.blocked, text.stdout)
 				}
-				if test.blocked && (!strings.Contains(readyText, "Available work") || !strings.Contains(readyText, "Directly blocked work") || strings.Contains(readyText, "more: fid status --all")) {
+				if test.blocked && (!strings.Contains(readyText, "○ FID-cccccc ") || !strings.Contains(readyText, "○ FID-dddddd ") || strings.Contains(readyText, "more: fid status --all")) {
 					t.Fatalf("held-back work affected visible rows or cap:\n%s", text.stdout)
 				}
 			}

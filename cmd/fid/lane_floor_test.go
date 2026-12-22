@@ -192,6 +192,9 @@ func TestLaneFloorShowGolden(t *testing.T) {
 	runGitForTest(t, f.workspace, "commit", "-m", "Assured paths")
 	requiredNames(t, checkRequired(t, f, "show-floor"))
 	lifecycleResult(t, f.run(append([]string{"--json"}, handoffArgs("show-floor-handoff")...)...), "task.handoff")
+	assertActiveTaskLane(t, f, "assured")
+	f.golden("task-lanes/raised-status.txt", "status")
+	f.golden("task-lanes/raised-next.txt", "next", "--explain")
 	for _, unavailable := range []string{"known", "comparison-unavailable", "policy-unavailable"} {
 		if unavailable == "comparison-unavailable" {
 			writeBackupTestFile(t, filepath.Join(f.workspace, ".git", "shallow"), strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))+"\n")

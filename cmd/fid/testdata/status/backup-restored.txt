@@ -7,5 +7,5 @@
       → fid backup
 
   READY
-  ○ FID-77aa01  Tidy help text                                    next
+  ○ FID-77aa01  [no lane]   Tidy help text                        next
 ╰──────────────────────────────────────────────────────────────────────╯

@@ -408,7 +408,10 @@ func (text textWriter) row(prefix string, task issues.OverviewTask, idWidth int,
 	if task.StatusCategory == "started" {
 		symbol = display.SymbolStarted
 	}
-	return text.markedRow(prefix, symbol, task, idWidth, right, role, keep...)
+	return text.renderer.TaskReferenceRow(display.ReferenceRow{
+		Prefix: prefix, Symbol: symbol, ID: task.ID, Title: task.Title, Right: right,
+		IDWidth: idWidth, Width: text.rowWidth, RightRole: role,
+	}, task.Lane, keep...)
 }
 
 // markedRow is row with its mark given.

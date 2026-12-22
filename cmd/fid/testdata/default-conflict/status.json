@@ -49,6 +49,7 @@
               "sequence": null,
               "priority": null,
               "blocked_by": [],
+              "lane": "standard",
               "working": null,
               "kept": {
                 "worktree": "<ROOT>",
@@ -78,7 +79,8 @@
         "subject": {
           "type": "task",
           "id": "FID-9f13aa"
-        }
+        },
+        "lane": "standard"
       },
       {
         "kind": "backup",

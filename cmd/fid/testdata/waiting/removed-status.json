@@ -49,6 +49,7 @@
               "sequence": null,
               "priority": 1,
               "blocked_by": [],
+              "lane": null,
               "working": null,
               "kept": {
                 "worktree": "/w/old",
@@ -88,6 +89,7 @@
               "sequence": 1,
               "priority": null,
               "blocked_by": [],
+              "lane": null,
               "working": {
                 "hold_id": "HLD-<new>",
                 "worktree": "/home/mark/projects/fid-wt2",
@@ -118,7 +120,8 @@
         "subject": {
           "type": "task",
           "id": "FID-71a0c2"
-        }
+        },
+        "lane": null
       },
       {
         "kind": "worktree-missing",
@@ -127,7 +130,8 @@
         "subject": {
           "type": "task",
           "id": "FID-71a0c2"
-        }
+        },
+        "lane": null
       },
       {
         "kind": "backup",
@@ -163,6 +167,7 @@
               "blocked_by": [
                 "FID-71a0c2"
               ],
+              "lane": null,
               "reason": "blocked",
               "after": null,
               "working": null,
@@ -178,6 +183,7 @@
               "sequence": null,
               "priority": 1,
               "blocked_by": [],
+              "lane": null,
               "reason": null,
               "after": null,
               "working": null,
@@ -193,6 +199,7 @@
               "sequence": null,
               "priority": 2,
               "blocked_by": [],
+              "lane": null,
               "reason": null,
               "after": null,
               "working": null,
@@ -223,6 +230,7 @@
               "sequence": 2,
               "priority": null,
               "blocked_by": [],
+              "lane": null,
               "reason": "not-next-in-sequence",
               "after": "FID-1f2e3d",
               "working": null,
@@ -238,6 +246,7 @@
               "sequence": 3,
               "priority": null,
               "blocked_by": [],
+              "lane": null,
               "reason": "not-next-in-sequence",
               "after": "FID-1f2e3d",
               "working": null,
@@ -257,6 +266,7 @@
           "sequence": null,
           "priority": 2,
           "blocked_by": [],
+          "lane": null,
           "reason": null,
           "after": null,
           "working": null,

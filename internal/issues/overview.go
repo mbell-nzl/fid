@@ -89,6 +89,7 @@ type OverviewTask struct {
 	Sequence       *int     `json:"sequence"`
 	Priority       *int     `json:"priority"`
 	BlockedBy      []string `json:"blocked_by"`
+	Lane           *string  `json:"lane"`
 }
 
 type overviewEpic struct {
@@ -186,7 +187,7 @@ func (epic *overviewEpic) with(tasks []OverviewTask) OverviewEpic {
 
 func overviewRows(conn fiddb.Queryer, registry *issuestate.Registry, blockers map[string][]string) ([]*overviewEpic, []OverviewTask, error) {
 	rows, err := conn.Query(`
-		SELECT id, kind, parent_id, title, status, workflow_id, sequence, priority
+		SELECT id, kind, parent_id, title, status, workflow_id, sequence, priority, lane
 		FROM issues
 		WHERE kind IN ('epic', 'task')
 		ORDER BY sequence IS NULL, sequence, priority IS NULL, priority, created_at, id`)
@@ -199,10 +200,10 @@ func overviewRows(conn fiddb.Queryer, registry *issuestate.Registry, blockers ma
 		var (
 			task               OverviewTask
 			kind, workflowID   string
-			parentID           sql.NullString
+			parentID, lane     sql.NullString
 			sequence, priority sql.NullInt64
 		)
-		if err := rows.Scan(&task.ID, &kind, &parentID, &task.Title, &task.Status, &workflowID, &sequence, &priority); err != nil {
+		if err := rows.Scan(&task.ID, &kind, &parentID, &task.Title, &task.Status, &workflowID, &sequence, &priority, &lane); err != nil {
 			return nil, nil, fmt.Errorf("scan overview row: %w", err)
 		}
 		if task.StatusCategory, err = registryStatusCategory(registry, workflowID, task.Status); err != nil {
@@ -215,6 +216,7 @@ func overviewRows(conn fiddb.Queryer, registry *issuestate.Registry, blockers ma
 			continue
 		}
 		task.EpicID = nullStringPointer(parentID)
+		task.Lane = nullStringPointer(lane)
 		task.BlockedBy = append([]string{}, blockers[task.ID]...)
 		tasks = append(tasks, task)
 	}

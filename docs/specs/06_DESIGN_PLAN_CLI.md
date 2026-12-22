@@ -512,21 +512,21 @@ columns takes its own line under the existing rule. The box is headed
 
   IN PROGRESS
   ◆ FID-e3a1c0  Operating experience              ██░░░░░░░░  1/4 done
-      ● FID-71a0c2  Export validation                      in progress
+      ● FID-71a0c2  [standard]  Export validation          in progress
   ◆ FID-8a1b2c  Loop contract                     ░░░░░░░░░░  0/4 done
-      ● FID-1f2e3d  Contract fields and exit …  interrupted in fid-wt2
+      ● FID-1f2e3d  [ASSURED]   Contract fiel…  interrupted in fid-wt2
 
   READY
   ◆ FID-e3a1c0  Operating experience                           3 to do
-      ○ FID-c2d4e5  Retry a rejected backup pu…  blocked by FID-71a0c2
-      ○ FID-9f13aa  Harden login rate limiting                    next
-      ○ FID-0d4e8b  Document backup age             working in fid-wt3
+      ○ FID-c2d4e5  [standard]  Retry a reject…  blocked by FID-71a0c2
+      ○ FID-9f13aa  [ASSURED]   Harden login rate limiting        next
+      ○ FID-0d4e8b  [routine]   Document backup a…  working in fid-wt3
 
   ◆ FID-8a1b2c  Loop contract                                  3 to do
-      ○ FID-2f2e3d  Golden tests for the contract     after FID-1f2e3d
-      ○ FID-3f2e3d  Scenario test for rework          after FID-1f2e3d
-      ○ FID-4f2e3d  Version the contract              after FID-1f2e3d
-  ○ FID-77aa01  Tidy help text
+      ○ FID-2f2e3d  [standard]  Golden tests for th…  after FID-1f2e3d
+      ○ FID-3f2e3d  [standard]  Scenario test for r…  after FID-1f2e3d
+      ○ FID-4f2e3d  [routine]   Version the contract  after FID-1f2e3d
+  ○ FID-77aa01  [no lane]   Tidy help text
 ╰──────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -553,7 +553,7 @@ columns takes its own line under the existing rule. The box is headed
         → fid epic approve FID-e3a1c0 --actor human:<name> \
             --reason "<why>"
 
-    ✗ FID-9f13aa  Harden login rate limiting
+    ✗ FID-9f13aa  [ASSURED]   Harden login rate limiting
       created by agent:orchestrator, waits for you to accept it
         → fid accept FID-9f13aa --actor human:<name>
         → fid issue transition FID-9f13aa --to cancelled \
@@ -630,6 +630,12 @@ columns takes its own line under the existing rule. The box is headed
   as spaces. An interrupted task (a lapsed hold on a started task) shows
   `interrupted in <dir>` instead. Started tasks with no listed epic follow,
   none or a hidden one.
+- Task rows in **NEEDS YOU**, **IN PROGRESS** and **READY** show the lane
+  beside the full ID as `[routine]`, `[standard]`, `[ASSURED]` or
+  `[no lane]`. The recorded task lane includes any hand-off raise. A
+  current waiver against the latest hand-off takes precedence, as in
+  `fid show`. A stale or unverifiable waiver leaves the recorded lane
+  visible. Titles shorten to fit the lane and the existing verdict layout.
 - **WAITING CHECKS** shows every live check waiting for a slot, with its
   task (or epic), check, worktree and each current slot holder's task, check,
   worktree and since time. JSON adds optional `result.waiting_checks`, an
@@ -832,17 +838,20 @@ capped, with or without `--all`. `event` is null.
   and cancelled epics do not appear. Eligibility uses the same predicate
   as epic completion, over all direct tasks in status's one snapshot,
   before display truncation. Status writes no Event and needs no network.
+  For a task subject the item also has `lane`, null if unset.
 - An epic is
   `{id, title, status, status_category, state, sequence, priority, progress: {done, total}, tasks}`,
   `state` being `in-progress` or `to-do` and `tasks` the section's tasks.
 - A task is
-  `{id, title, status, status_category, epic_id, sequence, priority, blocked_by}`,
+  `{id, title, status, status_category, epic_id, sequence, priority, blocked_by, lane}`,
   `blocked_by` listing its open blockers' IDs in order. IN PROGRESS tasks
   also have `working` and `kept`, null when absent. READY tasks add
   exactly `next`'s queue entry fields: `reason`, `after`, `working`, `kept` and
   `epic_blocked_by` (below). `working` is
   `{hold_id, worktree, here, actor, since, expires_at, last_heartbeat_at, lapsed}` or null;
   times are UTC RFC 3339 and `lapsed` is true for interrupted work.
+  `lane` is `routine`, `standard`, `assured` or null and follows the same
+  hand-off and waiver rules as the text.
 - `ready.next` is the ID `fid next` would hand out here, or null when
   nothing can be handed out or this worktree already holds a task. READY
   keeps status's order, rather than `next`'s unblocking-first queue order.
@@ -1471,7 +1480,7 @@ included, and doesn't page:
 ```text
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ○ FID-9f13aa  Harden login rate limiting                       to do
+  ○ FID-9f13aa  [ASSURED]   Harden login rate limiting            to do
 
   Epic        ◆ FID-e3a1c0  Operating experience              0/3 done
   Priority    P1
@@ -1481,7 +1490,7 @@ included, and doesn't page:
 ╰──────────────────────────────────────────────────────────────────────╯
 ```
 
-- The served task's row has its mark, ID, title and state. `Epic` (with
+- The served task's row has its mark, ID, lane, title and state. `Epic` (with
   `N/M done`) and `Priority` follow when the task has them, and `Working`
   (`here, since 09:02, until 10:02`) while this worktree's hold on it is
   live. Times are local `HH:MM`, with the date when it isn't today.
@@ -1515,6 +1524,9 @@ included, and doesn't page:
   `+N`), `after <ID>`, `working in <dir>`, `interrupted in <dir>`, `epic
   blocked by <ID>` and `epic closed`, `<dir>` being the worktree's
   directory name.
+  The served and IN ORDER task rows use status's lane labels and keep
+  complete IDs at every width. JSON carries the same effective `lane` on
+  `task` when served and on every `queue` entry, null when unset.
 
 **Review reservations and the cap (RESET 2.1).** Review JSON adds
 `review: {handoff: {id, pr, head, base}, stream, required_profiles}`. Text

@@ -145,12 +145,12 @@ func (text textWriter) inProgress(result Result) []string {
 		bar := display.ProgressBar(epic.Progress.Done, epic.Progress.Total, progressBar) + " done"
 		lines = append(lines, text.row(topIndent, display.SymbolEpic, epic.ID, epic.Title, bar, display.RoleNormal)...)
 		for _, task := range epic.Tasks {
-			lines = append(lines, text.row(taskIndent, display.SymbolStarted, task.ID, task.Title, result.startedVerdict(task), display.RoleMuted)...)
+			lines = append(lines, text.taskRow(result, taskIndent, display.SymbolStarted, task, result.startedVerdict(task), display.RoleMuted)...)
 			lines = append(lines, text.judgeLines(result, task.ID)...)
 		}
 	}
 	for _, task := range section.Tasks {
-		lines = append(lines, text.row(topIndent, display.SymbolStarted, task.ID, task.Title, result.startedVerdict(task), display.RoleMuted)...)
+		lines = append(lines, text.taskRow(result, topIndent, display.SymbolStarted, task, result.startedVerdict(task), display.RoleMuted)...)
 		lines = append(lines, text.judgeLines(result, task.ID)...)
 	}
 	return lines
@@ -169,7 +169,7 @@ func (text textWriter) ready(result Result, all bool) []string {
 			return
 		}
 		verdict, role := result.readyVerdict(task)
-		lines = append(lines, text.row(indent, display.SymbolUnstarted, task.ID, task.Title, verdict, role)...)
+		lines = append(lines, text.taskRow(result, indent, display.SymbolUnstarted, task, verdict, role)...)
 		shown++
 	}
 	for _, epic := range section.Epics {
@@ -199,6 +199,13 @@ func (text textWriter) row(indent string, symbol display.Symbol, id, title, righ
 		Prefix: indent, Symbol: symbol, ID: id, Title: title, Right: right,
 		IDWidth: text.idWidth, Width: text.rowWidth, RightRole: role,
 	}, text.paths...)
+}
+
+func (text textWriter) taskRow(result Result, indent string, symbol display.Symbol, task issues.OverviewTask, right string, role display.Role) []string {
+	return text.renderer.TaskReferenceRow(display.ReferenceRow{
+		Prefix: indent, Symbol: symbol, ID: task.ID, Title: task.Title, Right: right,
+		IDWidth: text.idWidth, Width: text.rowWidth, RightRole: role,
+	}, result.lanes[task.ID], text.paths...)
 }
 
 // idWidth is how wide the longest ID shown is, once escaped.
