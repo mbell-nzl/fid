@@ -225,12 +225,16 @@ The loop reads the PR head and its paginated check runs and commit statuses
 from GitHub. The head must equal the ready hand-off head and the PR must target
 the declared default branch. Every exact name in
 `merge_readiness.required_github_checks` must be present and green; an empty
-list blocks merging. For repeated check names, the latest completed run
-(completion time, then run ID) must conclude `success`. Skipped, neutral,
-cancelled and timed-out runs do not count as passed. A skipped draft run
-beside a later successful run is allowed. Any unfinished run blocks merging,
-and other reported checks and latest commit statuses must also finish green.
-These checks apply with or without branch protection.
+list blocks merging. For repeated check names, use the latest completed run
+(completion time, then run ID). A required check must conclude `success`;
+missing, skipped or other non-success results block merging. A non-required
+check whose latest result is `skipped` is ignored, including a draft matrix
+check named `tests` beside later successful `tests (0)` to `tests (3)` shards.
+Every other non-success result (failure, cancelled, timed out, action required,
+neutral or stale) still blocks merging. Any unfinished run blocks merging,
+and latest commit statuses must also finish green. A CI job that matters must
+be part of `quality` or named in `required_github_checks`. These checks apply
+with or without branch protection.
 
 Immediately before the attempt, the loop fetches the default branch and
 compares its tip to the hand-off base. A moved default tip leaves the merge

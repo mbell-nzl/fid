@@ -20,22 +20,29 @@ concurrency:
 
 jobs:
   # Decision H (task 0.7): a push to main whose tree a passed pull_request run
-  # already tested reuses that run. Any doubt means a full run.
+  # already tested reuses that run. Any doubt means a full run. Ready PRs
+  # succeed without a lookup so every reported PR check can finish green.
   reuse:
-    if: github.event_name == 'push'
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.find.outputs.run }}
       tree: ${{ steps.find.outputs.tree }}
     steps:
       - name: Checkout
+        if: github.event_name == 'push'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Find a passed pull_request run of this tree
+        if: github.event_name == 'push'
         id: find
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/ci_tests.py reuse --tree "$(git rev-parse "$GITHUB_SHA^{tree}")"
+
+      - name: Pull requests always run full CI
+        if: github.event_name == 'pull_request'
+        run: echo "Pull requests run all checks and test shards; reuse is only for pushes to main."
 
   checks:
     needs: reuse

@@ -232,7 +232,13 @@ is restored. Unscoped selection is unchanged.
   A ready result is only the ledger permission: reads never fetch or contact
   GitHub. The loop must verify that the PR head still equals `head`, every
   named GitHub check finished green on that head (missing means not passed),
-  and the branch is up to date immediately before merging. Branch protection
+  and the branch is up to date immediately before merging. For repeated check
+  names, use the latest completed result by completion time, then run ID.
+  A required check must conclude `success`; missing or skipped checks cannot
+  satisfy it. Ignore a non-required check whose latest result is `skipped`;
+  every other non-success result and any unfinished run still block merging,
+  and latest commit statuses must finish green. A CI job that matters must be
+  part of `quality` or named in `required_github_checks`. Branch protection
   is recommended, never a precondition. A red default-branch CI after an
   automatic merge stops that project's automatic merges until a person clears
   it, for protected and unprotected repositories alike.

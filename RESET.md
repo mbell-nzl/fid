@@ -89,9 +89,24 @@ criteria below.
   Each named check's latest completed run must conclude `success`; skipped,
   neutral, cancelled and timed-out runs do not pass, and unfinished runs block
   merging. A skipped draft run beside a later successful run does not block it.
-  Other reported checks and commit statuses must also finish green. A changed
+  Skipped non-required checks are ignored; every other non-success check
+  result still blocks merging, and latest commit statuses must finish green.
+  A CI job that matters must be part of `quality` or named in
+  `required_github_checks` (Mark's fix A, 2026-12-22, FID-e3a6c9). A changed
   default tip leaves the task for the `default-behind` route, which merges the
   declared default ref, checks and hands off again like `default-conflict`.
+- **fid's automatic merge switch (2026-12-22, FID-e3a6c9).** `.fid.toml`
+  enables `auto_merge = true` for Routine and Standard, effective once merged
+  into `main` and fetched. Assured work still needs Mark's approval and merge.
+  `merge.required_github_checks` stays `["quality"]`: on a pull request,
+  `quality` requires `checks` and every test shard to succeed and verifies
+  complete execution of all four shards. The list stays valid when the shard
+  count changes. Ready PRs finish `reuse` successfully without a lookup; only
+  pushes to `main` look for a reusable run. Drafts still skip every job. The
+  `main` ruleset retains its six checks as the recommended extra layer; it is
+  not a precondition for automatic merges (D5 amendment,
+  2026-12-21). To revoke delegation, set both lanes' `auto_merge` keys to false
+  and merge and fetch that policy change.
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
 - **History stays out of context.** Agents don't read the V1 phase archives.
 

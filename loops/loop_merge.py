@@ -20,6 +20,10 @@ def github_checks(cwd, head, required, run, repo):
                 latest[name] = (order, check["conclusion"])
     passed = set()
     for name, (_, conclusion) in latest.items():
+        # A skipped draft matrix can have a different name from its ready
+        # shards. Required checks must still supply explicit success.
+        if conclusion == "skipped" and name not in required:
+            continue
         if conclusion != "success":
             raise RuntimeError(f"GitHub check {name}: {conclusion}")
         passed.add(name)

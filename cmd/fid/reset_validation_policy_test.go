@@ -43,6 +43,12 @@ func TestResetValidationChecksLoadFromDefaultBranchWithoutChangingLaneChecks(t *
 		if got := loaded.Effective.Lanes[lane].Checks; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s checks = %v, want %v", lane, got, want)
 		}
+		if got, want := loaded.Effective.Lanes[lane].AutoMerge, lane != "assured"; got != want {
+			t.Errorf("%s auto_merge = %v, want %v", lane, got, want)
+		}
+	}
+	if got, want := loaded.Effective.RequiredGitHubChecks, []string{"quality"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("required GitHub checks = %v, want %v", got, want)
 	}
 	r, _ := lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "V4 resumes from fid alone", "--verifier", "check:interrupt-scenario", "--actor", "agent:builder", "--idempotency-key", "v4"), "epic.validation.add")
 	if r["validation"].(map[string]any)["verifier"] != "check:interrupt-scenario" {

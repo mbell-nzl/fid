@@ -358,6 +358,7 @@ class GateTests(unittest.TestCase):
 
     def test_a_full_run_passes_only_when_checks_and_tests_succeeded(self):
         self.assertEqual(ci.gate("pull_request", "skipped", "", "success", "success"), "full")
+        self.assertEqual(ci.gate("pull_request", "success", "", "success", "success"), "full")
         self.assertEqual(ci.gate("push", "success", "", "success", "success"), "full")
 
     def test_a_push_passes_without_tests_only_on_a_verified_reuse(self):
@@ -381,9 +382,11 @@ class GateCommandTests(unittest.TestCase):
             return result, output.read_text() if output.exists() else "", summary.read_text() if summary.exists() else ""
 
     def test_a_full_run_exits_zero_and_outputs_mode_full(self):
-        result, output, _ = self.gate_command("pull_request", "skipped", "", "success", "success")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(output, "mode=full\n")
+        for reuse in ("skipped", "success"):
+            with self.subTest(reuse=reuse):
+                result, output, _ = self.gate_command("pull_request", reuse, "", "success", "success")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(output, "mode=full\n")
 
     def test_a_verified_reuse_exits_zero_outputs_mode_reuse_and_names_the_run(self):
         result, output, summary = self.gate_command("push", "success", RUN_URL, "skipped", "skipped")

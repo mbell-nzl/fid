@@ -169,6 +169,8 @@ def stub(name):
                         if scenario == "merge-earlier-pending": extra[0].update(id=1, status="in_progress", conclusion=None, completed_at=None)
                         if scenario == "merge-extra-red": extra[0]["name"] = "extra"
                     # Split duplicates across pages and put older evidence last.
+                    if os.getenv("STUB_CHECK_RUNS"):
+                        checks = [{**check, **item, "id": index} for index, item in enumerate(json.loads(os.environ["STUB_CHECK_RUNS"]), 1)]
                     print(json.dumps([{"check_runs": checks}, {"check_runs": extra}]))
                 else:
                     assert "/status?" in args[1], args
