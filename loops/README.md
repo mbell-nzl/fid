@@ -350,13 +350,22 @@ park and `fid check` with its own hold, as the builder prompt describes.
 `selftest.sh` and the integration journeys create their
 own repositories; no real agent, gh or network service is invoked.
 
-To use Claude Opus as the judge while keeping the builder and reviewer:
+To use Claude Opus as the judge, save `judge-claude.sh` and `judge-settings.json`
+from the approved brief. Make `judge-claude.sh` executable and install `jq`.
+Replace the `/path/to/...` placeholders below with absolute paths, and replace
+`/path/to/fid` in `judge-settings.json` with the path to the main checkout.
+On Linux and WSL2 the sandbox requires `bubblewrap` and `socat`.
+[Trial settings and results](../docs/briefs/FID-044b2a.md#the-claude-judges-command-proven-2026-12-22)
+
+The wrapper copies the review from a temporary folder because Claude's sandbox
+keeps the loop's output folder under `.git/worktrees` read-only.
 
 ```sh
-export LOOP_JUDGE_COMMAND='claude -p --model {model} --output-format json'
-export LOOP_JUDGE_MODEL='claude/opus-4-6'
 export LOOP_JUDGE_ACTOR='agent:opus-judge'
+export LOOP_JUDGE_MODEL='claude/claude-opus-5-6'
 export LOOP_JUDGE_USAGE='claude'
+export JUDGE_SETTINGS='/path/to/judge-settings.json'
+export LOOP_JUDGE_COMMAND='/path/to/judge-claude.sh {model} {output_dir}'
 ```
 
 The judge context adds `receipts` (the full `fid show` result) and `pr` (the

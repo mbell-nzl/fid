@@ -23,6 +23,9 @@ criteria below.
   - The kit install script stays under 80 lines.
 - **One task = one PR = one session.** Use TDD; `make test` must pass. The PR
   description is the completion report, and small decisions go there too.
+- **Epic planning.** Each epic plan names at least one validation of the
+  whole outcome, or its brief says in one line why none is needed. This is a
+  planning rule. fid still accepts an epic with no validations.
 - **Review.** Reviews follow the lane: Routine needs no code review, and a
   test-adequacy review only when test paths change. Standard adds one code
   review covering code and test adequacy, with no open major finding;
@@ -65,9 +68,11 @@ criteria below.
   planning; after hand-off, `fid waive` lowers the gates for that change's
   fingerprint without editing the task lane. An edit makes the waiver stale.
   `.fid.toml` and `.github/workflows/**` cannot be waived.
-- **Merging.** Mark merges Assured PRs, after his approval, and reads their
-  diffs in full. For Routine and Standard lanes with `auto_merge` enabled,
-  the loop merges only tasks fid lists for merge with `merge_readiness.ready`:
+- **Merging.** Mark approves and merges every Assured PR. He makes the
+  product, policy, usage and risk decision based on the orchestrator's short
+  report and reads the specific lines it points to. For Routine and Standard
+  lanes with `auto_merge` enabled, the loop merges only tasks fid lists for
+  merge with `merge_readiness.ready`:
   required reviews approve, the judge's current call is MERGE, no merge hold
   or automatic-merge stop is open, and the hand-off base is current. It checks
   the exact PR head and GitHub checks, fetches the default branch and confirms
@@ -106,7 +111,9 @@ criteria below.
   `main` ruleset retains its six checks as the recommended extra layer; it is
   not a precondition for automatic merges (D5 amendment,
   2026-12-21). To revoke delegation, set both lanes' `auto_merge` keys to false
-  and merge and fetch that policy change.
+  and merge and fetch that policy change. The orchestrator reviews the first
+  ten automatic merges after they land, following the
+  [automatic merge review recipe](docs/recipes/automatic-merge-review.md).
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
 - **History stays out of context.** Agents don't read the V1 phase archives.
 
