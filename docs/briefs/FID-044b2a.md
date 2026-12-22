@@ -65,17 +65,51 @@ adding a gate.
 
 ## The Claude judge's command (proven 2026-12-22)
 
-The orchestrator's trial ran the live `loops/loop.py` on an isolated clone, with
-the ledger restored to just before FID-e3a6c9's judge call and `gh` stubbed.
-Opus read the whole diff, ran Go and Python probes, wrote `LOOP_REVIEW`, and left
-the head and tree unchanged. fid recorded its sealed round and its usage. It
-took about two minutes and called MERGE, as the live judge had.
+The orchestrator ran two full trials of the live `loops/loop.py` on isolated
+clones, with the ledger restored to just before a real judge call and `gh`
+stubbed. In both, Opus read the whole diff, ran focused probes, wrote
+`LOOP_REVIEW`, and left the head and tree unchanged. fid recorded its sealed
+round and its usage. Each took about two minutes.
+
+The first trial built in the main checkout. The first live run used a linked
+builder worktree and failed: the judge finished, but couldn't write
+`LOOP_REVIEW`. The loop's output folder is then under `.git/worktrees`, which
+Claude's sandbox keeps read-only even when `--add-dir` or `allowWrite` names
+the folder. The second trial (2026-12-23) used linked worktrees, as the live
+loop does, and proved the wrapper below.
 
 ```sh
 export LOOP_JUDGE_ACTOR='agent:opus-judge'
 export LOOP_JUDGE_MODEL='claude/claude-opus-5-6'
 export LOOP_JUDGE_USAGE='claude'
-export LOOP_JUDGE_COMMAND='claude -p --model {model} --effort high --output-format stream-json --verbose --restricted --strict-mcp-config --disable-slash-commands --no-session-persistence --permission-mode dontAsk --tools Bash,Read,Grep,Glob --settings /path/to/judge-settings.json --add-dir {output_dir}'
+export JUDGE_SETTINGS='/path/to/judge-settings.json'
+export LOOP_JUDGE_COMMAND='/path/to/judge-claude.sh {model} {output_dir}'
+```
+
+`judge-claude.sh` (executable; needs `jq`) gives the judge a temporary output
+folder and copies its finished review to the loop's:
+
+```bash
+#!/usr/bin/env bash
+# fid's loop runs this as the Claude judge: judge-claude.sh <model> <output_dir>
+# Claude's sandbox keeps .git/worktrees read-only, and the loop's output folder is in there when the builder uses a
+# linked worktree. So the judge writes its review to a temporary folder, and this script copies it to LOOP_REVIEW.
+set -euo pipefail
+[ "${1:-}" = --version ] && exec claude --version
+model=$1 output=$2
+settings=${JUDGE_SETTINGS:?set JUDGE_SETTINGS to the absolute path of judge-settings.json}
+deliver=${LOOP_REVIEW:?}
+[ "$(dirname "$deliver")" = "$output" ] || { echo "LOOP_REVIEW is not in the output folder" >&2; exit 1; }
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/fid-judge.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+export LOOP_REVIEW=$tmp/review.json
+claude -p --model "$model" --effort high --output-format stream-json --verbose --restricted --strict-mcp-config \
+  --disable-slash-commands --no-session-persistence --permission-mode dontAsk --tools Bash,Read,Grep,Glob \
+  --settings "$settings" --add-dir "$tmp"
+# Copy only a regular JSON file: a link could point at something the judge isn't allowed to read.
+[ -f "$LOOP_REVIEW" ] && [ ! -L "$LOOP_REVIEW" ] || { echo "the judge wrote no review file" >&2; exit 1; }
+jq -e 'type == "object"' "$LOOP_REVIEW" >/dev/null || { echo "the judge's review is not a JSON object" >&2; exit 1; }
+cp "$LOOP_REVIEW" "$deliver"
 ```
 
 `judge-settings.json`, with `/path/to/fid` standing for the main checkout:
@@ -154,8 +188,10 @@ What the trial showed:
 - `--restricted` ignores user and project settings and refuses the Write tool
   inside `.git`, where the loop keeps `LOOP_REVIEW`. The judge writes that file
   from the shell instead, so Write is left out of `--tools`.
-- The full trial kept the Write tool and had no `denyWrite` list. Both changes
-  were then checked with a small model in a throwaway linked worktree.
+- With the wrapper, a small model in a throwaway repo with linked worktrees
+  could write its temporary folder, but not the loop's output folder, the
+  ledger, refs, objects, hooks, config or the home folder. It couldn't read the
+  GitHub token or reach the network.
 
 ## How we'll know it worked
 
