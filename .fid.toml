@@ -153,10 +153,13 @@ paths = [
   "internal/checkrun/**", "internal/checkrecord/**", "internal/checkread/**",
   "internal/handoffrecord/**",
   "internal/issuestate/**",
+  "loops/loop.py", "loops/loop_merge.py", "loops/prompts/**",
 ]
 checks = ["fmt", "lint", "test", "build", "integration"]
 rework_cap = 5
 
-# Changes to these paths need a test-adequacy review in every lane.
+# Changes to Go code, loop or CI Python code, or test fixtures require the
+# test-adequacy profile in every lane, even when no test changes. It runs in
+# the same review session as the code profile when both apply.
 [review]
-test_adequacy = ["**/*_test.go", "**/testdata/**", "loops/selftest*.py", ".github/scripts/test_*.py"]
+test_adequacy = ["**/*.go", "**/testdata/**", "loops/**/*.py", ".github/scripts/**/*.py"]

@@ -38,10 +38,12 @@ list. Read RESET.md before starting work.
    In the same PR, mark the task done in RESET.md by appending `(done <date>)`
    to its "Done when" cell. It counts as done once merged into `main` with CI
    green on that commit.
-7. **Review by lane.** Routine needs no code review, and a test-adequacy
-   review only when test paths change. Standard adds one code review covering
-   code and test adequacy; Assured adds a separate review unless the project's
-   `.fid.toml` turns it off, and Mark's approval.
+7. **Review by lane.** Routine needs no code review. In every lane, changes
+   to Go code, loop or CI Python code, or test fixtures require the
+   test-adequacy profile even when no test changes. Standard adds the code
+   profile in the same review session when both apply. Assured adds a
+   separate review unless the project's `.fid.toml` turns it off, and Mark's
+   approval.
    The judge runs in shadow in every lane. With fid's loop, fid schedules
    exactly these reviews; outside it, follow the same rules by hand. Each
    review uses a fresh session on the other model by default (Codex reviews

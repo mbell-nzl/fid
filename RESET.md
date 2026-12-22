@@ -26,11 +26,12 @@ criteria below.
 - **Epic planning.** Each epic plan names at least one validation of the
   whole outcome, or its brief says in one line why none is needed. This is a
   planning rule. fid still accepts an epic with no validations.
-- **Review.** Reviews follow the lane: Routine needs no code review, and a
-  test-adequacy review only when test paths change. Standard adds one code
-  review covering code and test adequacy, with no open major finding;
-  Assured adds a separate review unless the project's `.fid.toml` turns it
-  off, and Mark's approval. The judge runs in
+- **Review.** Routine needs no code review. In every lane, changes to Go
+  code, loop or CI Python code, or test fixtures require the test-adequacy
+  profile even when no test changes. Standard adds the code profile in the
+  same review session when both apply, with no open major finding. Assured
+  adds a separate review unless the project's `.fid.toml` turns it off, and
+  Mark's approval. The judge runs in
   shadow in every lane. With fid's loop, fid schedules exactly these
   reviews; outside it, follow the same rules by hand. Each review uses a
   fresh session on the other model by default: Codex reviews Claude's work
@@ -55,10 +56,14 @@ criteria below.
   - Routine: paths configured under `[lanes.routine]` (`docs/**`, `**/*.md`).
   - Standard: other paths.
   - Assured: paths configured under `[lanes.assured]` (the trust boundary,
-    journal and migrations, `go.mod` and `go.sum`), any check's `defined_by`
+    journal and migrations, `go.mod` and `go.sum`, `loops/loop.py`,
+    `loops/loop_merge.py`, and `loops/prompts/**`), any check's `defined_by`
     paths (including the Makefile), and the built-in `.fid.toml` and
-    `.github/workflows/**` paths. Assured takes precedence over Routine;
-    unsupported Git paths conservatively require Assured.
+    `.github/workflows/**` paths. Assured takes precedence over Routine,
+    including for Markdown prompts. Unsupported Git paths conservatively
+    require Assured. With `auto_merge` enabled, changes to the loop, its
+    merge gate or its agent prompts need Mark's approval so agents cannot
+    change the rules for their own merges.
 
   `fid check` without check names uses the higher of the planned lane and
   floor without changing the task. Hand-off raises the task's lane when

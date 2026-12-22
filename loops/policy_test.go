@@ -13,15 +13,7 @@ import (
 
 func TestIntegrationRequiredForSuiteInputs(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../.fid.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := config.DecodeProject(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	effective := policy.Resolve(file)
+	effective := repositoryPolicy(t)
 	for _, test := range []struct {
 		path     string
 		required bool
@@ -53,25 +45,20 @@ func TestIntegrationRequiredForSuiteInputs(t *testing.T) {
 
 func TestTestAdequacyRequiredForRepositoryTests(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../.fid.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := config.DecodeProject(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	effective := policy.Resolve(file)
+	effective := repositoryPolicy(t)
 	for _, test := range []struct {
 		path     string
 		required bool
 	}{
-		{"internal/example_test.go", true}, {"internal/example.go", false},
+		{"internal/example_test.go", true}, {"internal/example.go", true},
+		{"cmd/fid/example.go", true},
 		{"internal/example/testdata/fixture.json", true},
 		{"loops/selftest.py", true}, {"loops/selftest_stubs.py", true},
-		{"loops/selftest_leftovers.py", true}, {"loops/loop.py", false},
+		{"loops/selftest_leftovers.py", true},
+		{"loops/loop.py", true}, {"loops/loop_merge.py", true},
 		{".github/scripts/test_ci_tests.py", true},
-		{".github/scripts/test_new_check.py", true}, {".github/scripts/ci_tests.py", false},
+		{".github/scripts/test_new_check.py", true}, {".github/scripts/ci_tests.py", true},
+		{"docs/guide.md", false},
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			for _, lane := range []string{"routine", "standard", "assured"} {
@@ -81,10 +68,58 @@ func TestTestAdequacyRequiredForRepositoryTests(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := slices.Contains(profiles, "test-adequacy"); got != test.required {
-					t.Errorf("%s-only change in lane %s requires profiles %v; test adequacy required = %t, want %t", test.path, lane, profiles, got, test.required)
+				var want []string
+				if lane != "routine" {
+					want = append(want, "code")
+				}
+				if test.required {
+					want = append(want, "test-adequacy")
+				}
+				if !slices.Equal(profiles, want) {
+					t.Errorf("%s-only change in lane %s requires profiles %v, want %v", test.path, lane, profiles, want)
 				}
 			}
 		})
 	}
+}
+
+func TestRepositoryLoopLaneFloors(t *testing.T) {
+	t.Parallel()
+	effective := repositoryPolicy(t)
+	for _, test := range []struct {
+		path string
+		lane string
+	}{
+		{"loops/loop.py", "assured"},
+		{"loops/loop_merge.py", "assured"},
+		{"loops/prompts/builder.md", "assured"},
+		{"loops/README.md", "routine"},
+		{"loops/selftest.py", "standard"},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			floor, err := policy.ComputeFloor(effective, []string{test.path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if floor.Lane == nil {
+				t.Fatal("missing lane floor for a one-file change")
+			}
+			if *floor.Lane != test.lane {
+				t.Errorf("%s-only change has lane floor %s, want %s", test.path, *floor.Lane, test.lane)
+			}
+		})
+	}
+}
+
+func repositoryPolicy(t *testing.T) policy.Effective {
+	t.Helper()
+	raw, err := os.ReadFile("../.fid.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := config.DecodeProject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policy.Resolve(file)
 }
