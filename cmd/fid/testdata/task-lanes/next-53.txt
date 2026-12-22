@@ -1,0 +1,17 @@
+╭ fid next ───────────────────────────── 2026-11-08 ╮
+
+  ○ A123456789012345-000001  [ASSURED]   Change th…
+                                              to do
+
+  Priority    P1
+
+  IN ORDER
+  ○ A123456789012345-000001  [ASSURED]   Change th…
+                                               next
+  ○ A123456789012345-000002  [routine]   Fix spell…
+                                              ready
+  ○ A123456789012345-000004  [no lane]   Decide wh…
+                                              ready
+  ● A123456789012345-000003  [standard]  Build the…
+                    interrupted in missing-worktree
+╰───────────────────────────────────────────────────╯

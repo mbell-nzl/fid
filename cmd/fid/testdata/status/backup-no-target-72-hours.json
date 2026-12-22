@@ -52,6 +52,7 @@
           "sequence": null,
           "priority": null,
           "blocked_by": [],
+          "lane": null,
           "reason": null,
           "after": null,
           "working": null,

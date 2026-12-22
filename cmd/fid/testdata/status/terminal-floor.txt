@@ -11,10 +11,11 @@
   IN PROGRESS
   ◆ A123456789012345-abcdef  Read longer issue des…
                                ░░░░░░░░░░  0/2 done
-      ● FID-71a0c2               Draw status, show…
+      ● FID-71a0c2               [no lane]   Draw …
                                         in progress
 
   READY
   ◆ A123456789012345-abcdef  Read longer …  1 to do
-      ○ FID-9f13aa               Use all the…  next
+      ○ FID-9f13aa               [no lane]   Use a…
+                                               next
 ╰───────────────────────────────────────────────────╯

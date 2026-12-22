@@ -40,19 +40,27 @@ func TestNeedsYouNamesEverySubject(t *testing.T) {
 			t.Parallel()
 			r := result
 			r.NeedsYou = []NeedsYouItem{{Kind: tc.kind, Summary: tc.summary, Subject: &Subject{Type: "issue", ID: id}}}
+			lane, fieldCount := "[standard]  ", 5
+			if strings.HasPrefix(tc.kind, "epic-") {
+				r.lanes = nil
+				r.NeedsYou[0].Subject.Type = "epic"
+				lane, fieldCount = "", 4
+			}
 			got := writeText(t, r, display.Renderer{}, false)
-			want := "  NEEDS YOU\n  ✗ " + id + "  First task\n    " + tc.reason + "\n"
+			want := "  NEEDS YOU\n  ✗ " + id + "  " + lane + "First task\n    " + tc.reason + "\n"
 			if !strings.Contains(got, want) {
 				t.Fatalf("missing subject and reason %q:\n%s", want, got)
 			}
-			// Text presentation must not add fields to the existing item contract.
 			raw, err := json.Marshal(r.Fields()["needs_you"])
 			if err != nil {
 				t.Fatal(err)
 			}
 			var items []map[string]any
-			if err := json.Unmarshal(raw, &items); err != nil || len(items) != 1 || len(items[0]) != 4 || items[0]["summary"] != tc.summary {
+			if err := json.Unmarshal(raw, &items); err != nil || len(items) != 1 || len(items[0]) != fieldCount || items[0]["summary"] != tc.summary {
 				t.Fatalf("NEEDS YOU JSON changed: %s, %v", raw, err)
+			}
+			if fieldCount == 5 && items[0]["lane"] != "standard" {
+				t.Fatalf("NEEDS YOU JSON has wrong lane: %s", raw)
 			}
 		})
 	}
@@ -104,8 +112,8 @@ func TestNeedsYouCommandsAreSeparateAndComplete(t *testing.T) {
 func TestNeedsYouTitleAtNarrowWidth(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ title, shown string }{
-		{strings.Repeat("a", 70), strings.Repeat("a", 34) + "…"},
-		{strings.Repeat("a", 33) + "\nmore", strings.Repeat("a", 33) + "…"},
+		{strings.Repeat("a", 70), strings.Repeat("a", 22) + "…"},
+		{strings.Repeat("a", 21) + "\nmore", strings.Repeat("a", 21) + "…"},
 		{"A\nB", `A\nB`},
 	} {
 		t.Run(tc.shown, func(t *testing.T) {
@@ -124,7 +132,7 @@ func TestNeedsYouTitleAtNarrowWidth(t *testing.T) {
 			if err := WriteText(&output, result, display.Renderer{}, false, display.MinBoxWidth); err != nil {
 				t.Fatal(err)
 			}
-			want := "  NEEDS YOU\n  ✗ " + created.ID + "  " + tc.shown + "\n    created by agent:orchestrator, waits for you to\n    accept it\n"
+			want := "  NEEDS YOU\n  ✗ " + created.ID + "  [standard]  " + tc.shown + "\n    created by agent:orchestrator, waits for you to\n    accept it\n"
 			if !strings.Contains(output.String(), want) {
 				t.Fatalf("missing narrow subject and wrapped reason %q:\n%s", want, output.String())
 			}

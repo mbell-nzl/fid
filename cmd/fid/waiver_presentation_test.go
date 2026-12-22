@@ -20,6 +20,7 @@ func TestWaiverPresentationAndCurrency(t *testing.T) {
 			if state != "current" {
 				lifecycleResult(t, recordReview(t, f, changesInput("primary"), "changes", "human:courier"), "review.record")
 				prepareSecondReviewHandoff(t, f, "FID-9f13aa")
+				assertActiveTaskLane(t, f, "standard")
 				if state == "stale" {
 					writeBackupTestFile(t, filepath.Join(f.workspace, "notes.md"), "edited change\n")
 					runGitForTest(t, f.workspace, "add", ".")
@@ -59,6 +60,11 @@ func TestWaiverPresentationAndCurrency(t *testing.T) {
 			if state != "unchanged" {
 				approvalDisplayGoldens(t, f, "waiver-"+state)
 			}
+			lane := "standard"
+			if state == "stale" {
+				lane = "assured"
+			}
+			assertActiveTaskLane(t, f, lane)
 		})
 	}
 }

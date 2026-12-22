@@ -1,0 +1,17 @@
+╭ fid status ──────────────────────────────────────────────────────────────────────────────────── 2026-11-08 ╮
+
+  NEEDS YOU
+  ✗ A123456789012345-000003  [standard]  Build the remaining export feature
+    is kept for a worktree that no longer exists: /missing-worktree
+      → fid takeover A123456789012345-000003 --actor human:<name> --reason "<why>"
+
+  IN PROGRESS
+  ● A123456789012345-000003  [standard]  Build the remaining export feature  interrupted in missing-worktree
+
+  READY
+  ○ A123456789012345-000001  [ASSURED]   Change the configuration that controls how the project appli…  next
+  ○ A123456789012345-000002  [routine]   Fix spelling in the contributor guide
+  ○ A123456789012345-000004  [no lane]   Decide which work comes after the export
+
+  ○ Not backed up yet
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

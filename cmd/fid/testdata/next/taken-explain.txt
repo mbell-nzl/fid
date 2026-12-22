@@ -1,6 +1,6 @@
 ╭ fid next ──────────────────────────────────────────────── 2026-11-08 ╮
 
-  ○ FID-9f13aa  Harden login rate limiting                       to do
+  ○ FID-9f13aa  [no lane]   Harden login rate limiting           to do
 
   Epic        ◆ FID-e3a1c0  Operating experience              0/4 done
   Priority    P1
@@ -8,11 +8,11 @@
       → fid show FID-9f13aa
 
   IN ORDER
-  ○ FID-9f13aa  Harden login rate limiting                        next
-  ○ FID-0d4e8b  Document backup age                              ready
-  ○ FID-77aa01  Tidy help text                                   ready
-  ○ FID-c2d4e5  Retry a rejected backup push     blocked by FID-71a0c2
-  ● FID-1f2e3d  Contract fields and exit codes      working in fid-wt2
-  ○ FID-2f2e3d  Golden tests for the contract         after FID-1f2e3d
-  ○ FID-3f2e3d  Scenario test for rework              after FID-1f2e3d
+  ○ FID-9f13aa  [no lane]   Harden login rate limiting            next
+  ○ FID-0d4e8b  [no lane]   Document backup age                  ready
+  ○ FID-77aa01  [no lane]   Tidy help text                       ready
+  ○ FID-c2d4e5  [no lane]   Retry a rejected b…  blocked by FID-71a0c2
+  ● FID-1f2e3d  [no lane]   Contract fields and e…  working in fid-wt2
+  ○ FID-2f2e3d  [no lane]   Golden tests for the co…  after FID-1f2e3d
+  ○ FID-3f2e3d  [no lane]   Scenario test for rework  after FID-1f2e3d
 ╰──────────────────────────────────────────────────────────────────────╯

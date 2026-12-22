@@ -1,6 +1,6 @@
 ╭ fid next ──────────────────────────────────────────────── 2026-11-08 ╮
 
-  ● FID-71a0c2  Export validation                          in progress
+  ● FID-71a0c2  [no lane]   Export validation              in progress
 
   Epic        ◆ FID-e3a1c0  Operating experience              0/4 done
   Priority    P1

@@ -110,6 +110,12 @@ worktree's hold atomically. Both have exactly these kinds:
 or review hold ID, supplied to subsequent commands. `hold` is null without
 `--claim` and for `none`. IDs must be passed back unchanged.
 
+When a task is served, `task.lane` gives its effective lane. Each `queue[]`
+entry has the same `lane` field for that task, including skipped tasks.
+These additive fields carry `routine`, `standard`, `assured` or null when
+unset. They reflect any hand-off raise or current waiver, as shown by
+`fid show`. Selection continues to be reported by `kind`.
+
 Agent-created tasks need a person's acceptance, including tasks created
 before RESET 2.1b. Human-created tasks are accepted immediately. Unaccepted
 tasks are skipped. If the worktree's own task is unaccepted, its existing
@@ -306,6 +312,9 @@ is restored. Unscoped selection is unchanged.
   includes `kind`, `summary` and `next_action`. Print `review-post-pending`
   warnings after recording finding responses and during reconciliation;
   pending GitHub delivery does not stop the loop. Other warning kinds may grow.
+  Task entries under `in_progress` and `ready`, including `epics[].tasks[]`,
+  and `needs_you[]` items with task subjects add the same nullable `lane`
+  field as `next`. The `merged` digest keeps its existing lane field.
 - `review list`: `task_id` and `rounds[]` with `id`, `handoff_id`, `stream`,
   `profiles`, `verdict`, `current`, and `findings[]` with `id`, `profile`,
   `severity`, `summary`, `location`, `evidence`, `fix`, `open`. A finding may

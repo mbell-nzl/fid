@@ -1,34 +1,34 @@
 ╭ fid status ────────────────────────────────────────────── 2026-11-08 ╮
 
   NEEDS YOU
-  ✗ FID-77aa01  Tidy help text
+  ✗ FID-77aa01  [no lane]   Tidy help text
     stopped: agent:claude-builder's hold lapsed at 2026-11-08 21:00
     without a park, in 001
       → fid takeover FID-77aa01 --actor human:<name> --reason "<why>"
 
-  ✗ FID-71a0c2  Export validation
+  ✗ FID-71a0c2  [no lane]   Export validation
     is kept for a worktree that no longer exists:
     /home/mark/projects/fid-wt4
       → fid takeover FID-71a0c2 --actor human:<name> --reason "<why>"
 
   IN PROGRESS
   ◆ FID-e3a1c0  Operating experience              ░░░░░░░░░░  0/4 done
-      ● FID-71a0c2  Export validation           interrupted in fid-wt4
+      ● FID-71a0c2  [no lane]   Export valida…  interrupted in fid-wt4
   ◆ FID-8a1b2c  Loop contract                     ░░░░░░░░░░  0/3 done
-      ● FID-1f2e3d  Contract fields and exit codes         in progress
-  ● FID-77aa01  Tidy help text                      interrupted in 001
-  ● FID-999999  Another blocker                            in progress
+      ● FID-1f2e3d  [no lane]   Contract fields and exit…  in progress
+  ● FID-77aa01  [no lane]   Tidy help text          interrupted in 001
+  ● FID-999999  [no lane]   Another blocker                in progress
 
   READY
   ◆ FID-e3a1c0  Operating experience                           3 to do
-      ○ FID-c2d4e5  Retry a rejected backup…  blocked by FID-71a0c2 +1
-      ○ FID-9f13aa  Harden login rate limiting
-      ○ FID-0d4e8b  Document backup age             working in fid-wt3
+      ○ FID-c2d4e5  [no lane]   Retry a rej…  blocked by FID-71a0c2 +1
+      ○ FID-9f13aa  [no lane]   Harden login rate limiting
+      ○ FID-0d4e8b  [no lane]   Document backup a…  working in fid-wt3
 
   ◆ FID-8a1b2c  Loop contract                                  2 to do
-      ○ FID-2f2e3d  Golden tests for the contract     after FID-1f2e3d
-      ○ FID-3f2e3d  Scenario test for rework          after FID-1f2e3d
-  ○ FID-bbbbbb  Left in a closed epic                      epic closed
+      ○ FID-2f2e3d  [no lane]   Golden tests for th…  after FID-1f2e3d
+      ○ FID-3f2e3d  [no lane]   Scenario test for r…  after FID-1f2e3d
+  ○ FID-bbbbbb  [no lane]   Left in a closed epic          epic closed
 
   ○ Not backed up yet
 ╰──────────────────────────────────────────────────────────────────────╯
