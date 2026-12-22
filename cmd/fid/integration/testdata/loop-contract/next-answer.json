@@ -9,6 +9,7 @@
     "answer.question_id": "\u003cQST\u003e",
     "answer.text": "Include them.",
     "hold.id": "\u003cHLD\u003e",
+    "hold.model": "codex/gpt-6.1-sol",
     "kind": "resume",
     "review?.handoff.base": null,
     "review?.handoff.head": null,
