@@ -269,10 +269,9 @@ group, even after its leader has exited, park the build hold as interrupted,
 back up and exit nonzero. The next
 run resumes that work in its original worktree. Review holds lapse freely;
 `park` is for build holds. A restart with a live review hold reuses that hold
-and reruns the review in a fresh session. The loop checks the model on
-review and judge claims that report `hold.model`. A mismatch stops before
-heartbeat, launch or recording. The loop also accepts claims with just the
-contract's required `hold.id`.
+and reruns the review in a fresh session. A claim with a hold must include
+`hold.id` and `hold.model`. The loop checks the stored model on review and
+judge claims. A mismatch stops before heartbeat, launch or recording.
 If the separate actor differs, the loop also peeks as that actor when the
 review worktree is waiting for review, so it can recover a held separate
 review. Change reviewer actors or models when no review hold is live.
