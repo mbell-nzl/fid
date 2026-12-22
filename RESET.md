@@ -237,6 +237,8 @@ trial, V11 added), and split 3.2 into 3.2a–3.2c.
 On 2026-12-13 Mark replaced the trial with the evaluation below.
 kauri, hearth and yoyu start in turn, each on an event rather than a
 date (3.4–3.6).
+On 2026-12-23 Mark added fid itself to the kit's installs, which 3.4–3.6 had
+left out: jig v0.1.2's skills and reviewer, keeping fid's own loop (FID-610eb0).
 
 ## Validations
 

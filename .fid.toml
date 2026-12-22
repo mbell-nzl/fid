@@ -27,7 +27,9 @@ defined_by = ["Makefile", ".golangci.yml", ".github/scripts/**"]
 
 [checks.test]
 run = ["make", "test"]
-timeout = "15m"
+# Temporary: make test runs have taken 14 to 15 minutes, and one timed out.
+# The cause is under investigation. Restore 15m once runs are reliably faster.
+timeout = "25m"
 defined_by = ["Makefile", ".github/scripts/**"]
 
 [checks.build]

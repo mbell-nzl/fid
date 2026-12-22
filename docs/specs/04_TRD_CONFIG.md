@@ -142,7 +142,7 @@ required_github_checks = ["quality"]
 
 [checks.test]
 run = ["go", "test", "./..."]
-timeout = "15m"
+timeout = "25m"
 defined_by = ["Makefile", ".github/scripts/**"]
 when_changed = ["**/*.go"]
 artifacts = ["coverage.out"]

@@ -38,6 +38,8 @@ Thumbs.db
 # Build outputs
 dist/
 build/
+# jig's build skill is source, not build output
+!/.agents/skills/build/
 out/
 
 # Misc
