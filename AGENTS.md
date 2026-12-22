@@ -114,6 +114,10 @@ you build, not in the PR afterwards.
   research, kept as background.
 - `docs/specs/`: specs, with `GLOSSARY.md` for terms. Where they conflict with
   ADR-0013 or RESET.md, those win.
+- `.agents/skills/`: skills installed from jig, linked from `.claude/skills/`,
+  at the version in `.kit-version`. Fix a skill in jig and reinstall; don't
+  edit the installed copy. This file and the loop's prompts win where a skill
+  differs. `loops/` is fid's own, not installed from jig.
 - **The V1 workflow material is no longer in the repo.** Task 0.5 archived it.
   The specs still cite V1 phase documents (`docs/phases/...`),
   `09_AI_WORKFLOW.md` and `10_IMPLEMENTATION_ROADMAP.md`; don't go looking
