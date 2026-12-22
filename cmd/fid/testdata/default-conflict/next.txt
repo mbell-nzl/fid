@@ -1,6 +1,6 @@
 ╭ fid next ──────────────────────────────────────────────── 2026-11-08 ╮
 
-  ● FID-9f13aa  Harden login rate limiting                   in review
+  ● FID-9f13aa  [standard]  Harden login rate limiting       in review
 
   Epic        ◆ FID-e3a1c0  Planned epic                      0/1 done
 
@@ -10,5 +10,5 @@
       → fid show FID-9f13aa
 
   IN ORDER
-  ● FID-9f13aa  Harden login rate limiting                   in review
+  ● FID-9f13aa  [standard]  Harden login rate limiting       in review
 ╰──────────────────────────────────────────────────────────────────────╯

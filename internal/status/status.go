@@ -49,6 +49,7 @@ type Result struct {
 	Ready         issues.OverviewSection
 	Next          *string
 	entries       map[string]next.Entry
+	lanes         map[string]*string
 	merges        map[string]*mergerecord.ReviewState
 	approvals     map[string]decisionview.Approval
 	judges        map[string][]reviewrecord.RoundView
@@ -99,6 +100,7 @@ func build(options Options, afterOverview func()) (Result, error) {
 	result.GeneratedAt, result.Backup = options.Now, describeBackup(health, options.Now)
 	result.Warnings = append(readPolicyWarnings(options.WorkspaceRoot), result.Warnings...)
 	result.InProgress, result.entries = overview.InProgress, map[string]next.Entry{}
+	result.lanes = planned.Lanes
 	for _, entry := range planned.Queue {
 		result.entries[entry.ID] = entry
 	}
@@ -123,9 +125,10 @@ func (result Result) Fields() map[string]any {
 	fields := map[string]any{
 		"generated_at": result.GeneratedAt.UTC().Format(time.RFC3339),
 		"backup":       result.Backup,
-		"needs_you":    result.NeedsYou,
+		"needs_you":    result.needsYouFields(),
 		"warnings":     result.Warnings,
 		"in_progress": mapSection(result.InProgress, func(task issues.OverviewTask) workingTask {
+			task.Lane = result.lanes[task.ID]
 			return workingTask{OverviewTask: task, Working: result.entries[task.ID].Working, Kept: result.entries[task.ID].Kept, Merge: result.merges[task.ID], Approval: result.approvals[task.ID], JudgeRounds: result.judges[task.ID]}
 		}),
 		"ready": result.readyFields(),
@@ -139,4 +142,21 @@ func (result Result) Fields() map[string]any {
 		fields["merged"] = result.Merged
 	}
 	return fields
+}
+
+func (result Result) needsYouFields() []any {
+	items := make([]any, 0, len(result.NeedsYou))
+	for _, item := range result.NeedsYou {
+		if item.Subject != nil {
+			if lane, task := result.lanes[item.Subject.ID]; task {
+				items = append(items, struct {
+					NeedsYouItem
+					Lane *string `json:"lane"`
+				}{NeedsYouItem: item, Lane: lane})
+				continue
+			}
+		}
+		items = append(items, item)
+	}
+	return items
 }

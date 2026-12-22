@@ -7,7 +7,7 @@
 
   IN PROGRESS
   ◆ FID-e00003  Open epic                         ░░░░░░░░░░  0/1 done
-      ● FID-a00003  Task in review                           in review
+      ● FID-a00003  [no lane]   Task in review               in review
 
   READY
   ◆ FID-e00001  Finished epic                      all tasks cancelled

@@ -9,9 +9,9 @@
 
   IN PROGRESS
   ◆ A123456789012345-abcdef  Read longer issue descriptions while keeping every section easy to scan                  ░░░░░░░░░░  0/2 done
-      ● FID-71a0c2               Draw status, show and next at the terminal's width with the existing formatting               in progress
+      ● FID-71a0c2               [no lane]   Draw status, show and next at the terminal's width with the existing formatting   in progress
 
   READY
   ◆ A123456789012345-abcdef  Read longer issue descriptions while keeping every section easy to scan                               1 to do
-      ○ FID-9f13aa               Use all the available room for this task's description before cutting it with an ellipsis            next
+      ○ FID-9f13aa               [no lane]   Use all the available room for this task's description before cutting it with an ellip…  next
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

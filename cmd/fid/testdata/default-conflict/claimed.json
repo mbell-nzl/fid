@@ -37,6 +37,7 @@
         "sequence": null,
         "priority": null,
         "blocked_by": [],
+        "lane": "standard",
         "reason": null,
         "after": null,
         "working": {
@@ -72,7 +73,8 @@
       "epic_id": "FID-e3a1c0",
       "sequence": null,
       "priority": null,
-      "blocked_by": []
+      "blocked_by": [],
+      "lane": "standard"
     },
     "waiting": null,
     "worktree": "<ROOT>"

@@ -4,5 +4,5 @@
       → fid status
 
   IN ORDER
-  ● FID-9f13aa  Harden login rate limiting          rework cap reached
+  ● FID-9f13aa  [ASSURED]   Harden login rate lim…  rework cap reached
 ╰──────────────────────────────────────────────────────────────────────╯

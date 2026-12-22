@@ -18,6 +18,7 @@
         "sequence": null,
         "priority": null,
         "blocked_by": [],
+        "lane": "assured",
         "reason": "rework-cap-reached",
         "after": null,
         "working": null,

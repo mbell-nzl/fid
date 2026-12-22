@@ -1,0 +1,13 @@
+╭ fid next ──────────────────────────────────────────────── 2026-11-08 ╮
+
+  ○ A123456789012345-000001  [ASSURED]   Change the configurat…  to do
+
+  Priority    P1
+
+  IN ORDER
+  ○ A123456789012345-000001  [ASSURED]   Change the configurati…  next
+  ○ A123456789012345-000002  [routine]   Fix spelling in the c…  ready
+  ○ A123456789012345-000004  [no lane]   Decide which work com…  ready
+  ● A123456789012345-000003  [standard]  Build the remaining export f…
+                                       interrupted in missing-worktree
+╰──────────────────────────────────────────────────────────────────────╯

@@ -1,7 +1,7 @@
 ╭ fid status ────────────────────────────────────────────── 2026-11-08 ╮
 
   NEEDS YOU
-  ✗ FID-9f13aa  Harden login rate limiting
+  ✗ FID-9f13aa  [standard]  Harden login rate limiting
     PR no longer merges into origin/trunk; its builder's worktree
     takes it back
       → fid next --claim --actor <actor> --model <family>/<model>
@@ -15,7 +15,7 @@
 
   IN PROGRESS
   ◆ FID-e3a1c0  Planned epic                      ░░░░░░░░░░  0/1 done
-      ● FID-9f13aa  Harden login rate limiting               in review
+      ● FID-9f13aa  [standard]  Harden login rate limiting   in review
 
   ⚠ PR comments pending for 1 review
       → fid review post RND-<new>

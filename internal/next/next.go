@@ -48,6 +48,8 @@ type Options struct {
 // Result is what fid next shows. Hold and Event are set only when --claim
 // takes or keeps a hold; the rest serves the text.
 type Result struct {
+	// Lanes includes every open task, including started tasks outside Queue.
+	Lanes map[string]*string
 	// Observations belong to this read's projection snapshot. Status reuses
 	// them for its approval display and actions; they are never persisted.
 	Observations    map[string]ReviewObservation
@@ -203,6 +205,13 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	planned := planInScope(work, open, project.WorktreeID(options.WorkspaceRoot), now, reviews, options.Epic)
 	result := Result{Kind: planned.kind, Worktree: options.WorkspaceRoot, Queue: planned.queue, Now: now,
 		Served: planned.served, Observations: map[string]ReviewObservation{}}
+	result.Lanes, err = readLanes(options.WorkspaceRoot, conn, work.Tasks, reviews)
+	if err != nil {
+		return Result{}, order{}, fmt.Errorf("read task lanes: %w", err)
+	}
+	for i := range result.Queue {
+		result.Queue[i].Lane = result.Lanes[result.Queue[i].ID]
+	}
 	for task, candidate := range reviews {
 		result.Observations[task] = candidate.observation
 	}
@@ -212,7 +221,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 		}
 	}
 	if planned.served >= 0 {
-		task := planned.queue[planned.served].OverviewTask
+		task := result.Queue[result.Served].OverviewTask
 		result.Task = &task
 		if c := reviews[task.ID].conflict; planned.kind == KindRework && c != nil {
 			result.Rework = &c.Evidence

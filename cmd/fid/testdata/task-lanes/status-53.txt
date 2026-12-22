@@ -1,0 +1,21 @@
+╭ fid status ─────────────────────────── 2026-11-08 ╮
+
+  NEEDS YOU
+  ✗ A123456789012345-000003  [standard]  Build the…
+    is kept for a worktree that no longer exists:
+    /missing-worktree
+      → fid takeover A123456789012345-000003 \
+          --actor human:<name> --reason "<why>"
+
+  IN PROGRESS
+  ● A123456789012345-000003  [standard]  Build the…
+                    interrupted in missing-worktree
+
+  READY
+  ○ A123456789012345-000001  [ASSURED]   Change th…
+                                               next
+  ○ A123456789012345-000002  [routine]   Fix spell…
+  ○ A123456789012345-000004  [no lane]   Decide wh…
+
+  ○ Not backed up yet
+╰───────────────────────────────────────────────────╯
