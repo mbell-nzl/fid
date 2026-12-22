@@ -70,8 +70,9 @@ A run proceeds as follows:
    and outputs. At startup and idle, make merge/approval PRs ready within
    `LOOP_EPIC`, when set. For a task listed for merge, attempt the automatic
    merge described below.
-2. Peek in the review worktree. Claim review work there as the reviewer and judge work as the judge;
-   claim other work in the build worktree as the builder. `LOOP_EPIC` scopes
+2. Peek in the review worktree as the reviewer. Claim primary reviews as the
+   reviewer, separate reviews as the separate reviewer, and judge work as the
+   judge. Claim other work in the build worktree as the builder. `LOOP_EPIC` scopes
    all selections. fid keeps a handed-off task in its build worktree for
    rework, so the second worktree is necessary.
 3. For `new`, start the task and create `reset-<brief stem, else fid ID>-<title
@@ -267,7 +268,17 @@ Agent failure (including a usage limit) and Ctrl-C stop the agent's process
 group, even after its leader has exited, park the build hold as interrupted,
 back up and exit nonzero. The next
 run resumes that work in its original worktree. Review holds lapse freely;
-`park` is for build holds. Parking and backup failures are printed separately.
+`park` is for build holds. A restart with a live review hold reuses that hold
+and reruns the review in a fresh session. The loop checks the model on
+review and judge claims that report `hold.model`. A mismatch stops before
+heartbeat, launch or recording. The loop also accepts claims with just the
+contract's required `hold.id`.
+If the separate actor differs, the loop also peeks as that actor when the
+review worktree is waiting for review, so it can recover a held separate
+review. Change reviewer actors or models when no review hold is live.
+If a configuration change conflicts with a live hold, restore the hold's
+actor and model or wait for it to lapse before using the new settings.
+Parking and backup failures are printed separately.
 The loop stops on other command failures as well; inspect the quoted reply
 and retained outputs before restarting. It does not blindly retry commands.
 
@@ -278,25 +289,52 @@ and retained outputs before restarting. It does not blindly retry commands.
 | `LOOP_EPIC` | Unset; scope both worktrees' `next` calls, draft PR readiness and epic validation checks to this epic when set |
 | `LOOP_BACKLOG_EPIC` | `FID-383e4e` (fid's Later epic); destination for builder leftovers, independent of `LOOP_EPIC`; set this to the project's backlog epic in another project |
 | `LOOP_BUILDER_ACTOR` | `agent:sol-builder` |
-| `LOOP_JUDGE_ACTOR` | `agent:sol-judge`; all three role actors must differ |
+| `LOOP_JUDGE_ACTOR` | `agent:sol-judge`. Must differ from the builder and both reviewers. |
 | `LOOP_JUDGE_MODEL` | `openai/gpt-6.1-sol` |
 | `LOOP_JUDGE_COMMAND` | Same default Codex command, with the judge prompt |
 | `LOOP_JUDGE_USAGE` | `codex`; `claude` or `none` also accepted |
-| `LOOP_REVIEWER_ACTOR` | `agent:sol-reviewer`; must differ from the builder |
+| `LOOP_REVIEWER_ACTOR` | `agent:sol-reviewer`. Must differ from the builder and judge. |
 | `LOOP_BUILDER_MODEL` | `openai/gpt-6.1-sol`; attribution as family/model |
 | `LOOP_REVIEWER_MODEL` | `openai/gpt-6.1-sol`; same-model fallback, fresh session |
 | `LOOP_BUILDER_COMMAND` | `codex exec --json -m {model} --add-dir {git_dir} --add-dir {common_dir} --add-dir {output_dir} -` |
 | `LOOP_REVIEWER_COMMAND` | Same command; receives the reviewer prompt |
 | `LOOP_BUILDER_USAGE` | `codex`; `claude` or `none` also accepted |
 | `LOOP_REVIEWER_USAGE` | `codex`; independent of the builder format |
+| `LOOP_SEPARATE_REVIEWER_ACTOR` | Inherits `LOOP_REVIEWER_ACTOR`. May equal the reviewer and must differ from the builder and judge. |
+| `LOOP_SEPARATE_REVIEWER_MODEL` | Inherits `LOOP_REVIEWER_MODEL`. Provides model attribution for the separate stream. |
+| `LOOP_SEPARATE_REVIEWER_COMMAND` | Inherits `LOOP_REVIEWER_COMMAND`. Receives the same reviewer prompt. |
+| `LOOP_SEPARATE_REVIEWER_USAGE` | Inherits `LOOP_REVIEWER_USAGE`. Accepts `codex`, `claude` or `none`. |
 | `LOOP_REVIEW_WORKTREE` | Absolute path `<build worktree>-review`; retained between runs |
 
-Before any fid call, the loop validates the builder, reviewer and judge
-settings. When a role's `LOOP_*_USAGE` is `codex` (the default), its
-`LOOP_*_COMMAND` must include a separate `--json` argument, including commands
-that invoke wrappers. A missing flag stops startup with both setting names
-and the required flag, before any work is claimed. The `claude` and `none`
-usage formats do not require this flag.
+Each separate setting falls back independently when unset. With all four
+unset, both streams use the reviewer settings. These exports use the default
+Codex command to run primary reviews on Astra and separate reviews on Sol.
+
+```sh
+export LOOP_REVIEWER_MODEL='openai/gpt-6.3-astra'
+export LOOP_SEPARATE_REVIEWER_MODEL='openai/gpt-6.2-sol'
+export LOOP_SEPARATE_REVIEWER_ACTOR='agent:sol-separate-reviewer'
+```
+
+The selected actor and model apply to the claim, agent session, heartbeats,
+review round and usage attribution. A claim that differs from the peek in
+task, hand-off or stream stops the loop before launching an agent.
+Before recording any review round, including a judge call, the loop sets
+`reviewer.actor` and `reviewer.model` in its JSON to the selected values.
+If either was missing or different, one log line names the replacements.
+The loop also drops dispositions of already closed findings and requires
+the output stream to match the requested work. Duplicate JSON keys at any
+depth stop the loop before correction or recording. Agents and wrappers
+write their output at `LOOP_REVIEW` (`review.json`). The loop retains that
+file as written and replaces its reserved sibling `review-input.json` with
+compact UTF-8 JSON for fid's 1 MiB input limit. Both files remain available
+if fid refuses the round.
+
+Before any fid call, the loop validates the builder, reviewer, separate
+reviewer and judge settings. Every `LOOP_*_COMMAND` must start with a
+nonblank executable name. For `codex` usage, the command must include a
+standalone `--json` argument after the executable, including for wrappers.
+A missing flag stops startup with both setting names and the required flag.
 
 Agent command settings are split with `shlex`, then each argument is
 formatted. They are executed directly, without a shell. `{model}` is the
@@ -334,7 +372,7 @@ variables name the exact session and output files:
 | `LOOP_CONTEXT` | JSON containing `work`, `task`, `reviews`; judges also receive `receipts` and `pr` |
 | `LOOP_REPORT` | Builder/fixer's completion report path |
 | `LOOP_ANSWERS` | Fixer's JSON list: `{"finding_id":"...","answer":"..."}` or `{"finding_id":"...","defer":"<task title>"}` per addressed finding; `[]` when none |
-| `LOOP_REVIEW` | Reviewer's `fid review record --input` JSON path |
+| `LOOP_REVIEW` | Reviewer's or judge's original JSON path (`review.json`); the loop prepares `review-input.json` beside it for fid |
 
 Reports and prompts are retained for diagnosis, not used as a second task
 database. A restart reads fid's current state and recorded reviews again.
