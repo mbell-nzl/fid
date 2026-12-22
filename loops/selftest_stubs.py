@@ -65,8 +65,11 @@ def stub(name):
         log.write(json.dumps([name, str(Path.cwd()), args]) + "\n")
     if name == "git":
         if args[:1] == ["push"]:
-            assert scenario == "default-behind", "tests never push"
+            assert scenario.startswith("default-behind"), "tests never push"
             return
+        if args[:2] == ["merge", "--no-edit"] and scenario == "default-behind-conflict":
+            print("Merge conflict", file=sys.stderr)
+            sys.exit(1)
         if args[:1] == ["fetch"] and scenario == "merge-fetch-failed":
             print("fetch unavailable", file=sys.stderr)
             sys.exit(1)
@@ -105,10 +108,11 @@ def stub(name):
             os.open(root / "agent-exit", os.O_WRONLY)
             os._exit(42)
         Path(os.environ["LOOP_REPORT"]).write_text("Report\n")
-        if scenario == "default-behind":
+        if scenario.startswith("default-behind"):
             context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
             assert context["work"]["rework"]["cause"] == "default-behind"
-            assert (Path.cwd() / "default.txt").read_text() == "New default commit\n"
+            if scenario != "default-behind-conflict":
+                assert (Path.cwd() / "default.txt").read_text() == "New default commit\n"
             assert not subprocess.check_output([os.environ["STUB_GIT"], "status", "--porcelain"], text=True)
             Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
         if scenario in ANSWER_SCENARIOS and scenario != "answers-missing":
@@ -117,7 +121,7 @@ def stub(name):
         log_event(root, "agent-completed")
         return
     if name == "gh":
-        if scenario == "default-behind":
+        if scenario.startswith("default-behind"):
             if args[:2] == ["pr", "list"]:
                 print(json.dumps([{"url": JUDGE_PR["url"]}]))
             else:
@@ -220,7 +224,7 @@ def stub(name):
         kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat") else "none"
         if scenario in ANSWER_SCENARIOS and Path.cwd().name == "build":
             kind = "rework"
-        if scenario == "default-behind" and Path.cwd().name == "build" and not (root / "handed-off").exists():
+        if scenario.startswith("default-behind") and scenario != "default-behind-capped" and Path.cwd().name == "build" and not (root / "handed-off").exists():
             kind = "rework"
         if scenario in JUDGE_SCENARIOS and Path.cwd().name != "build" and not (root / "judged").exists():
             kind="judge"
@@ -231,7 +235,10 @@ def stub(name):
         result = {"kind": kind, "task": {"id": "FID-123abc"} if kind in ("new", "rework") else None,
                   "hold": {"id": "HLD-123abc"} if kind in ("new", "rework") and "--claim" in args else None,
                   "waiting": {"kind": "waiting-for-you"} if kind == "none" else None, "answer": None}
-        if scenario == "default-behind" and kind == "rework":
+        if scenario == "default-behind-capped":
+            result["waiting"] = {"kind": "default-behind-cap", "task_id": "FID-123abc"}
+        if scenario.startswith("default-behind") and kind == "rework":
+            result["rework_fingerprint_unchanged"] = scenario != "default-behind-edited"
             result["rework"] = {"cause": "default-behind", "default_ref": "refs/remotes/origin/main",
                                 "default_commit": "b" * 40, "handoff_id": "HOF-123abc", "head": "a" * 40,
                                 "conflicting_paths": []}
@@ -269,6 +276,8 @@ def stub(name):
     if command == "show":
         result = {"issue": {"id": "FID-123abc", "parent_id": None, "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
+        if scenario.startswith("default-behind"):
+            result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}
         if scenario.startswith("merge-"):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
@@ -303,11 +312,23 @@ def stub(name):
                   "actor": "agent:sol-builder", "at": "2026-12-21T00:00:00Z", "source_ref": "refs/remotes/origin/main",
                   "default_commit": (root / "base").read_text(), "policy": {}, "binding": {}}
     if command == "handoff":
+        if scenario.startswith("default-behind"):
+            head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
+            assert (root / "checked-head").read_text() == head, "handoff needs fresh checks at the merged head"
+            assert "HLD-123abc" in args, "update must retain its builder hold"
         (root / "handed-off").touch()
         result = {"task_id": "FID-123abc", "status": "in_review", "handoff_id": "HOF-123abc", "pr": JUDGE_PR["url"],
                   "head": "a" * 40, "base": "b" * 40, "required_checks": [], "result_ids": []}
-    if command == "check" and scenario == "default-behind":
-        result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "commit": "a" * 40, "checks": []}
+    if command == "check" and scenario.startswith("default-behind"):
+        if scenario == "default-behind-check-failed" and not (root / "check-failed").exists():
+            (root / "check-failed").touch()
+            print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                              "error": {"code": "check-unsuccessful", "retryable": False}}), file=sys.stderr)
+            sys.exit(4)
+        head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
+        (root / "checked-head").write_text(head)
+        result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "commit": head,
+                  "checks": [{"id": "CHK-123abc", "name": "test", "outcome": "passed", "exit_code": 0, "counts": True}]}
     if command == "epic":
         result = {"epic_id":args[3],"checks":[{"id":"EVR-123abc","validation_id":"V1","outcome":"failed","commit":"a"*40}]}
     if command == "review":
@@ -346,7 +367,7 @@ def stub(name):
             operation = "finding.defer"
         if scenario == "answer-missing-field":
             del result["response"]["text"]
-    if command == "check" and scenario != "default-behind" or command == "finding" and scenario == "answer-refused":
+    if command == "check" and not scenario.startswith("default-behind") or command == "finding" and scenario == "answer-refused":
         print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                           "error": {"code": "check-probe-stopped" if command == "check" else "invalid-argument", "retryable": False}}), file=sys.stderr)
         sys.exit(4)
@@ -383,14 +404,14 @@ def stub(name):
             (root / "agent-exit").read_text()
             log_event(root, "heartbeat-finished")
             renewed.touch()
-        elif count.exists() and scenario != "slow-heartbeat":
+        elif count.exists() and scenario != "slow-heartbeat" and not scenario.startswith("default-behind"):
             log_event(root, "heartbeat-failed")
             print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                               "error": {"code": "hold-not-current", "retryable": False}}), file=sys.stderr)
             sys.exit(4)
         count.touch()
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "last_heartbeat_at": "2026-11-25T00:00:00Z",
-                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario == "default-behind" else 0.01}
+                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario.startswith("default-behind") else 0.01}
     if command == "next" and scenario in ("empty", "malformed"):
         print("" if scenario == "empty" else "{bad-json")
         return

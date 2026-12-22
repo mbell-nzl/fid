@@ -345,19 +345,19 @@ class Selftest(unittest.TestCase):
                             "commit", "-qm", "fixture", "--allow-empty"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], env=git_env, check=True)
-            if scenario.startswith("merge-") or scenario == "default-behind":
+            if scenario.startswith("merge-") or scenario.startswith("default-behind"):
                 base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip()
                 (root / ".git/base").write_text(base)
                 for key, value in (("user.name", "fid test"), ("user.email", "fid@example.test")):
                     subprocess.run(["git", "-C", str(root), "config", key, value], env=git_env, check=True)
-                if scenario in ("merge-default-moved", "default-behind"):
+                if scenario == "merge-default-moved" or scenario.startswith("default-behind"):
                     (root / "default.txt").write_text("New default commit\n")
                     subprocess.run(["git", "-C", str(root), "add", "default.txt"], env=git_env, check=True)
                     subprocess.run(["git", "-C", str(root), "commit", "-qm", "default update"], env=git_env, check=True)
                 remote = Path(tmp) / "remote.git"
                 subprocess.run(["git", "clone", "--bare", "-q", str(root), str(remote)], env=git_env, check=True)
                 subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(remote)], env=git_env, check=True)
-                if scenario == "default-behind":
+                if scenario.startswith("default-behind"):
                     subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], env=git_env, check=True)
                 subprocess.run(["git", "-C", str(root), "switch", "-qc", "reset-test-task", base], env=git_env, check=True)
                 (root / "task.txt").write_text("Task commit\n")
@@ -371,7 +371,7 @@ class Selftest(unittest.TestCase):
                 for name in ("agent-ready", "renewing", "agent-exit"):
                     os.mkfifo(root / ".git" / name)
             names = ("fid", "gh", "agent", "codex", "claude")
-            if scenario.startswith("merge-") or scenario == "default-behind": names += ("git",)
+            if scenario.startswith("merge-") or scenario.startswith("default-behind"): names += ("git",)
             for name in names:
                 script = bin_dir / name
                 script.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(STUB_SOURCE), name]) + ' "$@"\n')
@@ -555,14 +555,37 @@ class Selftest(unittest.TestCase):
     def test_default_behind_rework_checks_and_hands_off(self):
         result, calls = self.run_loop("default-behind", usage="none")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(any(c[0] == "agent" for c in calls), calls)
         merge = next(c for c in calls if c[0] == "git" and c[2][:2] == ["merge", "--no-edit"])
         self.assertEqual(merge[2][2], "refs/remotes/origin/main")
-        agent = next(c for c in calls if c[0] == "agent" and c[2] != ["--version"])
         check = next(c for c in calls if c[0] == "fid" and c[2][1] == "check")
         handoff = next(c for c in calls if c[0] == "fid" and c[2][1] == "handoff")
-        self.assertLess(calls.index(merge), calls.index(agent))
-        self.assertLess(calls.index(agent), calls.index(check))
+        self.assertLess(calls.index(merge), calls.index(check))
         self.assertLess(calls.index(check), calls.index(handoff))
+        self.assertIn("HLD-123abc", check[2])
+        self.assertIn("HLD-123abc", handoff[2])
+        self.assertFalse(any(c[0] == "gh" and c[2][:2] == ["pr", "edit"] for c in calls))
+
+    def test_default_update_falls_back_to_builder(self):
+        for scenario in ("default-behind-conflict", "default-behind-edited", "default-behind-check-failed"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                agents = [c for c in calls if c[0] == "agent" and c[2] != ["--version"]]
+                self.assertEqual(len(agents), 1, calls)
+                check = [c for c in calls if c[0] == "fid" and c[2][1] == "check"]
+                self.assertEqual(len(check), 2 if scenario.endswith("check-failed") else 1)
+                if scenario.endswith("check-failed"):
+                    self.assertLess(calls.index(check[0]), calls.index(agents[0]))
+                else:
+                    self.assertLess(calls.index(agents[0]), calls.index(check[0]))
+
+    def test_default_behind_bound_waits(self):
+        result, calls = self.run_loop("default-behind-capped", usage="none")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("default-behind-cap", result.stdout)
+        self.assertFalse(any(c[0] == "agent" or c[0] == "git" and c[2][:1] == ["merge"] or
+                             c[0] == "fid" and c[2][1] == "check" for c in calls))
 
     def test_finding_recording_guards(self):
         for scenario, diagnostic in (("answers-missing", "answers.json"), ("answers-invalid", "answers.json"),

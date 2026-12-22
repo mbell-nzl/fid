@@ -121,7 +121,7 @@ when a person accepts the task. A loop follows `none` here as it does for
 other unservable work.
 
 `waiting` is null or an object whose `kind` is one of `waiting-for-you`,
-`review`, `rework-cap`. It explains why a worktree remains occupied even
+`review`, `rework-cap`, `default-behind-cap`. It explains why a worktree remains occupied even
 when `kind` is `none`. An answer is null or
 `{question_id, question, text, decision_id}`; pass the person's question
 and answer text to the resumed agent. It remains on subsequent selections
@@ -141,9 +141,30 @@ Its optional `rework` object contains `cause` (`default-conflict` or
 For `default-behind`, `conflicting_paths` is empty.
 Non-UTF-8 paths also have optional `conflicting_path_bytes` (base64 per path).
 The loop merges the default branch, checks and hands off again. No review
-round or allowance is required by this return; only CHANGES rounds count
-against the cap. A review still due or missing local comparison
-never produces either return. `rework_unavailable`, when present, explains a
+round is created by this return; only CHANGES rounds count against the
+review rework cap. A separate trusted `merge.max_behind_updates` cap (positive
+integer, default 3) bounds consecutive completed clean default-behind updates.
+fid counts the linked ledger receipts, including resumed holds, and resets
+at an ordinary hand-off, conflict or changed fingerprint. At the cap, another
+update is withheld: the builder gets `none` with
+`waiting: {kind: "default-behind-cap", task_id}` and the queue reason is
+`default-behind-cap-reached`. Status adds a `default-behind-cap` NEEDS YOU
+item explaining the count, cap and allowance/takeover/manual-merge actions.
+`fid rework allow <task> --rounds N` adds N to this cap as well as the existing
+review rework allowance, with saturating arithmetic. Other worktrees continue.
+
+For a served in-progress task with a default-behind receipt, `next` can add
+`rework_fingerprint_unchanged: boolean`. It compares the current committed
+HEAD against its current default merge-base using fid's fingerprint algorithm,
+and requires that base to equal the returned default commit. Missing local
+evidence yields false; absence also cannot authorize the loop's shortcut.
+After a clean merge, the loop uses this observation to run `fid check` and
+hand off again under its kept builder hold, with a heartbeat throughout the
+merge, checks and push. It retains the existing PR and report. A conflict,
+changed/unknown fingerprint or unsuccessful/unqualified check starts a builder
+session; command/protocol/environment failures stop loudly. The updated head
+needs new check receipts and GitHub CI before merging. A review still due or
+missing local comparison never produces either return. `rework_unavailable`, when present, explains a
 missing local comparison; `--explain` shows that problem in text. Reads never
 fetch. Review and person-approval currency still follows the new hand-off's
 fingerprint. A clean `default-behind` update also retains the judge's call;
@@ -491,7 +512,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
   "waiting_kinds": [
     "waiting-for-you",
     "review",
-    "rework-cap"
+    "rework-cap",
+    "default-behind-cap"
   ],
   "fields": {
     "merge.record": ["id", "task_id", "handoff_id", "head", "actor", "at", "source_ref", "default_commit", "policy", "binding"],
@@ -567,6 +589,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.question",
       "answer.text",
       "answer.decision_id",
+      "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",
       "rework?.default_commit",
@@ -594,6 +617,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.question",
       "answer.text",
       "answer.decision_id",
+      "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",
       "rework?.default_commit",

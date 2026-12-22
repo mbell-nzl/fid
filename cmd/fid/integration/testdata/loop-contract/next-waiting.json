@@ -27,6 +27,7 @@
     "rework_allowance?.decision_id": null,
     "rework_allowance?.reason": null,
     "rework_allowance?.rounds": null,
+    "rework_fingerprint_unchanged?": null,
     "task.id": null,
     "waiting.kind": "waiting-for-you"
   }

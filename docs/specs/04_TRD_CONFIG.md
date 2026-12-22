@@ -169,6 +169,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 | Table/key | Meaning and validation |
 |---|---|
 | `actors.orchestrators` | Optional list of well-formed `agent:` actors; default `[]`. Grants only the limited `issue move` authority described in the CLI spec, never person decisions. Canonically sorted and deduplicated in effective policy and snapshots; changing membership changes the digest. Read only from `origin/<default>` |
+| `merge.max_behind_updates` | Positive signed 64-bit integer; default `3`. Bounds consecutive completed clean default-behind updates per task. Read only from `origin/<default>` and recorded in effective policy; `3` and unset have the same digest. Historical snapshots omit the field and retain the default. Person rework allowances add more updates. Leave unset in fid's own policy until the installed fid is re-pinned after this schema change merges |
 | `merge.required_github_checks` | Project-level list of exact, case-sensitive GitHub check names, independent of local `checks`. Default `[]`; empty or unset prevents automatic merges. Names must be nonblank and contain no control characters; spaces and punctuation are allowed. Sorted and deduplicated in effective policy and snapshots; membership changes the digest. Read only from `origin/<default>` |
 | `checks.<name>.run` | Required non-empty string argv list with a non-empty executable; no shell |
 | `checks.<name>.timeout` | Required positive Go-duration string, e.g. `"15m"` |

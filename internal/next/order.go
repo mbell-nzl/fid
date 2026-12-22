@@ -35,6 +35,8 @@ const ReasonEpicNotApproved = "epic-not-approved"
 
 const ReasonWaitingForYou = "waiting-for-you"
 const ReasonBuiltByActor = "built-by-actor"
+const ReasonBehindCapReached = "default-behind-cap-reached"
+
 const ReasonReworkCapReached = "rework-cap-reached"
 
 // Entry is a task in the order, in fid status's task shape. Reason is why
@@ -143,6 +145,9 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 				entry.Reason, entry.After = skip(work, task, entry.Working, entry.Kept, after)
 			}
 		}
+		if limit := planned.reviews[task.ID].observation.BehindLimit; limit != nil && limit.Reached() {
+			entry.Reason = pointer(ReasonBehindCapReached)
+		}
 		if planned.reviews[task.ID].capped {
 			entry.Reason = pointer(ReasonReworkCapReached)
 		}
@@ -173,6 +178,10 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 		return planned
 	}
 	if planned.ownReview != nil && planned.reviews[planned.ownReview.TaskID].work == nil {
+		planned.kind, planned.served = KindNone, -1
+		return planned
+	}
+	if planned.own != nil && planned.reviews[planned.own.TaskID].observation.BehindLimit != nil && planned.reviews[planned.own.TaskID].observation.BehindLimit.Reached() {
 		planned.kind, planned.served = KindNone, -1
 		return planned
 	}

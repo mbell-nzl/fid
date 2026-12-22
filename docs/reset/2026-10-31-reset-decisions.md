@@ -5379,3 +5379,26 @@ decided here.
 The practice audit was due after kauri's third done task and was missed
 then. It ran late on 2026-12-21, just before the real audit; its rows do not
 count toward the catch criterion. Source: kauri orchestrator log O57–O58.
+
+
+## Decided 2026-12-22 (clean default-behind updates; FID-072f0c)
+
+Mark chose trusted policy (answer to QST-dff14c; PDN-03ecc5, recorded by the
+orchestrator). Add `[merge] max_behind_updates`, a positive integer defaulting
+to 3, read only from `origin/<default>` like the other merge rules. Leave the
+key unset in fid's own `.fid.toml` so the installed fid can keep reading policy;
+re-pin the installed fid after this schema change merges.
+
+fid counts consecutive completed clean default-behind updates from the ledger.
+At the cap it stops offering another update, with a reason and person actions
+in `next` and `status`. `fid rework allow <task> --rounds N` grants N more
+updates; there is no new command. Linked resumed holds preserve the count;
+a conflicting update, changed fingerprint or ordinary hand-off resets it.
+
+For a clean merge retaining the fingerprint, `loops/loop.py` runs `fid check`
+and hands off again under the kept builder hold without starting an agent.
+It keeps the PR/report and existing reviews, approval and judge call. Fresh
+checks bind to the merged head; GitHub CI still has to pass there. A conflict,
+changed/unknown fingerprint or failed/unqualified check starts the builder.
+Other command failures still interrupt the loop. No dependency or migration
+is added; historical policy snapshots keep their canonical bytes.

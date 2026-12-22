@@ -48,6 +48,8 @@ type Effective struct {
 	TestAdequacySet      bool                    `json:"test_adequacy_set"`
 	Orchestrators        []string                `json:"orchestrators,omitempty"`
 	RequiredGitHubChecks []string                `json:"required_github_checks,omitempty"`
+	// Zero preserves historical snapshot bytes and means the default of three.
+	MaxBehindUpdates int64 `json:"max_behind_updates,omitempty"`
 }
 
 // Resolve combines the validated file with the rules a project cannot waive.
@@ -66,6 +68,9 @@ func Resolve(file config.ProjectFile) Effective {
 	}
 	result.Orchestrators = canonicalSet(file.Orchestrators)
 	result.RequiredGitHubChecks = canonicalSet(file.RequiredGitHubChecks)
+	if file.MaxBehindUpdates != 3 {
+		result.MaxBehindUpdates = file.MaxBehindUpdates
+	}
 	for name, lane := range file.Lanes {
 		lane.Paths, lane.Checks = canonicalSet(lane.Paths), canonicalSet(lane.Checks)
 		result.Lanes[name] = lane
@@ -89,4 +94,12 @@ func (effective Effective) Digest() string {
 	encoded, _ := effective.Canonical()
 	digest := sha256.Sum256(encoded)
 	return "sha256:" + hex.EncodeToString(digest[:])
+}
+
+// BehindUpdateCap applies the default to historical policies too.
+func (effective Effective) BehindUpdateCap() int64 {
+	if effective.MaxBehindUpdates == 0 {
+		return 3
+	}
+	return effective.MaxBehindUpdates
 }

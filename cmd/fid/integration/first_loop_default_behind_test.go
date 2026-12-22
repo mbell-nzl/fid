@@ -20,30 +20,56 @@ func TestFirstLoopDefaultBehind(t *testing.T) {
 	behindGit(t, j.root, "commit", "-qm", "Enable delegated merge fixture")
 	behindGit(t, j.root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
 	firstLoopReplaceStub(t, j, "agent", `"verdict":"HOLD"`, `"verdict":"MERGE"`)
-	firstLoopReplaceStub(t, j, "agent", `    log(kind="build", context=context, prompt=prompt, merging=merging)`, `    if work.get("rework", {}).get("cause") == "default-behind":
-        subprocess.run(["git", "merge-base", "--is-ancestor", work["rework"]["default_commit"], "HEAD"], check=True)
-    log(kind="build", context=context, prompt=prompt, merging=merging)`)
+	firstLoopLogChecks(t, &j)
 	j.run(t, 0)
+	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+	before := w.call("show", j.task)
+	if _, stderr, err := approvalCorpusCommand(t, j.root, j.binary, "--json", "approve", j.task, "--actor", "human:mark", "--reason", "Reviewed", "--idempotency-key", "approval"); err != nil {
+		t.Fatalf("approve: %v %s", err, stderr)
+	}
 	other := gittest.AddWorktree(t, j.root)
 	behindGit(t, other, "checkout", "--detach", "origin/trunk")
 	p22Write(t, other, "unrelated.txt", "Advance the default without a conflict\n")
 	behindGit(t, other, "add", "unrelated.txt")
 	behindGit(t, other, "commit", "-qm", "Advance default")
 	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
-	j.run(t, 0)
-	builds := 0
+	out := j.run(t, 0)
+	builds, checks, reviews, judges := 0, 0, 0, 0
 	for _, call := range j.calls(t) {
-		if call["kind"] == "build" {
+		switch call["kind"] {
+		case "build":
 			builds++
-			if builds == 2 {
-				work := call["context"].(map[string]any)["work"].(map[string]any)
-				if work["kind"] != "rework" || work["rework"].(map[string]any)["cause"] != "default-behind" {
-					t.Fatalf("builder did not receive behind update: %v", work)
-				}
-			}
+		case "check":
+			checks++
+		case "review":
+			reviews++
+		case "judge":
+			judges++
 		}
 	}
-	if builds != 2 {
-		t.Fatalf("builds=%d, want two", builds)
+	if builds != 1 || checks != 2 || reviews != 1 || judges != 1 {
+		t.Fatalf("builds=%d checks=%d reviews=%d judges=%d: %s", builds, checks, reviews, judges, out)
+	}
+	after := w.call("show", j.task)
+	oldH := p21Path(t, before, "result", "handoff").(map[string]any)
+	newH := p21Path(t, after, "result", "handoff").(map[string]any)
+	if newH["head"] == oldH["head"] || newH["id"] == oldH["id"] || newH["pr"] != oldH["pr"] {
+		t.Fatalf("update did not replace the hand-off: %v -> %v", oldH, newH)
+	}
+	behindApproval(t, j.root, j.task, map[string]any{"result": newH}, "current")
+	for _, raw := range p21Path(t, w.call("review", "list", j.task), "result", "rounds").([]any) {
+		if raw.(map[string]any)["current"] != true {
+			t.Fatalf("stale round: %v", raw)
+		}
+	}
+	for _, raw := range p21Path(t, after, "result", "checks").([]any) {
+		c := raw.(map[string]any)
+		if c["required"] != true {
+			continue
+		}
+		result := c["result"].(map[string]any)
+		if c["satisfied"] != true || result["tree"].(map[string]any)["head"] != newH["head"] {
+			t.Fatalf("no new check receipt at updated head: %v", c)
+		}
 	}
 }

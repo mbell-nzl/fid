@@ -15,7 +15,7 @@ import (
 func TestRequiredGitHubChecksOriginSnapshotReplayExport(t *testing.T) {
 	t.Parallel()
 	root, _ := policyWorkspace(t)
-	appendPolicy(t, root, "\n[merge]\nrequired_github_checks = ['quality']\n")
+	appendPolicy(t, root, "\n[merge]\nrequired_github_checks = ['quality']\nmax_behind_updates=2\n")
 	policyCommit(t, root)
 	runGitForTest(t, root, "remote", "add", "origin", "/nonexistent/offline-origin")
 	runGitForTest(t, root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
@@ -28,6 +28,7 @@ func TestRequiredGitHubChecksOriginSnapshotReplayExport(t *testing.T) {
 	before := policySnapshots(t, root)
 	path := filepath.Join(root, ".fid.toml")
 	raw := strings.Replace(string(readWorkspaceFixtureFile(t, path)), "['quality']", "['tests', 'quality', 'tests']", 1)
+	raw = strings.Replace(raw, "max_behind_updates=2", "max_behind_updates=5", 1)
 	writeBackupTestFile(t, path, raw)
 	claim()
 	runGitForTest(t, root, "add", ".fid.toml")
@@ -51,6 +52,13 @@ func TestRequiredGitHubChecksOriginSnapshotReplayExport(t *testing.T) {
 		want := []string{"quality"}
 		if i == 1 {
 			want = append(want, "tests")
+		}
+		wantCap := int64(2)
+		if i == 1 {
+			wantCap = 5
+		}
+		if p.BehindUpdateCap() != wantCap {
+			t.Fatalf("snapshot lost update cap: %v", p)
 		}
 		if !reflect.DeepEqual(p.RequiredGitHubChecks, want) {
 			t.Fatalf("snapshot lost GitHub check names: %v", p.RequiredGitHubChecks)

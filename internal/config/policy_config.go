@@ -21,6 +21,7 @@ type ProjectFile struct {
 	TestAdequacySet      bool
 	Orchestrators        []string
 	RequiredGitHubChecks []string
+	MaxBehindUpdates     int64
 }
 
 type Check struct {
@@ -50,6 +51,7 @@ func (lane Lane) SeparateReviewRequired() bool {
 type projectDocument struct {
 	Merge struct {
 		RequiredGitHubChecks []string `toml:"required_github_checks"`
+		MaxBehindUpdates     *int64   `toml:"max_behind_updates"`
 	} `toml:"merge"`
 	Actors struct {
 		Orchestrators []string `toml:"orchestrators"`
@@ -102,6 +104,13 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 	result := ProjectFile{ProjectID: document.Project.ID, Checks: map[string]Check{}, Lanes: map[string]Lane{}, TestAdequacy: document.Review.TestAdequacy, TestAdequacySet: metadata.IsDefined("review", "test_adequacy")}
 	result.Orchestrators = document.Actors.Orchestrators
 	result.RequiredGitHubChecks = document.Merge.RequiredGitHubChecks
+	result.MaxBehindUpdates = 3
+	if document.Merge.MaxBehindUpdates != nil {
+		result.MaxBehindUpdates = *document.Merge.MaxBehindUpdates
+		if result.MaxBehindUpdates < 1 {
+			return ProjectFile{}, fmt.Errorf("merge.max_behind_updates must be a positive integer")
+		}
+	}
 	if err := ValidateRequiredGitHubChecks(result.RequiredGitHubChecks); err != nil {
 		return ProjectFile{}, err
 	}
@@ -123,7 +132,7 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 func projectKeyKnown(key toml.Key) bool {
 	switch key[0] {
 	case "merge":
-		return len(key) == 1 || len(key) == 2 && key[1] == "required_github_checks"
+		return len(key) == 1 || len(key) == 2 && (key[1] == "required_github_checks" || key[1] == "max_behind_updates")
 	case "actors":
 		return len(key) == 1 || len(key) == 2 && key[1] == "orchestrators"
 	case "project":
