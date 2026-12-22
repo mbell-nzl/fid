@@ -567,18 +567,30 @@ class Selftest(unittest.TestCase):
         self.assertFalse(any(c[0] == "gh" and c[2][:2] == ["pr", "edit"] for c in calls))
 
     def test_default_update_falls_back_to_builder(self):
-        for scenario in ("default-behind-conflict", "default-behind-edited", "default-behind-check-failed"):
-            with self.subTest(scenario=scenario):
-                result, calls = self.run_loop(scenario, usage="none")
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                agents = [c for c in calls if c[0] == "agent" and c[2] != ["--version"]]
-                self.assertEqual(len(agents), 1, calls)
-                check = [c for c in calls if c[0] == "fid" and c[2][1] == "check"]
-                self.assertEqual(len(check), 2 if scenario.endswith("check-failed") else 1)
-                if scenario.endswith("check-failed"):
-                    self.assertLess(calls.index(check[0]), calls.index(agents[0]))
-                else:
-                    self.assertLess(calls.index(agents[0]), calls.index(check[0]))
+        for suffix in ("conflict", "edited", "unknown", "check-failed"):
+            for kind in ("", "-resume"):
+                scenario = "default-behind" + kind + "-" + suffix
+                with self.subTest(scenario=scenario):
+                    result, calls = self.run_loop(scenario, usage="none")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    agents = [c for c in calls if c[0] == "agent" and c[2] != ["--version"]]
+                    self.assertEqual(len(agents), 1, calls)
+                    check = [c for c in calls if c[0] == "fid" and c[2][1] == "check"]
+                    self.assertEqual(len(check), 2 if suffix == "check-failed" else 1)
+                    if suffix == "check-failed":
+                        self.assertLess(calls.index(check[0]), calls.index(agents[0]))
+                    else:
+                        self.assertLess(calls.index(agents[0]), calls.index(check[0]))
+
+    def test_default_behind_resume_checks_and_hands_off(self):
+        result, calls = self.run_loop("default-behind-resume", usage="none")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(any(c[0] == "agent" for c in calls), calls)
+        for command in ("check", "handoff"):
+            with self.subTest(command=command):
+                commands = [c for c in calls if c[0] == "fid" and c[2][1] == command]
+                self.assertEqual(len(commands), 1, calls)
+                self.assertIn("HLD-123abc", commands[0][2])
 
     def test_default_behind_bound_waits(self):
         result, calls = self.run_loop("default-behind-capped", usage="none")

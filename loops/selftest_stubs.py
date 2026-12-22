@@ -60,6 +60,7 @@ def log_event(root, name):
 def stub(name):
     root = Path(os.environ["STUB_ROOT"])
     scenario = os.environ["STUB_SCENARIO"]
+    update_case = scenario.replace("-resume", "")
     args = sys.argv[2:]
     with (root / "calls").open("a") as log:
         log.write(json.dumps([name, str(Path.cwd()), args]) + "\n")
@@ -67,7 +68,7 @@ def stub(name):
         if args[:1] == ["push"]:
             assert scenario.startswith("default-behind"), "tests never push"
             return
-        if args[:2] == ["merge", "--no-edit"] and scenario == "default-behind-conflict":
+        if args[:2] == ["merge", "--no-edit"] and update_case == "default-behind-conflict":
             print("Merge conflict", file=sys.stderr)
             sys.exit(1)
         if args[:1] == ["fetch"] and scenario == "merge-fetch-failed":
@@ -111,7 +112,7 @@ def stub(name):
         if scenario.startswith("default-behind"):
             context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
             assert context["work"]["rework"]["cause"] == "default-behind"
-            if scenario != "default-behind-conflict":
+            if update_case != "default-behind-conflict":
                 assert (Path.cwd() / "default.txt").read_text() == "New default commit\n"
             assert not subprocess.check_output([os.environ["STUB_GIT"], "status", "--porcelain"], text=True)
             Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
@@ -225,20 +226,21 @@ def stub(name):
         if scenario in ANSWER_SCENARIOS and Path.cwd().name == "build":
             kind = "rework"
         if scenario.startswith("default-behind") and scenario != "default-behind-capped" and Path.cwd().name == "build" and not (root / "handed-off").exists():
-            kind = "rework"
+            kind = "resume" if "-resume" in scenario else "rework"
         if scenario in JUDGE_SCENARIOS and Path.cwd().name != "build" and not (root / "judged").exists():
             kind="judge"
         if scenario in DISPOSITION_SCENARIOS and Path.cwd().name != "build" and not (root / "reviewed").exists():
             kind = "review"
         if scenario == "role-change":
             kind = "new" if "--claim" in args or Path.cwd().name == "build" else "review"
-        result = {"kind": kind, "task": {"id": "FID-123abc"} if kind in ("new", "rework") else None,
-                  "hold": {"id": "HLD-123abc"} if kind in ("new", "rework") and "--claim" in args else None,
+        result = {"kind": kind, "task": {"id": "FID-123abc"} if kind in ("new", "rework", "resume") else None,
+                  "hold": {"id": "HLD-123abc"} if kind in ("new", "rework", "resume") and "--claim" in args else None,
                   "waiting": {"kind": "waiting-for-you"} if kind == "none" else None, "answer": None}
         if scenario == "default-behind-capped":
             result["waiting"] = {"kind": "default-behind-cap", "task_id": "FID-123abc"}
-        if scenario.startswith("default-behind") and kind == "rework":
-            result["rework_fingerprint_unchanged"] = scenario != "default-behind-edited"
+        if scenario.startswith("default-behind") and kind in ("rework", "resume"):
+            if update_case != "default-behind-unknown":
+                result["rework_fingerprint_unchanged"] = update_case != "default-behind-edited"
             result["rework"] = {"cause": "default-behind", "default_ref": "refs/remotes/origin/main",
                                 "default_commit": "b" * 40, "handoff_id": "HOF-123abc", "head": "a" * 40,
                                 "conflicting_paths": []}
@@ -320,7 +322,7 @@ def stub(name):
         result = {"task_id": "FID-123abc", "status": "in_review", "handoff_id": "HOF-123abc", "pr": JUDGE_PR["url"],
                   "head": "a" * 40, "base": "b" * 40, "required_checks": [], "result_ids": []}
     if command == "check" and scenario.startswith("default-behind"):
-        if scenario == "default-behind-check-failed" and not (root / "check-failed").exists():
+        if update_case == "default-behind-check-failed" and not (root / "check-failed").exists():
             (root / "check-failed").touch()
             print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                               "error": {"code": "check-unsuccessful", "retryable": False}}), file=sys.stderr)

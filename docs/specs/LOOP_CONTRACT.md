@@ -158,6 +158,11 @@ For a served in-progress task with a default-behind receipt, `next` can add
 HEAD against its current default merge-base using fid's fingerprint algorithm,
 and requires that base to equal the returned default commit. Missing local
 evidence yields false; absence also cannot authorize the loop's shortcut.
+On `resume`, the same pending receipt supplies the `rework` object, including
+its original default ref, commit and hand-off ID, through linked replacement
+holds. The loop can retry a clean update interrupted before or after its merge
+or checks without starting another builder. An ordinary new hand-off ends this
+pending provenance.
 After a clean merge, the loop uses this observation to run `fid check` and
 hand off again under its kept builder hold, with a heartbeat throughout the
 merge, checks and push. It retains the existing PR and report. A conflict,

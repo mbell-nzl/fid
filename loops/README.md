@@ -77,7 +77,9 @@ A run proceeds as follows:
 3. For `new`, start the task and create `reset-<brief stem, else fid ID>-<title
    slug>` from `origin/HEAD`, dropping a leading stem from the title before
    making the slug (`2.6 Usage capture` becomes `reset-2.6-usage-capture`).
-   For `resume`, continue the kept work. For
+   For `resume`, continue the kept work. A pending `default-behind` return
+   retains its `rework` metadata through linked holds, so restart can retry
+   the clean-update path even after an interrupted merge or check. For
    `rework` caused by `default-conflict` or `default-behind`, merge the declared default ref
    first; the fixer resolves any merge conflicts. For `default-behind`, a clean
    worktree and merge with `next.rework_fingerprint_unchanged: true` skip the

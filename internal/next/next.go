@@ -223,9 +223,13 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 			}
 		}
 		if task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
-			result.ReworkUnchanged, err = updateFingerprint(options.WorkspaceRoot, conn, task.ID)
+			var update *defaultconflict.Evidence
+			update, result.ReworkUnchanged, err = observeDefaultUpdate(options.WorkspaceRoot, conn, task.ID)
 			if err != nil {
 				return Result{}, order{}, err
+			}
+			if result.Rework == nil {
+				result.Rework = update
 			}
 		}
 		if planned.kind == KindReview || planned.kind == KindJudge {
