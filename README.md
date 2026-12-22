@@ -16,7 +16,8 @@ until the reset's migration baseline.
 
 ## Working on fid
 
-See [AGENTS.md](AGENTS.md).
+See [AGENTS.md](AGENTS.md) for the working rules and the
+[workflow map](docs/workflow.md) for the steps from idea to merge.
 
 ## License
 
