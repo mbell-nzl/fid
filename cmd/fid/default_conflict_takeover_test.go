@@ -100,7 +100,7 @@ func assertTakeoverConflictStatus(t *testing.T, f *statusFixture, task string, c
 	if text.err != nil {
 		t.Fatal(text)
 	}
-	subjectLine := "  ✗ " + task + "  Review freshness\n"
+	subjectLine := "  ✗ " + task + "  [ASSURED]   Review freshness\n"
 	if !strings.Contains(text.stdout, subjectLine) {
 		t.Errorf("status text must name the task and title:\n%s", text.stdout)
 	}
