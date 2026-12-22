@@ -5446,3 +5446,21 @@ The judge is an exception to Mark's 2026-12-16 rule reserving Opus for the
 orchestrator. Both review streams share `LOOP_REVIEWER_*` until `FID-c07753`
 merges. The brief records the orchestrator's rollout and the Claude judge
 trial.
+
+## Decided 2026-12-22 (review paths and the loop's lane floor, FID-3ad9d1)
+
+Mark approved extending `[review] test_adequacy` in the
+[quality layers epic](../briefs/FID-044b2a.md). Go code and the loop's and
+CI's Python code now require the test-adequacy profile even when no test
+changes. The wider patterns cover the existing Go and Python test matches,
+and `**/testdata/**` still covers test fixtures. A Routine change outside
+these paths, such as a prose-only docs change, needs no review profile.
+When both code and test adequacy are required, the reviewer covers both in
+the same session for each scheduled review stream.
+
+Mark also decided to add `loops/loop.py`, `loops/loop_merge.py` and
+`loops/prompts/**` to `[lanes.assured] paths`. The Assured floor applies to
+a prompt-only change even when the prompt matches the Routine Markdown
+glob. With `auto_merge` enabled, changes to the loop, its merge gate or its
+agent prompts need Mark's approval so agents cannot change the rules for
+their own merges. The loop README and self-tests keep their existing lanes.
