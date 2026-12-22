@@ -1364,6 +1364,7 @@ passed over with a typed reason, the first that applies:
 | `not-accepted` | an agent created this task and no person has accepted it |
 | `held-elsewhere` | another worktree's live build hold or review reservation |
 | `built-by-actor` | the claiming actor ever held this task to build it, including ended holds |
+| `default-behind-cap-reached` | consecutive clean default-behind updates reached the current trusted merge cap plus person allowances; see LOOP_CONTRACT.md |
 | `rework-cap-reached` | changes rounds exceed the latest hand-off policy's cap for its recorded lane |
 | `interrupted-elsewhere` | another worktree's lapsed or parked started work, or its kept rework |
 | `epic-closed` | the task's epic is completed or cancelled |
@@ -1901,7 +1902,12 @@ prints the existing decision's receipt in the same form without writing.
 
 An allowance applies to an open task, with positive signed 64-bit `rounds`.
 Each invocation creates a new `rework-allowance` person decision, bound to the
-task, and adds its rounds to the latest hand-off's frozen lane cap. All
+task, and adds its rounds to the latest hand-off's frozen lane cap. It also
+adds those rounds to the current trusted `merge.max_behind_updates` cap on
+consecutive clean default-behind updates (default 3). At that separate cap,
+`next` waits with `default-behind-cap` and `status` names the count and cap and
+offers allowance, takeover or manual merge after checking the PR. Both caps
+use the same task-wide allowances; no new command is added. All
 `CHANGES` rounds across streams and hand-offs still count. The effective cap
 saturates at MaxInt64, which no representable count exceeds. At or below the
 new cap, rework is served again in the reserved builder worktree; other

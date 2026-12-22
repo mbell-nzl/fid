@@ -105,6 +105,7 @@ func TestLoopContractScenarios(t *testing.T) {
 	loopDoneContract(t, c, w, task, hold, h2)
 	loopCapContract(t, c)
 	loopUnacceptedContract(t, c)
+	loopBehindCapContract(t, c)
 	c.sets()
 }
 

@@ -42,7 +42,7 @@ func (item NeedsYouItem) textActions() []string {
 		return nil
 	}
 	switch item.Kind {
-	case "accept", "rework-cap":
+	case "accept", "rework-cap", "default-behind-cap":
 		return strings.Split(*item.NextAction, " or ")
 	case "default-conflict", "default-behind":
 		// The reason names the builder's worktree; this line is a command.

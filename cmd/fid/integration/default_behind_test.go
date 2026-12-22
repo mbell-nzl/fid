@@ -61,12 +61,22 @@ func TestLoopDefaultBehindContract(t *testing.T) {
 			c.observe("default-behind", taken, 0)
 			hold := p21PathString(t, taken, "result", "hold", "id")
 			w.wantNext("", true, "resume", task)
+			beforeMerge := w.call("next")
+			if p21Path(t, beforeMerge, "result", "rework_fingerprint_unchanged") != false {
+				t.Fatalf("unmerged default authorized shortcut: %v", beforeMerge)
+			}
+			c.observe("next-behind-before-merge", beforeMerge, 0)
 			behindGit(t, root, "merge", "--no-edit", "origin/trunk")
 			if edited {
 				p22Write(t, root, "behind.txt", "Changed the implementation\n")
 				behindGit(t, root, "add", "behind.txt")
 				behindGit(t, root, "commit", "-qm", "Edit during update")
 			}
+			observation := w.call("next")
+			if p21Path(t, observation, "result", "rework_fingerprint_unchanged") != !edited {
+				t.Fatalf("wrong fingerprint observation: %v", observation)
+			}
+			c.observe(fmt.Sprintf("next-behind-after-merge-edited-%t", edited), observation, 0)
 			for interruption := range tc.interruptions {
 				w.call("park", "--hold", hold, "--actor", w.actor, "--interrupted", "--reason", "Usage limit", "--idempotency-key", fmt.Sprintf("update-interrupt-%d", interruption))
 				resumed := w.wantNext("", true, "resume", task)

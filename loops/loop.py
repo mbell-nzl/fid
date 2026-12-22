@@ -19,6 +19,11 @@ def required(value, path):
     if key.endswith("?") and key[:-1] not in value: return
     child = value[key.removesuffix("?")]
     for item in child if array else [child]: required(item, tail)
+class FidFailure(RuntimeError):
+    def __init__(self, args, reply, raw):
+        self.code = reply["error"]["code"]
+        super().__init__(f"fid {args}: {self.code}; reply={raw!r}")
+
 def fid(cwd, *args):
     deadline, backoff = time.monotonic() + 180, 1
     while True:
@@ -46,6 +51,8 @@ def fid(cwd, *args):
                     raise ValueError("retry budget exhausted")
                 backoff = min(backoff * 2, 30)
                 continue
+            if reply["contract_version"] == "fid-cli.v2" and p.returncode != 0 and reply["ok"] is False:
+                raise FidFailure(args, reply, raw)
             if reply["contract_version"] != "fid-cli.v2" or p.returncode != 0 or reply["ok"] is not True:
                 raise ValueError(f"unsupported contract or command failure (exit {p.returncode})")
             result = reply["result"]
@@ -368,6 +375,54 @@ def agent(cwd, role, actor, model, work, output):
                 print(f"usage record failed: {error}", file=sys.stderr, flush=True)
     return context
 
+@contextlib.contextmanager
+def update_heartbeat(cwd, hold):
+    interval = fid(cwd, "heartbeat", *hold)["heartbeat_interval_seconds"]
+    stop, errors = threading.Event(), []
+    def renew():
+        while not stop.wait(interval):
+            try:
+                fid(cwd, "heartbeat", *hold)
+            except Exception as error:
+                errors.append(error)
+                return
+    thread = threading.Thread(target=renew, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+    if errors: raise RuntimeError(f"default update heartbeat failed: {errors}")
+
+def clean_default_update(cwd, actor, model, work, hold, output, branch):
+    if run(cwd, "git", "status", "--porcelain"): return False
+    prior = fid(cwd, "show", work["task"]["id"])["handoff"]
+    if not prior or prior["id"] != work["rework"]["handoff_id"]:
+        raise RuntimeError("default update hand-off changed")
+    with update_heartbeat(cwd, hold):
+        merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
+        if merged.returncode not in (0, 1):
+            raise RuntimeError(f"default merge failed: {merged.stdout!r}; {merged.stderr!r}")
+        if merged.returncode or run(cwd, "git", "status", "--porcelain"): return False
+        observed = next_work(cwd, actor, model)
+        if observed.get("rework_fingerprint_unchanged") is not True: return False
+        head = run(cwd, "git", "rev-parse", "HEAD")
+        try:
+            checked = fid(cwd, "check", *hold, "--idempotency-key", output.name + "-update-check")
+        except FidFailure as error:
+            if error.code not in ("check-unsuccessful", "check-not-qualified"): raise
+            print(f"default update check failed; starting builder: {error}", flush=True)
+            return False
+        print("default update checks:", json.dumps(checked), flush=True)
+        if (run(cwd, "git", "status", "--porcelain") or run(cwd, "git", "rev-parse", "HEAD") != head or
+                run(cwd, "git", "branch", "--show-current") != branch):
+            raise RuntimeError("default update checks changed the task branch or tree")
+        run(cwd, "git", "push", "-u", "origin", branch)
+    fid(cwd, "handoff", *hold, "--pr", prior["pr"], "--idempotency-key", output.name + "-update-handoff")
+    print(f"updated {work['task']['id']} without a builder session", flush=True)
+    return True
+
 def main():
     global ACTIVE
     for role in ("builder", "reviewer", "judge"): agent_settings(role)
@@ -411,7 +466,13 @@ def main():
                 run(cwd, "git", "switch", "-c", task_branch(task), run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD"))
             branch = run(cwd, "git", "branch", "--show-current")
             if branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
-            if work.get("rework", {}).get("cause") in ("default-conflict", "default-behind"):
+            cause = work.get("rework", {}).get("cause")
+            if cause == "default-behind":
+                if clean_default_update(cwd, actor, model, work, hold, output, branch):
+                    ACTIVE = None
+                    print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
+                    continue
+            elif cause == "default-conflict":
                 run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
         context = agent(cwd, role, actor, model, work, output)
         if is_review:

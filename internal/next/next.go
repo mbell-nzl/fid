@@ -52,6 +52,7 @@ type Result struct {
 	// them for its approval display and actions; they are never persisted.
 	Observations    map[string]ReviewObservation
 	Rework          *defaultconflict.Evidence
+	ReworkUnchanged *bool
 	Unavailable     string
 	Review          *doneeval.ReviewWork
 	Questions       []questions.Question
@@ -221,6 +222,16 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 				return Result{}, order{}, err
 			}
 		}
+		if task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
+			var update *defaultconflict.Evidence
+			update, result.ReworkUnchanged, err = observeDefaultUpdate(options.WorkspaceRoot, conn, task.ID)
+			if err != nil {
+				return Result{}, order{}, err
+			}
+			if result.Rework == nil {
+				result.Rework = update
+			}
+		}
 		if planned.kind == KindReview || planned.kind == KindJudge {
 			result.Review = reviews[task.ID].work
 		}
@@ -241,6 +252,8 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	}
 	if planned.ownReview != nil && reviews[planned.ownReview.TaskID].work == nil {
 		result.Waiting = &Waiting{Kind: "review", TaskID: planned.ownReview.TaskID}
+	} else if planned.own != nil && reviews[planned.own.TaskID].observation.BehindLimit != nil && reviews[planned.own.TaskID].observation.BehindLimit.Reached() {
+		result.Waiting = &Waiting{Kind: "default-behind-cap", TaskID: planned.own.TaskID}
 	} else if planned.own != nil && reviews[planned.own.TaskID].capped {
 		result.Waiting = &Waiting{Kind: "rework-cap", TaskID: planned.own.TaskID}
 	} else if planned.own != nil && planned.own.InReview() && result.Rework == nil {
@@ -342,6 +355,9 @@ func (result Result) Fields() map[string]any {
 		epic = map[string]any{"id": result.Epic.ID, "title": result.Epic.Title, "progress": result.Epic.Progress}
 	}
 	fields := map[string]any{"waiting": result.Waiting, "answer": result.Answer, "kind": result.Kind, "worktree": result.Worktree, "hold": hold, "task": result.Task, "epic": epic, "queue": result.Queue}
+	if result.ReworkUnchanged != nil {
+		fields["rework_fingerprint_unchanged"] = *result.ReworkUnchanged
+	}
 	if result.Rework != nil {
 		fields["rework"] = result.Rework
 	}

@@ -84,3 +84,11 @@ func inspect(root, handoff, head string, source policy.Source) (*Evidence, error
 	}
 	return e, nil
 }
+
+// UpdateLimit describes the current trusted cap plus person allowances.
+type UpdateLimit struct {
+	Count int64 `json:"count"`
+	Cap   int64 `json:"cap"`
+}
+
+func (limit UpdateLimit) Reached() bool { return limit.Count >= limit.Cap }

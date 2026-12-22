@@ -94,6 +94,12 @@ func (result *Result) addReviewAction(root string, conn reviewrecord.Queryer, ta
 			// Routine work needs no fingerprint to offer its merge action.
 			conflict, _ = defaultconflict.Inspect(root, s.Handoff.ID, s.Handoff.Head)
 		}
+		if limit := observation.BehindLimit; limit != nil && limit.Reached() {
+			summary := fmt.Sprintf("%s reached its cap of %d clean default-behind updates (%d completed)", task, limit.Cap, limit.Count)
+			action := fmt.Sprintf("fid rework allow %s --rounds <n> --actor human:<name> --reason <text> or fid takeover %s --actor human:<name> --reason <text> or merge PR %s manually after checking it", task, task, s.Handoff.PR)
+			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "default-behind-cap", Summary: summary, NextAction: &action, Subject: &Subject{Type: "task", ID: task}})
+			return nil
+		}
 		if conflict != nil {
 			summary := task + ": PR no longer merges into " + conflict.DefaultRef + "; its builder's worktree takes it back"
 			if conflict.Cause == "default-behind" {

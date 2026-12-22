@@ -11,6 +11,9 @@ import (
 // resolve defaults or compare built-in rule values with the running binary:
 // historical snapshots must retain the rules that were actually in force.
 func (effective Effective) ValidateRecorded() error {
+	if effective.MaxBehindUpdates < 0 {
+		return fmt.Errorf("policy snapshot max_behind_updates must be positive when set")
+	}
 	if err := config.ValidateRequiredGitHubChecks(effective.RequiredGitHubChecks); err != nil {
 		return err
 	}

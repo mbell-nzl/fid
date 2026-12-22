@@ -77,12 +77,28 @@ A run proceeds as follows:
 3. For `new`, start the task and create `reset-<brief stem, else fid ID>-<title
    slug>` from `origin/HEAD`, dropping a leading stem from the title before
    making the slug (`2.6 Usage capture` becomes `reset-2.6-usage-capture`).
-   For `resume`, continue the kept work. For
+   For `resume`, continue the kept work. A pending `default-behind` return
+   retains its `rework` metadata through linked holds, so restart can retry
+   the clean-update path even after an interrupted merge or check. For
    `rework` caused by `default-conflict` or `default-behind`, merge the declared default ref
-   first; the fixer resolves any merge conflicts. Pass the task's ID, title,
+   first; the fixer resolves any merge conflicts. For `default-behind`, a clean
+   worktree and merge with `next.rework_fingerprint_unchanged: true` skip the
+   builder session: the loop renews its hold, runs `fid check`, pushes the
+   branch and hands off again to the existing PR. It keeps the PR report,
+   reviews, approval and judge call; the new head gets fresh check receipts
+   and must pass GitHub CI. Conflicts, changed/unknown fingerprints and failed
+   or unqualified checks start the builder. Other command failures stop loudly.
+   Pass the task's ID, title,
    acceptance criteria and spec path from `show`, the brief's contents,
    earlier findings from `review list`, the answer and rework allowance.
-4. Run a fresh builder/fixer agent. Send an initial heartbeat, then renew at
+   Consecutive clean updates are counted by fid from ledger receipts, including
+   interrupted/resumed holds. Trusted `[merge] max_behind_updates` defaults to
+   3; at the cap, `next` returns `none` with `waiting.kind: default-behind-cap`,
+   and `status` explains why and offers `fid rework allow <task> --rounds N`,
+   takeover or manual merge after checking the PR. The allowance grants N more
+   updates. An ordinary hand-off, conflicting update or edited fingerprint
+   resets the consecutive count. The loop does not maintain its own counter.
+4. Otherwise run a fresh builder/fixer agent. Send an initial heartbeat, then renew at
    `heartbeat_interval_seconds` in a thread while the agent runs. A stale
    heartbeat terminates the agent process group and stops loudly. Give Codex
    writable roots for the worktree git directory, the common git directory

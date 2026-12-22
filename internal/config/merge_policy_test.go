@@ -27,3 +27,33 @@ func TestRequiredGitHubChecksConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestMaxBehindUpdatesConfig(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, text string
+		want       int64
+	}{
+		{"absent", "", 3},
+		{"explicit", "[merge]\nmax_behind_updates=2", 2},
+		{"zero", "[merge]\nmax_behind_updates=0", 0},
+		{"negative", "[merge]\nmax_behind_updates=-1", 0},
+		{"fraction", "[merge]\nmax_behind_updates=1.5", 0},
+		{"string", "[merge]\nmax_behind_updates='3'", 0},
+		{"case", "[merge]\nMax_Behind_Updates=3", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file, err := DecodeProject([]byte(tc.text))
+			if tc.want == 0 {
+				if err == nil {
+					t.Fatal("invalid update cap accepted")
+				}
+				return
+			}
+			if err != nil || file.MaxBehindUpdates != tc.want {
+				t.Fatalf("cap=%d err=%v", file.MaxBehindUpdates, err)
+			}
+		})
+	}
+}

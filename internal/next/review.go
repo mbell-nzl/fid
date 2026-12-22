@@ -15,6 +15,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
+	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
 type reviewCandidate struct {
@@ -33,6 +34,7 @@ type ReviewObservation struct {
 	Snapshot       doneeval.Snapshot
 	Err            error
 	Conflict       *defaultconflict.Evidence
+	BehindLimit    *defaultconflict.UpdateLimit
 	MergeInspected bool
 }
 
@@ -112,6 +114,17 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 				}
 			}
 			candidate.observation.Conflict = evidence
+			if candidate.conflict != nil && candidate.conflict.Cause == "default-behind" {
+				count, limitErr := reviewrecord.BehindUpdateCount(conn, *s.Handoff, reviewrecord.Bind(candidate.observation.Snapshot.Fingerprint))
+				if limitErr != nil {
+					return nil, limitErr
+				}
+				cap, _, limitErr := workrecord.Allowances(conn, task.ID, candidate.conflict.Policy.BehindUpdateCap())
+				if limitErr != nil {
+					return nil, limitErr
+				}
+				candidate.observation.BehindLimit = &defaultconflict.UpdateLimit{Count: count, Cap: cap}
+			}
 			if err != nil {
 				candidate.unavailable = err.Error()
 			}

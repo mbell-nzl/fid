@@ -141,6 +141,11 @@ func (text textWriter) nothing(result Result, explain bool) []string {
 		return text.prose(indent, "Default update unavailable: "+result.Unavailable)
 	}
 	if waiting := result.Waiting; waiting != nil {
+		if waiting.Kind == "default-behind-cap" {
+			limit := result.Observations[waiting.TaskID].BehindLimit
+			message := fmt.Sprintf("%s reached its cap of %d clean default-behind updates (%d completed); waiting for you", waiting.TaskID, limit.Cap, limit.Count)
+			return append(text.item(display.RoleWarning, display.SymbolWarning, message), text.step("fid rework allow "+waiting.TaskID+" --rounds <n> --actor human:<name> --reason <text>")...)
+		}
 		if waiting.Kind == "rework-cap" {
 			return append(text.item(display.RoleWarning, display.SymbolWarning, waiting.TaskID+" reached its rework cap; waiting for you"), text.step("fid status")...)
 		}
@@ -200,6 +205,9 @@ func stoppedBy(entry Entry) string {
 	}
 	if entry.Reason != nil && *entry.Reason == ReasonBuiltByActor {
 		return ReasonBuiltByActor
+	}
+	if entry.Reason != nil && *entry.Reason == ReasonBehindCapReached {
+		return ReasonBehindCapReached
 	}
 	if entry.Reason != nil && *entry.Reason == ReasonReworkCapReached {
 		return ReasonReworkCapReached
@@ -288,6 +296,9 @@ func (text textWriter) inOrder(result Result) []string {
 func Verdict(entry Entry, served bool) (string, display.Role) {
 	if entry.Reason != nil && *entry.Reason == ReasonOutsideScope {
 		return "outside scope", display.RoleMuted
+	}
+	if entry.Reason != nil && *entry.Reason == ReasonBehindCapReached {
+		return "default-behind update cap reached", display.RoleWarning
 	}
 	if entry.Reason != nil && *entry.Reason == ReasonReworkCapReached {
 		return "rework cap reached", display.RoleWarning

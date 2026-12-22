@@ -27,6 +27,7 @@
     "rework_allowance?.decision_id": "\u003cPDN\u003e",
     "rework_allowance?.reason": "Cover both retry edges",
     "rework_allowance?.rounds": 2,
+    "rework_fingerprint_unchanged?": null,
     "task.id": "\u003cFID\u003e",
     "waiting.kind": null
   }
