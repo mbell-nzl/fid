@@ -270,10 +270,13 @@ copies; migration, rebuild and import tests still execute their actual
 operations. See `python3 .github/scripts/ci_tests.py --help` for local usage.
 
 On ready pull requests, `reuse` succeeds without checking out code or looking
-up reusable runs; only pushes to `main` perform the lookup. This lets every
-reported PR check finish green, as the loop's automatic-merge gate requires.
-Drafts still skip every job, and a skipped required `quality` check never
-satisfies that gate.
+up reusable runs; only pushes to `main` perform the lookup. Drafts still skip
+every job. The loop ignores skipped non-required checks, including the draft
+matrix's plain `tests` beside the ready run's successful shards on the same
+head. Every other non-success result and any unfinished run still block
+merging; a skipped required `quality` check never satisfies the gate. A CI job
+that matters must be part of `quality` or named in `required_github_checks`
+(Mark, 2026-12-22; FID-e3a6c9, fix A).
 
 **Required status checks on `main` (Mark, 2026-12-09; FID-9c2d78; amended
 2026-12-21, D5).** The `main` ruleset keeps `checks`, `tests (0)`, `tests (1)`,

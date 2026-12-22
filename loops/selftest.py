@@ -469,6 +469,48 @@ class Selftest(unittest.TestCase):
         self.assertTrue(workflow_runs(condition[1], "push"))
         self.assertFalse(workflow_runs(condition[1], "pull_request"))
 
+    def test_draft_and_ready_checks_on_same_head(self):
+        # PR #257, draft run 50914326722 and ready run 50917099276
+        # (RND-266eb4-1): the skipped matrix is plain "tests", not a shard.
+        # Preserve names/conclusions; normalize IDs, times and the isolated head.
+        draft = [{"name": name, "conclusion": "skipped", "completed_at": "2026-12-21T21:00:00Z"}
+                 for name in ("reuse", "checks", "tests", "quality")]
+        ready = [{"name": name, "conclusion": "success", "completed_at": "2026-12-21T22:46:56Z"}
+                 for name in ("reuse", "checks", "tests (0)", "tests (1)", "tests (2)", "tests (3)", "quality")]
+        cases = [("passed", None, {}, True), ("required-missing", "quality", None, False)]
+        for name in ("quality", "checks"):
+            for conclusion in ("skipped", "failure", "cancelled", "timed_out", "action_required", "neutral", "stale"):
+                cases.append((name + "-" + conclusion, name, {"conclusion": conclusion},
+                              name == "checks" and conclusion == "skipped"))
+            for status in ("queued", "in_progress"):
+                cases.append((name + "-" + status, name,
+                              {"status": status, "conclusion": None, "completed_at": None}, False))
+        for lane in ("routine", "standard"):
+            for case, name, update, allowed in cases:
+                with self.subTest(lane=lane, case=case):
+                    # Put the older run last; result order
+                    # must not allow it to replace the ready run's result.
+                    reported = [{**check, **(update if check["name"] == name else {})}
+                                for check in ready if check["name"] != name or update is not None]
+                    reported += [check for check in draft if check["name"] != name or update is not None]
+                    result, calls = self.run_loop("merge-" + lane, usage="none",
+                                                  settings={"STUB_CHECK_RUNS": json.dumps(reported)})
+                    records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
+                    merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(len(records), int(allowed), result.stdout + result.stderr)
+                    self.assertEqual(len(merges), int(allowed), result.stdout + result.stderr)
+                    if not allowed:
+                        self.assertIn("GitHub check", result.stdout)
+                        self.assertIn(name, result.stdout)
+                        self.assertNotIn("merged automatically", result.stdout)
+                        continue
+                    head = records[0][2][records[0][2].index("--head") + 1]
+                    self.assertEqual(merges[0][2], ["pr", "merge", JUDGE_PR["url"], "--repo", "test/project",
+                                                   "--merge", "--match-head-commit", head])
+                    self.assertLess(calls.index(records[0]), calls.index(merges[0]))
+                    self.assertIn("merged automatically", result.stdout)
+
     def test_automatic_merge_refusals(self):
         cases = [("merge-" + reason, reason) for reason in MERGE_MISSING]
         cases += [("merge-" + scenario, diagnostic) for scenario, diagnostic in (

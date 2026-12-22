@@ -5289,10 +5289,18 @@ in `.fid.toml` for Routine and Standard. It takes effect once merged into
 `main` and fetched. Assured remains for Mark to approve and merge. Set both
 keys back to false, merge and fetch to revoke automatic merge delegation.
 
-For compatibility with the loop's all-reported-checks-green rule, the `reuse`
+For compatibility with the loop's check rule, the `reuse`
 job succeeds on ready pull requests without checking out code or looking up
 reusable runs. Only pushes to `main` perform that lookup. Draft PRs still
 skip every job, and a skipped required `quality` check still blocks merging.
+
+**Draft/ready check names (Mark, 2026-12-22; FID-e3a6c9, fix A).** A skipped
+draft matrix reports plain `tests`, while its ready run reports `tests (0)`
+through `tests (3)` on the same head. The loop ignores a non-required check
+whose latest result is `skipped`. Required checks must still be present and
+conclude `success`; every other non-success result and any unfinished run
+still refuse merging, and latest commit statuses must finish green. A CI job
+that matters must be part of `quality` or named in `required_github_checks`.
 
 **Built for FID-08ec51, 2026-12-21 (Assured).** A clean hand-off that is
 merge-ready except for its base returns to its kept builder worktree with
