@@ -151,12 +151,7 @@ func TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI(t *te
 			t.Fatal(err)
 		}
 	}
-	binary := filepath.Join(t.TempDir(), "fid")
-	build := exec.Command("go", "build", "-o", binary, "./cmd/fid")
-	build.Dir = filepath.Join("..", "..")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build fid: %v\n%s", err, output)
-	}
+	binary := gittest.BuildFID(t, filepath.Join("..", ".."))
 	info, err := buildinfo.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
