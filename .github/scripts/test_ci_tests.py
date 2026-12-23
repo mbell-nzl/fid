@@ -74,6 +74,10 @@ class ShardTests(unittest.TestCase):
                 self.assertIsInstance(seconds, (int, float))
                 self.assertGreaterEqual(seconds, 0)
 
+    def test_checked_in_durations_include_the_loop_selftest(self):
+        seconds = ci.load_durations().get("github.com/mbell-nzl/fid/loops", {}).get("TestV9LoopSelftest", 0)
+        self.assertGreater(seconds, 0.5)
+
     def test_race_packages_run_with_the_race_detector_and_the_rest_without(self):
         groups = ci.package_groups(["p/a", "p/race", "p/b"], ["p/race"])
         self.assertEqual(groups, [(ci.RACE, ["p/race"]), ([], ["p/a", "p/b"])])
@@ -445,6 +449,16 @@ class TimingSummaryTests(unittest.TestCase):
         self.assertIn("| 2 | Unavailable |", report)
         self.assertIn("Shard 0 plain timing is unavailable", report)
         self.assertIn("| `example/partial` | `TestFailed` | 1 | 14.00 s |", report)
+
+    def test_summary_keeps_other_shards_when_a_log_has_an_invalid_elapsed_value(self):
+        self.write_log(0, "plain", "example/invalid", "2026-12-23T22:04:00Z", [("TestInvalid", "120")])
+        self.write_log(1, "plain", "example/valid", "2026-12-23T22:02:00Z", [("TestValid", 70)])
+
+        report = self.summarize(2)
+        self.assertIn("| 0 | Unavailable |", report)
+        self.assertIn("Shard 0 plain timing is unavailable", report)
+        self.assertIn("| 1 | 120.00 s |", report)
+        self.assertIn("| `example/valid` | `TestValid` | 1 | 70.00 s |", report)
 
 
 class GateCommandTests(unittest.TestCase):

@@ -67,7 +67,10 @@ def timed_targets(events):
     for event in events:
         name = event.get("Test")
         if name and "/" not in name and event["Action"] in ("pass", "fail", "skip") and "Elapsed" in event:
-            yield event["Package"], name, event["Elapsed"]
+            package, seconds = event["Package"], event["Elapsed"]
+            if not isinstance(package, str) or type(seconds) not in (int, float) or not 0 <= seconds < float("inf"):
+                raise ValueError("invalid test timing event")
+            yield package, name, seconds
 
 
 def collect_durations(events):
@@ -315,7 +318,8 @@ def shard_timings(root, index):
 
 def timing_summary(root, count, measured):
     lines = ["## Test timings", "",
-             "Shard times add the wall-clock spans of the race and plain test logs.", "",
+             "Shard times add the wall-clock spans of the available race and plain test logs. "
+             "Test rankings use top-level targets, the units the shard plan assigns.", "",
              "| Shard | Recorded test time |", "| --- | ---: |"]
     tests, warnings = [], []
     for index in range(count):

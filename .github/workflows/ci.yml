@@ -92,7 +92,7 @@ jobs:
         # Four shards (Mark, 2026-11-23): fid is public, so Actions minutes are
         # free, and one shard took 11-20 minutes. Each shard repeats about two
         # minutes of setup and compiling. To change the count, edit this list
-        # and --count in run and merge to match, and refresh durations.json.
+        # and --count in run, merge and summary to match, and refresh durations.json.
         shard: [0, 1, 2, 3]
     steps:
       - name: Checkout
@@ -177,8 +177,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Last, so it exists only when every job passed. GITHUB_SHA is GitHub's
-      # merge of the pull request into its base: the commit every job tested.
+      # Record reuse evidence after all required checks passed. GITHUB_SHA is
+      # GitHub's merge of the pull request into its base: the commit every job tested.
       - name: Record the tested tree
         id: tree
         if: steps.gate.outputs.mode == 'full' && github.event_name == 'pull_request'
