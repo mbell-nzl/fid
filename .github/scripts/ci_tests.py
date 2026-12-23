@@ -31,6 +31,7 @@ UNMEASURED_SECONDS = 0.1
 MIN_SECONDS = 0.05
 TREE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 WORKFLOW = ".github/workflows/ci.yml"
+CODEX_SESSION_ENTRIES = {".lock", "apply_patch", "applypatch", "codex-execve-wrapper", "codex-linux-sandbox"}
 
 
 def load_durations(path=DURATIONS):
@@ -134,9 +135,9 @@ def discover(groups, output):
     return inventory
 
 
-def classify(cwd=None):
+def classify(cwd=None, env=None):
     """(every package, the race packages), listed with and without -race by race_packages.go."""
-    found = json.loads(subprocess.check_output(["go", "run", str(RACE_HELPER), "./..."], cwd=cwd, text=True))
+    found = json.loads(subprocess.check_output(["go", "run", str(RACE_HELPER), "./..."], cwd=cwd, env=env, text=True))
     packages, race = sorted(found["packages"]), sorted(found["race"])
     if not packages or len(set(packages)) != len(packages) or not set(race) <= set(packages):
         raise ValueError(f"race_packages.go listed no packages or an inconsistent race set: {found}")
@@ -285,10 +286,46 @@ def write_github(variable, text):
             output.write(text)
 
 
+def codex_session_can_be_dropped(directory):
+    """Keep session directories that may contain tools supplied by the caller."""
+    try:
+        unexpected = {entry.name for entry in directory.iterdir()} - CODEX_SESSION_ENTRIES
+    except FileNotFoundError:
+        return True
+    except OSError as error:
+        print(f"Keeping Codex session directory {str(directory)!r}: cannot read it ({error})", file=sys.stderr)
+        return False
+    if unexpected:
+        names = ", ".join(map(repr, sorted(unexpected)))
+        print(f"Keeping Codex session directory {str(directory)!r}: unexpected entries: {names}", file=sys.stderr)
+        return False
+    return True
+
+
+def stable_test_path(path):
+    # Codex installs a fresh shim directory each session. Match only its
+    # known temporary layout, including a caller's custom CODEX_HOME.
+    homes = {Path(os.path.expanduser("~/.codex"))}
+    if os.environ.get("CODEX_HOME"):
+        homes.add(Path(os.environ["CODEX_HOME"]).absolute())
+    parents = {home / "tmp" / family for home in homes for family in ("arg0", "arg0-linux")}
+    kept = []
+    for entry in dict.fromkeys(path.split(os.pathsep)):
+        directory = Path(entry)
+        if (directory.parent in parents and re.fullmatch(r"codex-arg0[A-Za-z0-9]+", directory.name)
+                and codex_session_can_be_dropped(directory)):
+            continue
+        kept.append(entry)
+    return os.pathsep.join(kept)
+
+
 def local_test():
-    packages, race = classify()
+    env = os.environ.copy()
+    if "PATH" in env:
+        env["PATH"] = stable_test_path(env["PATH"])
+    packages, race = classify(env=env)
     print(f"Race detector on {', '.join(race) or 'no packages'}: their non-test code starts goroutines", flush=True)
-    codes = [subprocess.run(["go", "test", *flags, *TIMEOUT, *group]).returncode for flags, group in package_groups(packages, race)]
+    codes = [subprocess.run(["go", "test", *flags, *TIMEOUT, *group], env=env).returncode for flags, group in package_groups(packages, race)]
     return 1 if any(codes) else 0
 
 

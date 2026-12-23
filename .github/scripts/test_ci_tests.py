@@ -1,8 +1,10 @@
 """Behavioral checks for complete CI selection and coverage reconciliation."""
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -268,6 +270,7 @@ class ShardTimeoutTests(unittest.TestCase):
         self.assertIn("-gcflags=modernc.org/...=-d=checkptr=0", race)
         self.assertNotIn("-race", plain)
         for arguments in calls:
+            self.assertIn("-count=1", arguments)
             self.assertIn("-covermode=atomic", arguments)
             self.assertEqual(arguments[arguments.index("-timeout") + 1], "20m")
         self.assertEqual(manifest["race"], ["example/r"])
@@ -579,6 +582,161 @@ func TestTimeout(t *testing.T) {{
                 result = self.local_test(failing=package)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f"{package} failed", result.stdout)
+
+    def test_codex_only_and_missing_session_paths_are_dropped_and_results_reused(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-path-") as directory:
+            root = Path(directory)
+            codex = root / "custom-codex-home"
+            home = root / "home"
+            sessions = [codex / "tmp/arg0/codex-arg0first", home / ".codex/tmp/arg0-linux/codex-arg0second"]
+            empty_session = codex / "tmp/arg0/codex-arg0empty"
+            missing_session = codex / "tmp/arg0/codex-arg0missing"
+            first, second = root / "first", root / "second"
+            (first / "child").mkdir(parents=True)
+            # Both native and Go lookup reach first through this entry.
+            first_entry = first / "child/.."
+            guard = root / ".claude" / "rm-guard" / "session"
+            shadow = codex / "tmp/arg0/codex-arg0shadow"
+            lookalike = root / "arg0-linux/codex-arg0ordinary"
+            config = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(root / "config"),
+                      "GOENV": "off", "GOWORK": "off", "GOFLAGS": "", "GODEBUG": ""}
+            goroot = subprocess.check_output(["go", "env", "GOROOT"], cwd=root, env=config, text=True).strip()
+            go_bin = Path(goroot) / "bin"
+            stable = [go_bin, guard, shadow, first_entry, lookalike, second, *map(Path, os.defpath.split(os.pathsep)), "."]
+            write_files(root, {
+                "go.mod": GO_MOD,
+                "fixture_test.go": '''package fixture
+import ("os"; "os/exec"; "testing")
+func TestPath(t *testing.T) {
+    t.Logf("PATH=%s", os.Getenv("PATH"))
+    for _, name := range []string{"fixture-tool", "fixture-guard", "fixture-shadow", "apply_patch"} {
+        path, err := exec.LookPath(name)
+        if err != nil { t.Fatal(err) }
+        t.Logf("%s=%s", name, path)
+    }
+    if path, err := exec.LookPath("codex-linux-sandbox"); err == nil { t.Errorf("session tool leaked: %s", path) }
+}
+''',
+            })
+            for parent, names in ((first, ("fixture-tool", "fixture-shadow", "apply_patch")), (second, ("fixture-tool", "fixture-guard")),
+                                  (guard, ("fixture-guard",)), (shadow, ("fixture-shadow",)), (lookalike, ("fixture-tool",)),
+                                  *((session, ("apply_patch", "applypatch", "codex-execve-wrapper", "codex-linux-sandbox"))
+                                    for session in sessions)):
+                for name in names:
+                    parent.mkdir(parents=True, exist_ok=True)
+                    (parent / name).touch(mode=0o700)
+            for session in sessions:
+                (session / ".lock").touch()
+            (shadow / "applypatch").touch()
+            empty_session.mkdir()
+
+            expected = {
+                # Go prepends GOROOT/bin when launching the test binary.
+                "PATH": os.pathsep.join(map(str, [go_bin, *stable])),
+                "fixture-tool": first / "fixture-tool",
+                "fixture-guard": guard / "fixture-guard",
+                "fixture-shadow": shadow / "fixture-shadow",
+                "apply_patch": first / "apply_patch",
+            }
+            for i, session in enumerate([*sessions, empty_session, missing_session]):
+                path = os.pathsep.join(map(str, [go_bin, session, *stable[1:4], first_entry, *stable[4:], session]))
+                env = {**config, "PATH": path, "CODEX_HOME": str(codex), "GOFLAGS": "-v"}
+                result = subprocess.run([sys.executable, SCRIPT, "test"], cwd=root, env=env, capture_output=True, text=True)
+                with self.subTest(session=session):
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    for name, value in expected.items():
+                        self.assertIn(f"{name}={value}\n", result.stdout)
+                    self.assertEqual("(cached)" in result.stdout, i > 0, result.stdout)
+                    self.assertIn(f"Keeping Codex session directory {str(shadow)!r}", result.stderr)
+                    self.assertIn("unexpected entries: 'fixture-shadow'", result.stderr)
+                    self.assertNotIn(str(session), result.stderr)
+
+    def test_relative_path_entries_keep_their_position_and_do_not_unmask_package_tools(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-relative-") as directory, mock.patch.dict(os.environ, CODEX_HOME=directory):
+            shim = Path(directory) / "tmp/arg0-linux/codex-arg0session"
+            shim.mkdir(parents=True)
+            (shim / "tool").touch(mode=0o700)
+            data_shim = Path(directory) / "tmp/arg0-linux/codex-arg0data"
+            data_shim.mkdir()
+            (data_shim / "notes.txt").touch(mode=0o600)
+            # A relative directory can supply a different tool in a package's cwd.
+            entries = [str(shim), "", str(data_shim), "bin", "/usr/bin"]
+            path = os.pathsep.join([*entries, "bin", ""])
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                self.assertEqual(ci.stable_test_path(path), os.pathsep.join(entries))
+                self.assertIn(f"Keeping Codex session directory {str(data_shim)!r}", stderr.getvalue())
+                self.assertIn("unexpected entries: 'notes.txt'", stderr.getvalue())
+
+    def test_unreadable_session_directory_is_kept_with_reason(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-unreadable-") as directory, mock.patch.dict(os.environ, CODEX_HOME=directory):
+            shim = Path(directory) / "tmp/arg0-linux/codex-arg0session"
+            shim.mkdir(parents=True)
+            path = os.pathsep.join(["/bin", str(shim), "/usr/bin"])
+            with mock.patch.object(Path, "iterdir", side_effect=PermissionError("Permission denied")), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                self.assertEqual(ci.stable_test_path(path), path)
+                self.assertIn(f"Keeping Codex session directory {str(shim)!r}", stderr.getvalue())
+                self.assertIn("Permission denied", stderr.getvalue())
+
+    def test_session_go_is_retained_when_earlier_go_cannot_start(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-go-shim-") as directory:
+            root = Path(directory)
+            codex = root / "codex"
+            shim = codex / "tmp/arg0-linux/codex-arg0session"
+            env = {**os.environ, "CODEX_HOME": str(codex), "XDG_CONFIG_HOME": str(root / "config"),
+                   "GOENV": "off", "GOWORK": "off", "GOFLAGS": "-v -run=^TestPath$", "GODEBUG": ""}
+            goroot = subprocess.check_output(["go", "env", "GOROOT"], cwd=root, env=env, text=True).strip()
+            write_files(root, {"go.mod": GO_MOD, "fixture_test.go": go_test("fixture", "TestPath")})
+            for command, script in {
+                root / "broken/go": f"#!{root / 'missing-interpreter'}\n",
+                shim / "go": f'#!/bin/sh\nexec {shlex.quote(str(Path(goroot) / "bin/go"))} "$@"\n',
+                root / "fallback/go": "#!/bin/sh\necho 'alternate Go executable' >&2\nexit 86\n",
+            }.items():
+                command.parent.mkdir(parents=True, exist_ok=True)
+                command.write_text(script)
+                command.chmod(0o700)
+            env["PATH"] = os.pathsep.join([str(root / "broken"), str(shim), str(root / "fallback"), os.defpath])
+            result = subprocess.run([sys.executable, SCRIPT, "test"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("--- PASS: TestPath ", result.stdout)
+            self.assertIn(f"Keeping Codex session directory {str(shim)!r}", result.stderr)
+            self.assertIn("unexpected entries: 'go'", result.stderr)
+
+    def test_symlink_parent_path_entries_do_not_unmask_a_different_executable_in_go(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-symlink-parent-") as directory:
+            root = Path(directory)
+            codex = root / "codex"
+            shim = codex / "tmp/arg0-linux/codex-arg0session"
+            write_files(root, {
+                "go.mod": GO_MOD,
+                "stable/bin/fixture-tool": "#!/bin/sh\nprintf 'alternate\\n'\n",
+                "other/bin/fixture-tool": "#!/bin/sh\nprintf 'original\\n'\n",
+                "fixture_test.go": r'''package fixture
+import ("os/exec"; "testing")
+func TestPath(t *testing.T) {
+    out, err := exec.Command("fixture-tool").Output()
+    if err != nil || string(out) != "original\n" {
+        t.Fatalf("ran %q (err %v), want original", out, err)
+    }
+}
+''',
+            })
+            for bin_dir in (root / "stable/bin", root / "other/bin"):
+                (bin_dir / "fixture-tool").chmod(0o700)
+            (root / "other/sub").mkdir()
+            (root / "stable/link").symlink_to(root / "other/sub", target_is_directory=True)
+            shim.mkdir(parents=True)
+            (shim / "fixture-tool").symlink_to(root / "other/bin/fixture-tool")
+            env = {**os.environ, "CODEX_HOME": str(codex), "XDG_CONFIG_HOME": str(root / "config"),
+                   "GOENV": "off", "GOWORK": "off", "GOFLAGS": "-v -run=^TestPath$", "GODEBUG": ""}
+            goroot = subprocess.check_output(["go", "env", "GOROOT"], cwd=root, env=env, text=True).strip()
+            # Native lookup follows the link into other/sub; Go cleans link/.. to stable.
+            env["PATH"] = os.pathsep.join([str(Path(goroot) / "bin"), str(shim), str(root / "stable/link/../bin"), os.defpath])
+            control = subprocess.run(["go", "test", "-count=1", "."], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(control.returncode, 0, control.stdout + control.stderr)
+            result = subprocess.run([sys.executable, SCRIPT, "test"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("--- PASS: TestPath ", result.stdout)
 
 
 def commit_module(root):
