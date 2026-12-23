@@ -2,8 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"runtime/debug"
 	"strings"
@@ -41,11 +39,7 @@ func TestVersionFlagHelp(t *testing.T) {
 
 func TestVersionFlagWithoutVCSBuild(t *testing.T) {
 	t.Parallel()
-	binary := filepath.Join(t.TempDir(), "fid")
-	command := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", binary, ".")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build without VCS: %v: %s", err, output)
-	}
+	binary := buildAdoptedFID(t)
 	outside := t.TempDir()
 	stdout, stderr, exit := runAdoptedFID(t, binary, outside, "--version")
 	if exit != 0 || stderr != "" || stdout != "fid VCS information unavailable\n" {

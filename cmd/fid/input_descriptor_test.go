@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/spf13/cobra"
 )
 
@@ -139,13 +140,7 @@ func TestP24WholeTreeDescriptorProcessCorpus(t *testing.T) {
 
 func buildAdoptedFID(t *testing.T) string {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "fid")
-	command := exec.Command("go", "build", "-o", binary, ".")
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("build fid: %v: %s", err, output)
-	}
-	return binary
+	return gittest.BuildFID(t, filepath.Join("..", ".."))
 }
 
 func runAdoptedFID(t *testing.T, binary, workspace string, args ...string) (string, string, int) {
