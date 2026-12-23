@@ -45,6 +45,7 @@
     "lane-not-set",
     "link-not-found",
     "lock-unavailable",
+    "missing-sequence",
     "not-waiting",
     "operation-unavailable",
     "policy-unavailable",

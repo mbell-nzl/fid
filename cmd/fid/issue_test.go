@@ -271,7 +271,7 @@ func TestIssueCreateRejectsInvalidFlagsAndConstraintViolations(t *testing.T) {
 				epicID := parseCreatedIssueID(t, stderr)
 				return []string{"issue", "create", "--kind", "task", "--title", "Missing sequence", "--epic", epicID, "--actor", "agent:developer"}
 			},
-			wantErr: "issues: task under sequential epic requires sequence",
+			wantErr: "runs in sequence and requires --sequence",
 		},
 		{
 			name: "task under prioritised epic must not set sequence",

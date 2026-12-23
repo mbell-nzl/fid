@@ -30,18 +30,30 @@ func (err *SequenceSchedulingError) repair() string {
 	return "drop --sequence"
 }
 
-func validateTaskSequenceScheduling(conn *sql.DB, epicID *string, sequence int) error {
+func validateTaskSequenceScheduling(conn *sql.DB, epicID *string, sequence *int) error {
 	if epicID == nil {
-		return &SequenceSchedulingError{Sequence: sequence}
+		if sequence != nil {
+			return &SequenceSchedulingError{Sequence: *sequence}
+		}
+		return nil
 	}
-	var prioritised bool
-	if err := conn.QueryRow(`SELECT EXISTS (
-		SELECT 1 FROM epic_metadata WHERE issue_id = ? AND scheduling = 'prioritised'
-	)`, *epicID).Scan(&prioritised); err != nil {
+	var scheduling string
+	err := conn.QueryRow(`SELECT scheduling FROM epic_metadata WHERE issue_id = ?`, *epicID).Scan(&scheduling)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("read epic scheduling: %w", err)
 	}
-	if prioritised {
-		return &SequenceSchedulingError{EpicID: *epicID, Sequence: sequence}
+	switch {
+	case scheduling == "prioritised" && sequence != nil:
+		return &SequenceSchedulingError{EpicID: *epicID, Sequence: *sequence}
+	case scheduling == "sequential" && sequence == nil:
+		next, err := nextCreateSequence(conn, *epicID)
+		if err != nil {
+			return fmt.Errorf("find next free sequence: %w", err)
+		}
+		return &MissingSequenceError{EpicID: *epicID, NextSequence: next}
 	}
 	return nil
 }

@@ -21,6 +21,7 @@ const (
 
 const (
 	CodeInvalidArgument         Code = "invalid-argument"
+	CodeMissingSequence         Code = "missing-sequence"
 	CodeHoldNotCurrent          Code = "hold-not-current"
 	CodeWorktreeBusy            Code = "worktree-busy"
 	CodeNotWaiting              Code = "not-waiting"
@@ -184,6 +185,7 @@ var failureCodeDefinitions = map[Code]reasonDefinition{
 		stringField("reason"), stringField("detail")),
 
 	CodeInvalidArgument:     definition(CategoryInvalidInput, false, nil, stringField("argument"), nullableStringField("value"), stringsField("allowed")),
+	CodeMissingSequence:     definition(CategoryInvalidInput, false, nil, stringField("argument")),
 	CodeUnsupportedKind:     definition(CategoryInvalidInput, false, nil, stringField("argument"), nullableStringField("value"), stringsField("allowed")),
 	CodeUnsupportedRelation: definition(CategoryInvalidInput, false, nil, stringField("argument"), nullableStringField("value"), stringsField("allowed")),
 	CodeProjectNotFound:     definition(CategoryNotFound, false, []SubjectType{SubjectProject}, stringField("path")),
@@ -225,7 +227,7 @@ var failureCodeDefinitions = map[Code]reasonDefinition{
 }
 
 var registeredCodes = []Code{CodeTreeDirty, CodeTestPathsNotConfigured, CodeComparisonUnavailable, CodeKeptArtifactUnavailable, CodeChecksUnsatisfied, CodeChecksNotConfigured, CodeCheckUnsuccessful, CodeCheckNotQualified, CodeCheckStillRunning, CodeCheckIncomplete, CodeLaneNotSet, CodeNotWaiting, CodeHoldNotCurrent, CodeWorktreeBusy, CodeAlreadyHeld,
-	CodeInvalidArgument, CodePolicyUnavailable, CodeOperationUnavailable, CodeUnsupportedKind, CodeUnsupportedRelation, CodeProjectNotFound, CodeProjectAlreadyInit,
+	CodeInvalidArgument, CodeMissingSequence, CodePolicyUnavailable, CodeOperationUnavailable, CodeUnsupportedKind, CodeUnsupportedRelation, CodeProjectNotFound, CodeProjectAlreadyInit,
 	CodeIssueNotFound, CodeLabelNotFound, CodeLinkNotFound, CodeDuplicateEntity, CodeStateConflict, CodeLockUnavailable, CodeHierarchyInvalid, CodeDependencyCycle,
 	CodeTransitionNotPermitted, CodeAuthorityDenied,
 	CodeJournalReplayStopped, CodeProjectionFailed, CodeProjectionDivergence, CodeResultLimitExceeded, CodeInternalError,
