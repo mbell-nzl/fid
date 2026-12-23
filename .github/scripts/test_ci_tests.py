@@ -580,6 +580,73 @@ func TestTimeout(t *testing.T) {{
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f"{package} failed", result.stdout)
 
+    def test_session_path_changes_reuse_results_without_changing_command_resolution(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-path-") as directory:
+            root = Path(directory)
+            codex = root / "custom-codex-home"
+            home = root / "home"
+            sessions = [codex / "tmp/arg0/codex-arg0first", home / ".codex/tmp/arg0-linux/codex-arg0second"]
+            first, second = root / "first", root / "second"
+            guard = root / ".claude" / "rm-guard" / "session"
+            shadow = codex / "tmp/arg0/codex-arg0shadow"
+            lookalike = root / "arg0-linux/codex-arg0ordinary"
+            config = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(root / "config"),
+                      "GOENV": "off", "GOWORK": "off", "GOFLAGS": "", "GODEBUG": ""}
+            goroot = subprocess.check_output(["go", "env", "GOROOT"], cwd=root, env=config, text=True).strip()
+            go_bin = Path(goroot) / "bin"
+            stable = [go_bin, guard, shadow, first, lookalike, second, *map(Path, os.defpath.split(os.pathsep))]
+            write_files(root, {
+                "go.mod": GO_MOD,
+                "fixture_test.go": '''package fixture
+import ("os"; "os/exec"; "testing")
+func TestPath(t *testing.T) {
+    t.Logf("PATH=%s", os.Getenv("PATH"))
+    for _, name := range []string{"fixture-tool", "fixture-guard", "fixture-shadow", "fixture-alias"} {
+        path, err := exec.LookPath(name)
+        if err != nil { t.Fatal(err) }
+        t.Logf("%s=%s", name, path)
+    }
+    if path, err := exec.LookPath("fixture-session-only"); err == nil { t.Errorf("session tool leaked: %s", path) }
+}
+''',
+            })
+            for parent, names in ((first, ("fixture-tool", "fixture-shadow", "fixture-alias")), (second, ("fixture-tool", "fixture-guard")),
+                                  (guard, ("fixture-guard",)), (shadow, ("fixture-shadow",)), (lookalike, ("fixture-tool",)),
+                                  *((session, ("fixture-session-only",)) for session in sessions)):
+                for name in names:
+                    parent.mkdir(parents=True, exist_ok=True)
+                    (parent / name).touch(mode=0o700)
+            for session in sessions:
+                (session / "fixture-alias").symlink_to(first / "fixture-alias")
+
+            expected = {
+                # Go prepends GOROOT/bin when launching the test binary.
+                "PATH": os.pathsep.join(map(str, [go_bin, *stable])),
+                "fixture-tool": first / "fixture-tool",
+                "fixture-guard": guard / "fixture-guard",
+                "fixture-shadow": shadow / "fixture-shadow",
+                "fixture-alias": first / "fixture-alias",
+            }
+            for i, session in enumerate(sessions):
+                path = os.pathsep.join(map(str, [go_bin, session, *stable[1:4], first, *stable[4:], session]))
+                env = {**config, "PATH": path, "CODEX_HOME": str(codex), "GOFLAGS": "-v"}
+                result = subprocess.run([sys.executable, SCRIPT, "test"], cwd=root, env=env, capture_output=True, text=True)
+                with self.subTest(session=session):
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    for name, value in expected.items():
+                        self.assertIn(f"{name}={value}\n", result.stdout)
+                    self.assertEqual("(cached)" in result.stdout, i == 1, result.stdout)
+
+    def test_relative_path_entries_keep_their_position_and_do_not_unmask_package_tools(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-relative-") as directory, mock.patch.dict(os.environ, CODEX_HOME=directory):
+            shim = Path(directory) / "tmp/arg0-linux/codex-arg0session"
+            shim.mkdir(parents=True)
+            (shim / "tool").touch(mode=0o700)
+            # A relative directory can supply a different tool in a package's cwd.
+            entries = [str(shim), "", "bin", "/usr/bin"]
+            path = os.pathsep.join([*entries, "bin", ""])
+            self.assertEqual(ci.stable_test_path(path), os.pathsep.join(entries))
+
 
 def commit_module(root):
     for args in [["git", "init", "-q"], ["git", "add", "."], ["git", "-c", "user.name=CI test", "-c", "user.email=ci@example.test", "commit", "-qm", "fixture"]]:

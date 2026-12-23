@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -134,9 +135,9 @@ def discover(groups, output):
     return inventory
 
 
-def classify(cwd=None):
+def classify(cwd=None, env=None):
     """(every package, the race packages), listed with and without -race by race_packages.go."""
-    found = json.loads(subprocess.check_output(["go", "run", str(RACE_HELPER), "./..."], cwd=cwd, text=True))
+    found = json.loads(subprocess.check_output(["go", "run", str(RACE_HELPER), "./..."], cwd=cwd, env=env, text=True))
     packages, race = sorted(found["packages"]), sorted(found["race"])
     if not packages or len(set(packages)) != len(packages) or not set(race) <= set(packages):
         raise ValueError(f"race_packages.go listed no packages or an inconsistent race set: {found}")
@@ -285,10 +286,52 @@ def write_github(variable, text):
             output.write(text)
 
 
+def shim_can_be_dropped(entry, entries, remaining):
+    """Keep a shim if removing it would expose a different executable."""
+    before, after = os.pathsep.join(entries), os.pathsep.join(remaining)
+    try:
+        for file in Path(entry).iterdir():
+            if file.is_dir() or not os.access(file, os.X_OK):
+                continue
+            # Go runs tests from package directories. A relative PATH entry
+            # can resolve differently there than it does in the runner.
+            if any(not os.path.isabs(other) for other in remaining):
+                return False
+            previous = shutil.which(file.name, path=before)
+            fallback = shutil.which(file.name, path=after)
+            if previous and fallback and not os.path.samefile(previous, fallback):
+                return False
+    except FileNotFoundError:
+        return not os.path.exists(entry)
+    except OSError:
+        return False
+    return True
+
+
+def stable_test_path(path):
+    # Codex installs a fresh shim directory each session. Match only its
+    # known temporary layout, including a caller's custom CODEX_HOME.
+    homes = {Path(os.path.expanduser("~/.codex"))}
+    if os.environ.get("CODEX_HOME"):
+        homes.add(Path(os.environ["CODEX_HOME"]).absolute())
+    parents = {home / "tmp" / family for home in homes for family in ("arg0", "arg0-linux")}
+    entries = list(dict.fromkeys(path.split(os.pathsep)))
+    for entry in entries[:]:
+        directory = Path(entry)
+        if directory.parent in parents and re.fullmatch(r"codex-arg0[A-Za-z0-9]+", directory.name):
+            remaining = [other for other in entries if other != entry]
+            if shim_can_be_dropped(entry, entries, remaining):
+                entries = remaining
+    return os.pathsep.join(entries)
+
+
 def local_test():
-    packages, race = classify()
+    env = os.environ.copy()
+    if "PATH" in env:
+        env["PATH"] = stable_test_path(env["PATH"])
+    packages, race = classify(env=env)
     print(f"Race detector on {', '.join(race) or 'no packages'}: their non-test code starts goroutines", flush=True)
-    codes = [subprocess.run(["go", "test", *flags, *TIMEOUT, *group]).returncode for flags, group in package_groups(packages, race)]
+    codes = [subprocess.run(["go", "test", *flags, *TIMEOUT, *group], env=env).returncode for flags, group in package_groups(packages, race)]
     return 1 if any(codes) else 0
 
 

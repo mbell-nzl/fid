@@ -27,6 +27,11 @@ lint:
 test:
 	python3 .github/scripts/ci_tests.py test
 
+# FID-ad060c V1: exercise Go's result cache across sessions and child input edits.
+.PHONY: check-fresh-test-results
+check-fresh-test-results:
+	$(NAMED_TEST) --tags testfreshness ./internal/gittest TestFreshTestResults
+
 # V2 (RESET.md), check:leak-test: human output names no kernel words or IDs.
 # make test runs it too; this runs only the leak checks.
 check-leak-test:
