@@ -640,6 +640,11 @@ func TestDoneBuildFixturesCopyPreparedStateAndBindTheirOwnHolds(t *testing.T) {
 	if got, want := identityGit(t, second.workspace, "rev-parse", "HEAD"), identityGit(t, first.workspace, "rev-parse", "HEAD"); got != want {
 		t.Fatal("done fixtures must copy the same prepared task branch")
 	}
+	firstPreparation := readWorkspaceFixtureFile(t, filepath.Join(first.workspace, ".git", doneFixturePreparationFile))
+	secondPreparation := readWorkspaceFixtureFile(t, filepath.Join(second.workspace, ".git", doneFixturePreparationFile))
+	if !bytes.Equal(firstPreparation, secondPreparation) {
+		t.Fatalf("done fixtures came from different preparations: %q and %q", firstPreparation, secondPreparation)
+	}
 
 	secondBefore := snapshotWorkspacePersistence(t, second.workspace)
 	// Hand-off requires a hold and successful check belonging to this worktree.

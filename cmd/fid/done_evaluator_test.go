@@ -42,6 +42,8 @@ func doneBuildFixtureFrom(t *testing.T, f *statusFixture, lane string, trigger b
 	return startDoneBuild(t, f, lane)
 }
 
+const doneFixturePreparationFile = "fid-done-fixture-preparation"
+
 func prepareDoneWorkspace(t *testing.T, f *statusFixture, origin string, trigger bool, prepare ...func(*statusFixture)) {
 	t.Helper()
 	appendPolicy(t, f.workspace, "\n[review]\ntest_adequacy=['**/*_test.go']\n[checks.evidence]\nrun=['true']\ntimeout='1m'\nartifacts=['notes.md']\n[lanes.routine]\npaths=['**/*.md','**/*_test.go']\nchecks=['evidence']\n[lanes.standard]\nchecks=['evidence']\n[lanes.assured]\nchecks=['evidence']\n")
@@ -56,6 +58,9 @@ func prepareDoneWorkspace(t *testing.T, f *statusFixture, origin string, trigger
 	}
 	runGitForTest(t, f.workspace, "add", ".")
 	runGitForTest(t, f.workspace, "commit", "-qm", "Task change")
+	// The temporary workspace path identifies this preparation even when
+	// Git produces identical commits in independently prepared workspaces.
+	writeBackupTestFile(t, filepath.Join(f.workspace, ".git", doneFixturePreparationFile), f.workspace)
 }
 
 // The prepared workspace stops at the task branch. Take the hold and run
