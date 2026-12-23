@@ -19,6 +19,12 @@ import (
 
 const freshnessMarker = "freshness probe reached the changed child input"
 
+const (
+	freshnessEmbeddedRoot   = "internal/show/fid_freshness_probe.txt"
+	freshnessEmbeddedNested = "internal/show/testdata/freshness/message.txt"
+	freshnessEmbeddedMarker = "freshness probe reached the changed embedded CLI input"
+)
+
 // Use the real Go tests and their declarations in a disposable module. On a
 // cache miss, each edited input makes the child fail with a distinctive message.
 func TestFreshTestResults(t *testing.T) {
@@ -41,11 +47,13 @@ for path in inputs:
 `))
 	quotedMarker := strconv.Quote(freshnessMarker)
 	exit := "\nfunc init() { println(" + quotedMarker + "); os.Exit(86) }\n"
+	writeFreshnessEmbeds(t, root)
 	for _, tc := range []struct {
 		test, pkg string
 		edits     []freshnessEdit
 	}{
 		{"TestV9LoopSelftest", "loops", []freshnessEdit{
+			{path: "loops/selftest.sh", prefix: "printf '%s\\n' '" + freshnessMarker + "' >&2\nexit 86\n"},
 			{path: "loops/loop.py", suffix: "\n# " + freshnessMarker + "\n"},
 			{path: "loops/prompts/reviewer.md", suffix: "\n" + freshnessMarker + "\n"},
 			{path: "docs/specs/LOOP_CONTRACT.md", suffix: "\n" + freshnessMarker + "\n"},
@@ -59,6 +67,8 @@ for path in inputs:
 			{path: "cmd/fid/main.go", suffix: exit},
 			// The show package is in the child CLI's import graph only.
 			{path: "internal/show/recipe.go", suffix: exit},
+			{path: freshnessEmbeddedRoot, suffix: "changed\n", want: freshnessEmbeddedMarker},
+			{path: freshnessEmbeddedNested, suffix: "changed\n", want: freshnessEmbeddedMarker},
 			// Cobra is used by the child CLI build and absent from the export test's dependencies.
 			{
 				path:   "go.mod",
@@ -94,6 +104,39 @@ for path in inputs:
 				})
 			}
 		})
+	}
+}
+
+func writeFreshnessEmbeds(t *testing.T, root string) {
+	t.Helper()
+	// Only the child CLI imports show, so the outer export test's build does
+	// not see the embedded files change.
+	writeFreshnessInput(t, filepath.Join(root, "internal/show/fid_freshness_probe.go"), []byte(`package show
+
+import (
+	_ "embed"
+	"os"
+)
+
+//go:embed fid_freshness_probe.txt
+var freshnessRoot string
+
+//go:embed testdata/freshness/message.txt
+var freshnessNested string
+
+func init() {
+	if freshnessRoot != "initial\n" || freshnessNested != "initial\n" {
+		println(`+strconv.Quote(freshnessEmbeddedMarker)+`)
+		os.Exit(86)
+	}
+}
+`))
+	for _, name := range []string{freshnessEmbeddedRoot, freshnessEmbeddedNested} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFreshnessInput(t, path, []byte("initial\n"))
 	}
 }
 

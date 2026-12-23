@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import urllib.request
@@ -32,6 +31,7 @@ UNMEASURED_SECONDS = 0.1
 MIN_SECONDS = 0.05
 TREE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 WORKFLOW = ".github/workflows/ci.yml"
+CODEX_SESSION_ENTRIES = {".lock", "apply_patch", "applypatch", "codex-execve-wrapper", "codex-linux-sandbox"}
 
 
 def load_durations(path=DURATIONS):
@@ -286,55 +286,37 @@ def write_github(variable, text):
             output.write(text)
 
 
-def shim_preserves_lookup(entry, entries, remaining):
-    """Check whether removing a shim would expose a different executable."""
-    before, after = os.pathsep.join(entries), os.pathsep.join(remaining)
+def codex_session_can_be_dropped(directory):
+    """Keep session directories that may contain tools supplied by the caller."""
     try:
-        for file in Path(entry).iterdir():
-            if file.is_dir() or not os.access(file, os.X_OK):
-                continue
-            # Go runs tests from package directories. A relative PATH entry
-            # can resolve differently there than it does in the runner.
-            if any(not os.path.isabs(other) for other in remaining):
-                return False
-            previous = shutil.which(file.name, path=before)
-            fallback = shutil.which(file.name, path=after)
-            if previous and fallback and not os.path.samefile(previous, fallback):
-                return False
+        unexpected = {entry.name for entry in directory.iterdir()} - CODEX_SESSION_ENTRIES
     except FileNotFoundError:
-        return not os.path.exists(entry)
-    except OSError:
+        return True
+    except OSError as error:
+        print(f"Keeping Codex session directory {str(directory)!r}: cannot read it ({error})", file=sys.stderr)
+        return False
+    if unexpected:
+        names = ", ".join(map(repr, sorted(unexpected)))
+        print(f"Keeping Codex session directory {str(directory)!r}: unexpected entries: {names}", file=sys.stderr)
         return False
     return True
 
 
-def shim_can_be_dropped(entry, entries, remaining):
-    if not shim_preserves_lookup(entry, entries, remaining):
-        return False
-    if not any(".." in Path(other).parts for other in entries):
-        return True
-    # Go's exec.LookPath cleans each candidate before lookup. If .. follows a
-    # symlink, check the cleaned lookup as well as the native one above.
-    clean = os.path.normpath
-    return shim_preserves_lookup(clean(entry), [clean(other) for other in entries],
-                                 [clean(other) for other in remaining])
-
-
 def stable_test_path(path):
-    entries = list(dict.fromkeys(path.split(os.pathsep)))
     # Codex installs a fresh shim directory each session. Match only its
     # known temporary layout, including a caller's custom CODEX_HOME.
     homes = {Path(os.path.expanduser("~/.codex"))}
     if os.environ.get("CODEX_HOME"):
         homes.add(Path(os.environ["CODEX_HOME"]).absolute())
     parents = {home / "tmp" / family for home in homes for family in ("arg0", "arg0-linux")}
-    for entry in entries[:]:
+    kept = []
+    for entry in dict.fromkeys(path.split(os.pathsep)):
         directory = Path(entry)
-        if directory.parent in parents and re.fullmatch(r"codex-arg0[A-Za-z0-9]+", directory.name):
-            remaining = [other for other in entries if other != entry]
-            if shim_can_be_dropped(entry, entries, remaining):
-                entries = remaining
-    return os.pathsep.join(entries)
+        if (directory.parent in parents and re.fullmatch(r"codex-arg0[A-Za-z0-9]+", directory.name)
+                and codex_session_can_be_dropped(directory)):
+            continue
+        kept.append(entry)
+    return os.pathsep.join(kept)
 
 
 def local_test():
