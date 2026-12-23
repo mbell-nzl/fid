@@ -3,10 +3,12 @@
 package gittest_test
 
 import (
+	"cmp"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,6 +51,18 @@ for path in inputs:
 		}},
 		{"TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI", "internal/export", []freshnessEdit{
 			{path: "cmd/fid/main.go", suffix: exit},
+			// Cobra is used by the child CLI build and absent from the export test's dependencies.
+			{
+				path:   "go.mod",
+				suffix: "\nreplace github.com/spf13/cobra => ./missing-freshness-cobra\n",
+				want:   "replacement directory ./missing-freshness-cobra does not exist",
+			},
+			{
+				path:    "go.sum",
+				rewrite: withoutCobraModuleChecksum,
+				want:    "missing go.sum entry for module providing package github.com/spf13/cobra",
+			},
+			// Adding then removing a file changes the directory's mtime, so probe additions last.
 			{path: "cmd/fid/fid_freshness_probe.go", suffix: "package main\n\nimport \"os\"\n" + exit},
 		}},
 	} {
@@ -58,14 +72,16 @@ for path in inputs:
 			if out, err := probe("first"); err != nil || strings.Contains(out, cached) || !strings.Contains(out, "--- PASS: "+tc.test+" (") {
 				t.Fatalf("prime passing result: %v\n%s", err, out)
 			}
-			if out, err := probe("second"); err != nil || !strings.Contains(out, cached) {
-				t.Fatalf("unchanged inputs should reuse the passing result across sessions: %v\n%s", err, out)
-			}
 			for _, edit := range tc.edits {
 				t.Run(edit.path, func(t *testing.T) { //nolint:paralleltest // Restore each edit before probing the next input.
+					if out, err := probe("second"); err != nil || !strings.Contains(out, cached) {
+						t.Fatalf("unchanged inputs should reuse the passing result before changing %s: %v\n%s", edit.path, err, out)
+					}
 					edit.apply(t, root)
-					if out, err := probe("second"); err == nil || !strings.Contains(out, freshnessMarker) {
-						t.Fatalf("changing %s should rerun %s and reach the changed child input: %v\n%s", edit.path, tc.test, err, out)
+					want := cmp.Or(edit.want, freshnessMarker)
+					out, err := probe("second")
+					if err == nil || !strings.Contains(out, "--- FAIL: "+tc.test+" (") || !strings.Contains(out, want) {
+						t.Fatalf("changing %s should rerun %s and fail with %q: %v\n%s", edit.path, tc.test, want, err, out)
 					}
 				})
 			}
@@ -130,7 +146,8 @@ func freshnessProbe(t *testing.T, root, pkg, test string) func(string) (string, 
 }
 
 type freshnessEdit struct {
-	path, prefix, suffix string
+	path, prefix, suffix, want string
+	rewrite                    func(string) string
 }
 
 func (edit freshnessEdit) apply(t *testing.T, root string) {
@@ -149,7 +166,19 @@ func (edit freshnessEdit) apply(t *testing.T, root string) {
 	default:
 		t.Fatal(err)
 	}
-	writeFreshnessInput(t, path, []byte(edit.prefix+string(original)+edit.suffix))
+	contents := string(original)
+	if edit.rewrite != nil {
+		contents = edit.rewrite(contents)
+	}
+	writeFreshnessInput(t, path, []byte(edit.prefix+contents+edit.suffix))
+}
+
+func withoutCobraModuleChecksum(contents string) string {
+	lines := strings.SplitAfter(contents, "\n")
+	return strings.Join(slices.DeleteFunc(lines, func(line string) bool {
+		fields := strings.Fields(line)
+		return len(fields) == 3 && fields[0] == "github.com/spf13/cobra" && !strings.HasSuffix(fields[1], "/go.mod")
+	}), "")
 }
 
 func writeFreshnessInput(t *testing.T, path string, contents []byte) {

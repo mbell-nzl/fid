@@ -268,6 +268,7 @@ class ShardTimeoutTests(unittest.TestCase):
         self.assertIn("-gcflags=modernc.org/...=-d=checkptr=0", race)
         self.assertNotIn("-race", plain)
         for arguments in calls:
+            self.assertIn("-count=1", arguments)
             self.assertIn("-covermode=atomic", arguments)
             self.assertEqual(arguments[arguments.index("-timeout") + 1], "20m")
         self.assertEqual(manifest["race"], ["example/r"])
