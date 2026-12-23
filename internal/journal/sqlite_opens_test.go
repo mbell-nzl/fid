@@ -191,3 +191,44 @@ func testPrepareEventSharesSequenceConnection(t *testing.T, sequence int, wantEr
 	}
 	opens.assertClosed(t, 1)
 }
+
+func TestNextAggregateSequenceClosesConnection(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		want    int
+		wantErr string
+	}{
+		{name: "success", want: 2},
+		{name: "aggregate lookup fails", wantErr: "read admission aggregate:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := newAdmissionWorkspace(t, admissionPrefix(), "freshen")
+			ledger := config.LedgerDir(w.root)
+			if tc.wantErr != "" {
+				conn := openReplayDB(t, filepath.Join(ledger, "fid.sqlite"))
+				_, err := conn.Exec("DROP TABLE projection_aggregates")
+				closeProjectDB(t, conn)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			opens := countSQLiteOpens(t, ledger)
+			if err := WithLock(w.root, LockOwner{Command: "read aggregate sequence"}, func(_ *WriteLock) error {
+				got, err := NextAggregateSequence(w.journal, Aggregate{Type: "issue", ID: "FID-a"})
+				if tc.wantErr == "" {
+					if got != tc.want || err != nil {
+						t.Errorf("next aggregate sequence = %d, %v, want %d without error", got, err, tc.want)
+					}
+				} else if got != 0 || err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("next aggregate sequence = %d, %v, want 0 with error containing %q", got, err, tc.wantErr)
+				}
+				opens.assertClosed(t, 1)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

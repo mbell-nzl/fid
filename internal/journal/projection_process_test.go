@@ -30,8 +30,8 @@ func TestProjectionNoticesAnotherProcessBeforeAndDuringLockWait(t *testing.T) {
 	read := func() (EnsureProjectionResult, error) {
 		return EnsureProjectionFresh(root, migrations)
 	}
-	if _, err := read(); err != nil {
-		t.Fatal(err)
+	if result, err := read(); err != nil || result.Decision != fiddb.ProjectionFresh {
+		t.Fatalf("initial read = %+v, %v, want fresh", result, err)
 	}
 	assertProcessCheckpoint(t, ledger, "EVT-20260607-000001")
 
@@ -56,9 +56,9 @@ func TestProjectionNoticesAnotherProcessBeforeAndDuringLockWait(t *testing.T) {
 		}
 	})
 	lines := bufio.NewScanner(output)
-	expectProcessLine(t, lines, "committed")
-	if result, err := read(); err != nil || result.Decision != fiddb.ProjectionFresh {
-		t.Fatalf("read after another process committed: %+v, %v", result, err)
+	expectProcessLine(t, lines, "appended")
+	if result, err := read(); err != nil || result.Decision != fiddb.ProjectionCatchUp || result.ReplayStats.EventsReplayed != 1 {
+		t.Fatalf("read after another process appended = %+v, %v, want catch-up with one replayed event", result, err)
 	}
 	assertProcessCheckpoint(t, ledger, "EVT-20260607-000002")
 
@@ -124,12 +124,14 @@ func TestProjectionWriterProcess(t *testing.T) {
 	}
 	migrations := testProjectMigrationsFS(t)
 	err := WithLock(root, LockOwner{Command: "subprocess writer"}, func(lock *WriteLock) error {
-		return commitProcessIssue(t, lock, 2)
+		// Commit to the journal and leave it to the reader to catch up.
+		_, err := AppendEvent(lock, scaleIssueCreatedEvent(2, 2, 1))
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Println("committed")
+	fmt.Println("appended")
 	var signal [1]byte
 	if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil {
 		t.Fatal(err)
