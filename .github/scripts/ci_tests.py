@@ -309,13 +309,17 @@ def shim_can_be_dropped(entry, entries, remaining):
 
 
 def stable_test_path(path):
+    entries = list(dict.fromkeys(path.split(os.pathsep)))
+    # Go's exec.LookPath cleans each candidate before lookup. If .. follows a
+    # symlink, native lookup can see a different fallback, so keep the shims.
+    if any(".." in Path(entry).parts for entry in entries):
+        return os.pathsep.join(entries)
     # Codex installs a fresh shim directory each session. Match only its
     # known temporary layout, including a caller's custom CODEX_HOME.
     homes = {Path(os.path.expanduser("~/.codex"))}
     if os.environ.get("CODEX_HOME"):
         homes.add(Path(os.environ["CODEX_HOME"]).absolute())
     parents = {home / "tmp" / family for home in homes for family in ("arg0", "arg0-linux")}
-    entries = list(dict.fromkeys(path.split(os.pathsep)))
     for entry in entries[:]:
         directory = Path(entry)
         if directory.parent in parents and re.fullmatch(r"codex-arg0[A-Za-z0-9]+", directory.name):

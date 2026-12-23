@@ -648,6 +648,42 @@ func TestPath(t *testing.T) {
             path = os.pathsep.join([*entries, "bin", ""])
             self.assertEqual(ci.stable_test_path(path), os.pathsep.join(entries))
 
+    def test_symlink_parent_path_entries_do_not_unmask_a_different_executable_in_go(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-symlink-parent-") as directory:
+            root = Path(directory)
+            codex = root / "codex"
+            shim = codex / "tmp/arg0-linux/codex-arg0session"
+            write_files(root, {
+                "go.mod": GO_MOD,
+                "stable/bin/fixture-tool": "#!/bin/sh\nprintf 'alternate\\n'\n",
+                "other/bin/fixture-tool": "#!/bin/sh\nprintf 'original\\n'\n",
+                "fixture_test.go": r'''package fixture
+import ("os/exec"; "testing")
+func TestPath(t *testing.T) {
+    out, err := exec.Command("fixture-tool").Output()
+    if err != nil || string(out) != "original\n" {
+        t.Fatalf("ran %q (err %v), want original", out, err)
+    }
+}
+''',
+            })
+            for bin_dir in (root / "stable/bin", root / "other/bin"):
+                (bin_dir / "fixture-tool").chmod(0o700)
+            (root / "other/sub").mkdir()
+            (root / "stable/link").symlink_to(root / "other/sub", target_is_directory=True)
+            shim.mkdir(parents=True)
+            (shim / "fixture-tool").symlink_to(root / "other/bin/fixture-tool")
+            env = {**os.environ, "CODEX_HOME": str(codex), "XDG_CONFIG_HOME": str(root / "config"),
+                   "GOENV": "off", "GOWORK": "off", "GOFLAGS": "-v -run=^TestPath$", "GODEBUG": ""}
+            goroot = subprocess.check_output(["go", "env", "GOROOT"], cwd=root, env=env, text=True).strip()
+            # Native lookup follows the link into other/sub; Go cleans link/.. to stable.
+            env["PATH"] = os.pathsep.join([str(Path(goroot) / "bin"), str(shim), str(root / "stable/link/../bin"), os.defpath])
+            control = subprocess.run(["go", "test", "-count=1", "."], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(control.returncode, 0, control.stdout + control.stderr)
+            result = subprocess.run([sys.executable, SCRIPT, "test"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("--- PASS: TestPath ", result.stdout)
+
 
 def commit_module(root):
     for args in [["git", "init", "-q"], ["git", "add", "."], ["git", "-c", "user.name=CI test", "-c", "user.email=ci@example.test", "commit", "-qm", "fixture"]]:
