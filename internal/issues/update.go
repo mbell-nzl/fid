@@ -23,8 +23,10 @@ type UpdateOptions struct {
 	Lane             *string
 	Title            *string
 	Priority         *int
+	ClearPriority    bool
 	Labels           *[]string
 	SpecMDPath       *string
+	ClearSpecMD      bool
 	ExpectedRevision *int
 	now              func() time.Time
 }
@@ -93,16 +95,28 @@ func Update(options UpdateOptions) (UpdateResult, error) {
 	if options.Priority != nil {
 		input["priority"] = *options.Priority
 	}
+	if options.ClearPriority {
+		input["clear_priority"] = true
+	}
 	if options.Labels != nil {
 		input["labels"] = *options.Labels
 	}
 	if options.SpecMDPath != nil {
 		input["spec_md_path"] = *options.SpecMDPath
 	}
+	if options.ClearSpecMD {
+		input["clear_spec_md"] = true
+	}
 	if options.ExpectedRevision != nil {
 		input["expected_revision"] = *options.ExpectedRevision
 	}
-	requestDigest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": actor, "operation": "issue.update", "project_id": projectConfig.ProjectID, "request": input}, options.Actor, map[string]string{"lane": "--lane", "id": "id", "title": "--title", "priority": "--priority", "labels": "--labels", "spec_md_path": "--spec-md", "expected_revision": "--expected-revision"})
+	aliases := map[string]string{
+		"lane": "--lane", "id": "id", "title": "--title", "labels": "--labels",
+		"priority": "--priority", "clear_priority": "--clear-priority",
+		"spec_md_path": "--spec-md", "clear_spec_md": "--clear-spec-md",
+		"expected_revision": "--expected-revision",
+	}
+	requestDigest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": actor, "operation": "issue.update", "project_id": projectConfig.ProjectID, "request": input}, options.Actor, aliases)
 	if err != nil {
 		return UpdateResult{}, err
 	}

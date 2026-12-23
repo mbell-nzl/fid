@@ -15,8 +15,10 @@ func newIssueUpdateCommand() *cobra.Command {
 		lane             string
 		title            string
 		priority         int
+		clearPriority    bool
 		labels           []string
 		specMDPath       string
+		clearSpecMD      bool
 		actor            string
 		idempotencyKey   string
 		expectedRevision string
@@ -51,8 +53,10 @@ func newIssueUpdateCommand() *cobra.Command {
 				Lane:             issueCreateOptionalString(cmd, "lane", lane),
 				Title:            issueCreateOptionalString(cmd, "title", title),
 				Priority:         issueCreateOptionalInt(cmd, "priority", priority),
+				ClearPriority:    clearPriority,
 				Labels:           issueOptionalStringSlice(cmd, "labels", labels),
 				SpecMDPath:       issueCreateOptionalString(cmd, "spec-md", specMDPath),
+				ClearSpecMD:      clearSpecMD,
 				ExpectedRevision: expected,
 			})
 			if err != nil {
@@ -66,8 +70,10 @@ func newIssueUpdateCommand() *cobra.Command {
 	cmd.Flags().StringVar(&lane, "lane", "", "Set the task lane: routine, standard or assured")
 	cmd.Flags().StringVar(&title, "title", "", "Set the new title")
 	cmd.Flags().IntVar(&priority, "priority", 0, "Set the new priority")
+	cmd.Flags().BoolVar(&clearPriority, "clear-priority", false, "Clear the issue priority")
 	cmd.Flags().StringSliceVar(&labels, "labels", nil, "Replace the issue labels")
 	cmd.Flags().StringVar(&specMDPath, "spec-md", "", "Set the new spec Markdown path")
+	cmd.Flags().BoolVar(&clearSpecMD, "clear-spec-md", false, "Clear the spec Markdown path")
 	cmd.Flags().StringVar(&expectedRevision, "expected-revision", "", "Require this current issue revision")
 	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the change to this actor")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "Use this idempotency key")

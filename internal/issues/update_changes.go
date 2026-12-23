@@ -20,17 +20,19 @@ func buildIssueUpdateChanges(current issueUpdateState, request normalizedUpdateR
 		prior["title"] = current.Title
 		changes = append(changes, FieldChange{Field: "title", From: current.Title, To: *request.title})
 	}
-	if request.priority != nil && !sameOptionalInt(current.Priority, request.priority) {
-		values["priority"] = *request.priority
-		preconditions["priority"] = intPointerValue(current.Priority)
-		prior["priority"] = intPointerValue(current.Priority)
-		changes = append(changes, FieldChange{Field: "priority", From: intPointerValue(current.Priority), To: *request.priority})
+	if (request.priority != nil || request.clearPriority) && !sameOptionalInt(current.Priority, request.priority) {
+		from, to := intPointerValue(current.Priority), intPointerValue(request.priority)
+		values["priority"] = to
+		preconditions["priority"] = from
+		prior["priority"] = from
+		changes = append(changes, FieldChange{Field: "priority", From: from, To: to})
 	}
-	if request.specMDPath != nil && !sameOptionalString(current.SpecMDPath, request.specMDPath) {
-		values["spec_md_path"] = *request.specMDPath
-		preconditions["spec_md_path"] = stringPointerValue(current.SpecMDPath)
-		prior["spec_md_path"] = stringPointerValue(current.SpecMDPath)
-		changes = append(changes, FieldChange{Field: "spec_md_path", From: stringPointerValue(current.SpecMDPath), To: *request.specMDPath})
+	if (request.specMDPath != nil || request.clearSpecMD) && !sameOptionalString(current.SpecMDPath, request.specMDPath) {
+		from, to := stringPointerValue(current.SpecMDPath), stringPointerValue(request.specMDPath)
+		values["spec_md_path"] = to
+		preconditions["spec_md_path"] = from
+		prior["spec_md_path"] = from
+		changes = append(changes, FieldChange{Field: "spec_md_path", From: from, To: to})
 	}
 	return values, preconditions, prior, changes
 }
