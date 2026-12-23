@@ -497,7 +497,7 @@ func grammarDomainRows(t *testing.T) []grammarRow {
 					raw := "\"bad\nlabel\""
 					appendRow("outside domain "+flag.Name, "="+raw, fmt.Sprintf("invalid argument %q for %q flag", raw, "--"+flag.Name), raw)
 				}
-			case "string":
+			case "string", "stringArray":
 				for _, raw := range []string{"!", "", "a\nb"} {
 					if !domain.Accept(raw) {
 						appendRow("outside domain "+flag.Name, "="+raw, fmt.Sprintf("invalid argument %q for %q flag", raw, "--"+flag.Name), raw)
@@ -509,8 +509,8 @@ func grammarDomainRows(t *testing.T) []grammarRow {
 			}
 		})
 	}
-	if typed != 16 {
-		t.Fatalf("R18 corpus = %d want 16", typed)
+	if typed != 17 {
+		t.Fatalf("R18 corpus = %d want 17", typed)
 	}
 	return rows
 }

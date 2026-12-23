@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,7 +21,9 @@ type ListOptions struct {
 	Status         string
 	StatusCategory string
 	EpicID         string
-	Label          string
+	Labels         []string
+	Lane           string
+	Search         string
 	Priorities     []int
 	Order          string
 }
@@ -83,6 +86,13 @@ func readIssueList(conn *sql.DB, registry *issuestate.Registry, options ListOpti
 	if err != nil {
 		return nil, err
 	}
+	var titleSearch *regexp.Regexp
+	if options.Search != "" {
+		titleSearch, err = regexp.Compile("(?i)" + regexp.QuoteMeta(options.Search))
+		if err != nil {
+			return nil, fmt.Errorf("compile issue title search: %w", err)
+		}
+	}
 
 	rows, err := conn.Query(query, args...)
 	if err != nil {
@@ -108,6 +118,9 @@ func readIssueList(conn *sql.DB, registry *issuestate.Registry, options ListOpti
 			&priority,
 		); err != nil {
 			return nil, fmt.Errorf("scan issue list row: %w", err)
+		}
+		if titleSearch != nil && !titleSearch.MatchString(item.Title) {
+			continue
 		}
 
 		item.StatusCategory, err = registryStatusCategory(registry, workflowID, item.Status)
@@ -148,13 +161,25 @@ func issueListQuery(options ListOptions) (string, []any, error) {
 		whereParts = append(whereParts, "ie.parent_id = ?")
 		args = append(args, epicID)
 	}
-	if label := strings.TrimSpace(options.Label); label != "" {
-		whereParts = append(whereParts, `EXISTS (
-			SELECT 1
-			FROM issue_labels il
-			WHERE il.issue_id = ie.id AND il.label = ?
-		)`)
+	if options.Lane != "" {
+		whereParts = append(whereParts, "ie.lane = ?")
+		args = append(args, options.Lane)
+	}
+	labelPlaceholders := make([]string, 0, len(options.Labels))
+	seenLabels := make(map[string]bool, len(options.Labels))
+	for _, raw := range options.Labels {
+		label := strings.TrimSpace(raw)
+		if label == "" || seenLabels[label] {
+			continue
+		}
+		seenLabels[label] = true
+		labelPlaceholders = append(labelPlaceholders, "?")
 		args = append(args, label)
+	}
+	if len(labelPlaceholders) > 0 {
+		whereParts = append(whereParts, `(SELECT COUNT(*) FROM issue_labels il
+			WHERE il.issue_id = ie.id AND il.label IN (`+strings.Join(labelPlaceholders, ", ")+`)) = ?`)
+		args = append(args, len(labelPlaceholders))
 	}
 	if len(options.Priorities) > 0 {
 		priorityPlaceholders := make([]string, 0, len(options.Priorities))
@@ -244,6 +269,9 @@ func ParsePriorityFilter(value string) ([]int, error) {
 }
 
 func validateListOptions(options ListOptions) error {
+	if options.Lane != "" && laneRank(options.Lane) == 0 {
+		return fmt.Errorf("unsupported issue lane %q", options.Lane)
+	}
 	if kind := strings.TrimSpace(options.Kind); kind != "" && kind != "epic" && kind != "task" && kind != "subtask" {
 		return fmt.Errorf("unsupported issue kind %q", kind)
 	}
