@@ -33,12 +33,11 @@ func ensureProjectionFresh(ledgerDir string, migrationsFS fs.FS, heldLock *Write
 }
 
 func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLock *WriteLock, build validationBuild) (EnsureProjectionResult, error) {
-	state, err := inspectProjectionFreshness(ledgerDir, build)
+	state, err := inspectProjectionFreshness(ledgerDir, build, heldLock)
 	if err != nil {
 		return EnsureProjectionResult{}, err
 	}
-	decision, files := state.decision, state.files
-	if heldLock == nil && (decision != fiddb.ProjectionFresh || state.validation) {
+	if heldLock == nil && (state.replaced || state.decision != fiddb.ProjectionFresh || state.validation) {
 		var result EnsureProjectionResult
 		err := WithLedgerLock(ledgerDir, LockOwner{Command: "fid catch-up"}, func(lock *WriteLock) error {
 			// Open the installed projection again after waiting for a writer.
@@ -48,6 +47,7 @@ func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLoc
 		})
 		return result, err
 	}
+	decision, files := state.decision, state.files
 	if decision != fiddb.ProjectionRebuild && state.validation {
 		if err := validateJournalForBuild(ledgerDir, migrationsFS); err != nil {
 			return EnsureProjectionResult{}, err
@@ -96,15 +96,15 @@ type projectionFreshnessRead struct {
 	meta       fiddb.ProjectionMeta
 	files      appliedFilesCheck
 	validation bool
+	replaced   bool
 }
 
 // Keep both passes on one connection, scoped to this inspection. It closes
 // before a caller waits for the ledger lock or replaces the projection.
-func inspectProjectionFreshness(ledgerDir string, build validationBuild) (projectionFreshnessRead, error) {
+func inspectProjectionFreshness(ledgerDir string, build validationBuild, heldLock *WriteLock) (projectionFreshnessRead, error) {
 	dbPath := filepath.Join(ledgerDir, "fid.sqlite")
-	journalDir := filepath.Join(ledgerDir, "journal")
-
-	if _, err := os.Stat(dbPath); err != nil {
+	original, err := os.Stat(dbPath)
+	if err != nil {
 		if os.IsNotExist(err) {
 			return projectionFreshnessRead{decision: fiddb.ProjectionRebuild}, nil
 		}
@@ -117,7 +117,24 @@ func inspectProjectionFreshness(ledgerDir string, build validationBuild) (projec
 	}
 	defer closeReplayDB(conn)
 
-	decision, meta, err := decideProjectionFreshness(conn, journalDir)
+	state, readErr := readProjectionState(conn, ledgerDir, build)
+	if heldLock != nil {
+		return state, readErr
+	}
+	// A rebuild can replace the path while SQLite still reads the old file.
+	// Discard that inspection and have the caller reopen under the ledger lock.
+	installed, err := os.Stat(dbPath)
+	if os.IsNotExist(err) || (err == nil && !os.SameFile(original, installed)) {
+		return projectionFreshnessRead{replaced: true}, nil
+	}
+	if err != nil {
+		return projectionFreshnessRead{}, fmt.Errorf("restat sqlite database %q: %w", dbPath, err)
+	}
+	return state, readErr
+}
+
+func readProjectionState(conn *sql.DB, ledgerDir string, build validationBuild) (projectionFreshnessRead, error) {
+	decision, meta, err := decideProjectionFreshness(conn, filepath.Join(ledgerDir, "journal"))
 	if err != nil {
 		return projectionFreshnessRead{}, err
 	}
