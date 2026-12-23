@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,18 +21,36 @@ import (
 // All evaluator evidence is journal-backed: no SQL seeds, even for work holds.
 func doneBuildFixture(t *testing.T, lane string, trigger bool, prepare ...func(*statusFixture)) (*statusFixture, string, string) {
 	t.Helper()
-	f := newJournalStatusFixture(t)
-	return doneBuildFixtureFrom(t, f, lane, trigger, prepare...)
+	if len(prepare) != 0 {
+		return doneBuildFixtureFrom(t, cloneJournalStatusFixture(t), lane, trigger, prepare...)
+	}
+	workspace, _ := cloneReusableWorkspaceFixture(t, "done-build:"+strconv.FormatBool(trigger), func() (string, []string) {
+		f := cloneJournalStatusFixture(t)
+		prepareDoneWorkspace(t, f, privateFixtureOrigin(f.workspace), trigger)
+		return f.workspace, nil
+	})
+	identityGit(t, workspace, "remote", "set-url", "origin", privateFixtureOrigin(workspace))
+	f := journalStatusFixtureAt(t, workspace)
+	f.clock = time.Now
+	return startDoneBuild(t, f, lane)
 }
 
 func doneBuildFixtureFrom(t *testing.T, f *statusFixture, lane string, trigger bool, prepare ...func(*statusFixture)) (*statusFixture, string, string) {
 	t.Helper()
 	f.clock = time.Now
+	prepareDoneWorkspace(t, f, filepath.Join(t.TempDir(), "origin.git"), trigger, prepare...)
+	return startDoneBuild(t, f, lane)
+}
+
+const doneFixturePreparationFile = "fid-done-fixture-preparation"
+
+func prepareDoneWorkspace(t *testing.T, f *statusFixture, origin string, trigger bool, prepare ...func(*statusFixture)) {
+	t.Helper()
 	appendPolicy(t, f.workspace, "\n[review]\ntest_adequacy=['**/*_test.go']\n[checks.evidence]\nrun=['true']\ntimeout='1m'\nartifacts=['notes.md']\n[lanes.routine]\npaths=['**/*.md','**/*_test.go']\nchecks=['evidence']\n[lanes.standard]\nchecks=['evidence']\n[lanes.assured]\nchecks=['evidence']\n")
 	for _, setup := range prepare {
 		setup(f)
 	}
-	policyOrigin(t, f.workspace)
+	policyOriginAt(t, f.workspace, origin)
 	runGitForTest(t, f.workspace, "checkout", "-qb", "task")
 	writeBackupTestFile(t, filepath.Join(f.workspace, "notes.md"), "A task change\n")
 	if trigger {
@@ -39,6 +58,15 @@ func doneBuildFixtureFrom(t *testing.T, f *statusFixture, lane string, trigger b
 	}
 	runGitForTest(t, f.workspace, "add", ".")
 	runGitForTest(t, f.workspace, "commit", "-qm", "Task change")
+	// The temporary workspace path identifies this preparation even when
+	// Git produces identical commits in independently prepared workspaces.
+	writeBackupTestFile(t, filepath.Join(f.workspace, ".git", doneFixturePreparationFile), f.workspace)
+}
+
+// The prepared workspace stops at the task branch. Take the hold and run
+// checks in the copy so the journal binds them to the caller's worktree.
+func startDoneBuild(t *testing.T, f *statusFixture, lane string) (*statusFixture, string, string) {
+	t.Helper()
 	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Done evaluator subject", "--lane", lane, "--actor", "human:mark", "--idempotency-key", "task"), "issue.create")
 	task := created["issue"].(map[string]any)["id"].(string)
 	took, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:builder", "--model", "codex/gpt-6.1-sol", "--reason", "Build the task", "--idempotency-key", "takeover"), "task.takeover")

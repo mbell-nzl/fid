@@ -44,14 +44,19 @@ func newStatusFixture(t *testing.T, started time.Duration) *statusFixture {
 
 func newStatusFixtureAt(t *testing.T, started time.Duration, parent, workspaceName string) *statusFixture {
 	t.Helper()
-	base := newGoldenTempDir(t, parent)
-	workspace := filepath.Join(base, workspaceName)
+	return cloneStatusFixtureAt(t, started, parent, workspaceName)
+}
+
+// Use fresh initialization when a test needs in-process projection validation
+// before its first command, with no opportunity for that command to take a lock.
+func newFreshStatusFixture(t *testing.T, started time.Duration) *statusFixture {
+	t.Helper()
+	base := newGoldenTempDir(t, "")
+	workspace := filepath.Join(base, "001")
 	initializeStatusWorkspace(t, started, workspace, filepath.Join(t.TempDir(), "origin.git"))
 	return &statusFixture{t: t, workspace: workspace, configHome: filepath.Join(base, "config"), home: filepath.Join(base, "home")}
 }
 
-// Cloning is opt-in for groups with measured gains. Initialized fixtures stay
-// available for tests that need process-local validation before taking a lock.
 func cloneStatusFixture(t *testing.T, started time.Duration) *statusFixture {
 	t.Helper()
 	return cloneStatusFixtureAt(t, started, "", "001")
@@ -61,7 +66,7 @@ func cloneStatusFixtureAt(t *testing.T, started time.Duration, parent, workspace
 	t.Helper()
 	base := newGoldenTempDir(t, parent)
 	workspace := filepath.Join(base, workspaceName)
-	origin := filepath.Join(workspace, ".git", "fixture-origin.git")
+	origin := privateFixtureOrigin(workspace)
 	cloneReusableWorkspaceFixtureInto(t, "status:"+started.String(), workspace, func() (string, []string) {
 		// Keep the bare origin inside the snapshot, and rebind its absolute URL
 		// after copying: policy pushes must change only this caller's origin.

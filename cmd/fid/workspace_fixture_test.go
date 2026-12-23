@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/bootstrap"
 	"github.com/mbell-nzl/fid/internal/checkrun"
@@ -208,6 +209,12 @@ func clonePristineWorkspaceInto(t *testing.T, destination string) {
 	if err := gittest.CheckRepository(destination); err != nil {
 		t.Fatalf("clone pristine workspace: %v", err)
 	}
+}
+
+// A bare origin inside .git stays out of the worktree and is copied with
+// the repository. After copying, the caller rebinds origin's absolute URL.
+func privateFixtureOrigin(workspace string) string {
+	return filepath.Join(workspace, ".git", "fixture-origin.git")
 }
 
 func cloneReusableWorkspaceFixture(t *testing.T, key string, build func() (string, []string)) (string, []string) {
@@ -612,6 +619,44 @@ func TestReusableWorkspaceFixtureBuildsOnceAndKeepsClonesIsolated(t *testing.T) 
 	if got := string(readWorkspaceFixtureFile(t, filepath.Join(third, "checkpoint.txt"))); got != "cached\n" {
 		t.Fatalf("third reusable fixture checkpoint = %q, want cached state", got)
 	}
+}
+
+func TestStatusAndLifecycleFixturesSharePreparedState(t *testing.T) {
+	t.Parallel()
+	status := newStatusFixture(t, 100*time.Hour)
+	lifecycle := newLifecycleFixture(t)
+	if got, want := readAllPolicyJournal(t, lifecycle.workspace), readAllPolicyJournal(t, status.workspace); got != want {
+		t.Fatal("status and lifecycle fixtures must copy the same genesis")
+	}
+	if got, want := identityGit(t, lifecycle.workspace, "rev-parse", "origin/trunk"), identityGit(t, status.workspace, "rev-parse", "origin/trunk"); got != want {
+		t.Fatal("status and lifecycle fixtures must copy the same trusted policy commit")
+	}
+}
+
+func TestDoneBuildFixturesCopyPreparedStateAndBindTheirOwnHolds(t *testing.T) {
+	t.Parallel()
+	first, _, firstHold := doneBuildFixture(t, "standard", false)
+	second, _, secondHold := doneBuildFixture(t, "standard", false)
+	if got, want := identityGit(t, second.workspace, "rev-parse", "HEAD"), identityGit(t, first.workspace, "rev-parse", "HEAD"); got != want {
+		t.Fatal("done fixtures must copy the same prepared task branch")
+	}
+	firstPreparation := readWorkspaceFixtureFile(t, filepath.Join(first.workspace, ".git", doneFixturePreparationFile))
+	secondPreparation := readWorkspaceFixtureFile(t, filepath.Join(second.workspace, ".git", doneFixturePreparationFile))
+	if !bytes.Equal(firstPreparation, secondPreparation) {
+		t.Fatalf("done fixtures came from different preparations: %q and %q", firstPreparation, secondPreparation)
+	}
+
+	secondBefore := snapshotWorkspacePersistence(t, second.workspace)
+	// Hand-off requires a hold and successful check belonging to this worktree.
+	lifecycleResult(t, first.run(append([]string{"--json"}, doneHandoffArgs(firstHold)...)...), "task.handoff")
+	identityGit(t, first.workspace, "push", "-q", "origin", "HEAD:refs/heads/first-only")
+	if refs := identityGit(t, second.workspace, "ls-remote", "origin", "refs/heads/first-only"); refs != "" {
+		t.Fatalf("first fixture's push reached the second fixture's origin: %q", refs)
+	}
+	if after := snapshotWorkspacePersistence(t, second.workspace); !after.equal(secondBefore) {
+		t.Fatal("first fixture's hand-off changed the second fixture's ledger")
+	}
+	lifecycleResult(t, second.run(append([]string{"--json"}, doneHandoffArgs(secondHold)...)...), "task.handoff")
 }
 
 func snapshotWorkspace(t *testing.T, root string) map[string]workspaceSnapshotEntry {

@@ -442,7 +442,7 @@ func TestNextClaimReadsTheClockUnderTheLock(t *testing.T) {
 // refuses as retryable; a read doesn't need the lock.
 func TestNextClaimRefusesWhileTheLockIsHeld(t *testing.T) {
 	t.Parallel()
-	fixture := newStatusFixture(t, 100*time.Hour)
+	fixture := newFreshStatusFixture(t, 100*time.Hour)
 	nextWork(fixture)
 	var claimed, read commandExecutionResult
 	if err := journal.WithLock(fixture.workspace, journal.LockOwner{Command: "test"}, func(*journal.WriteLock) error {
