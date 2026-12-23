@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 // These subprocess fixtures exercise the same runner every validation target
@@ -15,6 +17,8 @@ func TestNamedCheckRunnerRequiresEveryNamedTestToRunAndPass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	gittest.TrackInputs(t, filepath.Dir(runner))
+	pycache := t.TempDir()
 	for _, tc := range []struct {
 		name, body, extra string
 		tests             []string
@@ -40,6 +44,7 @@ func TestNamedCheckRunnerRequiresEveryNamedTestToRunAndPass(t *testing.T) {
 			writeBackupTestFile(t, filepath.Join(root, "fixture_test.go"), source+tc.extra)
 			cmd := exec.CommandContext(t.Context(), "python3", append([]string{runner, "."}, tc.tests...)...)
 			cmd.Dir = root
+			cmd.Env = append(cmd.Environ(), "PYTHONPYCACHEPREFIX="+pycache)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.pass {
 				t.Fatalf("runner = %v, want pass=%v\n%s", err, tc.pass, out)
