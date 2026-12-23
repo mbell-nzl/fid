@@ -370,6 +370,11 @@ def stub(name):
         if scenario == "missing-nested":
             result["task"] = {}
         if "--claim" in args:
+            if result["hold"] is not None:
+                if os.getenv("STUB_OMIT_HOLD_MODEL") == "1":
+                    result["hold"].pop("model", None)
+                else:
+                    result["hold"].setdefault("model", args[args.index("--model") + 1])
             with (root / "calls").open("a") as log:
                 log.write(json.dumps(["claim-reply", str(Path.cwd()), result]) + "\n")
     if command == "done":

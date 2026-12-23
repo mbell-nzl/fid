@@ -9,6 +9,7 @@
     "answer.question_id": null,
     "answer.text": null,
     "hold.id": null,
+    "hold.model": null,
     "kind": "none",
     "review?.handoff.base": null,
     "review?.handoff.head": null,
