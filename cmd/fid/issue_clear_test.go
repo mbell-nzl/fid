@@ -22,18 +22,32 @@ func TestIssueUpdateClearsOptionalFields(t *testing.T) {
 			t.Parallel()
 			workspace, id := issueWithSpecAndPriority(t)
 			before := startEventCount(t, workspace)
+			args := []string{"--json", "issue", "update", id, test.flag, "--actor", "agent:developer"}
 			result, event := lifecycleResult(t, executeCommandForTest(workspace,
-				"--json", "issue", "update", id, test.flag, "--actor", "agent:developer"), "issue.update")
+				append(args, "--idempotency-key", "first-clear")...), "issue.update")
 			want := []any{map[string]any{"field": test.field, "from": test.previous, "to": nil}}
 			if !reflect.DeepEqual(result["changes"], want) || event == nil || startEventCount(t, workspace) != before+1 {
 				t.Fatalf("update = %v, event = %v, want one new event with changes %v", result, event, want)
 			}
+			cleared := mustGetIssueJSON(t, workspace, id)
 			var issue map[string]any
-			if err := json.Unmarshal([]byte(mustGetIssueJSON(t, workspace, id)), &issue); err != nil {
+			if err := json.Unmarshal([]byte(cleared), &issue); err != nil {
 				t.Fatal(err)
 			}
 			if value, present := issue[test.field]; !present || value != nil || issue[test.otherField] != test.otherValue || issue["revision"] != float64(2) {
 				t.Fatalf("issue = %v, want %s null, %s %v and revision 2", issue, test.field, test.otherField, test.otherValue)
+			}
+
+			second := executeCommandForTest(workspace, append(args, "--idempotency-key", "second-clear")...)
+			if cli.ExitCode(second.err) != 2 || second.stdout != "" {
+				t.Fatalf("second %s returned error %v, stdout %q and stderr %q, want exit 2 and empty stdout", test.flag, second.err, second.stdout, second.stderr)
+			}
+			assertJSONFailureCode(t, second.stderr, "issue.update", "invalid-argument")
+			if mustGetIssueJSON(t, workspace, id) != cleared {
+				t.Fatal("refused second clear changed the issue")
+			}
+			if got := startEventCount(t, workspace); got != before+1 {
+				t.Fatalf("journal has %d events after a refused second clear, want %d", got, before+1)
 			}
 		})
 	}
