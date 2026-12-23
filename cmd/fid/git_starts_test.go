@@ -14,9 +14,13 @@ import (
 //nolint:paralleltest // Counts child git starts with a shim on process-wide PATH.
 func TestGitStartsStayWithinLimits(t *testing.T) {
 	log := installGitStartCounter(t)
-	var baseline []int
+	type commandCount struct {
+		name   string
+		starts int
+	}
+	counts := make(map[int][]commandCount, 2)
 	for _, files := range []int{3, 40} {
-		if !t.Run(fmt.Sprintf("%d-files", files), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%d-files", files), func(t *testing.T) {
 			f, task, hold := gitStartFixture(t, files)
 			commands := []struct {
 				name, operation string
@@ -38,7 +42,8 @@ func TestGitStartsStayWithinLimits(t *testing.T) {
 					return approveForTest(f, task, task+"\n", true, "--idempotency-key", "approve")
 				}},
 			}
-			for i, command := range commands {
+			measured := make([]commandCount, 0, len(commands))
+			for _, command := range commands {
 				writeBackupTestFile(t, log, "")
 				result := command.run()
 				count := bytes.Count(readWorkspaceFixtureFile(t, log), []byte("\n"))
@@ -54,14 +59,17 @@ func TestGitStartsStayWithinLimits(t *testing.T) {
 				if command.name == "status" && !strings.Contains(result.stdout, task+": approve, then merge") {
 					t.Fatalf("status did not show task awaiting approval: %s", result.stdout)
 				}
-				if files == 3 {
-					baseline = append(baseline, count)
-				} else if count != baseline[i] {
-					t.Errorf("%s started git %d times with 40 changed files, want %d as with 3", command.name, count, baseline[i])
-				}
+				measured = append(measured, commandCount{command.name, count})
 			}
-		}) {
-			return
+			counts[files] = measured
+		})
+	}
+	if len(counts) != 2 {
+		return
+	}
+	for i, command := range counts[40] {
+		if baseline := counts[3][i].starts; command.starts != baseline {
+			t.Errorf("%s started git %d times with 40 changed files, want %d as with 3", command.name, command.starts, baseline)
 		}
 	}
 }
