@@ -73,7 +73,10 @@ func TestComputeChecksBothProcessesAndCompleteOutput(t *testing.T) {
 	write(t, root, "file", "after\n")
 	head := commit(t, root)
 	installGitShim(t)
-	for _, mode := range []string{"producer-failed", "consumer-failed", "no-id", "two-ids", "malformed-id", "wrong-source"} {
+	for _, mode := range []string{
+		"producer-failed", "consumer-failed", "no-id", "two-ids", "malformed-id", "wrong-source",
+		"non-hex-id", "bad-separator", "bad-final-newline",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("FID_TEST_GIT_MODE", mode)
 			refuse(t, root, base, head, fingerprint.GitFailure)
@@ -90,6 +93,9 @@ func installGitShim(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 for arg do
+  if [ "$arg" = patch-id ] && [ -n "$FID_TEST_PATCH_ID_LOG" ]; then
+    printf 'patch-id\n' >> "$FID_TEST_PATCH_ID_LOG" || exit 19
+  fi
   if [ "$arg" = patch-id ] && [ -n "$FID_TEST_LATER_SECTION" ]; then
     input=$(cat)
     case "$input" in
@@ -100,11 +106,25 @@ for arg do
   case "$arg:$FID_TEST_GIT_MODE" in
     diff:fixture-diff) cat "$FID_TEST_DIFF"; exit 0 ;;
     diff:producer-failed) "$FID_TEST_REAL_GIT" "$@"; exit 17 ;;
-    patch-id:consumer-failed) cat >/dev/null; printf '%040d %040d\n' 1 0; exit 18 ;;
+    patch-id:consumer-failed) "$FID_TEST_REAL_GIT" "$@" || exit $?; exit 18 ;;
     patch-id:no-id) cat >/dev/null; exit 0 ;;
     patch-id:two-ids) cat >/dev/null; printf '%040d %040d\n%040d %040d\n' 1 0 2 0; exit 0 ;;
     patch-id:malformed-id) cat >/dev/null; printf 'not a patch id\n'; exit 0 ;;
+    patch-id:non-hex-id|patch-id:bad-separator|patch-id:bad-final-newline)
+      # Replace exactly one byte of a complete reply, keeping the source ID.
+      output=$("$FID_TEST_REAL_GIT" "$@") || exit $?
+      case "$FID_TEST_GIT_MODE" in
+        non-hex-id) printf '%s\n' "$output" | sed '1s/^./z/' ;;
+        bad-separator) printf '%s\n' "$output" | sed '1s/^\(.\{40\}\) /\1:/' ;;
+        bad-final-newline) printf '%s!' "$output" ;;
+      esac
+      exit $?
+      ;;
     patch-id:wrong-source) cat >/dev/null; printf '%040d %040d\n' 1 2; exit 0 ;;
+    patch-id:missing-last) "$FID_TEST_REAL_GIT" "$@" | sed '$d'; exit 0 ;;
+    patch-id:extra-last) "$FID_TEST_REAL_GIT" "$@"; printf '%040d %040d\n' 1 3; exit 0 ;;
+    patch-id:repeated-source) "$FID_TEST_REAL_GIT" "$@" | sed -n '1p;1p'; exit 0 ;;
+    patch-id:reversed-sources) "$FID_TEST_REAL_GIT" "$@" | sed '1!G;h;$!d'; exit 0 ;;
     patch-id:oversized-id) cat >/dev/null; head -c 8192 /dev/zero; exit 0 ;;
   esac
 done
