@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -371,6 +372,79 @@ class GateTests(unittest.TestCase):
         for case in REFUSED:
             with self.subTest(case=case), self.assertRaises(ValueError):
                 ci.gate(*case)
+
+
+class TimingSummaryTests(unittest.TestCase):
+    def setUp(self):
+        scratch = self.enterContext(tempfile.TemporaryDirectory(prefix="fid-ci-timing-"))
+        self.root = Path(scratch) / "artifacts"
+        self.summary = Path(scratch) / "summary.md"
+        self.script = Path(scratch) / "ci_tests.py"
+        shutil.copyfile(SCRIPT, self.script)
+        self.script.with_name("durations.json").write_text(json.dumps({"example/plain": {"TestMeasured": 125}}))
+
+    def write_log(self, index, mode, package, end, tests):
+        # The downloader can flatten one artifact or place several under their names.
+        output = self.root if index == 0 else self.root / f"shard-{index}"
+        output.mkdir(parents=True, exist_ok=True)
+        events = [{"Action": "start", "Package": package, "Time": "2026-12-23T22:00:00Z"}]
+        events.extend({"Action": "pass", "Package": package, "Test": name, "Elapsed": seconds} for name, seconds in tests)
+        events.append({"Action": "pass", "Package": package, "Time": end, "Elapsed": 99})
+        (output / f"tests-{index}-{mode}.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+
+    def summarize(self, count):
+        env = {**os.environ, "GITHUB_STEP_SUMMARY": str(self.summary)}
+        result = subprocess.run([sys.executable, self.script, "summary", "--count", str(count), "--root", self.root],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return self.summary.read_text()
+
+    def test_summary_shows_wall_times_the_global_top_ten_and_unmeasured_tests(self):
+        self.write_log(0, "race", "example/race", "2026-12-23T22:00:40Z", [("TestShared", 20)])
+        self.write_log(0, "plain", "example/plain", "2026-12-23T22:02:00Z",
+                       [("TestMeasured", 128), ("TestNested/sub", 200), ("TestShared", 13)])
+        self.write_log(1, "plain", "example/plain", "2026-12-23T22:01:50Z",
+                       [(f"TestSlow{i}", i) for i in range(5, 15)] + [("TestJustOverFive", 5.01)])
+
+        report = self.summarize(2)
+        slowest, rest = report.split("### Tests over 5 s missing from durations.json")
+        unmeasured = rest.split("### Timing warnings")[0]
+        self.assertIn("| 0 | 160.00 s |", slowest)
+        self.assertIn("| 1 | 110.00 s |", slowest)
+        # Times are wall-clock spans of both groups, even with overlapping packages/tests.
+        entries = [line for line in slowest.splitlines() if line.startswith("| `")]
+        self.assertEqual(len(entries), 10)
+        self.assertIn("`TestMeasured`", entries[0])
+        self.assertIn("`example/race` | `TestShared`", entries[1])
+        self.assertIn("`example/plain` | `TestShared`", entries[3])
+        self.assertNotIn("TestNested", report)
+        self.assertNotIn("`TestMeasured`", unmeasured)
+        self.assertIn("`TestJustOverFive`", unmeasured)
+        self.assertNotIn("`TestSlow5`", unmeasured)
+
+    def test_summary_warns_only_above_each_limit(self):
+        self.write_log(0, "plain", "example/a", "2026-12-23T22:04:00Z", [("TestAtLimit", 60)])
+        self.write_log(1, "plain", "example/b", "2026-12-23T22:04:00.010Z", [("TestOverLimit", 60.01)])
+
+        warnings = [line for line in self.summarize(2).splitlines() if line.startswith("- Warning")]
+        self.assertEqual(warnings, [
+            "- Warning: shard 1 took 240.01 s (limit 240 s).",
+            "- Warning: `example/b` `TestOverLimit` took 60.01 s (limit 60 s).",
+        ])
+
+    def test_summary_keeps_available_timings_when_a_shard_log_is_invalid_or_missing(self):
+        self.write_log(1, "race", "example/partial", "2026-12-23T22:00:15Z", [("TestFailed", 14)])
+        log = self.root / "shard-1" / "tests-1-race.jsonl"
+        # A failure still emits timing data. Its other test group may never start.
+        log.write_text(log.read_text().replace('"Action": "pass"', '"Action": "fail"'))
+        (self.root / "tests-0-plain.jsonl").write_text("truncated JSON")
+
+        report = self.summarize(3)
+        self.assertIn("| 0 | Unavailable |", report)
+        self.assertIn("| 1 | 15.00 s |", report)
+        self.assertIn("| 2 | Unavailable |", report)
+        self.assertIn("Shard 0 plain timing is unavailable", report)
+        self.assertIn("| `example/partial` | `TestFailed` | 1 | 14.00 s |", report)
 
 
 class GateCommandTests(unittest.TestCase):
@@ -771,6 +845,13 @@ class RealGoShardTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("race-only package ran and failed", result.stdout + result.stderr)
             self.assertFalse((root / "shard-0" / "manifest.json").exists())
+            summary = root / "summary.md"
+            report = subprocess.run([sys.executable, SCRIPT, "summary", "--count", "1", "--root", root / "shard-0"],
+                                    cwd=root, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+                                    capture_output=True, text=True)
+            self.assertEqual(report.returncode, 0, report.stdout + report.stderr)
+            self.assertIn("| `fixture/raceonly` | `TestRacePackageFails` | 0 |", summary.read_text())
+            self.assertNotIn("| 0 | Unavailable |", summary.read_text())
 
     def test_one_shard_runs_and_merges_every_package_including_single_mode_ones(self):
         with tempfile.TemporaryDirectory(prefix="fid-ci-one-shard-") as directory:
