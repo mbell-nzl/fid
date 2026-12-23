@@ -1269,6 +1269,15 @@ rule and suggest dropping `--sequence`; outside an epic they also suggest
 adding `--epic <sequential-epic>`. A refusal changes neither journal nor
 projection and does not bind the idempotency key.
 
+Creating a task under a sequential epic without `--sequence` refuses before
+writing with `missing-sequence` (invalid-input, exit 2, non-retryable). The
+subject is null and the exact details are `{"argument":"sequence"}`. The
+message names the epic and says it runs in sequence and requires `--sequence`.
+Human output suggests `retry with --sequence <n>`, using the same next-free
+rule as for an occupied sequence below. An empty epic starts at 1. The
+refusal changes neither journal nor projection and does not bind the
+idempotency key.
+
 Creating a task with `issue create --epic <epic> --sequence <n>` refuses
 an occupied sequence, including one held by a cancelled task, with
 `duplicate-entity` (conflict, exit 4, non-retryable). Its message names the
@@ -3243,6 +3252,7 @@ label-not-found
 lane-not-set
 link-not-found
 lock-unavailable
+missing-sequence
 not-waiting
 operation-unavailable
 policy-unavailable

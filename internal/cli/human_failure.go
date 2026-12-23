@@ -148,7 +148,7 @@ func humanNext(failure Failure, operation, leaf string, hasInput bool) string {
 		return "fid issue update " + fmt.Sprint(failure.Details["task_id"]) + " --lane <routine|standard|assured> --actor <actor>"
 	case CodeHoldNotCurrent:
 		return "fid next"
-	case CodePolicyUnavailable, CodeDuplicateEntity:
+	case CodePolicyUnavailable, CodeDuplicateEntity, CodeMissingSequence:
 		return failure.NextAction
 	case CodeIssueNotFound:
 		if operation == "issue.show" {

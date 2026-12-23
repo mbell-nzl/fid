@@ -76,6 +76,7 @@ var p24CodeRows = map[string]p24CodeFactory{
 var p24CodeExclusions = map[string]string{}
 
 var p24SpecialCodePairs = map[string]func(*testing.T){
+	"missing-sequence":               issueCreateMissingSequencePair,
 	"waiver-not-in-review":           waiverCodePair("waiver-not-in-review"),
 	"waiver-handoff-required":        waiverCodePair("waiver-handoff-required"),
 	"waiver-not-lower":               waiverCodePair("waiver-not-lower"),
