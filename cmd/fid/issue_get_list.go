@@ -46,7 +46,8 @@ func newIssueGetCommand() *cobra.Command {
 }
 
 func newIssueListCommand() *cobra.Command {
-	var kind, status, statusCategory, epicID, label, priorityFilter, order string
+	var kind, status, statusCategory, epicID, lane, search, priorityFilter, order string
+	var labels []string
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List issues",
@@ -64,7 +65,11 @@ func newIssueListCommand() *cobra.Command {
 			if err != nil {
 				return renderIssueReadError(cmd, jsonMode, "issue.list", err)
 			}
-			options := issues.ListOptions{WorkspaceRoot: workspaceRoot, MigrationsFS: fidmigrations.FS, Kind: kind, Status: status, StatusCategory: statusCategory, EpicID: epicID, Label: label, Priorities: priorities, Order: order}
+			options := issues.ListOptions{
+				WorkspaceRoot: workspaceRoot, MigrationsFS: fidmigrations.FS,
+				Kind: kind, Status: status, StatusCategory: statusCategory, EpicID: epicID,
+				Labels: labels, Lane: lane, Search: search, Priorities: priorities, Order: order,
+			}
 			items, err := issues.ListIssueSummaries(options)
 			if err != nil {
 				return renderIssueReadError(cmd, jsonMode, "issue.list", err)
@@ -79,7 +84,9 @@ func newIssueListCommand() *cobra.Command {
 	cmd.Flags().StringVar(&status, "status", "", "Filter by exact status")
 	cmd.Flags().StringVar(&statusCategory, "status-category", "", "Filter by status category")
 	cmd.Flags().StringVar(&epicID, "epic", "", "Filter by parent epic ID")
-	cmd.Flags().StringVar(&label, "label", "", "Filter by label")
+	cmd.Flags().StringArrayVar(&labels, "label", nil, "Filter by label (repeat to require every label)")
+	cmd.Flags().StringVar(&lane, "lane", "", "Filter by recorded task lane (routine, standard, assured)")
+	cmd.Flags().StringVar(&search, "search", "", "Match a case-insensitive substring of the title only")
 	cmd.Flags().StringVar(&priorityFilter, "priority", "", "Filter by priority list")
 	cmd.Flags().StringVar(&order, "order", "", "Order the issues by this field")
 	return cmd

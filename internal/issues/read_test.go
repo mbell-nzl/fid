@@ -65,7 +65,7 @@ func TestListIssueSummariesPreservesSummaryFields(t *testing.T) {
 	}
 	items, err := ListIssueSummaries(ListOptions{
 		WorkspaceRoot: workspace, MigrationsFS: testIssueMigrationsFS(t),
-		Kind: "task", Status: "todo", Label: "core", Order: "priority",
+		Kind: "task", Status: "todo", Labels: []string{"core"}, Order: "priority",
 	})
 	if err != nil {
 		t.Fatalf("ListIssueSummaries() error = %v", err)

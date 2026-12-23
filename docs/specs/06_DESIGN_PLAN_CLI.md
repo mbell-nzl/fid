@@ -1162,6 +1162,14 @@ survives a rebuild. Clearing an already unset field makes no change. An
 update with no changes refuses, while a retry of the original request with
 the same idempotency key returns its recorded result.
 
+**Issue list filters.** `fid issue list --lane <routine|standard|assured>`
+matches a task's recorded lane. Pass `--label <name>` once per label to
+require every named label. Each occurrence takes one exact label name.
+`--search <text>` matches a case-insensitive literal substring of the title
+only and refuses blank text. These filters combine with one another and
+with `--kind`, `--status`, `--status-category`, `--epic` and `--priority`.
+Text and JSON return the same matches in the requested order.
+
 **Human reads (`issue get`, `issue list`, `issue ac list`).** Issue reads
 use aligned, unboxed rows: a state symbol, the complete ID in the ID role,
 a title cut with `…` to fit, and the human state flush right. IDs and title
@@ -1172,8 +1180,7 @@ Acceptance criteria keep their numbered prose without IDs; ordinal columns
 align, with full text wrapping beneath its own text in the following lines.
 Controls are escaped before layout. Empty lists print `○ No matching issues`
 or `○ No acceptance criteria` in the muted role. These reads use stdout's
-width and page when taller than its terminal, following section 7. JSON,
-filters, ordering, refusal codes and output streams are unchanged.
+width and page when taller than its terminal, following section 7.
 
 **`fid activity list [--on <type>/<id>] [--since <date-or-time>]
 [--event <event>]`.** Human output keeps the time and event of each entry,
