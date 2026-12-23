@@ -48,6 +48,38 @@ func TestJournalEditsValidationBuild(t *testing.T) {
 
 func TestJournalEditsBuildValidatesStatefulRules(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		pending bool
+	}{
+		{name: "fresh"},
+		{name: "catch-up", pending: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ledger := journalWithTrustedInvalidHistory(t)
+			if tc.pending {
+				writeReplayEvents(t, filepath.Join(ledger, "journal", "2026-06-07.jsonl"), scaleIssueCreatedEvent(1, 9, 1))
+			}
+			dbPath := filepath.Join(ledger, "fid.sqlite")
+			before, err := os.ReadFile(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := ensureProjectionFreshForBuild(ledger, testProjectMigrationsFS(t), nil, validationBuild{Revision: "stricter-build"})
+			if err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+				t.Fatalf("new build accepted invalid history: %+v/%v", result, err)
+			}
+			after, err := os.ReadFile(dbPath)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("refusal changed installed projection: %v", err)
+			}
+		})
+	}
+}
+
+func journalWithTrustedInvalidHistory(t *testing.T) string {
+	t.Helper()
 	root, path := journalEditsWorkspace(t, true)
 	ledger := config.LedgerDir(root)
 	raw, err := os.ReadFile(path)
@@ -69,18 +101,7 @@ func TestJournalEditsBuildValidatesStatefulRules(t *testing.T) {
 	if _, err := conn.Exec(`UPDATE projection_files SET mtime_ns=?, recorded_at_ns=? WHERE file=?`, info.ModTime().UnixNano(), info.ModTime().Add(3*time.Second).UnixNano(), filepath.Base(path)); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(filepath.Join(ledger, "fid.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = ensureProjectionFreshForBuild(ledger, testProjectMigrationsFS(t), nil, validationBuild{Revision: "stricter-build"})
-	if err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
-		t.Fatalf("new build accepted invalid history: %v", err)
-	}
-	after, err := os.ReadFile(filepath.Join(ledger, "fid.sqlite"))
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatalf("refusal changed installed projection: %v", err)
-	}
+	return ledger
 }
 
 func TestJournalEditsUnknownBuildValidatesOncePerProcess(t *testing.T) {
