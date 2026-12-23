@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/modelid"
+	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -38,16 +39,23 @@ func integerDomain(citation string, low, high int64) flagDomain {
 	}}
 }
 
+// compileFlagPattern lets tests count compilations during command construction.
+var compileFlagPattern = regexp.MustCompile
+
 func patternDomain(citation, pattern string) flagDomain {
-	compiled := regexp.MustCompile(pattern)
+	compiled := compileFlagPattern(pattern)
 	return flagDomain{[]string{pattern}, citation, compiled.MatchString}
 }
+
+var standaloneActorDomain = patternDomain("P21 §2 standalone Actor", policy.ActorPattern)
+
+var modelFlagDomain = flagDomain{[]string{modelid.Pattern}, "RESET 1.6d model attribution", modelid.Valid}
 
 // Only the newest accepted row is cited. Generic pflag domains are registered
 // mechanically below; these declarations supply the stronger row constraints.
 var declaredStringDomains = map[string]map[string]flagDomain{
-	"next":         {"model": patternDomain("RESET 1.6d model attribution", modelid.Pattern)},
-	"takeover":     {"model": patternDomain("RESET 1.6d model attribution", modelid.Pattern)},
+	"next":         {"model": modelFlagDomain},
+	"takeover":     {"model": modelFlagDomain},
 	"init":         {"prefix": patternDomain("P21 §4.1 project.init", "^[A-Z][A-Z0-9]{0,15}$")},
 	"issue update": {"lane": enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured")},
 	"issue create": {
@@ -146,7 +154,7 @@ func flagDomainFor(cmd *cobra.Command, flag *pflag.Flag) flagDomain {
 		return flagDomain{[]string{"string"}, "P21 §2 idempotency key", validIdempotencyKey}
 	}
 	if flag.Name == "actor" {
-		return patternDomain("P21 §2 standalone Actor", `^(agent|human|service):[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+		return standaloneActorDomain
 	}
 	return flagDomain{[]string{flag.Value.Type()}, "pflag type; P24 §8 for --example", func(string) bool { return true }}
 }
