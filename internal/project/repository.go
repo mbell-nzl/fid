@@ -85,22 +85,11 @@ func captureRepository(read func() (Observation, error)) (Observation, error) {
 }
 
 func observeRepository(root string) (Observation, error) {
-	root, err := filepath.Abs(root)
+	refs, err := readRepositoryRefs(root)
 	if err != nil {
-		return Observation{}, fmt.Errorf("resolve repository root: %w", err)
+		return Observation{}, err
 	}
-	root, err = gitText(root, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return Observation{}, unsafeRepositoryReason("not-a-repository", "repository root: %v", err)
-	}
-	head, err := gitText(root, "rev-parse", "HEAD")
-	if err != nil {
-		return Observation{}, unsafeRepositoryReason("not-a-repository", "missing base: %v", err)
-	}
-	tree, err := gitText(root, "rev-parse", "HEAD^{tree}")
-	if err != nil {
-		return Observation{}, unsafeRepositoryReason("not-a-repository", "missing tree: %v", err)
-	}
+	root = refs.root
 	if unsafe, err := trackedFlags(root); err != nil {
 		return Observation{}, err
 	} else if unsafe {
@@ -113,7 +102,7 @@ func observeRepository(root string) (Observation, error) {
 	if len(unmerged) != 0 {
 		return Observation{}, unsafeRepositoryReason("unmerged-paths", "repository has unmerged paths")
 	}
-	operation, err := operationMarker(root)
+	operation, err := operationMarker(root, refs.gitDir)
 	if err != nil {
 		return Observation{}, err
 	}
@@ -129,7 +118,7 @@ func observeRepository(root string) (Observation, error) {
 		}
 		entries = append(entries, entry)
 	}
-	observation := Observation{Root: root, WorktreeID: WorktreeID(root), HeadOID: head, TreeOID: tree, Entries: entries, Operation: operation, Unmerged: unmerged}
+	observation := Observation{Root: root, WorktreeID: WorktreeID(root), HeadOID: refs.head, TreeOID: refs.tree, Entries: entries, Operation: operation, Unmerged: unmerged}
 	if len(entries) == 0 {
 		return observation, nil
 	}
@@ -280,10 +269,13 @@ func parseUnmergedPaths(records []string) ([]string, error) {
 	return result, nil
 }
 
-func operationMarker(root string) (string, error) {
-	gitDir, err := gitText(root, "rev-parse", "--git-dir")
-	if err != nil {
-		return "", unsafeRepository("resolve Git directory: %v", err)
+func operationMarker(root, gitDir string) (string, error) {
+	if gitDir == "" {
+		var err error
+		gitDir, err = gitText(root, "rev-parse", "--git-dir")
+		if err != nil {
+			return "", unsafeRepository("resolve Git directory: %v", err)
+		}
 	}
 	if !filepath.IsAbs(gitDir) {
 		gitDir = filepath.Join(root, gitDir)

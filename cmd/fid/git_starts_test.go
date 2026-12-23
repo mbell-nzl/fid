@@ -27,18 +27,18 @@ func TestGitStartsStayWithinLimits(t *testing.T) {
 				limit           int
 				run             func() commandExecutionResult
 			}{
-				{"check", "check.execute", 146, func() commandExecutionResult {
+				{"check", "check.execute", 109, func() commandExecutionResult {
 					return f.run("--json", "check", "--hold", hold, "--actor", "human:builder", "--idempotency-key", "check")
 				}},
-				{"handoff", "task.handoff", 43, func() commandExecutionResult {
+				{"handoff", "task.handoff", 36, func() commandExecutionResult {
 					return f.run(append([]string{"--json"}, doneHandoffArgs(hold)...)...)
 				}},
-				{"review record", "review.record", 8, func() commandExecutionResult {
+				{"review record", "review.record", 7, func() commandExecutionResult {
 					return recordReviewTask(t, f, reviewInput(), "review", "human:courier", task)
 				}},
-				{"status", "project.status", 23, func() commandExecutionResult { return f.run("--json", "status") }},
-				{"show", "issue.show", 31, func() commandExecutionResult { return f.run("--json", "show", task) }},
-				{"approve", "task.approve", 16, func() commandExecutionResult {
+				{"status", "project.status", 22, func() commandExecutionResult { return f.run("--json", "status") }},
+				{"show", "issue.show", 30, func() commandExecutionResult { return f.run("--json", "show", task) }},
+				{"approve", "task.approve", 15, func() commandExecutionResult {
 					return approveForTest(f, task, task+"\n", true, "--idempotency-key", "approve")
 				}},
 			}
