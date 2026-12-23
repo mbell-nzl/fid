@@ -53,7 +53,7 @@ func TestLoopContractScenarios(t *testing.T) {
 	call("next-new", "next")
 	taken := w.wantNext("", true, "new", task)
 	c.observe("next-claim-new", taken, 0)
-	hold := p21PathString(t, taken, "result", "hold", "id")
+	hold := loopReclaimWithDifferentModel(w, taken, "claude/opus-5.5")
 	call("start", "start", "--hold", hold, "--actor", w.actor, "--idempotency-key", "start")
 	call("heartbeat", "heartbeat", "--hold", hold, "--actor", w.actor)
 	call("park-interrupted", "park", "--hold", hold, "--actor", w.actor, "--interrupted", "--reason", "Usage limit", "--idempotency-key", "interrupt")
