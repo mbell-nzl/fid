@@ -57,6 +57,7 @@ var declaredStringDomains = map[string]map[string]flagDomain{
 	},
 	"issue list": {
 		"kind":            enumDomain("P21 §4.1 issue.list; P20 §3.2.1", "epic", "subtask", "task"),
+		"lane":            enumDomain("FID-d4bd0c issue list lane filter", "routine", "standard", "assured"),
 		"status-category": enumDomain("P21 §4.1 issue.list; P20 §3.2.1", "cancelled", "completed", "started", "unstarted"),
 		"order":           enumDomain("P21 §4.1 issue.list", "created", "priority", "sequence", "updated"),
 		"priority":        {[]string{"0..5"}, "P21 §4.1 issue.list; P20 §3.2.1", validPrioritySet},

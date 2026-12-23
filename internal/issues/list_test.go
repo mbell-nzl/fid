@@ -118,7 +118,7 @@ func TestListFiltersAndOrdering(t *testing.T) {
 				options: ListOptions{
 					WorkspaceRoot: workspace,
 					MigrationsFS:  testIssueMigrationsFS(t),
-					Label:         "core",
+					Labels:        []string{"core"},
 				},
 				wantIDs: []string{"FID-task01", "FID-task03"},
 			},
@@ -136,7 +136,7 @@ func TestListFiltersAndOrdering(t *testing.T) {
 				options: ListOptions{
 					WorkspaceRoot: workspace,
 					MigrationsFS:  testIssueMigrationsFS(t),
-					Label:         "missing",
+					Labels:        []string{"missing"},
 				},
 				wantIDs: []string{},
 			},

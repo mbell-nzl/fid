@@ -19,10 +19,17 @@ var declaredTextDomains = map[string]map[string]flagDomain{
 	"issue update":     {"title": textDomain(512), "labels": labelListDomain(true)},
 	"issue ac add":     {"text": textDomain(4096)},
 	"label add":        {"colour": textDomain(64), "description": textDomain(4096)},
-	"issue list":       {"status": opaqueFlagDomain("P21 §4.1 issue.list opaque state"), "epic": opaqueFlagDomain("P21 §4.1 issue.list / §2 ID"), "label": textDomain(255)},
 	"issue transition": {"to": opaqueFlagDomain("P21 §4.1 issue.transition opaque state"), "reason": textDomain(4096)},
+	"next":             {"actor": nextActorDomain, "epic": opaqueFlagDomain("RESET 2.4 epic scope")},
 
-	"next": {"actor": nextActorDomain, "epic": opaqueFlagDomain("RESET 2.4 epic scope")},
+	"issue list": {
+		"status": opaqueFlagDomain("P21 §4.1 issue.list opaque state"),
+		"epic":   opaqueFlagDomain("P21 §4.1 issue.list / §2 ID"),
+		"label":  textDomain(255),
+		"search": {[]string{"string"}, "PDN-c3dc2e issue list title search", func(raw string) bool {
+			return utf8.ValidString(raw) && strings.TrimSpace(raw) != ""
+		}},
+	},
 }
 
 func textDomain(maximumBytes int) flagDomain {

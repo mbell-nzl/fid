@@ -1,6 +1,8 @@
 # Epic: faster tests and CI, with evidence just as strong
 
-Status: Draft, awaiting Mark's approval of FID-ad060c.
+Status: Mark approved the first six tasks on 2026-12-23. Five more, FID-851d47 to
+FID-e21647, and validation V7 were added later that day at his request and await his
+approval of FID-ad060c.
 
 ## Goal
 
@@ -39,8 +41,15 @@ An investigation on 2026-12-23 measured these causes:
 session, and CI's runs on 2026-12-22. The targets leave some room above the
 investigation's estimates (6 to 6.5, 1 to 2 and about 5 minutes).
 
-A profile of `cmd/fid`'s own tests is under way. It may add tasks before
-FID-b4de79 and tighten the Go target. Adding tasks needs Mark's approval again.
+A profile of half of `cmd/fid`'s tests on 2026-12-23 then showed where their CPU
+time goes: 63% in fid's own code, 31% in `git` and 6% in other child processes.
+Opening SQLite is about 18% of the total. fid starts a `git` process for each
+small question and asks many again for safety, so one `fid check` starts `git`
+146 times for 24 different commands. A prototype of the five tasks this added
+cut wall time by 23% and CPU by 25% on three slices of the package, one run
+each. The estimate for a Go change is then 5 to 5.5 minutes with nothing else
+running. The 7-minute target stays, because real work often runs alongside
+another loop.
 
 ## Slices, in order
 
@@ -87,10 +96,83 @@ In the investigation, all 75 tests passed in four processes in 52 s, against
 2. The run fails if any test fails, if a part crashes or is killed, or if the tests that ran aren't exactly the tests discovered. A failing test's name and output are shown.
 3. The PR gives the time before and after on the same machine, and shows ten repeated passes, so that parallel running hasn't made a test flaky.
 
+### FID-851d47: compile each flag pattern once
+
+Standard: `cmd/fid/flag_domains.go`. The profile puts recompiling at about 5% of
+`cmd/fid`'s test CPU, and every real command pays for it too.
+
+1. Building fid's commands more than once in a process compiles each flag pattern at most once, and a test fails if that stops being true.
+2. Every flag accepts and refuses the same values as before, with the same message, reason and exit code. The existing grammar tests pass unchanged.
+3. The PR gives the CPU and wall time of the same named `cmd/fid` tests before and after, measured the same way.
+
+### FID-b22768: copy prepared test workspaces instead of rebuilding them
+
+Standard, tests only: `cmd/fid/status_test.go`, `hold_lifecycle_test.go`,
+`done_evaluator_test.go` and `workspace_fixture_test.go`, which already has
+`clonePristineWorkspace`. In one slice of the profile this alone cut wall time by
+20%. A hold records its worktree's path, so take care with any copied ledger that
+already contains one.
+
+1. `newStatusFixture`, `newLifecycleFixture` and `doneBuildFixture` start from a copy of a prepared workspace instead of running the setup commands for each test. Each test gets its own copy, and no two tests share a file that either can write.
+2. Tests that need a freshly initialised ledger still get one. The PR lists them and says why each needs it.
+3. The same tests run with the same assertions. The affected tests pass five times in a row in shuffled order, and the PR gives their CPU and wall time before and after.
+
+### FID-5fb215: use one `git patch-id` process per fingerprint, and limit git starts
+
+Assured: `internal/fingerprint/`. fid starts one `git patch-id` per changed file,
+because patch-id can skip a file header after a binary patch. A numbered
+`commit <40 hex digits>` line before each section resets patch-id and labels its
+output, so one process can hash them all. In the profile this gave the same result
+for all 203 fingerprints in the ledger and 353 random commit pairs, on git 2.56.1
+only. Reviews and approvals are bound to fingerprints, so any difference would make
+them all stale.
+
+1. A fingerprint starts `git patch-id` once, however many files changed. It requires exactly one ID for each file section, in order, and a missing, extra, repeated or out-of-order ID fails as an error, never as a fingerprint.
+2. Fingerprints are identical to today's and the algorithm name stays `patch-id-verbatim-per-file-v1`. The old one-process-per-file method stays as a test-only reference, and a test compares the two on text and binary files, renames, mode changes, unusual file names, content that looks like a diff header or a commit line, and different section orders. It runs in CI too, on CI's git.
+3. The PR reports how many of the live ledger's recorded fingerprints were recomputed, and that every one matched. If any differs, stop and ask Mark.
+4. A test named `TestGitStartsStayWithinLimits` counts the git processes started by check, handoff, review record, status, show and approve in a repository with 40 changed files. It fails when a command goes over its limit, naming the command, the count and the limit. The limits are the counts measured in this task, and a run with 3 changed files gives the same counts.
+
+### FID-4c5677: open SQLite less often
+
+Assured: `internal/journal/` (`projection.go`, `writer.go`, `aggregate.go`), perhaps
+`internal/db/`. Each open makes SQLite read the whole schema again, about 18% of
+`cmd/fid`'s test CPU. This is the path every write takes.
+
+1. The two freshness reads share one connection, the sequence checks for one event share one, and catching up opens none when no validation is due. The PR gives the number of opens for the same named tests before and after, and it falls by at least 20%.
+2. Every read and check made under the ledger lock today is still made under that lock and sees the same committed state. A test shows that a change committed by another process between two commands, and one committed while a command waits for the lock, is still noticed.
+3. Connections are closed on every path, including errors. The existing freshness, sequence, locking, rebuild and crash tests pass unchanged.
+
+### FID-e21647: ask `git` several questions per process
+
+Assured on the orchestrator's judgement, though its path isn't on the list, because
+what it reads goes into receipts: `internal/project/` (`resolve.go`, `preview.go`,
+`repository.go`, `head.go`). fid starts a process for each small question; several
+`rev-parse` questions or `ls-files` listings can share one.
+
+1. Questions are combined, but no safety read is dropped: both captures in `ObserveRepository` and `ObserveHead`, every reading of local state, the recheck under the ledger lock, policy read from origin's default branch, and the recomputation in approve and done all remain.
+2. A repository gives the same observation, digests and refusal reasons as before. A test compares the old and new reads across clean, staged, unstaged, untracked, unmerged and detached states, a linked worktree, an operation in progress, and paths containing a newline. Where a combined answer could be misread, or git is too old for it, fid asks separately.
+3. The existing tests that change a repository during a capture or while a command waits for the lock pass unchanged.
+4. The limits in `TestGitStartsStayWithinLimits` come down to the new counts and are no higher than the brief's table. If one can't be met without dropping a safety read, stop and ask Mark.
+
+Limits on `git` starts, in a repository with 40 changed files and one task with one
+check. "Before" is the profile's count; the limits are its prototype's counts plus
+about a tenth.
+
+| Command | Before | Limit |
+| --- | ---: | ---: |
+| `check` | 146 | 114 |
+| `handoff` | 43 | 38 |
+| `review record` | 47 | 8 |
+| `status`, awaiting approval | 62 | 25 |
+| `show`, in review | 109 | 33 |
+| `approve` | 94 | 17 |
+
 ### FID-39a61a: balance CI shards by real test time, and report slow tests
 
 Assured: `.github/scripts/ci_tests.py`, `durations.json` and their tests, and
 `.github/workflows/ci.yml` if the summary needs it.
+It runs after the five tasks above, so take the logs from after FID-e21647, when
+`cmd/fid`'s times have settled.
 
 1. The shard plan uses a measured time for `TestV9LoopSelftest`, and `durations.json` is refreshed from CI logs taken after FID-ebd842. The PR gives each shard's planned and actual time.
 2. Every CI run's summary shows each shard's test time, the ten slowest tests, and any test whose measured time is missing from `durations.json` although it takes over 5 seconds.
@@ -119,6 +201,7 @@ the human passes. An unmet starting condition is blocked, not a pass.
 | V4 | Nothing was given up for speed. | Human, same recipe: compare the tests listed at the epic's first commit with those on main, including the loop self-test's own tests, and total coverage. | Every test is still there and still runs in CI, or the PR that removed it says why for a reason other than speed. Coverage is no more than 0.5 points lower. |
 | V5 | Growth gets noticed. | Human, same recipe: open the latest full CI run. | The summary shows shard times and the slowest tests without searching the logs, and warns if a limit was passed. |
 | V6 | The loop's own tests still pass as a whole. | `check:loop-selftest`. | Passes on main. |
+| V7 | fid's everyday commands start `git` far less often, and that can't creep back unnoticed. | Human, same recipe: run `python3 .github/scripts/named_test.py ./cmd/fid TestGitStartsStayWithinLimits` on main and compare its limits with the table under FID-e21647. | The test passes, and no limit is above the table's. |
 
 If V2 or V3 misses its target, the epic stays open. The orchestrator brings
 Mark the measured gap and what would close it, rather than changing the target.
@@ -131,12 +214,15 @@ fixture, `loops/` or `.github/` change.
 
 - Removing or weakening tests, or skipping the `test` check for docs-only work.
 - A prebuilt `golangci-lint`: it saves job minutes but no waiting time.
-- `cmd/fid`'s own `git` process starts, until the profile reports.
+- Dropping any of fid's safety rechecks, or keeping a fingerprint cache on disk.
+- The profile's three smaller cuts: one fixture per table test, `status` reusing a
+  finished task's fingerprint, and setting up test origins without `git push`.
 - kauri's checks, which share the machine but not fid's check slots.
 
 ## Decision index
 
 - Raise the limit to 25 minutes for now: Mark, 2026-12-23, FID-252eec.
 - These five fixes, with validations of the goal itself: Mark, 2026-12-23.
+- Five tasks from the `cmd/fid` profile and a limit on `git` starts: Mark, 2026-12-23.
 - Four CI shards: Mark, 2026-11-23, in `.github/workflows/ci.yml`.
 - Race detection only where goroutines start: decision G, task 0.7.
