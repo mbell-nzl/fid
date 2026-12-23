@@ -20,6 +20,7 @@ func TestBatchedRepositoryReadsMatchSeparateReads(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			root := batchedReadFixture(t, state)
 			batched := readRepositoryEvidence(root)
+			originalState, originalErr := localStateBeforeBatching(root)
 			installSeparateReadsGit(t)
 			separate := readRepositoryEvidence(root)
 			if !reflect.DeepEqual(batched, separate) {
@@ -27,6 +28,9 @@ func TestBatchedRepositoryReadsMatchSeparateReads(t *testing.T) {
 			}
 			if state != "unborn" && (separate.discoveryErr != "<nil>" || separate.localState == "" || separate.localErr != "<nil>") {
 				t.Fatalf("fixture did not yield a discovery and local-state digest: %#v", separate)
+			}
+			if batched.localState != originalState || batched.localErr != fmt.Sprint(originalErr) {
+				t.Errorf("LocalState = (%q, %s), before batching = (%q, %v)", batched.localState, batched.localErr, originalState, originalErr)
 			}
 		})
 	}
