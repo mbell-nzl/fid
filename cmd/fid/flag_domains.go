@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/modelid"
+	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -38,43 +39,53 @@ func integerDomain(citation string, low, high int64) flagDomain {
 	}}
 }
 
+// compileFlagPattern lets tests count compilations during domain initialization and command construction.
+var compileFlagPattern = regexp.MustCompile
+
 func patternDomain(citation, pattern string) flagDomain {
-	compiled := regexp.MustCompile(pattern)
+	compiled := compileFlagPattern(pattern)
 	return flagDomain{[]string{pattern}, citation, compiled.MatchString}
 }
 
+var standaloneActorDomain, declaredStringDomains = newStringFlagDomains()
+
+var modelFlagDomain = flagDomain{[]string{modelid.Pattern}, "RESET 1.6d model attribution", modelid.Valid}
+
 // Only the newest accepted row is cited. Generic pflag domains are registered
 // mechanically below; these declarations supply the stronger row constraints.
-var declaredStringDomains = map[string]map[string]flagDomain{
-	"next":         {"model": patternDomain("RESET 1.6d model attribution", modelid.Pattern)},
-	"takeover":     {"model": patternDomain("RESET 1.6d model attribution", modelid.Pattern)},
-	"init":         {"prefix": patternDomain("P21 §4.1 project.init", "^[A-Z][A-Z0-9]{0,15}$")},
-	"issue update": {"lane": enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured")},
-	"issue create": {
-		"lane":       enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured"),
-		"kind":       enumDomain("P21 §4.1 issue.create", "epic", "subtask", "task"),
-		"scheduling": enumDomain("P21 §4.1 issue.create", "prioritised", "sequential"),
-	},
-	"issue list": {
-		"kind":            enumDomain("P21 §4.1 issue.list; P20 §3.2.1", "epic", "subtask", "task"),
-		"lane":            enumDomain("FID-d4bd0c issue list lane filter", "routine", "standard", "assured"),
-		"status-category": enumDomain("P21 §4.1 issue.list; P20 §3.2.1", "cancelled", "completed", "started", "unstarted"),
-		"order":           enumDomain("P21 §4.1 issue.list", "created", "priority", "sequence", "updated"),
-		"priority":        {[]string{"0..5"}, "P21 §4.1 issue.list; P20 §3.2.1", validPrioritySet},
-	},
+func newStringFlagDomains() (flagDomain, map[string]map[string]flagDomain) {
+	actor := patternDomain("P21 §2 standalone Actor", policy.ActorPattern)
+	return actor, map[string]map[string]flagDomain{
+		"next":         {"model": modelFlagDomain},
+		"takeover":     {"model": modelFlagDomain},
+		"init":         {"prefix": patternDomain("P21 §4.1 project.init", "^[A-Z][A-Z0-9]{0,15}$")},
+		"issue update": {"lane": enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured")},
+		"issue create": {
+			"lane":       enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured"),
+			"kind":       enumDomain("P21 §4.1 issue.create", "epic", "subtask", "task"),
+			"scheduling": enumDomain("P21 §4.1 issue.create", "prioritised", "sequential"),
+		},
+		"issue list": {
+			"kind":            enumDomain("P21 §4.1 issue.list; P20 §3.2.1", "epic", "subtask", "task"),
+			"lane":            enumDomain("FID-d4bd0c issue list lane filter", "routine", "standard", "assured"),
+			"status-category": enumDomain("P21 §4.1 issue.list; P20 §3.2.1", "cancelled", "completed", "started", "unstarted"),
+			"order":           enumDomain("P21 §4.1 issue.list", "created", "priority", "sequence", "updated"),
+			"priority":        {[]string{"0..5"}, "P21 §4.1 issue.list; P20 §3.2.1", validPrioritySet},
+		},
 
-	"link add": {
-		"from-type": enumDomain("P21 §4.1 link.add", "issue", "requirement"),
-		"to-type":   enumDomain("P21 §4.1 link.add", "issue", "requirement"),
-	},
-	"link remove": {
-		"from-type": enumDomain("P21 §4.1 link.remove", "issue", "requirement"),
-		"to-type":   enumDomain("P21 §4.1 link.remove", "issue", "requirement"),
-	},
-	"link list": {"type": enumDomain("P21 §4.1 link.list", "issue", "requirement")},
+		"link add": {
+			"from-type": enumDomain("P21 §4.1 link.add", "issue", "requirement"),
+			"to-type":   enumDomain("P21 §4.1 link.add", "issue", "requirement"),
+		},
+		"link remove": {
+			"from-type": enumDomain("P21 §4.1 link.remove", "issue", "requirement"),
+			"to-type":   enumDomain("P21 §4.1 link.remove", "issue", "requirement"),
+		},
+		"link list": {"type": enumDomain("P21 §4.1 link.list", "issue", "requirement")},
 
-	"activity list": {"event": enumDomain("P21 §3 ActivityEvent amended by P23 §2 ActivityEvent",
-		"ac-added", "comment-added", "issue-created", "issue-label-added", "issue-label-removed", "issue-updated", "issue-moved", "link-added", "link-removed", "status-changed")},
+		"activity list": {"event": enumDomain("P21 §3 ActivityEvent amended by P23 §2 ActivityEvent",
+			"ac-added", "comment-added", "issue-created", "issue-label-added", "issue-label-removed", "issue-updated", "issue-moved", "link-added", "link-removed", "status-changed")},
+	}
 }
 
 var declaredIntegerDomains = map[string]map[string]flagDomain{
@@ -146,7 +157,7 @@ func flagDomainFor(cmd *cobra.Command, flag *pflag.Flag) flagDomain {
 		return flagDomain{[]string{"string"}, "P21 §2 idempotency key", validIdempotencyKey}
 	}
 	if flag.Name == "actor" {
-		return patternDomain("P21 §2 standalone Actor", `^(agent|human|service):[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+		return standaloneActorDomain
 	}
 	return flagDomain{[]string{flag.Value.Type()}, "pflag type; P24 §8 for --example", func(string) bool { return true }}
 }

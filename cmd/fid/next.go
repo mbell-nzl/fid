@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -21,12 +20,6 @@ import (
 func init() {
 	rootFlagCapabilities["next"] = rootFlagCapability{Project: true, JSON: true}
 }
-
-// nextActorPattern is a well-formed actor, as every other --actor takes it.
-// fid next checks it itself, once it knows whether --claim was given.
-const nextActorPattern = policy.ActorPattern
-
-var nextActor = regexp.MustCompile(nextActorPattern)
 
 // nextActorDomain lets any --actor through the parser, so fid next can
 // refuse it under the operation the request names.
@@ -99,9 +92,9 @@ func refuseNextRequest(cmd *cobra.Command, claim bool, actor, model string) erro
 		return nil
 	case !cmd.Flags().Changed("actor"):
 		return requireCanonicalFlag(cmd, "next.claim", "actor")
-	case !nextActor.MatchString(actor):
+	case !standaloneActorDomain.Accept(actor):
 		return writeGrammarFailure(cmd, leafOperation(cmd), cli.CodeInvalidArgument, fmt.Sprintf("invalid argument %q for %q flag", actor, "--actor"),
-			map[string]any{"argument": "--actor", "value": actor, "allowed": []string{nextActorPattern}})
+			map[string]any{"argument": "--actor", "value": actor, "allowed": standaloneActorDomain.Allowed})
 	}
 	if err := next.CheckActor(actor); err != nil {
 		return refuseNextActor(cmd, actor)
