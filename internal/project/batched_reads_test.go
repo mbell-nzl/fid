@@ -14,12 +14,15 @@ import (
 func TestBatchedRepositoryReadsMatchSeparateReads(t *testing.T) {
 	for _, state := range []string{
 		"clean", "staged", "unstaged", "untracked", "unmerged", "detached", "linked",
-		"operation", "newline filename", "newline directory", "tracked-ignored", "tracked-flags", "unborn",
+		"operation", "linked operation", "newline filename", "newline directory", "tracked-ignored", "tracked-flags", "unborn",
 	} {
 		t.Run(state, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			root := batchedReadFixture(t, state)
 			batched := readRepositoryEvidence(root)
+			if state == "linked operation" && (batched.fullErr != "<nil>" || batched.full.Operation != "merge") {
+				t.Errorf("ObserveRepository operation = %q, error = %s, want merge without error", batched.full.Operation, batched.fullErr)
+			}
 			originalState, originalErr := localStateBeforeBatching(root)
 			installSeparateReadsGit(t)
 			separate := readRepositoryEvidence(root)
@@ -70,10 +73,14 @@ func batchedReadFixture(t *testing.T, state string) string {
 		requireRepositorySuccess(t, cmd.Run())
 	case "detached":
 		runGit(t, root, "checkout", "-q", "--detach", "HEAD")
-	case "linked":
+	case "linked", "linked operation":
 		linked := filepath.Join(t.TempDir(), "linked")
 		runGit(t, root, "worktree", "add", "-q", "--detach", linked)
 		root = linked
+		if state == "linked operation" {
+			gitDir := discoveryGitText(t, root, "rev-parse", "--absolute-git-dir")
+			writeFixtureFile(t, gitDir, "MERGE_HEAD", replacementOID(t, root)+"\n")
+		}
 	case "operation":
 		writeFixtureFile(t, root, ".git/MERGE_HEAD", replacementOID(t, root)+"\n")
 	case "newline filename":
