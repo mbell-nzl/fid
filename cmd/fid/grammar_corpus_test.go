@@ -509,8 +509,8 @@ func grammarDomainRows(t *testing.T) []grammarRow {
 			}
 		})
 	}
-	if typed != 14 {
-		t.Fatalf("R18 corpus = %d want 14", typed)
+	if typed != 16 {
+		t.Fatalf("R18 corpus = %d want 16", typed)
 	}
 	return rows
 }

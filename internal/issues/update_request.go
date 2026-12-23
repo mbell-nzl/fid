@@ -7,16 +7,25 @@ import (
 )
 
 type normalizedUpdateRequest struct {
-	lane       *string
-	title      *string
-	priority   *int
-	labels     *[]string
-	specMDPath *string
+	lane          *string
+	title         *string
+	priority      *int
+	clearPriority bool
+	labels        *[]string
+	specMDPath    *string
+	clearSpecMD   bool
 }
 
 func normalizeUpdateRequest(options UpdateOptions) (normalizedUpdateRequest, error) {
+	if options.ClearPriority && options.Priority != nil {
+		return normalizedUpdateRequest{}, fmt.Errorf("update issue: --clear-priority and --priority are mutually exclusive")
+	}
+	if options.ClearSpecMD && options.SpecMDPath != nil {
+		return normalizedUpdateRequest{}, fmt.Errorf("update issue: --clear-spec-md and --spec-md are mutually exclusive")
+	}
 	request := normalizedUpdateRequest{
 		priority: options.Priority, lane: options.Lane,
+		clearPriority: options.ClearPriority, clearSpecMD: options.ClearSpecMD,
 	}
 
 	if options.Title != nil {
@@ -57,6 +66,8 @@ func issueUpdateArgv(issueID, actor, idempotencyKey string, request normalizedUp
 	}
 	if request.priority != nil {
 		argv = append(argv, "--priority", fmt.Sprintf("%d", *request.priority))
+	} else if request.clearPriority {
+		argv = append(argv, "--clear-priority")
 	}
 	if request.labels != nil {
 		if len(*request.labels) == 0 {
@@ -68,6 +79,8 @@ func issueUpdateArgv(issueID, actor, idempotencyKey string, request normalizedUp
 	}
 	if request.specMDPath != nil {
 		argv = append(argv, "--spec-md", *request.specMDPath)
+	} else if request.clearSpecMD {
+		argv = append(argv, "--clear-spec-md")
 	}
 	if expectedRevision != nil {
 		argv = append(argv, "--expected-revision", fmt.Sprintf("%d", *expectedRevision))
