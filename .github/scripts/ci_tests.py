@@ -66,6 +66,8 @@ def partitions(inventory, count, durations=None):
 def timed_targets(events):
     for event in events:
         name = event.get("Test")
+        if "Test" in event and not isinstance(name, str):
+            raise ValueError("invalid test name in timing event")
         if name and "/" not in name and event["Action"] in ("pass", "fail", "skip") and "Elapsed" in event:
             package, seconds = event["Package"], event["Elapsed"]
             if not isinstance(package, str) or type(seconds) not in (int, float) or not 0 <= seconds < float("inf"):

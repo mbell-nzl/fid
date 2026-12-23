@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -450,15 +451,19 @@ class TimingSummaryTests(unittest.TestCase):
         self.assertIn("Shard 0 plain timing is unavailable", report)
         self.assertIn("| `example/partial` | `TestFailed` | 1 | 14.00 s |", report)
 
-    def test_summary_keeps_other_shards_when_a_log_has_an_invalid_elapsed_value(self):
+    def test_summary_keeps_other_shards_when_logs_have_invalid_timing_events(self):
         self.write_log(0, "plain", "example/invalid", "2026-12-23T22:04:00Z", [("TestInvalid", "120")])
         self.write_log(1, "plain", "example/valid", "2026-12-23T22:02:00Z", [("TestValid", 70)])
+        self.write_log(2, "plain", "example/invalid", "2026-12-23T22:03:00Z", [(["TestBad"], 71)])
 
-        report = self.summarize(2)
+        report = self.summarize(3)
         self.assertIn("| 0 | Unavailable |", report)
         self.assertIn("Shard 0 plain timing is unavailable", report)
         self.assertIn("| 1 | 120.00 s |", report)
         self.assertIn("| `example/valid` | `TestValid` | 1 | 70.00 s |", report)
+        self.assertIn("| 2 | Unavailable |", report)
+        self.assertIn("Shard 2 plain timing is unavailable", report)
+        self.assertNotIn("TestBad", report)
 
 
 class GateCommandTests(unittest.TestCase):
@@ -940,6 +945,22 @@ func FuzzValue(f *testing.F) { f.Add(true); f.Fuzz(func(t *testing.T, b bool) { 
             self.assertTrue(all(hits > 0 for key, (_, hits) in blocks.items() if key.startswith("fixture/fixture.go:")))
             result = subprocess.run(["go", "tool", "cover", "-func", str(root / "combined.out")], cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            summary = root / "summary.md"
+            result = subprocess.run([sys.executable, SCRIPT, "summary", "--count", "4", "--root", root],
+                                    cwd=root, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = summary.read_text()
+            for manifest in manifests:
+                self.assertRegex(report, rf"(?m)^\| {manifest['index']} \| \d+\.\d{{2}} s \|$")
+            shard_by_target = {tuple(target): manifest["index"] for manifest in manifests for target in manifest["completed"]}
+            slowest = report.partition("### Ten slowest tests\n")[2].partition("\n### ")[0]
+            rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \| (\d+) \| \d+\.\d{2} s \|$", slowest, re.MULTILINE)
+            self.assertEqual(len(rows), 10, slowest)
+            self.assertEqual(len({(package, name) for package, name, _ in rows}), 10, slowest)
+            for package, name, index in rows:
+                self.assertEqual(shard_by_target.get((package, name)), int(index), f"{package} {name}")
 
 
 if __name__ == "__main__":
