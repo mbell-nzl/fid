@@ -41,11 +41,10 @@ func Resolve(start string) (string, error) {
 // git reports it, so symlinks are resolved. Discovery starts at start, as
 // `git -C start` would.
 //
-// Discover reads the top level and git common directory in separate
-// `git rev-parse` calls, so each output is one path, whatever it holds. A
-// relative GIT_DIR adds a call in the original directory to preserve the
-// hook's worktree. It
-// refuses with ErrUnsafeLedger where fid could write outside <common>/fid or
+// Discovery reads the top level and common directory together when Git returns
+// exactly two lines, and separately when either path might contain a newline.
+// With a relative GIT_DIR, discovery first reads the hook's original worktree.
+// Discover refuses with ErrUnsafeLedger where fid could write outside <common>/fid or
 // where git could track the ledger: where LedgerDir names a different ledger
 // from git's, or where the common directory is inside the worktree but not
 // within a .git directory, or the worktree is inside the ledger.
@@ -58,20 +57,9 @@ func Discover(start string) (string, error) {
 	if err != nil {
 		return "", notARepository(directory, err)
 	}
-	root, err := gitPath(directory, options, "--show-toplevel")
+	root, common, err := discoveryPaths(directory, options)
 	if err != nil {
-		return "", notARepository(directory, err)
-	}
-	common, err := gitPath(directory, options, "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return "", notARepository(directory, err)
-	}
-	if strings.HasPrefix(common, "--path-format=absolute\n") || common == "--path-format=absolute" {
-		version, err := gitOutput(directory, "--version")
-		if err != nil {
-			return "", unsafeLedger("git does not support --path-format=absolute; fid needs git 2.31 or later (read git version: %v)", err)
-		}
-		return "", unsafeLedger("%s does not support --path-format=absolute; fid needs git 2.31 or later", strings.TrimSpace(string(version)))
+		return "", err
 	}
 	if err := checkLedgerLocation(root, common); err != nil {
 		return "", err
@@ -79,16 +67,62 @@ func Discover(start string) (string, error) {
 	return root, nil
 }
 
+func discoveryPaths(directory string, options []string) (string, string, error) {
+	lines := revParseLines(directory, options, 2, "--show-toplevel", "--path-format=absolute", "--git-common-dir")
+	if lines != nil && filepath.IsAbs(lines[0]) && filepath.IsAbs(lines[1]) {
+		return lines[0], lines[1], nil
+	}
+	root, err := gitPath(directory, options, "--show-toplevel")
+	if err != nil {
+		return "", "", notARepository(directory, err)
+	}
+	common, err := gitPath(directory, options, "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", "", notARepository(directory, err)
+	}
+	if strings.HasPrefix(common, "--path-format=absolute\n") || common == "--path-format=absolute" {
+		version, err := gitOutput(directory, "--version")
+		if err != nil {
+			return "", "", unsafeLedger("git does not support --path-format=absolute; fid needs git 2.31 or later (read git version: %v)", err)
+		}
+		return "", "", unsafeLedger("%s does not support --path-format=absolute; fid needs git 2.31 or later", strings.TrimSpace(string(version)))
+	}
+	return root, common, nil
+}
+
 // gitPath returns the one path `git rev-parse` reports for arguments. Git
 // ends its output with a newline, and a path may end in one too, so exactly
 // one is stripped.
 func gitPath(directory string, options []string, arguments ...string) (string, error) {
-	args := append(append([]string(nil), options...), "rev-parse")
-	output, err := gitOutput(directory, append(args, arguments...)...)
+	output, err := revParse(directory, options, arguments...)
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSuffix(string(output), "\n"), nil
+}
+
+func revParse(directory string, options []string, arguments ...string) ([]byte, error) {
+	args := append(append([]string(nil), options...), "rev-parse")
+	return gitOutput(directory, append(args, arguments...)...)
+}
+
+// A path can include a line feed. Require exactly one terminated, nonempty
+// line per question, or let the caller ask the original questions separately.
+func revParseLines(directory string, options []string, count int, arguments ...string) []string {
+	out, err := revParse(directory, options, arguments...)
+	if err != nil || len(out) == 0 || out[len(out)-1] != '\n' {
+		return nil
+	}
+	lines := strings.Split(string(out[:len(out)-1]), "\n")
+	if len(lines) != count {
+		return nil
+	}
+	for _, line := range lines {
+		if line == "" || strings.ContainsRune(line, 0) {
+			return nil
+		}
+	}
+	return lines
 }
 
 // A hook's relative GIT_DIR belongs to its original working directory.

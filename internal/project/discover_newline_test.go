@@ -10,8 +10,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
-// Discovery asks git for the top level and the common directory in separate
-// runs, so a newline in either path can't make git's report ambiguous. These
+// Discovery falls back to separate reads when the combined output has more
+// than two lines, so a newline in either path can't be misread. These
 // tests put a newline followed by a slash in the paths, the hardest case:
 // printed one per line by a single run, the two paths would also split at
 // that newline into two other absolute paths.

@@ -56,28 +56,41 @@ func (p Preview) Recheck(root string) (Observation, error) {
 func LocalState(root string, commits ...string) (string, error) {
 	hash := sha256.New()
 	add := func(value []byte) { _, _ = fmt.Fprintf(hash, "%d:", len(value)); _, _ = hash.Write(value) }
-	for _, args := range [][]string{
-		{"rev-parse", "HEAD"},
-		{"replace", "--list", "--format=medium"},
-		{"ls-files", "--stage", "-v", "-z"},
-		{"config", "--null", "--list", "--includes"},
-	} {
-		out, err := gitOutput(root, args...)
+	head, gitDir, err := localHeadAndGitDir(root)
+	if err != nil {
+		return "", err
+	}
+	add(head)
+	replacements, err := gitOutput(root, "replace", "--list", "--format=medium")
+	if err != nil {
+		return "", unsafeRepository("read local repository inputs: %v", err)
+	}
+	add(replacements)
+	index, paths := localIndexAndPaths(root)
+	if paths == nil {
+		index, err = gitOutput(root, "ls-files", "--stage", "-v", "-z")
 		if err != nil {
 			return "", unsafeRepository("read local repository inputs: %v", err)
 		}
-		add(out)
 	}
-	operation, err := operationMarker(root)
+	add(index)
+	cfg, err := gitOutput(root, "config", "--null", "--list", "--includes")
+	if err != nil {
+		return "", unsafeRepository("read local repository inputs: %v", err)
+	}
+	add(cfg)
+	operation, err := operationMarker(root, gitDir)
 	if err != nil {
 		return "", err
 	}
 	add([]byte(operation))
-	raw, err := gitOutput(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
-	if err != nil {
-		return "", unsafeRepository("list local repository inputs: %v", err)
+	if paths == nil {
+		raw, err := gitOutput(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+		if err != nil {
+			return "", unsafeRepository("list local repository inputs: %v", err)
+		}
+		paths = nulPaths(raw)
 	}
-	paths := nulPaths(raw)
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
 	for _, path := range paths {
@@ -118,6 +131,57 @@ func LocalState(root string, commits ...string) (string, error) {
 	}
 	add(attrs)
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func localHeadAndGitDir(root string) ([]byte, string, error) {
+	lines := revParseLines(root, nil, 2, "--git-dir", "HEAD")
+	if lines != nil && gitObjectID(lines[1]) {
+		return []byte(lines[1] + "\n"), strings.TrimSuffix(lines[0], "\r"), nil
+	}
+	head, err := gitOutput(root, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, "", unsafeRepository("read local repository inputs: %v", err)
+	}
+	return head, "", nil
+}
+
+// The NUL framing protects arbitrary path bytes. Only cached entries have
+// stage metadata, and -v prefixes untracked entries with '? '. A nil path
+// list requests the separate reads on any unsupported output or size limit.
+func localIndexAndPaths(root string) ([]byte, []string) {
+	raw, err := gitOutput(root, "ls-files", "--stage", "-v", "-z", "--cached", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, nil
+	}
+	paths := make([]string, 0)
+	var index []byte
+	for len(raw) > 0 {
+		record, rest, terminated := bytes.Cut(raw, []byte{0})
+		if !terminated || len(record) < 3 || record[1] != ' ' {
+			return nil, nil
+		}
+		switch record[0] {
+		case '?':
+			paths = append(paths, string(record[2:]))
+		case 'H', 'h', 'S', 's', 'M', 'm':
+			metadata, path, ok := bytes.Cut(record[2:], []byte{'\t'})
+			if !ok || len(path) == 0 || !validIndexMetadata(metadata) {
+				return nil, nil
+			}
+			paths = append(paths, string(path))
+			index = append(index, raw[:len(record)+1]...)
+		default:
+			return nil, nil
+		}
+		raw = rest
+	}
+	return index, paths
+}
+
+func validIndexMetadata(metadata []byte) bool {
+	mode, rest, _ := bytes.Cut(metadata, []byte{' '})
+	oid, stage, _ := bytes.Cut(rest, []byte{' '})
+	return len(mode) == 6 && gitObjectID(string(oid)) && len(stage) == 1 && stage[0] >= '0' && stage[0] <= '3'
 }
 
 func nulPaths(raw []byte) []string {
