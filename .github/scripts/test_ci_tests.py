@@ -928,12 +928,23 @@ func FuzzValue(f *testing.F) { f.Add(true); f.Fuzz(func(t *testing.T, b bool) { 
                 "spawn/race_only_test.go": "//go:build race\npackage spawn\nimport \"testing\"\nfunc TestOnlyUnderRace(t *testing.T) {}\n",
                 "plain_only_test.go": "//go:build !race\npackage fixture\nimport \"testing\"\nfunc TestOnlyWithoutRace(t *testing.T) {}\n",
             })
+            scripts = root / ".github" / "scripts"
+            scripts.mkdir(parents=True)
+            runner = scripts / "ci_tests.py"
+            shutil.copyfile(SCRIPT, runner)
+            shutil.copyfile(ci.RACE_HELPER, scripts / "race_packages.go")
+            (scripts / "durations.json").write_text(json.dumps({"fixture": {"TestD": 20.0}}))
             commit_module(root)
             for i in range(4):
-                result = subprocess.run([sys.executable, SCRIPT, "run", "--count", "4", "--index", str(i), "--out", str(root / f"shard-{i}")], cwd=root, capture_output=True, text=True)
+                result = subprocess.run([sys.executable, runner, "run", "--count", "4", "--index", str(i), "--out", root / f"shard-{i}"],
+                                        cwd=root, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            ci.merge(root, 4, root / "combined.out")
             manifests = [json.loads((root / f"shard-{i}" / "manifest.json").read_text()) for i in range(4)]
+            # The measured target fills shard 0 by itself. Equal weights put it elsewhere.
+            self.assertEqual(manifests[0]["selected"], [["fixture", "TestD"]])
+            result = subprocess.run([sys.executable, runner, "merge", "--count", "4", "--root", root, "--out", root / "combined.out"],
+                                    cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(manifests[0]["race"], ["fixture/spawn"])
             completed = [tuple(item) for manifest in manifests for item in manifest["completed"]]
             self.assertIn(("fixture/spawn", "TestOnlyUnderRace"), completed)
@@ -947,7 +958,7 @@ func FuzzValue(f *testing.F) { f.Add(true); f.Fuzz(func(t *testing.T, b bool) { 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
             summary = root / "summary.md"
-            result = subprocess.run([sys.executable, SCRIPT, "summary", "--count", "4", "--root", root],
+            result = subprocess.run([sys.executable, runner, "summary", "--count", "4", "--root", root],
                                     cwd=root, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
