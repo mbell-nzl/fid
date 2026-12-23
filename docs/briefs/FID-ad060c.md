@@ -85,6 +85,20 @@ Blocked by FID-247ca1.
 1. `ci_tests.py test` runs `go test` with a `PATH` that drops only per-session agent directories and repeated entries, and keeps the order of the rest. Every command that resolved before resolves to the same file, except those that existed only in a dropped directory.
 2. Two runs that differ only in the per-session directory give Go the same `PATH`, so unchanged packages are reused. CI's `run` command still uses `-count=1`.
 3. `make check-fresh-test-results` runs a named test, through `named_test.py`, that proves the promise of FID-247ca1 with the stable `PATH` in place: for each kind of child-read file, a changed file reruns its test and an unchanged one is reused. It fails if any of those declarations is removed.
+4. A Codex session directory is dropped only when everything in it is one of Codex's own entries: `.lock`, `apply_patch`, `applypatch`, `codex-execve-wrapper`, `codex-linux-sandbox`. One that holds anything else, or can't be read, stays in its place, and the run prints which directory it kept and why. One that no longer exists is dropped.
+
+Criterion 4 decides which session directories are dropped, and replaces comparing
+what each command resolves to before and after. Where it and criterion 1 differ,
+criterion 4 wins: a dropped directory's own five names may resolve elsewhere or
+not at all. Mark chose this on 2026-12-23, because comparing lookups needed a new
+special case in each review round.
+
+For criterion 3, the kinds of child-read file are: the loop's scripts, prompts
+and the two files outside `loops/` its tests read; `named_test.py`; the child
+CLI's Go source, including packages only it imports; `go.mod` and `go.sum`; files
+a child package embeds, including one in a subdirectory; and a newly added file.
+No embedded file is in a subdirectory today, so the check adds one to its scratch
+module.
 
 ### FID-ebd842: run the loop self-test in parallel parts
 
