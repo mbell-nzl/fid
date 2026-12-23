@@ -57,6 +57,8 @@ for path in inputs:
 		}},
 		{"TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI", "internal/export", []freshnessEdit{
 			{path: "cmd/fid/main.go", suffix: exit},
+			// The show package is in the child CLI's import graph only.
+			{path: "internal/show/recipe.go", suffix: exit},
 			// Cobra is used by the child CLI build and absent from the export test's dependencies.
 			{
 				path:   "go.mod",
