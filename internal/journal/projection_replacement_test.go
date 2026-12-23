@@ -1,9 +1,11 @@
 package journal
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -81,6 +83,97 @@ func TestProjectionValidatesReplacementBetweenReads(t *testing.T) {
 		t.Fatalf("unchanged projection returned %+v, %v, want clean", result, err)
 	}
 	opens.assertClosed(t, 1)
+}
+
+func TestProjectionValidatesTwoReplacementsDuringInspection(t *testing.T) {
+	t.Parallel()
+	root, journalPath := journalEditsWorkspace(t, false)
+	ledger := config.LedgerDir(root)
+	dbPath := filepath.Join(ledger, "fid.sqlite")
+	migrations := testProjectMigrationsFS(t)
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(journalPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RebuildWorkspace(root, migrations); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.Stat(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readerBuild := validationBuild{Revision: t.Name()}
+	rebuild := func(build validationBuild) error {
+		return WithLock(root, LockOwner{Command: "replace projection"}, func(lock *WriteLock) error {
+			if _, err := rebuildWorkspaceLocked(lock, migrations); err != nil {
+				return err
+			}
+			conn, err := fiddb.Open(dbPath)
+			if err != nil {
+				return err
+			}
+			defer closeReplayDB(conn)
+			return recordJournalValidation(conn, build)
+		})
+	}
+	open := func(path string) (*sql.DB, error) {
+		if err := rebuild(readerBuild); err != nil {
+			return nil, err
+		}
+		// Check that the removed projection still has a live descriptor. This
+		// catches an unpinned identity even on filesystems that delay reuse.
+		if runtime.GOOS == "linux" && !removedProjectionIsOpen(t, dbPath, original) {
+			t.Error("original projection is no longer pinned after the first replacement")
+		}
+		installValidationReadHook(t, dbPath, readerBuild)
+		replaceOnValidationRead.Store(readerBuild.Revision, func() error {
+			if runtime.GOOS == "linux" && !removedProjectionIsOpen(t, dbPath, original) {
+				t.Error("original projection is no longer pinned before the second replacement")
+			}
+			return rebuild(validationBuild{Revision: "writer-build"})
+		})
+		return fiddb.Open(path)
+	}
+	t.Cleanup(func() { replaceOnValidationRead.Delete(readerBuild.Revision) })
+	result, err := ensureProjectionFreshWithOpen(ledger, migrations, nil, readerBuild, open)
+	if err != nil || result.Decision != fiddb.ProjectionFresh || result.ReplayStats.EventsReplayed != 0 {
+		t.Fatalf("reader returned %+v, %v, want clean without replay", result, err)
+	}
+	if _, pending := replaceOnValidationRead.Load(readerBuild.Revision); pending {
+		t.Fatal("reader did not reach the second replacement hook")
+	}
+	if runtime.GOOS == "linux" && removedProjectionIsOpen(t, dbPath, original) {
+		t.Error("original projection is still pinned after returning to the caller")
+	}
+	conn := openReplayDB(t, dbPath)
+	defer closeProjectDB(t, conn)
+	var revision string
+	if err := conn.QueryRow("SELECT vcs_revision FROM projection_validation WHERE key='default'").Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	if revision != readerBuild.Revision {
+		t.Errorf("installed projection was validated by %q, want %q", revision, readerBuild.Revision)
+	}
+}
+
+func removedProjectionIsOpen(t *testing.T, path string, target os.FileInfo) bool {
+	t.Helper()
+	const fdDir = "/proc/self/fd"
+	entries, err := os.ReadDir(fdDir)
+	if err != nil {
+		t.Error(err)
+		return false
+	}
+	for _, entry := range entries {
+		fd := filepath.Join(fdDir, entry.Name())
+		if name, err := os.Readlink(fd); err != nil || name != path+" (deleted)" {
+			continue
+		}
+		if info, err := os.Stat(fd); err == nil && os.SameFile(info, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func installValidationReadHook(t *testing.T, path string, build validationBuild) {

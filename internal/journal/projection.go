@@ -33,7 +33,11 @@ func ensureProjectionFresh(ledgerDir string, migrationsFS fs.FS, heldLock *Write
 }
 
 func ensureProjectionFreshForBuild(ledgerDir string, migrationsFS fs.FS, heldLock *WriteLock, build validationBuild) (EnsureProjectionResult, error) {
-	state, err := inspectProjectionFreshness(ledgerDir, build, heldLock)
+	return ensureProjectionFreshWithOpen(ledgerDir, migrationsFS, heldLock, build, fiddb.Open)
+}
+
+func ensureProjectionFreshWithOpen(ledgerDir string, migrationsFS fs.FS, heldLock *WriteLock, build validationBuild, open func(string) (*sql.DB, error)) (EnsureProjectionResult, error) {
+	state, err := inspectProjectionFreshness(ledgerDir, build, heldLock, open)
 	if err != nil {
 		return EnsureProjectionResult{}, err
 	}
@@ -101,23 +105,36 @@ type projectionFreshnessRead struct {
 
 // Keep both passes on one connection, scoped to this inspection. It closes
 // before a caller waits for the ledger lock or replaces the projection.
-func inspectProjectionFreshness(ledgerDir string, build validationBuild, heldLock *WriteLock) (projectionFreshnessRead, error) {
+func inspectProjectionFreshness(ledgerDir string, build validationBuild, heldLock *WriteLock, open func(string) (*sql.DB, error)) (projectionFreshnessRead, error) {
 	dbPath := filepath.Join(ledgerDir, "fid.sqlite")
-	original, err := os.Stat(dbPath)
+	var original os.FileInfo
+	var err error
+	if heldLock != nil {
+		_, err = os.Stat(dbPath)
+	} else {
+		// Keep the original inode alive until the final path check. Otherwise
+		// a rebuild before SQLite opens and a second during the reads can
+		// recycle the original inode while SQLite still reads the middle one.
+		var file *os.File
+		file, err = openProjectionIdentity(dbPath)
+		if err == nil {
+			defer func() { _ = file.Close() }()
+			original, err = file.Stat()
+		}
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			return projectionFreshnessRead{decision: fiddb.ProjectionRebuild}, nil
 		}
-		return projectionFreshnessRead{}, fmt.Errorf("stat sqlite database %q: %w", dbPath, err)
+		return projectionFreshnessRead{}, fmt.Errorf("inspect sqlite database %q: %w", dbPath, err)
 	}
 
-	conn, err := fiddb.Open(dbPath)
-	if err != nil {
-		return projectionFreshnessRead{}, err
+	var state projectionFreshnessRead
+	conn, readErr := open(dbPath)
+	if readErr == nil {
+		defer closeReplayDB(conn)
+		state, readErr = readProjectionState(conn, ledgerDir, build)
 	}
-	defer closeReplayDB(conn)
-
-	state, readErr := readProjectionState(conn, ledgerDir, build)
 	if heldLock != nil {
 		return state, readErr
 	}

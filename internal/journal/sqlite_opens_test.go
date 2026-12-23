@@ -25,7 +25,7 @@ type sqliteOpens struct {
 
 // Supply the freshness observation used by the split read/refresh race test.
 func readProjectionFreshness(ledgerDir string) (fiddb.ProjectionFreshness, fiddb.ProjectionMeta, error) {
-	state, err := inspectProjectionFreshness(ledgerDir, currentValidationBuild(), nil)
+	state, err := inspectProjectionFreshness(ledgerDir, currentValidationBuild(), nil, fiddb.Open)
 	return state.decision, state.meta, err
 }
 
