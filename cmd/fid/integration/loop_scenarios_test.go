@@ -53,7 +53,7 @@ func TestLoopContractScenarios(t *testing.T) {
 	call("next-new", "next")
 	taken := w.wantNext("", true, "new", task)
 	c.observe("next-claim-new", taken, 0)
-	hold := p21PathString(t, taken, "result", "hold", "id")
+	hold := loopReclaimWithDifferentModel(w, taken, "claude/opus-5.5")
 	call("start", "start", "--hold", hold, "--actor", w.actor, "--idempotency-key", "start")
 	call("heartbeat", "heartbeat", "--hold", hold, "--actor", w.actor)
 	call("park-interrupted", "park", "--hold", hold, "--actor", w.actor, "--interrupted", "--reason", "Usage limit", "--idempotency-key", "interrupt")
@@ -100,7 +100,9 @@ func TestLoopContractScenarios(t *testing.T) {
 
 	judge := loopWorker{t, binary, gittest.AddWorktree(t, root), "agent:sol-judge"}
 	c.observe("next-judge", judge.wantNext("", false, "judge", task), 0)
-	c.observe("next-claim-judge", judge.wantNext("", true, "judge", task), 0)
+	judging := judge.wantNext("", true, "judge", task)
+	c.observe("next-claim-judge", judging, 0)
+	loopReclaimWithDifferentModel(judge, judging, "claude/opus-5.5")
 	c.observe("judge-record-sealed", loopJudgeRound(judge, task, "shadow-judge"), 0)
 	loopDoneContract(t, c, w, task, hold, h2)
 	loopCapContract(t, c)
@@ -125,6 +127,7 @@ func loopClaimReview(t *testing.T, c *loopContract, builder, other loopWorker, t
 	}
 	wg.Wait()
 	winner := -1
+	var claimed map[string]any
 	for i, r := range replies {
 		if r.err != nil || r.stderr != "" {
 			t.Fatalf("reviewer %d: %v %s", i, r.err, r.stderr)
@@ -136,6 +139,7 @@ func loopClaimReview(t *testing.T, c *loopContract, builder, other loopWorker, t
 				t.Fatal("review served twice or wrong task")
 			}
 			winner = i
+			claimed = got
 			c.observe("next-review", got, 0)
 		case "none":
 			c.observe("next-review-reserved", got, 0)
@@ -147,8 +151,21 @@ func loopClaimReview(t *testing.T, c *loopContract, builder, other loopWorker, t
 		t.Fatal("neither reviewer got work")
 	}
 	w := loopWorker{t, builder.binary, roots[winner], fmt.Sprintf("agent:reviewer%d", winner)}
-	c.observe("heartbeat-review", w.call("heartbeat", "--hold", p21PathString(t, w.next("", true), "result", "hold", "id"), "--actor", w.actor), 0)
+	hold := loopReclaimWithDifferentModel(w, claimed, "codex/gpt-6.1-sol")
+	c.observe("heartbeat-review", w.call("heartbeat", "--hold", hold, "--actor", w.actor), 0)
 	return w
+}
+
+func loopReclaimWithDifferentModel(w loopWorker, claimed map[string]any, model string) string {
+	w.t.Helper()
+	again := w.call("next", "--claim", "--actor", w.actor, "--model", model)
+	for _, field := range []string{"id", "model"} {
+		want := p21PathString(w.t, claimed, "result", "hold", field)
+		if got := p21PathString(w.t, again, "result", "hold", field); got != want {
+			w.t.Fatalf("reused hold.%s with --model %s = %q, want %q", field, model, got, want)
+		}
+	}
+	return p21PathString(w.t, again, "result", "hold", "id")
 }
 
 func loopDoneContract(t *testing.T, c *loopContract, w loopWorker, task, hold string, h map[string]any) {

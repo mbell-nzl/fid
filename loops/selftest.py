@@ -301,21 +301,34 @@ class Selftest(unittest.TestCase):
                 self.assertFalse(any(c[0] == "agent" for c in calls))
                 self.assertFalse(set(commands) & {"heartbeat", "usage", "review", "park", "backup"})
 
-    def test_review_and_judge_accept_id_only_claims(self):
+    def test_review_and_judge_claim_with_model(self):
+        model = "openai/gpt-6.2-sol"
         for scenario, stream in (("review-empty", "primary"), ("judge", "judge")):
             with self.subTest(stream=stream):
-                result, calls = self.run_loop(scenario, usage="none")
+                result, calls = self.run_loop(scenario, usage="none", settings={
+                    "LOOP_REVIEWER_MODEL": model, "LOOP_JUDGE_MODEL": model})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("none:", result.stdout)
                 claims = [c[2] for c in calls if c[0] == "claim-reply" and c[2]["kind"] != "none"]
                 self.assertEqual(len(claims), 1)
-                self.assertEqual(claims[0]["hold"], {"id": "RCL-123abc"})
+                self.assertEqual(claims[0]["hold"], {"id": "RCL-123abc", "model": model})
                 records = [c[2] for c in calls if c[0] == "review-input"]
                 self.assertEqual(len(records), 1)
                 self.assertEqual(records[0]["stream"], stream)
                 self.assertTrue(any(c[0] == "agent" and c[2] != ["--version"] for c in calls))
                 self.assertTrue(any(c[0] == "fid" and c[2][1] == "heartbeat" for c in calls))
                 self.assertFalse(any(c[0] == "fid" and c[2][1] == "park" for c in calls))
+
+    def test_review_and_judge_reject_claim_without_model(self):
+        for scenario in ("review-empty", "judge"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none", settings={"STUB_OMIT_HOLD_MODEL": "1"})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("'model'; reply=", result.stderr)
+                claims = [c[2] for c in calls if c[0] == "claim-reply"]
+                self.assertEqual([claim["hold"] for claim in claims], [{"id": "RCL-123abc"}])
+                self.assertFalse(any(c[0] == "agent" for c in calls))
+                self.assertFalse(any(c[0] == "fid" and c[2][1] in ("heartbeat", "usage", "review", "park") for c in calls))
 
     def test_review_output_uses_selected_attribution(self):
         primary = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra"}

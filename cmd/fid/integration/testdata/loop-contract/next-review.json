@@ -9,6 +9,7 @@
     "answer.question_id": "\u003cQST\u003e",
     "answer.text": "Include them.",
     "hold.id": "\u003cRCL\u003e",
+    "hold.model": "claude/opus-5.5",
     "kind": "review",
     "review?.handoff.base": "\u003ccommit\u003e",
     "review?.handoff.head": "\u003ccommit\u003e",

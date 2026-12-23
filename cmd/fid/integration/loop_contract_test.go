@@ -165,6 +165,7 @@ func TestLoopContractDeclaration(t *testing.T) {
 		t.Fatalf("incomplete declaration: %+v", d)
 	}
 	for operation, paths := range map[string][]string{
+		"next.claim":   {"hold.model"},
 		"merge.record": {"id", "task_id", "handoff_id", "head", "actor", "at"},
 		"merge.clear":  {"id", "stop_id", "actor", "reason", "at"},
 	} {

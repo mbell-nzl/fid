@@ -107,8 +107,13 @@ worktree's hold atomically. Both have exactly these kinds:
   the sole successful no-work signal.
 
 `task.id` is the selected task ID. `hold.id` is the session's opaque build
-or review hold ID, supplied to subsequent commands. `hold` is null without
-`--claim` and for `none`. IDs must be passed back unchanged.
+or review hold ID, supplied to subsequent commands. IDs must be passed back
+unchanged. In a `next.claim` reply with a hold, `hold.model` is the stored
+`<family>/<model>` string from that hold's original claim. fid attributes
+session usage to this model. A reused build, review or judge hold keeps its
+stored model even if the new request supplies a different `--model`. An
+empty string denotes manual work or unknown historical attribution. `hold`
+is null without `--claim` and for `none`.
 
 When a task is served, `task.lane` gives its effective lane. Each `queue[]`
 entry has the same `lane` field for that task, including skipped tasks.
@@ -626,6 +631,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "kind",
       "task.id",
       "hold.id",
+      "hold.model",
       "waiting.kind",
       "answer.question_id",
       "answer.question",
