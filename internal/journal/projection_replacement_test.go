@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -82,7 +83,11 @@ func TestProjectionValidatesReplacementBetweenReads(t *testing.T) {
 	if err != nil || result.Decision != fiddb.ProjectionFresh {
 		t.Fatalf("unchanged projection returned %+v, %v, want clean", result, err)
 	}
-	opens.assertClosed(t, 1)
+	wantOpens := 1
+	if runtime.GOOS != "linux" {
+		wantOpens = 2 // SQLite reopens by path when a lock-safe pin is unavailable.
+	}
+	opens.assertClosed(t, wantOpens)
 }
 
 func TestProjectionValidatesTwoReplacementsDuringInspection(t *testing.T) {
@@ -122,12 +127,12 @@ func TestProjectionValidatesTwoReplacementsDuringInspection(t *testing.T) {
 		}
 		// Check that the removed projection still has a live descriptor. This
 		// catches an unpinned identity even on filesystems that delay reuse.
-		if runtime.GOOS == "linux" && !removedProjectionIsOpen(t, dbPath, original) {
+		if runtime.GOOS == "linux" && !removedProjectionIsOpen(t, original) {
 			t.Error("original projection is no longer pinned after the first replacement")
 		}
 		installValidationReadHook(t, dbPath, readerBuild)
 		replaceOnValidationRead.Store(readerBuild.Revision, func() error {
-			if runtime.GOOS == "linux" && !removedProjectionIsOpen(t, dbPath, original) {
+			if runtime.GOOS == "linux" && !removedProjectionIsOpen(t, original) {
 				t.Error("original projection is no longer pinned before the second replacement")
 			}
 			return rebuild(validationBuild{Revision: "writer-build"})
@@ -142,7 +147,7 @@ func TestProjectionValidatesTwoReplacementsDuringInspection(t *testing.T) {
 	if _, pending := replaceOnValidationRead.Load(readerBuild.Revision); pending {
 		t.Fatal("reader did not reach the second replacement hook")
 	}
-	if runtime.GOOS == "linux" && removedProjectionIsOpen(t, dbPath, original) {
+	if runtime.GOOS == "linux" && removedProjectionIsOpen(t, original) {
 		t.Error("original projection is still pinned after returning to the caller")
 	}
 	conn := openReplayDB(t, dbPath)
@@ -156,7 +161,7 @@ func TestProjectionValidatesTwoReplacementsDuringInspection(t *testing.T) {
 	}
 }
 
-func removedProjectionIsOpen(t *testing.T, path string, target os.FileInfo) bool {
+func removedProjectionIsOpen(t *testing.T, target os.FileInfo) bool {
 	t.Helper()
 	const fdDir = "/proc/self/fd"
 	entries, err := os.ReadDir(fdDir)
@@ -166,7 +171,7 @@ func removedProjectionIsOpen(t *testing.T, path string, target os.FileInfo) bool
 	}
 	for _, entry := range entries {
 		fd := filepath.Join(fdDir, entry.Name())
-		if name, err := os.Readlink(fd); err != nil || name != path+" (deleted)" {
+		if name, err := os.Readlink(fd); err != nil || !strings.HasSuffix(name, " (deleted)") {
 			continue
 		}
 		if info, err := os.Stat(fd); err == nil && os.SameFile(info, target) {
