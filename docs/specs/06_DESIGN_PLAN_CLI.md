@@ -1152,6 +1152,16 @@ fid link add|remove|list
 fid next [--claim --actor <actor>] [--epic <epic>] [--explain]
 ```
 
+**Clearing optional issue fields.** `fid issue update <id> --clear-spec-md`
+removes the spec Markdown path, and `--clear-priority` removes the priority.
+Use the flags independently or together. `--clear-spec-md` conflicts with
+`--spec-md`, and `--clear-priority` conflicts with `--priority`. A blank
+`--spec-md` still refuses, and `--priority` still accepts `0` through `5`.
+A cleared value is recorded as `null` in the ordinary issue update and
+survives a rebuild. Clearing an already unset field makes no change. An
+update with no changes refuses, while a retry of the original request with
+the same idempotency key returns its recorded result.
+
 **Human reads (`issue get`, `issue list`, `issue ac list`).** Issue reads
 use aligned, unboxed rows: a state symbol, the complete ID in the ID role,
 a title cut with `…` to fit, and the human state flush right. IDs and title
