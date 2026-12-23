@@ -3,6 +3,7 @@ package journal
 import (
 	"bufio"
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -88,8 +89,14 @@ func prepareEventWithClockOptions(lock *WriteLock, event Event, now func() time.
 		return Event{}, fmt.Errorf("system clock is behind latest journal date %s; refusing to append out of order", latestDate)
 	}
 
-	journalPath := filepath.Join(journalDir, chosenDate+".jsonl")
-	sequence, err := nextSequence(journalPath)
+	// Both sequence checks use the installed projection while this caller
+	// holds the ledger lock. Each still reads and checks its own sequence.
+	conn, err := openSequenceProjection(journalDir)
+	if err != nil {
+		return Event{}, err
+	}
+	defer closeReplayDB(conn)
+	sequence, err := nextDatedSequence(conn, journalDir, strings.ReplaceAll(chosenDate, "-", ""))
 	if err != nil {
 		return Event{}, err
 	}
@@ -102,14 +109,14 @@ func prepareEventWithClockOptions(lock *WriteLock, event Event, now func() time.
 		if err != nil {
 			return Event{}, err
 		}
-	} else if err := validateSuppliedEventID(journalDir, chosenDate, sequence, event.EventID); err != nil {
+	} else if err := validateSuppliedEventID(conn, journalDir, chosenDate, sequence, event.EventID); err != nil {
 		return Event{}, err
 	}
 	if event.IsV2() {
 		if err := validateV2EventFields(event, !allowIdempotencyEffectOnly); err != nil {
 			return Event{}, err
 		}
-		if err := validateNextAggregateSequence(journalDir, event); err != nil {
+		if err := validateNextAggregateSequence(conn, journalDir, event); err != nil {
 			return Event{}, err
 		}
 	}
@@ -214,13 +221,13 @@ func lastEventDate(path string) (string, bool, error) {
 
 // A caller-supplied dated Event ID must be the one the writer would
 // allocate for its date, as replay and import require (DatedEventIDs).
-func validateSuppliedEventID(journalDir, chosenDate string, next int, id string) error {
+func validateSuppliedEventID(conn *sql.DB, journalDir, chosenDate string, next int, id string) error {
 	date, sequence, dated, err := datedEventSequence(id)
 	if err != nil || !dated {
 		return err
 	}
 	if date != strings.ReplaceAll(chosenDate, "-", "") {
-		if next, err = nextDatedSequence(journalDir, date); err != nil {
+		if next, err = nextDatedSequence(conn, journalDir, date); err != nil {
 			return err
 		}
 	}
@@ -230,20 +237,14 @@ func validateSuppliedEventID(journalDir, chosenDate string, next int, id string)
 	return nil
 }
 
-func nextSequence(journalPath string) (int, error) {
-	date := strings.ReplaceAll(strings.TrimSuffix(filepath.Base(journalPath), ".jsonl"), "-", "")
-	return nextDatedSequence(filepath.Dir(journalPath), date)
-}
-
 // nextDatedSequence returns one past the highest sequence of the Event IDs
 // dated date (YYYYMMDD), across the whole journal.
-func nextDatedSequence(journalDir, date string) (int, error) {
-	tracker, conn, err := projectionTracker(journalDir)
+func nextDatedSequence(conn *sql.DB, journalDir, date string) (int, error) {
+	tracker, err := projectionTracker(conn, journalDir)
 	if err != nil {
 		return 0, err
 	}
 	if tracker != nil {
-		defer closeReplayDB(conn)
 		if err := tracker.seed(Event{EventID: "EVT-" + date + "-000001"}); err != nil {
 			return 0, err
 		}

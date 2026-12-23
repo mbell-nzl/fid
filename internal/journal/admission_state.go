@@ -92,43 +92,41 @@ func (tracker *aggregateSequenceTracker) seed(event Event) error {
 	return nil
 }
 
+func openSequenceProjection(journalDir string) (*sql.DB, error) {
+	path := filepath.Join(filepath.Dir(journalDir), "fid.sqlite")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil, nil
+	}
+	return fiddb.Open(path)
+}
+
 // Standalone raw writers can operate before there is a projection. Normal
 // command writers have already refreshed it under their write lock. Any raw
 // unprojected appends are admitted into an overlay, without reading history.
-func projectionTracker(journalDir string) (*aggregateSequenceTracker, *sql.DB, error) {
-	path := filepath.Join(filepath.Dir(journalDir), "fid.sqlite")
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil, nil, nil
-	}
-	conn, err := fiddb.Open(path)
-	if err != nil {
-		return nil, nil, err
+func projectionTracker(conn *sql.DB, journalDir string) (*aggregateSequenceTracker, error) {
+	if conn == nil {
+		return nil, nil
 	}
 	meta, exists, err := fiddb.ReadProjectionMeta(conn)
 	if err != nil {
-		closeReplayDB(conn)
-		return nil, nil, err
+		return nil, err
 	}
 	if !exists || meta.ProjectionSchemaVersion != fiddb.ProjectionSchemaVersion || !journalFileName(meta.JournalFile) || meta.JournalOffset <= 0 {
-		closeReplayDB(conn)
-		return nil, nil, nil
+		return nil, nil
 	}
 	info, err := os.Stat(filepath.Join(journalDir, meta.JournalFile))
 	if os.IsNotExist(err) || err == nil && info.Size() < meta.JournalOffset {
 		// Raw API callers can relocate a journal without refreshing the
 		// projection first. There is no usable applied prefix in that case.
-		closeReplayDB(conn)
-		return nil, nil, nil
+		return nil, nil
 	}
 	if err != nil {
-		closeReplayDB(conn)
-		return nil, nil, fmt.Errorf("stat allocation checkpoint: %w", err)
+		return nil, fmt.Errorf("stat allocation checkpoint: %w", err)
 	}
 	tracker := newReplayTracker()
 	tracker.projection = conn
 	if _, err := inspectPendingJournal(conn, journalDir, meta, tracker); err != nil {
-		closeReplayDB(conn)
-		return nil, nil, err
+		return nil, err
 	}
-	return tracker, conn, nil
+	return tracker, nil
 }

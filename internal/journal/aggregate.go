@@ -66,11 +66,8 @@ func (tracker *aggregateSequenceTracker) check(event Event) error {
 	return nil
 }
 
-func validateNextAggregateSequence(journalDir string, event Event) error {
-	if !event.IsV2() {
-		return nil
-	}
-	sequence, err := NextAggregateSequence(journalDir, event.Aggregate)
+func validateNextAggregateSequence(conn *sql.DB, journalDir string, event Event) error {
+	sequence, err := nextAggregateSequence(conn, journalDir, event.Aggregate)
 	if err != nil {
 		return err
 	}
@@ -83,12 +80,20 @@ func validateNextAggregateSequence(journalDir string, event Event) error {
 // NextAggregateSequence returns the next Event-v2 sequence for one aggregate.
 // Callers hold the journal write lock while deriving and appending the Event.
 func NextAggregateSequence(journalDir string, aggregate Aggregate) (int, error) {
-	tracker, conn, err := projectionTracker(journalDir)
+	conn, err := openSequenceProjection(journalDir)
+	if err != nil {
+		return 0, err
+	}
+	defer closeReplayDB(conn)
+	return nextAggregateSequence(conn, journalDir, aggregate)
+}
+
+func nextAggregateSequence(conn *sql.DB, journalDir string, aggregate Aggregate) (int, error) {
+	tracker, err := projectionTracker(conn, journalDir)
 	if err != nil {
 		return 0, err
 	}
 	if tracker != nil {
-		defer closeReplayDB(conn)
 		if err := tracker.seed(Event{EventSchema: EventSchemaV2, Aggregate: aggregate}); err != nil {
 			return 0, err
 		}
