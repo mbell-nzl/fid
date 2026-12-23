@@ -54,6 +54,7 @@ func TestReasonCodeDetailSchemaIsExactForEveryCode(t *testing.T) {
 		{CodeWorktreeBusy, CategoryConflict, false, []SubjectType{SubjectIssue}, []detailExpectation{stringDetail("task_id"), stringDetail("worktree")}},
 		{CodeAlreadyHeld, CategoryConflict, false, []SubjectType{SubjectIssue}, stringDetails("hold_id")},
 		{CodeInvalidArgument, CategoryInvalidInput, false, nil, argumentDetails()},
+		{CodeMissingSequence, CategoryInvalidInput, false, nil, stringDetails("argument")},
 		{Code("policy-unavailable"), CategoryPrecondition, false, nil, []detailExpectation{stringDetail("problem"), nullableStringDetail("ref"), nullableStringDetail("commit")}},
 		{CodeOperationUnavailable, CategoryInvalidInput, false, nil, argumentDetails()},
 		{CodeUnsupportedKind, CategoryInvalidInput, false, nil, argumentDetails()},

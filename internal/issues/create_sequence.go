@@ -18,11 +18,21 @@ func (err *SequenceTakenError) Error() string {
 	return fmt.Sprintf("sequence %d in epic %s is already held by %s; next free sequence is %d", err.Sequence, err.EpicID, err.IssueID, err.NextSequence)
 }
 
+// MissingSequenceError identifies a sequential epic and an available position.
+type MissingSequenceError struct {
+	EpicID       string
+	NextSequence int
+}
+
+func (err *MissingSequenceError) Error() string {
+	return fmt.Sprintf("epic %s runs in sequence and requires --sequence", err.EpicID)
+}
+
 func validateCreateSequence(conn *sql.DB, options CreateOptions, request createRequest) error {
-	if request.kind != "task" || options.Sequence == nil {
+	if request.kind != "task" {
 		return nil
 	}
-	if err := validateTaskSequenceScheduling(conn, request.parentID, *options.Sequence); err != nil {
+	if err := validateTaskSequenceScheduling(conn, request.parentID, options.Sequence); err != nil || options.Sequence == nil {
 		return err
 	}
 	var holder string
@@ -42,7 +52,7 @@ func validateCreateSequence(conn *sql.DB, options CreateOptions, request createR
 
 func nextCreateSequence(conn *sql.DB, epic string) (int, error) {
 	var highest int
-	if err := conn.QueryRow(`SELECT max(sequence) FROM issues WHERE parent_id = ?`, epic).Scan(&highest); err != nil {
+	if err := conn.QueryRow(`SELECT coalesce(max(sequence), 0) FROM issues WHERE parent_id = ?`, epic).Scan(&highest); err != nil {
 		return 0, err
 	}
 	// issue create's public --sequence domain ends at MaxInt32. Prefer appending,
