@@ -6,6 +6,10 @@ only the standard library. This is fid's own copy; RESET 3.3 promotes it to
 the kit. The loop has no physical line limit; its prompts stay short. The test-only Go package runs `selftest.sh` in `make test`
 and CI; `make check-loop-selftest` runs the same guards alone.
 
+`sh loops/selftest.sh` uses up to four test processes. Set `FID_SELFTEST_JOBS=1`,
+`2`, or `3` to use fewer. Run one case with
+`sh loops/selftest.sh Selftest.test_initial_heartbeat_precedes_agent`.
+
 The self-test launches small stubs from `selftest_stubs.py`, so each fid,
 gh or agent call avoids importing the test framework. Heartbeat scenarios
 coordinate through FIFOs in their temporary repository instead of sleeps.
