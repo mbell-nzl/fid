@@ -86,7 +86,7 @@ func TestProjectionNoticesAnotherProcessBeforeAndDuringLockWait(t *testing.T) {
 		if err := input.Close(); err != nil {
 			t.Error(err)
 		}
-		expectProcessLine(t, lines, "replaced")
+		expectProcessLine(t, lines, "committed after wait")
 		if !t.Failed() {
 			if err := <-finished; err != nil {
 				t.Error(err)
@@ -96,7 +96,7 @@ func TestProjectionNoticesAnotherProcessBeforeAndDuringLockWait(t *testing.T) {
 	if err := child.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	assertProcessCheckpoint(t, ledger, "EVT-20260607-000003")
+	assertProcessCheckpoint(t, ledger, "EVT-20260607-000004")
 }
 
 func expectProcessLine(t *testing.T, lines *bufio.Scanner, want string) {
@@ -122,13 +122,9 @@ func TestProjectionWriterProcess(t *testing.T) {
 	if root == "" {
 		return
 	}
-	ledger := config.LedgerDir(root)
 	migrations := testProjectMigrationsFS(t)
 	err := WithLock(root, LockOwner{Command: "subprocess writer"}, func(lock *WriteLock) error {
-		conn := openReplayDB(t, filepath.Join(ledger, "fid.sqlite"))
-		_, err := CommitEvent(lock, conn, scaleIssueCreatedEvent(2, 2, 1))
-		closeProjectDB(t, conn)
-		return err
+		return commitProcessIssue(t, lock, 2)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -146,11 +142,21 @@ func TestProjectionWriterProcess(t *testing.T) {
 		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
 			return err
 		}
-		_, err = rebuildWorkspaceLocked(lock, migrations)
-		return err
+		if _, err := rebuildWorkspaceLocked(lock, migrations); err != nil {
+			return err
+		}
+		return commitProcessIssue(t, lock, 4)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Println("replaced")
+	fmt.Println("committed after wait")
+}
+
+func commitProcessIssue(t *testing.T, lock *WriteLock, sequence int) error {
+	t.Helper()
+	conn := openReplayDB(t, filepath.Join(lock.ledgerDir, "fid.sqlite"))
+	defer closeProjectDB(t, conn)
+	_, err := CommitEvent(lock, conn, scaleIssueCreatedEvent(sequence, sequence, 1))
+	return err
 }
