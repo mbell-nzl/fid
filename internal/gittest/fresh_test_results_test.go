@@ -28,7 +28,12 @@ func TestFreshTestResults(t *testing.T) {
 	// enough to probe individual loop inputs without rerunning the full suite.
 	writeFreshnessInput(t, filepath.Join(root, "loops/selftest.py"), []byte(`from pathlib import Path
 
-inputs = [*Path('.').glob('*.py'), Path('../docs/specs/LOOP_CONTRACT.md'), Path('../.github/workflows/ci.yml')]
+inputs = [
+    *Path('.').glob('*.py'),
+    Path('prompts/reviewer.md'),
+    Path('../docs/specs/LOOP_CONTRACT.md'),
+    Path('../.github/workflows/ci.yml'),
+]
 marker = 'freshness probe' + ' reached the changed child input'
 for path in inputs:
     if marker in path.read_text():
@@ -42,6 +47,7 @@ for path in inputs:
 	}{
 		{"TestV9LoopSelftest", "loops", []freshnessEdit{
 			{path: "loops/loop.py", suffix: "\n# " + freshnessMarker + "\n"},
+			{path: "loops/prompts/reviewer.md", suffix: "\n" + freshnessMarker + "\n"},
 			{path: "docs/specs/LOOP_CONTRACT.md", suffix: "\n" + freshnessMarker + "\n"},
 			{path: ".github/workflows/ci.yml", suffix: "\n# " + freshnessMarker + "\n"},
 			{path: "loops/fid_freshness_probe.py", suffix: "# " + freshnessMarker + "\n"},

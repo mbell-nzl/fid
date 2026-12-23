@@ -587,7 +587,11 @@ func TestTimeout(t *testing.T) {{
             codex = root / "custom-codex-home"
             home = root / "home"
             sessions = [codex / "tmp/arg0/codex-arg0first", home / ".codex/tmp/arg0-linux/codex-arg0second"]
+            empty_session = codex / "tmp/arg0/codex-arg0empty"
             first, second = root / "first", root / "second"
+            (first / "child").mkdir(parents=True)
+            # Both native and Go lookup reach first through this entry.
+            first_entry = first / "child/.."
             guard = root / ".claude" / "rm-guard" / "session"
             shadow = codex / "tmp/arg0/codex-arg0shadow"
             lookalike = root / "arg0-linux/codex-arg0ordinary"
@@ -595,7 +599,7 @@ func TestTimeout(t *testing.T) {{
                       "GOENV": "off", "GOWORK": "off", "GOFLAGS": "", "GODEBUG": ""}
             goroot = subprocess.check_output(["go", "env", "GOROOT"], cwd=root, env=config, text=True).strip()
             go_bin = Path(goroot) / "bin"
-            stable = [go_bin, guard, shadow, first, lookalike, second, *map(Path, os.defpath.split(os.pathsep))]
+            stable = [go_bin, guard, shadow, first_entry, lookalike, second, *map(Path, os.defpath.split(os.pathsep))]
             write_files(root, {
                 "go.mod": GO_MOD,
                 "fixture_test.go": '''package fixture
@@ -619,6 +623,7 @@ func TestPath(t *testing.T) {
                     (parent / name).touch(mode=0o700)
             for session in sessions:
                 (session / "fixture-alias").symlink_to(first / "fixture-alias")
+            empty_session.mkdir()
 
             expected = {
                 # Go prepends GOROOT/bin when launching the test binary.
@@ -628,15 +633,15 @@ func TestPath(t *testing.T) {
                 "fixture-shadow": shadow / "fixture-shadow",
                 "fixture-alias": first / "fixture-alias",
             }
-            for i, session in enumerate(sessions):
-                path = os.pathsep.join(map(str, [go_bin, session, *stable[1:4], first, *stable[4:], session]))
+            for i, session in enumerate([*sessions, empty_session]):
+                path = os.pathsep.join(map(str, [go_bin, session, *stable[1:4], first_entry, *stable[4:], session]))
                 env = {**config, "PATH": path, "CODEX_HOME": str(codex), "GOFLAGS": "-v"}
                 result = subprocess.run([sys.executable, SCRIPT, "test"], cwd=root, env=env, capture_output=True, text=True)
                 with self.subTest(session=session):
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     for name, value in expected.items():
                         self.assertIn(f"{name}={value}\n", result.stdout)
-                    self.assertEqual("(cached)" in result.stdout, i == 1, result.stdout)
+                    self.assertEqual("(cached)" in result.stdout, i > 0, result.stdout)
 
     def test_relative_path_entries_keep_their_position_and_do_not_unmask_package_tools(self):
         with tempfile.TemporaryDirectory(prefix="fid-ci-relative-") as directory, mock.patch.dict(os.environ, CODEX_HOME=directory):

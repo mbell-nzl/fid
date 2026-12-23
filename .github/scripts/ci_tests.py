@@ -286,8 +286,8 @@ def write_github(variable, text):
             output.write(text)
 
 
-def shim_can_be_dropped(entry, entries, remaining):
-    """Keep a shim if removing it would expose a different executable."""
+def shim_preserves_lookup(entry, entries, remaining):
+    """Check whether removing a shim would expose a different executable."""
     before, after = os.pathsep.join(entries), os.pathsep.join(remaining)
     try:
         for file in Path(entry).iterdir():
@@ -308,12 +308,20 @@ def shim_can_be_dropped(entry, entries, remaining):
     return True
 
 
+def shim_can_be_dropped(entry, entries, remaining):
+    if not shim_preserves_lookup(entry, entries, remaining):
+        return False
+    if not any(".." in Path(other).parts for other in entries):
+        return True
+    # Go's exec.LookPath cleans each candidate before lookup. If .. follows a
+    # symlink, check the cleaned lookup as well as the native one above.
+    clean = os.path.normpath
+    return shim_preserves_lookup(clean(entry), [clean(other) for other in entries],
+                                 [clean(other) for other in remaining])
+
+
 def stable_test_path(path):
     entries = list(dict.fromkeys(path.split(os.pathsep)))
-    # Go's exec.LookPath cleans each candidate before lookup. If .. follows a
-    # symlink, native lookup can see a different fallback, so keep the shims.
-    if any(".." in Path(entry).parts for entry in entries):
-        return os.pathsep.join(entries)
     # Codex installs a fresh shim directory each session. Match only its
     # known temporary layout, including a caller's custom CODEX_HOME.
     homes = {Path(os.path.expanduser("~/.codex"))}
