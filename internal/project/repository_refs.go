@@ -42,7 +42,7 @@ func gitObjectID(value string) bool {
 		return false
 	}
 	for _, digit := range value {
-		if !(digit >= '0' && digit <= '9' || digit >= 'a' && digit <= 'f') {
+		if (digit < '0' || digit > '9') && (digit < 'a' || digit > 'f') {
 			return false
 		}
 	}
