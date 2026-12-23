@@ -15,6 +15,7 @@ import contextlib
 import io
 import loop
 from selftest_leftovers import LeftoversTest
+from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
                             HEARTBEAT_SCENARIOS, JUDGE_PR, MERGE_MISSING, READY_TASKS, reviewer_input)
 
@@ -1279,4 +1280,4 @@ class Selftest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()
