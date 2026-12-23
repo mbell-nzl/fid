@@ -16,7 +16,7 @@ func TestComputeIgnoresSimilarityExtendedHeaders(t *testing.T) {
 	write(t, root, "file", content)
 	head := commit(t, root)
 	want := compute(t, root, base, head)
-	patch := referenceFilePatch(t, root, base, head, "file")
+	patch := referencePatch(t, root, base, head, "file")
 	// Header-looking added content must remain significant.
 	for _, line := range []string{"similarity index 97%", "dissimilarity index 3%"} {
 		write(t, root, "file", strings.ReplaceAll(content, line, line+" edited"))
@@ -65,7 +65,7 @@ func TestComputeRenamesSurviveCleanRebaseAndBindPaths(t *testing.T) {
 					write(t, root, target, strings.ReplaceAll(original, "line 25", "edit 25"))
 				}
 				head := commit(t, root)
-				beforePatch := referenceFilePatch(t, root, base, head, ".")
+				beforePatch := referencePatch(t, root, base, head, ".")
 				assertContains(t, beforePatch, "similarity index "+row.beforeSimilarity+"\n")
 				want := compute(t, root, base, head)
 				if previous, ok := seen[want.Fingerprint]; ok {
@@ -81,7 +81,7 @@ func TestComputeRenamesSurviveCleanRebaseAndBindPaths(t *testing.T) {
 				git(t, root, "checkout", "-q", "task")
 				git(t, root, "rebase", upstream)
 				rebased := git(t, root, "rev-parse", "HEAD")
-				afterPatch := referenceFilePatch(t, root, upstream, rebased, ".")
+				afterPatch := referencePatch(t, root, upstream, rebased, ".")
 				assertContains(t, afterPatch, "similarity index "+row.afterSimilarity+"\n")
 				if row.edit {
 					// The text index changes with upstream blob contents too.
@@ -124,7 +124,7 @@ func TestComputeRenameThresholdCleanRebaseNeedsReapproval(t *testing.T) {
 	git(t, root, "mv", "file", "renamed")
 	write(t, root, "renamed", edited.String())
 	head := commit(t, root)
-	beforePatch := referenceFilePatch(t, root, base, head, ".")
+	beforePatch := referencePatch(t, root, base, head, ".")
 	assertContains(t, beforePatch, "similarity index 60%\nrename from file\nrename to renamed\n")
 	assertContains(t, beforePatch, " line 057\n line 058\n line 059\n-line 060\n")
 	before := compute(t, root, base, head)
@@ -140,7 +140,7 @@ func TestComputeRenameThresholdCleanRebaseNeedsReapproval(t *testing.T) {
 	if status := git(t, root, "status", "--porcelain"); status != "" {
 		t.Fatalf("rebase left an unclean worktree: %s", status)
 	}
-	afterPatch := referenceFilePatch(t, root, upstream, rebased, ".")
+	afterPatch := referencePatch(t, root, upstream, rebased, ".")
 	assertContains(t, afterPatch, "diff --git a/file b/file\ndeleted file mode 100644\n")
 	assertContains(t, afterPatch, "diff --git a/renamed b/renamed\nnew file mode 100644\n")
 	after := compute(t, root, upstream, rebased)

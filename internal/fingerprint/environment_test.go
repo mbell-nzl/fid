@@ -90,6 +90,9 @@ func installGitShim(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 for arg do
+  if [ "$arg" = patch-id ] && [ -n "$FID_TEST_PATCH_ID_LOG" ]; then
+    printf 'patch-id\n' >> "$FID_TEST_PATCH_ID_LOG" || exit 19
+  fi
   if [ "$arg" = patch-id ] && [ -n "$FID_TEST_LATER_SECTION" ]; then
     input=$(cat)
     case "$input" in
@@ -105,6 +108,10 @@ for arg do
     patch-id:two-ids) cat >/dev/null; printf '%040d %040d\n%040d %040d\n' 1 0 2 0; exit 0 ;;
     patch-id:malformed-id) cat >/dev/null; printf 'not a patch id\n'; exit 0 ;;
     patch-id:wrong-source) cat >/dev/null; printf '%040d %040d\n' 1 2; exit 0 ;;
+    patch-id:missing-last) "$FID_TEST_REAL_GIT" "$@" | sed '$d'; exit 0 ;;
+    patch-id:extra-last) "$FID_TEST_REAL_GIT" "$@"; printf '%040d %040d\n' 1 3; exit 0 ;;
+    patch-id:repeated-source) "$FID_TEST_REAL_GIT" "$@" | sed -n '1p;1p'; exit 0 ;;
+    patch-id:reversed-sources) "$FID_TEST_REAL_GIT" "$@" | sed '1!G;h;$!d'; exit 0 ;;
     patch-id:oversized-id) cat >/dev/null; head -c 8192 /dev/zero; exit 0 ;;
   esac
 done

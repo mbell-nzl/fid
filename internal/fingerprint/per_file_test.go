@@ -1,11 +1,13 @@
 package fingerprint_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -68,18 +70,69 @@ func TestComputeSectionBoundariesCannotBeForged(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // Installs a git shim on PATH to count patch-id invocations.
+func TestComputeStartsPatchIDOnce(t *testing.T) {
+	root, base := fixture(t)
+	// The batched result exceeds the former 4 KiB per-process output bound.
+	for i := range 64 {
+		write(t, root, fmt.Sprintf("file-%02d", i), "after\n")
+	}
+	write(t, root, "binary", "\x00binary\n")
+	head := commit(t, root)
+	installGitShim(t)
+	log := filepath.Join(t.TempDir(), "patch-id.log")
+	t.Setenv("FID_TEST_PATCH_ID_LOG", log)
+	compute(t, root, base, head)
+	output, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count := bytes.Count(output, []byte("\n")); count != 1 {
+		t.Fatalf("started git patch-id %d times, want 1", count)
+	}
+}
+
+//nolint:paralleltest // Changes patch-id's replies through a git shim on PATH.
+func TestComputeRejectsMissingExtraRepeatedOrReorderedSectionIDs(t *testing.T) {
+	root, base := fixture(t)
+	write(t, root, "file", "after\n")
+	write(t, root, "binary", "\x00binary\n")
+	head := commit(t, root)
+	installGitShim(t)
+	for _, mode := range []string{"missing-last", "extra-last", "repeated-source", "reversed-sources"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("FID_TEST_GIT_MODE", mode)
+			refuse(t, root, base, head, fingerprint.GitFailure)
+		})
+	}
+}
+
 // Construct the reference from independent path-limited diffs, so a bug in
 // splitting the aggregate cannot also affect the expected result.
 func perFileFingerprint(t *testing.T, root, base, head string, names []string) string {
 	t.Helper()
-	var ids []string
+	var sections []string
 	for _, name := range names {
-		patch := referenceFilePatch(t, root, base, head, name)
-		fields := strings.Fields(referenceGit(t, root, patch, "patch-id", "--verbatim"))
-		if len(fields) != 2 {
-			t.Fatalf("reference patch-id: %q", fields)
+		sections = append(sections, referencePatch(t, root, base, head, name))
+	}
+	return legacyFingerprint(t, root, sections)
+}
+
+// The previous method starts one process per normalized file section and
+// expects each invocation to report a single ID with a zero source field.
+func legacyFingerprint(t *testing.T, root string, sections []string) string {
+	t.Helper()
+	similarity := regexp.MustCompile(`(?m)^(dis)?similarity index [0-9]+%\n`)
+	line := regexp.MustCompile(`^([0-9a-f]{40}) 0000000000000000000000000000000000000000\n$`)
+	var ids []string
+	for _, section := range sections {
+		patch := similarity.ReplaceAllString(section, "")
+		output := referenceGit(t, root, patch, "patch-id", "--verbatim")
+		match := line.FindStringSubmatch(output)
+		if match == nil {
+			t.Fatalf("reference patch-id: %q", output)
 		}
-		ids = append(ids, fields[0])
+		ids = append(ids, match[1])
 	}
 	slices.Sort(ids)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\n", len(ids))+strings.Join(ids, "\n")+"\n")))
@@ -87,13 +140,14 @@ func perFileFingerprint(t *testing.T, root, base, head string, names []string) s
 
 // Pin the reference renderer independently of production's aggregate diff.
 // Fixtures use the same renderer so injected sections obey that contract too.
-func referenceFilePatch(t *testing.T, root, base, head, name string) string {
+func referencePatch(t *testing.T, root, base, head string, paths ...string) string {
 	t.Helper()
-	return referenceGit(t, root, "", "diff", "--patch", "--no-color", "--no-ext-diff", "--no-textconv",
+	args := []string{"diff", "--patch", "--no-color", "--no-ext-diff", "--no-textconv",
 		"--no-relative", "--src-prefix=a/", "--dst-prefix=b/", "--line-prefix=", "--unified=3", "--inter-hunk-context=0",
 		"--diff-algorithm=myers", "--indent-heuristic", "--find-renames=50%", "-l0", "--full-index", "--binary",
 		"--ignore-submodules=none", "--submodule=short", "--output-indicator-new=+", "--output-indicator-old=-",
-		"--output-indicator-context= ", "-O"+os.DevNull, base, head, "--", name)
+		"--output-indicator-context= ", "-O" + os.DevNull, base, head, "--"}
+	return referenceGit(t, root, "", append(args, paths...)...)
 }
 
 func referenceGit(t *testing.T, root, input string, args ...string) string {
@@ -153,23 +207,47 @@ func TestPerFileReferenceIgnoresHostileConfig(t *testing.T) {
 
 //nolint:paralleltest // Installs a git shim and supplies reordered producer output.
 func TestComputePerFileOrderAndCompleteSections(t *testing.T) {
-	root, base := fixture(t)
-	write(t, root, "file", "after\n")
+	root := gittest.NewWorkspace(t)
+	weird := "text\nwith\tquotes\""
+	marker := "commit 0000000000000000000000000000000000000002"
+	write(t, root, weird, "diff --git a/deleted b/deleted\n"+marker+"\nold\n")
+	write(t, root, "middle-mode", "keep these contents\n")
+	write(t, root, "old-name", strings.Repeat("rename these contents\n", 20))
+	write(t, root, "a.bin", "\x00before\n")
+	base := commit(t, root)
+	write(t, root, weird, marker+"\ndiff --git a/added b/added")
+	write(t, root, "a.bin", "\x00after\n")
 	write(t, root, "z", "\x00after\n")
-	head := commit(t, root)
-	names := []string{"file", "z"}
-	want := perFileFingerprint(t, root, base, head, names)
-	var sections []string
-	for _, name := range names {
-		sections = append(sections, referenceFilePatch(t, root, base, head, name))
+	git(t, root, "mv", "old-name", "new-name")
+	write(t, root, "new-name", strings.Repeat("rename these contents\n", 19)+"updated\n")
+	if err := os.Chmod(filepath.Join(root, "middle-mode"), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	head := commit(t, root)
+	patch := referencePatch(t, root, base, head)
+	// Each split position preserves the preceding section's terminating LF.
+	sections := regexp.MustCompile(`(?m)^diff --git `).FindAllStringIndex(patch, -1)
+	if len(sections) != 5 || sections[0][0] != 0 || !strings.Contains(patch, "rename from old-name\n") {
+		t.Fatalf("fixture should have five sections including an edited rename: %s", patch)
+	}
+	var forward []string
+	for i := range sections {
+		end := len(patch)
+		if i+1 < len(sections) {
+			end = sections[i+1][0]
+		}
+		forward = append(forward, patch[sections[i][0]:end])
+	}
+	want := legacyFingerprint(t, root, forward)
+	reverse := slices.Clone(forward)
+	slices.Reverse(reverse)
 	installGitShim(t)
 	dir := t.TempDir()
 	t.Setenv("FID_TEST_DIFF", filepath.Join(dir, "diff"))
 	t.Setenv("FID_TEST_GIT_MODE", "fixture-diff")
 	for _, row := range []struct{ name, patch string }{
-		{"forward", sections[0] + sections[1]},
-		{"reverse", sections[1] + sections[0]},
+		{"forward", patch},
+		{"reverse", strings.Join(reverse, "")},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			write(t, dir, "diff", row.patch)
@@ -178,7 +256,7 @@ func TestComputePerFileOrderAndCompleteSections(t *testing.T) {
 			}
 		})
 	}
-	for _, patch := range []string{"unexpected output\n", "unexpected prefix\n" + sections[0]} {
+	for _, patch := range []string{"unexpected output\n", "unexpected prefix\n" + forward[0]} {
 		write(t, dir, "diff", patch)
 		refuse(t, root, base, head, fingerprint.GitFailure)
 	}

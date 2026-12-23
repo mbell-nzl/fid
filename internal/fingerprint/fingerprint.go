@@ -52,7 +52,8 @@ func (f *Failure) Error() string { return fmt.Sprintf("fingerprint %s: %v", f.Ki
 func (f *Failure) Unwrap() error { return f.Err }
 
 var oid = regexp.MustCompile(`^[0-9a-f]{40}$`)
-var patchID = regexp.MustCompile(`^([0-9a-f]{40}) 0000000000000000000000000000000000000000\n$`)
+
+const patchIDLineBytes = 40 + 1 + 40 + 1 // patch ID, space, source ID, LF
 
 // Compute reads only the recorded comparison. The complete diff must fit within
 // MaxDiffBytes and its producer must succeed before patch-id receives any bytes.
@@ -118,13 +119,24 @@ func inspect(root, base, head string, stat bool) (Result, string, error) {
 	return Result{Algorithm: Algorithm, Fingerprint: id, Base: base, Head: head}, string(diffstat), nil
 }
 
-// Git's patch-id can skip the next file header after a binary patch (observed
-// with Git 2.53). Give each file its own process so every path is hashed.
 func fingerprintDiff(root string, diff []byte) (string, error) {
-	if !bytes.HasPrefix(diff, []byte("diff --git ")) {
-		return "", fmt.Errorf("diff does not start with a file section")
+	ids, err := sectionPatchIDs(root, diff)
+	if err != nil {
+		return "", err
 	}
-	var ids []string
+	slices.Sort(ids)
+	// Algorithm's SHA-256 input is the decimal section count followed by LF,
+	// then every sorted 40-hex ID followed by LF, including the last one.
+	input := fmt.Sprintf("%d\n", len(ids)) + strings.Join(ids, "\n") + "\n"
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(input))), nil
+}
+
+func sectionPatchIDs(root string, diff []byte) ([]string, error) {
+	if !bytes.HasPrefix(diff, []byte("diff --git ")) {
+		return nil, fmt.Errorf("diff does not start with a file section")
+	}
+	var input bytes.Buffer
+	var sections int
 	for len(diff) > 0 {
 		// Pinned text indicators prefix content with +, - or space; quoted
 		// paths escape newlines and base85 binary data contains no spaces.
@@ -133,22 +145,38 @@ func fingerprintDiff(root string, diff []byte) (string, error) {
 		if next := bytes.Index(diff, []byte("\ndiff --git ")); next >= 0 {
 			end = next + 1
 		}
-		output, err := runGit(root, withoutSimilarity(diff[:end]), 4096, "patch-id", "--verbatim")
-		if err != nil {
-			return "", err
-		}
-		match := patchID.FindSubmatch(output)
-		if match == nil {
-			return "", fmt.Errorf("patch-id did not return exactly one ID for file section %d", len(ids)+1)
-		}
-		ids = append(ids, string(match[1]))
+		// A commit marker resets patch-id's parser, which can otherwise skip
+		// the next file header after a binary patch. Its synthetic source ID
+		// also identifies the section in patch-id's output.
+		sections++
+		fmt.Fprintf(&input, "commit %s\n", sectionSourceID(sections))
+		input.Write(withoutSimilarity(diff[:end]))
 		diff = diff[end:]
 	}
-	slices.Sort(ids)
-	// Algorithm's SHA-256 input is the decimal section count followed by LF,
-	// then every sorted 40-hex ID followed by LF, including the last one.
-	input := fmt.Sprintf("%d\n", len(ids)) + strings.Join(ids, "\n") + "\n"
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(input))), nil
+	output, err := runGit(root, input.Bytes(), sections*patchIDLineBytes, "patch-id", "--verbatim")
+	if err != nil {
+		return nil, err
+	}
+	return parseSectionPatchIDs(output, sections)
+}
+
+func sectionSourceID(section int) string { return fmt.Sprintf("%040x", section) }
+
+func parseSectionPatchIDs(output []byte, sections int) ([]string, error) {
+	if len(output) != sections*patchIDLineBytes {
+		return nil, fmt.Errorf("patch-id output has %d bytes, want %d complete section IDs", len(output), sections)
+	}
+	ids := make([]string, 0, sections)
+	for section := 1; section <= sections; section++ {
+		line := output[:patchIDLineBytes]
+		if !oid.Match(line[:40]) || line[40] != ' ' || line[patchIDLineBytes-1] != '\n' ||
+			string(line[41:patchIDLineBytes-1]) != sectionSourceID(section) {
+			return nil, fmt.Errorf("patch-id did not return an ID for file section %d in order", section)
+		}
+		ids = append(ids, string(line[:40]))
+		output = output[patchIDLineBytes:]
+	}
+	return ids, nil
 }
 
 // Similarity scores depend on the size of the upstream file, so a clean rebase

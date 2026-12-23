@@ -1230,6 +1230,14 @@ committed attributes can force binary data into text hunks, where even
 `--verbatim` silently ignores bytes after NUL. Normal binary patches remain
 supported. There is no prefix or empty binding.
 
+**FID-5fb215 (2026-12-23).** The [test-speed brief](../briefs/FID-ad060c.md)
+updates the process and output rules above. A single `git patch-id --verbatim`
+process receives the normalized sections, each prefixed by a numbered
+`commit` marker. Its output must contain exactly one complete line per
+section, with the corresponding source IDs in order. Stdout is bounded by
+that expected length. The sorted file IDs and their count still define
+`patch-id-verbatim-per-file-v1`.
+
 **Reviews and findings** (moved from 2.1)
 
 15. **Models are recorded as `<family>/<model>`**, for example
