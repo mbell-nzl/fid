@@ -32,6 +32,7 @@ func TestV9LoopSelftest(t *testing.T) {
 const selftestProbe = `import os
 from pathlib import Path
 import signal
+import time
 import unittest
 from selftest_runner import main
 
@@ -49,7 +50,18 @@ class Probe(unittest.TestCase):
     def setUp(self):
         Path(self._testMethodName + ".pid").write_text(str(os.getpid()))
 
+    def wait_for_peer(self, worker, peer):
+        Path(worker + ".ready").touch()
+        ready = Path(peer + ".ready")
+        deadline = time.monotonic() + 15
+        while not ready.exists():
+            if time.monotonic() >= deadline:
+                self.fail(f"{peer} did not start")
+            time.sleep(0.02)
+
     def test_a(self):
+        if MODE == "overlap":
+            self.wait_for_peer("first worker", "second worker")
         if MODE == "failure":
             print("output from failing test")
             self.fail("deliberate assertion failure")
@@ -63,7 +75,11 @@ class Probe(unittest.TestCase):
             self.skipTest("deliberately skipped")
 
     def test_b(self):
-        pass
+        if MODE == "overlap":
+            self.wait_for_peer("second worker", "first worker")
+        if MODE == "later-failure":
+            print("output from second worker's failing test")
+            self.fail("deliberate second worker assertion failure")
 
     def test_c(self):
         pass
@@ -75,6 +91,11 @@ class Probe(unittest.TestCase):
         pass
 
 MODE = os.environ["SELFTEST_PROBE_MODE"]
+if MODE == "empty":
+    del Probe
+elif MODE == "duplicate":
+    ProbeAlias = Probe
+
 if __name__ == "__main__":
     main()
 `
@@ -110,6 +131,15 @@ func TestLoopSelftestWorkerCount(t *testing.T) {
 	}
 }
 
+func TestLoopSelftestWorkersOverlap(t *testing.T) {
+	t.Parallel()
+	// Each worker must see the other's signal before its test can pass.
+	_, output, err := runSelftestProbe(t, "2", "overlap")
+	if err != nil {
+		t.Fatalf("selftest workers did not complete together: %v\n%s", err, output)
+	}
+}
+
 func TestLoopSelftestRejectsIncompleteRun(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -117,6 +147,7 @@ func TestLoopSelftestRejectsIncompleteRun(t *testing.T) {
 		want []string
 	}{
 		{"failure", []string{"test_a", "output from failing test", "deliberate assertion failure"}},
+		{"later-failure", []string{"part 2: exited with status 1", "test_b", "output from second worker's failing test", "deliberate second worker assertion failure"}},
 		{"crash", []string{"test_a", "exited with status 73"}},
 		{"killed", []string{"test_a", "exited with status -9"}},
 		{"exit-zero", []string{"test_a", "no valid test report"}},
@@ -135,6 +166,25 @@ func TestLoopSelftestRejectsIncompleteRun(t *testing.T) {
 				if !strings.Contains(output, want) {
 					t.Errorf("output missing %q:\n%s", want, output)
 				}
+			}
+		})
+	}
+}
+
+func TestLoopSelftestRejectsInvalidStartup(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, jobs, mode, want string
+	}{
+		{name: "too-many-workers", jobs: "5", want: "FID_SELFTEST_JOBS must be an integer from 1 to 4"},
+		{name: "empty", jobs: "2", mode: "empty", want: "no tests discovered"},
+		{name: "duplicate", jobs: "2", mode: "duplicate", want: "duplicate test IDs discovered"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, output, err := runSelftestProbe(t, tc.jobs, tc.mode)
+			if err == nil || !strings.Contains(output, tc.want) {
+				t.Fatalf("expected refusal with %q, got %v:\n%s", tc.want, err, output)
 			}
 		})
 	}
