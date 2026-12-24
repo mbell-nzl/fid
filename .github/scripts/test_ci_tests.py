@@ -4,7 +4,10 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shlex
+import shutil
+from string import Template
 import subprocess
 import sys
 import tempfile
@@ -72,6 +75,10 @@ class ShardTests(unittest.TestCase):
                 self.assertRegex(name, ci.NAME)
                 self.assertIsInstance(seconds, (int, float))
                 self.assertGreaterEqual(seconds, 0)
+
+    def test_checked_in_durations_include_the_loop_selftest(self):
+        seconds = ci.load_durations().get("github.com/mbell-nzl/fid/loops", {}).get("TestV9LoopSelftest", 0)
+        self.assertGreater(seconds, 0.5)
 
     def test_race_packages_run_with_the_race_detector_and_the_rest_without(self):
         groups = ci.package_groups(["p/a", "p/race", "p/b"], ["p/race"])
@@ -373,6 +380,93 @@ class GateTests(unittest.TestCase):
                 ci.gate(*case)
 
 
+class TimingSummaryTests(unittest.TestCase):
+    def setUp(self):
+        scratch = self.enterContext(tempfile.TemporaryDirectory(prefix="fid-ci-timing-"))
+        self.root = Path(scratch) / "artifacts"
+        self.summary = Path(scratch) / "summary.md"
+        self.script = Path(scratch) / "ci_tests.py"
+        shutil.copyfile(SCRIPT, self.script)
+        self.script.with_name("durations.json").write_text(json.dumps({"example/plain": {"TestMeasured": 125}}))
+
+    def write_log(self, index, mode, package, end, tests):
+        # The downloader can flatten one artifact or place several under their names.
+        output = self.root if index == 0 else self.root / f"shard-{index}"
+        output.mkdir(parents=True, exist_ok=True)
+        events = [{"Action": "start", "Package": package, "Time": "2026-12-23T22:00:00Z"}]
+        events.extend({"Action": "pass", "Package": package, "Test": name, "Elapsed": seconds} for name, seconds in tests)
+        events.append({"Action": "pass", "Package": package, "Time": end, "Elapsed": 99})
+        (output / f"tests-{index}-{mode}.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+
+    def summarize(self, count):
+        env = {**os.environ, "GITHUB_STEP_SUMMARY": str(self.summary)}
+        result = subprocess.run([sys.executable, self.script, "summary", "--count", str(count), "--root", self.root],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return self.summary.read_text()
+
+    def test_summary_shows_wall_times_the_global_top_ten_and_unmeasured_tests(self):
+        self.write_log(0, "race", "example/race", "2026-12-23T22:00:40Z", [("TestShared", 20)])
+        self.write_log(0, "plain", "example/plain", "2026-12-23T22:02:00Z",
+                       [("TestMeasured", 128), ("TestNested/sub", 200), ("TestShared", 13)])
+        self.write_log(1, "plain", "example/plain", "2026-12-23T22:01:50Z",
+                       [(f"TestSlow{i}", i) for i in range(5, 15)] + [("TestJustOverFive", 5.01)])
+
+        report = self.summarize(2)
+        slowest, rest = report.split("### Tests over 5 s missing from durations.json")
+        unmeasured = rest.split("### Timing warnings")[0]
+        self.assertIn("| 0 | 160.00 s |", slowest)
+        self.assertIn("| 1 | 110.00 s |", slowest)
+        # Times are wall-clock spans of both groups, even with overlapping packages/tests.
+        entries = [line for line in slowest.splitlines() if line.startswith("| `")]
+        self.assertEqual(len(entries), 10)
+        self.assertIn("`TestMeasured`", entries[0])
+        self.assertIn("`example/race` | `TestShared`", entries[1])
+        self.assertIn("`example/plain` | `TestShared`", entries[3])
+        self.assertNotIn("TestNested", report)
+        self.assertNotIn("`TestMeasured`", unmeasured)
+        self.assertIn("`TestJustOverFive`", unmeasured)
+        self.assertNotIn("`TestSlow5`", unmeasured)
+
+    def test_summary_warns_only_above_each_limit(self):
+        self.write_log(0, "plain", "example/a", "2026-12-23T22:04:00Z", [("TestAtLimit", 60)])
+        self.write_log(1, "plain", "example/b", "2026-12-23T22:04:00.010Z", [("TestOverLimit", 60.01)])
+
+        warnings = [line for line in self.summarize(2).splitlines() if line.startswith("- Warning")]
+        self.assertEqual(warnings, [
+            "- Warning: shard 1 took 240.01 s (limit 240 s).",
+            "- Warning: `example/b` `TestOverLimit` took 60.01 s (limit 60 s).",
+        ])
+
+    def test_summary_keeps_available_timings_when_a_shard_log_is_invalid_or_missing(self):
+        self.write_log(1, "race", "example/partial", "2026-12-23T22:00:15Z", [("TestFailed", 14)])
+        log = self.root / "shard-1" / "tests-1-race.jsonl"
+        # A failure still emits timing data. Its other test group may never start.
+        log.write_text(log.read_text().replace('"Action": "pass"', '"Action": "fail"'))
+        (self.root / "tests-0-plain.jsonl").write_text("truncated JSON")
+
+        report = self.summarize(3)
+        self.assertIn("| 0 | Unavailable |", report)
+        self.assertIn("| 1 | 15.00 s |", report)
+        self.assertIn("| 2 | Unavailable |", report)
+        self.assertIn("Shard 0 plain timing is unavailable", report)
+        self.assertIn("| `example/partial` | `TestFailed` | 1 | 14.00 s |", report)
+
+    def test_summary_keeps_other_shards_when_logs_have_invalid_timing_events(self):
+        self.write_log(0, "plain", "example/invalid", "2026-12-23T22:04:00Z", [("TestInvalid", "120")])
+        self.write_log(1, "plain", "example/valid", "2026-12-23T22:02:00Z", [("TestValid", 70)])
+        self.write_log(2, "plain", "example/invalid", "2026-12-23T22:03:00Z", [(["TestBad"], 71)])
+
+        report = self.summarize(3)
+        self.assertIn("| 0 | Unavailable |", report)
+        self.assertIn("Shard 0 plain timing is unavailable", report)
+        self.assertIn("| 1 | 120.00 s |", report)
+        self.assertIn("| `example/valid` | `TestValid` | 1 | 70.00 s |", report)
+        self.assertIn("| 2 | Unavailable |", report)
+        self.assertIn("Shard 2 plain timing is unavailable", report)
+        self.assertNotIn("TestBad", report)
+
+
 class GateCommandTests(unittest.TestCase):
     """The gate command exactly as the quality job runs it."""
 
@@ -407,6 +501,141 @@ class GateCommandTests(unittest.TestCase):
                 self.assertIn("FAIL: CI did not pass", result.stderr)
                 self.assertNotIn("mode=", output)
                 self.assertNotIn("PASS", summary)
+
+
+class QualityTimingWorkflowTests(unittest.TestCase):
+    @staticmethod
+    def step_runs(step, success, contexts):
+        """Evaluate the step guards used here on a non-cancelled run."""
+        guard = re.search(r"(?m)^        if: (.+)$", step)
+        if not guard:
+            return success
+        expression = guard[1].removeprefix("${{").removesuffix("}}").strip()
+        terms = re.split(r"\s*&&\s*", expression)
+        statuses = {"always()": True, "cancelled()": False, "!cancelled()": True,
+                    "success()": success, "failure()": not success}
+        if not success and not statuses.keys() & set(terms):
+            return False  # GitHub Actions applies an implicit success() check.
+        for term in terms:
+            if term in statuses:
+                matches = statuses[term]
+            else:
+                comparison = re.fullmatch(r"([\w.]+)\s*(==|!=)\s*'([^']*)'", term)
+                if not comparison:
+                    raise ValueError(f"unsupported workflow guard: {term}")
+                key, op, value = comparison.groups()
+                equal = contexts[key].casefold() == value.casefold()
+                matches = equal if op == "==" else not equal
+            if not matches:
+                return False
+        return True
+
+    def run_step(self, step, subcommand, root, env):
+        command = re.search(r"(?m)^        run: (.+)((?:\n          .+)*)", step)
+        self.assertIsNotNone(command, step)
+        script = command[2] if command[1] == ">-" else command[1]
+        words = shlex.split(script)
+        self.assertEqual(words[:3], ["python3", ".github/scripts/ci_tests.py", subcommand])
+        args = [Template(arg).substitute(env) for arg in words[3:]]
+        return subprocess.run([sys.executable, SCRIPT, subcommand, *args],
+                              cwd=root, env=env, capture_output=True, text=True)
+
+    def run_quality(self, root, tests_result):
+        # Simulate GitHub's step guards and artifact transfer around the real
+        # gate, coverage merge and summary commands from the workflow.
+        workflow = Path(SCRIPT).parents[2] / ci.WORKFLOW
+        quality = re.search(r"(?ms)^  quality:\n(.*?)(?=^  \w|\Z)", workflow.read_text())[1]
+        steps = re.split(r"(?m)^      - name: ", quality)[1:]
+        gate = next(step for step in steps if "\n        id: gate\n" in step)
+        download = next(step for step in steps if "\n        uses: actions/download-artifact@" in step)
+        merge = next(step for step in steps if "ci_tests.py merge " in step)
+        summary = next(step for step in steps if "ci_tests.py summary " in step)
+        self.assertLess(steps.index(gate), steps.index(download))
+        self.assertLess(steps.index(download), steps.index(merge))
+        self.assertLess(steps.index(merge), steps.index(summary))
+
+        output, report = root / "output", root / "summary.md"
+        env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"), "RUNNER_TEMP": str(root),
+               "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(report), "GITHUB_EVENT_NAME": "pull_request"}
+        contexts = {"needs.reuse.result": "success", "needs.checks.result": "success", "needs.tests.result": tests_result,
+                    "needs.reuse.outputs.run": "", "needs.reuse.outputs.tree": ""}
+        env.update({key: contexts[value.strip()] for key, value in
+                    re.findall(r"(?m)^          (\w+): \$\{\{ (.+?) \}\}$", gate)})
+        self.assertTrue(self.step_runs(gate, True, contexts))
+        result = self.run_step(gate, "gate", root, env)
+        passed_gate = result.returncode == 0 or "\n        continue-on-error: true\n" in gate
+        gate_outputs = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
+        contexts["steps.gate.outputs.mode"] = gate_outputs.get("mode", "")
+
+        if self.step_runs(download, passed_gate, contexts):
+            pattern = re.search(r"(?m)^          pattern: (.+)$", download)[1]
+            destination = root / re.search(r"(?m)^          path: \$\{\{ runner.temp \}\}/(.+)$", download)[1]
+            artifacts = list((root / "retained").glob(pattern))
+            # GitHub flattens a single match and keeps a directory per artifact for several.
+            for artifact in artifacts:
+                shutil.copytree(artifact, destination if len(artifacts) == 1 else destination / artifact.name)
+        if self.step_runs(merge, passed_gate, contexts):
+            coverage = self.run_step(merge, "merge", root, env)
+            self.assertEqual(coverage.returncode, 0, coverage.stdout + coverage.stderr)
+        if self.step_runs(summary, passed_gate, contexts):
+            reporting = self.run_step(summary, "summary", root, env)
+            self.assertEqual(reporting.returncode, 0, reporting.stdout + reporting.stderr)
+
+        published = report.read_text() if report.exists() else ""
+        return result, passed_gate, published
+
+    @staticmethod
+    def retain_timing_log(root, index, package, target, span, outcome):
+        minutes, seconds = divmod(span, 60)
+        events = [
+            {"Action": "start", "Time": "2026-12-23T22:00:00Z"},
+            {"Action": outcome, "Test": target, "Elapsed": span - 1.0},
+            {"Action": outcome, "Time": f"2026-12-23T22:{minutes:02}:{seconds:02}Z", "Elapsed": span},
+        ]
+        write_files(root, {f"retained/shard-{index}/tests-{index}-plain.jsonl": "".join(
+            json.dumps(dict(event, Package=package)) + "\n" for event in events)})
+
+    def test_successful_full_run_publishes_shard_timings_and_passes_quality(self):
+        package = "fixture/passed"
+        targets = ["TestA", "TestB", "TestC", "TestD"]
+        block = f"{package}/a.go:1.1,3.2 1"
+        with tempfile.TemporaryDirectory(prefix="fid-ci-quality-timings-") as directory:
+            root = Path(directory)
+            # The four equally weighted targets are assigned in name order.
+            for index, (target, span) in enumerate(zip(targets, [4, 64, 10, 16])):
+                selected = [[package, target]]
+                manifest = {"index": index, "count": 4, "source": "same-source", "inventory": {package: targets},
+                            "race": [], "selected": selected, "executed": selected, "completed": selected,
+                            "packages": [package]}
+                write_files(root / "retained" / f"shard-{index}", {
+                    "manifest.json": json.dumps(manifest), "coverage.out": f"mode: atomic\n{block} 1\n",
+                })
+                self.retain_timing_log(root, index, package, target, span, "pass")
+
+            result, passed_gate, published = self.run_quality(root, "success")
+            self.assertTrue(passed_gate, result.stdout + result.stderr)
+            self.assertIn("PASS: checks and every test shard succeeded.", published)
+            self.assertEqual((root / "coverage.out").read_text(), f"mode: atomic\n{block} 4\n")
+            for row in ("| 0 | 4.00 s |", "| 1 | 64.00 s |", "| 2 | 10.00 s |", "| 3 | 16.00 s |"):
+                self.assertIn(row, published)
+            ranking = published.split("### Ten slowest tests\n", 1)[1].split("\n### ", 1)[0]
+            self.assertEqual(re.findall(r"(?m)^\| `.+", ranking), [
+                "| `fixture/passed` | `TestB` | 1 | 63.00 s |",
+                "| `fixture/passed` | `TestD` | 3 | 15.00 s |",
+                "| `fixture/passed` | `TestC` | 2 | 9.00 s |",
+                "| `fixture/passed` | `TestA` | 0 | 3.00 s |",
+            ])
+            self.assertIn("Warning: `fixture/passed` `TestB` took 63.00 s (limit 60 s).", published)
+
+    def test_failed_shard_keeps_its_timings_and_fails_quality(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-quality-timings-") as directory:
+            root = Path(directory)
+            self.retain_timing_log(root, 1, "fixture/failed", "TestFailed", 12, "fail")
+            result, passed_gate, published = self.run_quality(root, "failure")
+            self.assertIn("| 1 | 12.00 s |", published)
+            self.assertIn("| `fixture/failed` | `TestFailed` | 1 | 11.00 s |", published)
+            self.assertIn("FAIL: CI did not pass", result.stderr)
+            self.assertFalse(passed_gate, "quality must fail even when the summary passes")
 
 
 class ReuseCommandTests(unittest.TestCase):
@@ -771,6 +1000,13 @@ class RealGoShardTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("race-only package ran and failed", result.stdout + result.stderr)
             self.assertFalse((root / "shard-0" / "manifest.json").exists())
+            summary = root / "summary.md"
+            report = subprocess.run([sys.executable, SCRIPT, "summary", "--count", "1", "--root", root / "shard-0"],
+                                    cwd=root, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+                                    capture_output=True, text=True)
+            self.assertEqual(report.returncode, 0, report.stdout + report.stderr)
+            self.assertIn("| `fixture/raceonly` | `TestRacePackageFails` | 0 |", summary.read_text())
+            self.assertNotIn("| 0 | Unavailable |", summary.read_text())
 
     def test_one_shard_runs_and_merges_every_package_including_single_mode_ones(self):
         with tempfile.TemporaryDirectory(prefix="fid-ci-one-shard-") as directory:
@@ -828,12 +1064,23 @@ func FuzzValue(f *testing.F) { f.Add(true); f.Fuzz(func(t *testing.T, b bool) { 
                 "spawn/race_only_test.go": "//go:build race\npackage spawn\nimport \"testing\"\nfunc TestOnlyUnderRace(t *testing.T) {}\n",
                 "plain_only_test.go": "//go:build !race\npackage fixture\nimport \"testing\"\nfunc TestOnlyWithoutRace(t *testing.T) {}\n",
             })
+            scripts = root / ".github" / "scripts"
+            scripts.mkdir(parents=True)
+            runner = scripts / "ci_tests.py"
+            shutil.copyfile(SCRIPT, runner)
+            shutil.copyfile(ci.RACE_HELPER, scripts / "race_packages.go")
+            (scripts / "durations.json").write_text(json.dumps({"fixture": {"TestD": 20.0}}))
             commit_module(root)
             for i in range(4):
-                result = subprocess.run([sys.executable, SCRIPT, "run", "--count", "4", "--index", str(i), "--out", str(root / f"shard-{i}")], cwd=root, capture_output=True, text=True)
+                result = subprocess.run([sys.executable, runner, "run", "--count", "4", "--index", str(i), "--out", root / f"shard-{i}"],
+                                        cwd=root, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            ci.merge(root, 4, root / "combined.out")
             manifests = [json.loads((root / f"shard-{i}" / "manifest.json").read_text()) for i in range(4)]
+            # The measured target fills shard 0 by itself. Equal weights put it elsewhere.
+            self.assertEqual(manifests[0]["selected"], [["fixture", "TestD"]])
+            result = subprocess.run([sys.executable, runner, "merge", "--count", "4", "--root", root, "--out", root / "combined.out"],
+                                    cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(manifests[0]["race"], ["fixture/spawn"])
             completed = [tuple(item) for manifest in manifests for item in manifest["completed"]]
             self.assertIn(("fixture/spawn", "TestOnlyUnderRace"), completed)
@@ -845,6 +1092,22 @@ func FuzzValue(f *testing.F) { f.Add(true); f.Fuzz(func(t *testing.T, b bool) { 
             self.assertTrue(all(hits > 0 for key, (_, hits) in blocks.items() if key.startswith("fixture/fixture.go:")))
             result = subprocess.run(["go", "tool", "cover", "-func", str(root / "combined.out")], cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            summary = root / "summary.md"
+            result = subprocess.run([sys.executable, runner, "summary", "--count", "4", "--root", root],
+                                    cwd=root, env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            report = summary.read_text()
+            for manifest in manifests:
+                self.assertRegex(report, rf"(?m)^\| {manifest['index']} \| \d+\.\d{{2}} s \|$")
+            shard_by_target = {tuple(target): manifest["index"] for manifest in manifests for target in manifest["completed"]}
+            slowest = report.partition("### Ten slowest tests\n")[2].partition("\n### ")[0]
+            rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \| (\d+) \| \d+\.\d{2} s \|$", slowest, re.MULTILINE)
+            self.assertEqual(len(rows), 10, slowest)
+            self.assertEqual(len({(package, name) for package, name, _ in rows}), 10, slowest)
+            for package, name, index in rows:
+                self.assertEqual(shard_by_target.get((package, name)), int(index), f"{package} {name}")
 
 
 if __name__ == "__main__":

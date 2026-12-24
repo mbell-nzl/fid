@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exhaustive ordinary Go test shards, CI reuse and the quality gate; Python standard library only."""
 import argparse
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -62,12 +63,22 @@ def partitions(inventory, count, durations=None):
     return result
 
 
-def collect_durations(events):
-    durations = {}
+def timed_targets(events):
     for event in events:
         name = event.get("Test")
+        if "Test" in event and not isinstance(name, str):
+            raise ValueError("invalid test name in timing event")
         if name and "/" not in name and event["Action"] in ("pass", "fail", "skip") and "Elapsed" in event:
-            durations.setdefault(event["Package"], {})[name] = round(event["Elapsed"], 1)
+            package, seconds = event["Package"], event["Elapsed"]
+            if not isinstance(package, str) or type(seconds) not in (int, float) or not 0 <= seconds < float("inf"):
+                raise ValueError("invalid test timing event")
+            yield package, name, seconds
+
+
+def collect_durations(events):
+    durations = {}
+    for package, name, seconds in timed_targets(events):
+        durations.setdefault(package, {})[name] = round(seconds, 1)
     return durations
 
 
@@ -173,7 +184,8 @@ def run_shard(index, count, output):
     events, profile = [], ["mode: atomic"]
     for flags, group in groups:
         coverage = output / f"coverage-{label(flags)}.out"
-        events += run_go([*flags, *COVER, *TIMEOUT, "-count=1", "-coverprofile=" + str(coverage), "-json", "-run", pattern, *group], output / f"tests-{label(flags)}.jsonl")
+        # Include the index so a lone downloaded artifact can still be attributed.
+        events += run_go([*flags, *COVER, *TIMEOUT, "-count=1", "-coverprofile=" + str(coverage), "-json", "-run", pattern, *group], output / f"tests-{index}-{label(flags)}.jsonl")
         lines = coverage.read_text().splitlines()
         if not lines or lines[0] != "mode: atomic":
             raise ValueError("coverage must use atomic mode")
@@ -286,6 +298,58 @@ def write_github(variable, text):
             output.write(text)
 
 
+def shard_timings(root, index):
+    spans, tests, problems = [], [], []
+    for mode in ("race", "plain"):
+        logs = sorted(root.rglob(f"tests-{index}-{mode}.jsonl"))
+        if len(logs) > 1:
+            problems.append(f"Shard {index} has multiple {mode} timing logs.")
+        elif logs:
+            try:
+                events = [json.loads(line) for line in logs[0].read_text().splitlines()]
+                stamps = [datetime.fromisoformat(event["Time"]) for event in events if "Time" in event]
+                targets = list(timed_targets(events))
+                span = max(stamps) - min(stamps)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+                problems.append(f"Shard {index} {mode} timing is unavailable ({error}).")
+            else:
+                spans.append(span)
+                tests.extend((seconds, package, name, index) for package, name, seconds in targets)
+    return (sum(spans, timedelta()).total_seconds() if spans else None), tests, problems
+
+
+def timing_summary(root, count, measured):
+    lines = ["## Test timings", "",
+             "Shard times add the wall-clock spans of the available race and plain test logs. "
+             "Test rankings use top-level targets, the units the shard plan assigns.", "",
+             "| Shard | Recorded test time |", "| --- | ---: |"]
+    tests, warnings = [], []
+    for index in range(count):
+        seconds, targets, problems = shard_timings(root, index)
+        display = f"{seconds:.2f} s" if seconds is not None else "Unavailable"
+        lines.append(f"| {index} | {display} |")
+        tests.extend(targets)
+        warnings.extend(problems)
+        if seconds is not None and seconds > 240:
+            warnings.append(f"Warning: shard {index} took {display} (limit 240 s).")
+    ranked = sorted(tests, key=lambda test: (-test[0], *test[1:]))
+    unmeasured = [test for test in ranked if test[0] > 5 and test[2] not in measured.get(test[1], {})]
+    for title, rows in (("Ten slowest tests", ranked[:10]),
+                        ("Tests over 5 s missing from durations.json", unmeasured)):
+        lines.extend(["", f"### {title}", ""])
+        if rows:
+            lines.extend(["| Package | Test | Shard | Time |", "| --- | --- | ---: | ---: |"])
+            lines.extend(f"| `{package}` | `{name}` | {index} | {seconds:.2f} s |"
+                         for seconds, package, name, index in rows)
+        else:
+            lines.append("None recorded.")
+    warnings.extend(f"Warning: `{package}` `{name}` took {seconds:.2f} s (limit 60 s)."
+                    for seconds, package, name, _ in ranked if seconds > 60)
+    if warnings:
+        lines.extend(["", "### Timing warnings", "", *(f"- {warning}" for warning in warnings)])
+    return "\n".join(lines) + "\n"
+
+
 def codex_session_can_be_dropped(directory):
     """Keep session directories that may contain tools supplied by the caller."""
     try:
@@ -342,6 +406,9 @@ def main():
     combine.add_argument("--count", type=int, required=True)
     combine.add_argument("--root", type=Path, required=True)
     combine.add_argument("--out", type=Path, required=True)
+    summary = commands.add_parser("summary", help="report test timings from downloaded shard logs")
+    summary.add_argument("--count", type=int, required=True)
+    summary.add_argument("--root", type=Path, required=True)
     durations = commands.add_parser("durations", help="write measured test durations from go test -json logs")
     durations.add_argument("--out", type=Path, default=DURATIONS)
     durations.add_argument("--min", type=float, default=0.5, help="omit tests shorter than this many seconds")
@@ -357,6 +424,10 @@ def main():
         run_shard(args.index, args.count, args.out.resolve())
     elif args.command == "merge":
         merge(args.root, args.count, args.out)
+    elif args.command == "summary":
+        report = timing_summary(args.root, args.count, load_durations())
+        print(report, end="")
+        write_github("GITHUB_STEP_SUMMARY", report)
     elif args.command == "durations":
         events = [json.loads(line) for log in args.logs for line in log.read_text().splitlines() if line.startswith("{")]
         measured = {p: {t: s for t, s in tests.items() if s >= args.min} for p, tests in collect_durations(events).items()}
