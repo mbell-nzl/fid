@@ -540,51 +540,98 @@ class QualityTimingWorkflowTests(unittest.TestCase):
         return subprocess.run([sys.executable, SCRIPT, subcommand, *args],
                               cwd=root, env=env, capture_output=True, text=True)
 
-    def test_failed_shard_keeps_its_timings_and_fails_quality(self):
-        # Read the checked-in quality steps. Simulate only GitHub's step guards
-        # and artifact transfer, then run the real gate and summary commands.
+    def run_quality(self, root, tests_result):
+        # Simulate GitHub's step guards and artifact transfer around the real
+        # gate, coverage merge and summary commands from the workflow.
         workflow = Path(SCRIPT).parents[2] / ci.WORKFLOW
         quality = re.search(r"(?ms)^  quality:\n(.*?)(?=^  \w|\Z)", workflow.read_text())[1]
         steps = re.split(r"(?m)^      - name: ", quality)[1:]
         gate = next(step for step in steps if "\n        id: gate\n" in step)
         download = next(step for step in steps if "\n        uses: actions/download-artifact@" in step)
+        merge = next(step for step in steps if "ci_tests.py merge " in step)
         summary = next(step for step in steps if "ci_tests.py summary " in step)
         self.assertLess(steps.index(gate), steps.index(download))
-        self.assertLess(steps.index(download), steps.index(summary))
+        self.assertLess(steps.index(download), steps.index(merge))
+        self.assertLess(steps.index(merge), steps.index(summary))
 
+        output, report = root / "output", root / "summary.md"
+        env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"), "RUNNER_TEMP": str(root),
+               "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(report), "GITHUB_EVENT_NAME": "pull_request"}
+        contexts = {"needs.reuse.result": "success", "needs.checks.result": "success", "needs.tests.result": tests_result,
+                    "needs.reuse.outputs.run": "", "needs.reuse.outputs.tree": ""}
+        env.update({key: contexts[value.strip()] for key, value in
+                    re.findall(r"(?m)^          (\w+): \$\{\{ (.+?) \}\}$", gate)})
+        self.assertTrue(self.step_runs(gate, True, contexts))
+        result = self.run_step(gate, "gate", root, env)
+        passed_gate = result.returncode == 0 or "\n        continue-on-error: true\n" in gate
+        gate_outputs = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
+        contexts["steps.gate.outputs.mode"] = gate_outputs.get("mode", "")
+
+        if self.step_runs(download, passed_gate, contexts):
+            pattern = re.search(r"(?m)^          pattern: (.+)$", download)[1]
+            destination = root / re.search(r"(?m)^          path: \$\{\{ runner.temp \}\}/(.+)$", download)[1]
+            artifacts = list((root / "retained").glob(pattern))
+            # GitHub flattens a single match and keeps a directory per artifact for several.
+            for artifact in artifacts:
+                shutil.copytree(artifact, destination if len(artifacts) == 1 else destination / artifact.name)
+        if self.step_runs(merge, passed_gate, contexts):
+            coverage = self.run_step(merge, "merge", root, env)
+            self.assertEqual(coverage.returncode, 0, coverage.stdout + coverage.stderr)
+        if self.step_runs(summary, passed_gate, contexts):
+            reporting = self.run_step(summary, "summary", root, env)
+            self.assertEqual(reporting.returncode, 0, reporting.stdout + reporting.stderr)
+
+        published = report.read_text() if report.exists() else ""
+        return result, passed_gate, published
+
+    @staticmethod
+    def retain_timing_log(root, index, package, target, span, outcome):
+        minutes, seconds = divmod(span, 60)
+        events = [
+            {"Action": "start", "Time": "2026-12-23T22:00:00Z"},
+            {"Action": outcome, "Test": target, "Elapsed": span - 1.0},
+            {"Action": outcome, "Time": f"2026-12-23T22:{minutes:02}:{seconds:02}Z", "Elapsed": span},
+        ]
+        write_files(root, {f"retained/shard-{index}/tests-{index}-plain.jsonl": "".join(
+            json.dumps(dict(event, Package=package)) + "\n" for event in events)})
+
+    def test_successful_full_run_publishes_shard_timings_and_passes_quality(self):
+        package = "fixture/passed"
+        targets = ["TestA", "TestB", "TestC", "TestD"]
+        block = f"{package}/a.go:1.1,3.2 1"
         with tempfile.TemporaryDirectory(prefix="fid-ci-quality-timings-") as directory:
             root = Path(directory)
-            events = [
-                {"Action": "start", "Time": "2026-12-23T22:00:00Z"},
-                {"Action": "fail", "Test": "TestFailed", "Elapsed": 11.0},
-                {"Action": "fail", "Time": "2026-12-23T22:00:12Z", "Elapsed": 12.0},
-            ]
-            write_files(root, {"retained/shard-1/tests-1-plain.jsonl": "".join(
-                json.dumps(dict(event, Package="fixture/failed")) + "\n" for event in events)})
-            output, report = root / "output", root / "summary.md"
-            env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"), "RUNNER_TEMP": directory,
-                   "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(report), "GITHUB_EVENT_NAME": "pull_request"}
-            contexts = {"needs.reuse.result": "success", "needs.checks.result": "success", "needs.tests.result": "failure",
-                        "needs.reuse.outputs.run": "", "needs.reuse.outputs.tree": ""}
-            env.update({key: contexts[value.strip()] for key, value in
-                        re.findall(r"(?m)^          (\w+): \$\{\{ (.+?) \}\}$", gate)})
-            self.assertTrue(self.step_runs(gate, True, contexts))
-            result = self.run_step(gate, "gate", root, env)
-            passed_gate = result.returncode == 0 or "\n        continue-on-error: true\n" in gate
-            gate_outputs = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
-            contexts["steps.gate.outputs.mode"] = gate_outputs.get("mode", "")
+            # The four equally weighted targets are assigned in name order.
+            for index, (target, span) in enumerate(zip(targets, [4, 64, 10, 16])):
+                selected = [[package, target]]
+                manifest = {"index": index, "count": 4, "source": "same-source", "inventory": {package: targets},
+                            "race": [], "selected": selected, "executed": selected, "completed": selected,
+                            "packages": [package]}
+                write_files(root / "retained" / f"shard-{index}", {
+                    "manifest.json": json.dumps(manifest), "coverage.out": f"mode: atomic\n{block} 1\n",
+                })
+                self.retain_timing_log(root, index, package, target, span, "pass")
 
-            if self.step_runs(download, passed_gate, contexts):
-                pattern = re.search(r"(?m)^          pattern: (.+)$", download)[1]
-                destination = re.search(r"(?m)^          path: \$\{\{ runner.temp \}\}/(.+)$", download)[1]
-                for artifact in (root / "retained").glob(pattern):
-                    # GitHub flattens a single matching artifact into the destination.
-                    shutil.copytree(artifact, root / destination)
-            if self.step_runs(summary, passed_gate, contexts):
-                reporting = self.run_step(summary, "summary", root, env)
-                self.assertEqual(reporting.returncode, 0, reporting.stdout + reporting.stderr)
+            result, passed_gate, published = self.run_quality(root, "success")
+            self.assertTrue(passed_gate, result.stdout + result.stderr)
+            self.assertIn("PASS: checks and every test shard succeeded.", published)
+            self.assertEqual((root / "coverage.out").read_text(), f"mode: atomic\n{block} 4\n")
+            for row in ("| 0 | 4.00 s |", "| 1 | 64.00 s |", "| 2 | 10.00 s |", "| 3 | 16.00 s |"):
+                self.assertIn(row, published)
+            ranking = published.split("### Ten slowest tests\n", 1)[1].split("\n### ", 1)[0]
+            self.assertEqual(re.findall(r"(?m)^\| `.+", ranking), [
+                "| `fixture/passed` | `TestB` | 1 | 63.00 s |",
+                "| `fixture/passed` | `TestD` | 3 | 15.00 s |",
+                "| `fixture/passed` | `TestC` | 2 | 9.00 s |",
+                "| `fixture/passed` | `TestA` | 0 | 3.00 s |",
+            ])
+            self.assertIn("Warning: `fixture/passed` `TestB` took 63.00 s (limit 60 s).", published)
 
-            published = report.read_text() if report.exists() else ""
+    def test_failed_shard_keeps_its_timings_and_fails_quality(self):
+        with tempfile.TemporaryDirectory(prefix="fid-ci-quality-timings-") as directory:
+            root = Path(directory)
+            self.retain_timing_log(root, 1, "fixture/failed", "TestFailed", 12, "fail")
+            result, passed_gate, published = self.run_quality(root, "failure")
             self.assertIn("| 1 | 12.00 s |", published)
             self.assertIn("| `fixture/failed` | `TestFailed` | 1 | 11.00 s |", published)
             self.assertIn("FAIL: CI did not pass", result.stderr)
