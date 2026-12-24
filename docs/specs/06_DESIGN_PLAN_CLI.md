@@ -1166,12 +1166,12 @@ control characters. Invalid text refuses before recording an Event. Use
 `--summary` and follows the clearing rules below.
 
 JSON issue objects include `summary`, a string when set or `null` when
-absent. This includes the create receipt, the issue in `show` and
-`issue get`, list results, and issue references and rows in `show`,
-`status` and `next`. Update receipts report changes to `summary` in
-`changes`. In text, `show` displays the current issue's summary beneath
-its title. Issue rows in `status`, `next` and `issue list` continue to
-show the title and state.
+absent. Create, update and transition receipts show the summary at the time
+of the operation, including on a keyed retry. Issue objects in `show`,
+`issue get`, `issue list`, `status` and `next` show the current summary.
+Update receipts report summary changes in `changes`. In text, `show`
+displays the current issue's summary beneath its title. Issue rows in
+`status`, `next` and `issue list` continue to show the title and state.
 
 **Clearing optional issue fields.** `fid issue update <id> --clear-spec-md`
 removes the spec Markdown path, and `--clear-priority` removes the priority.

@@ -55,18 +55,25 @@ func validateIssueColumns(event Event, effect Effect) error {
 		}
 	}
 	if summary, ok := currentEventValue(effect.Values["summary"]).(string); effect.Table == "issues" && ok {
-		normalized, err := validation.NormalizeIssueSummary(summary)
-		if err != nil {
+		if err := validateStoredIssueSummary(summary); err != nil {
 			return rowFailure(event, effect.Table, err.Error())
-		}
-		if normalized != summary {
-			return rowFailure(event, effect.Table, "summary must be trimmed")
 		}
 	}
 	if effect.Op == "insert" || effect.Op == "activity" {
 		if _, err := mergeEffectValues(effect.PK, effect.Values); err != nil {
 			return rowFailure(event, effect.Table, err.Error())
 		}
+	}
+	return nil
+}
+
+func validateStoredIssueSummary(summary string) error {
+	normalized, err := validation.NormalizeIssueSummary(summary)
+	if err != nil {
+		return err
+	}
+	if normalized != summary {
+		return fmt.Errorf("summary must be trimmed")
 	}
 	return nil
 }

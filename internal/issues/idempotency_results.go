@@ -44,11 +44,17 @@ func createResultFromJSON(raw string, eventID string, replayed bool) (CreateResu
 	return CreateResult{Lane: value.Issue.Lane, ID: value.Issue.ID, Kind: value.Issue.Kind, Title: value.Issue.Title, Summary: value.Issue.Summary, Status: value.Issue.Status, Revision: value.Issue.Revision, EventID: eventID, OccurredAt: value.EventOccurredAt, IdempotencyKey: value.IdempotencyKey, Replayed: replayed}, nil
 }
 
+type mutationResultIssue struct {
+	ID       string  `json:"id"`
+	Revision int     `json:"revision"`
+	Summary  *string `json:"summary,omitempty"`
+}
+
 func updateResultJSON(result UpdateResult) (string, error) {
 	return resultJSON(map[string]any{
 		"event_occurred_at": result.OccurredAt,
 		"idempotency_key":   result.IdempotencyKey,
-		"issue":             map[string]any{"id": result.ID, "revision": result.Revision},
+		"issue":             mutationResultIssue{ID: result.ID, Revision: result.Revision, Summary: result.Summary},
 		"changes":           result.Changes,
 		"replayed":          false,
 	})
@@ -59,26 +65,22 @@ func updateResultFromJSON(raw, eventID string, replayed bool) (UpdateResult, err
 		return UpdateResult{}, err
 	}
 	var value struct {
-		EventOccurredAt string        `json:"event_occurred_at"`
-		IdempotencyKey  string        `json:"idempotency_key"`
-		Changes         []FieldChange `json:"changes"`
-		Issue           struct {
-			Lane     *string `json:"lane"`
-			ID       string  `json:"id"`
-			Revision int     `json:"revision"`
-		} `json:"issue"`
+		EventOccurredAt string              `json:"event_occurred_at"`
+		IdempotencyKey  string              `json:"idempotency_key"`
+		Changes         []FieldChange       `json:"changes"`
+		Issue           mutationResultIssue `json:"issue"`
 	}
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
 		return UpdateResult{}, fmt.Errorf("decode stored Issue update result: %w", err)
 	}
-	return UpdateResult{ID: value.Issue.ID, Revision: value.Issue.Revision, Changes: value.Changes, EventID: eventID, OccurredAt: value.EventOccurredAt, IdempotencyKey: value.IdempotencyKey, Replayed: replayed}, nil
+	return UpdateResult{ID: value.Issue.ID, Revision: value.Issue.Revision, Summary: value.Issue.Summary, Changes: value.Changes, EventID: eventID, OccurredAt: value.EventOccurredAt, IdempotencyKey: value.IdempotencyKey, Replayed: replayed}, nil
 }
 
 func transitionResultJSON(result TransitionResult) (string, error) {
 	return resultJSON(map[string]any{
 		"event_occurred_at": result.OccurredAt,
 		"idempotency_key":   result.IdempotencyKey,
-		"issue":             map[string]any{"id": result.ID, "revision": result.Revision},
+		"issue":             mutationResultIssue{ID: result.ID, Revision: result.Revision, Summary: result.Summary},
 		"from_state":        result.FromState,
 		"decision_id":       result.DecisionID,
 		"to_state":          result.ToState,
@@ -88,21 +90,17 @@ func transitionResultJSON(result TransitionResult) (string, error) {
 
 func transitionResultFromJSON(raw, eventID string, replayed bool) (TransitionResult, error) {
 	var value struct {
-		EventOccurredAt string  `json:"event_occurred_at"`
-		IdempotencyKey  string  `json:"idempotency_key"`
-		DecisionID      *string `json:"decision_id"`
-		FromState       string  `json:"from_state"`
-		ToState         string  `json:"to_state"`
-		Issue           struct {
-			Lane     *string `json:"lane"`
-			ID       string  `json:"id"`
-			Revision int     `json:"revision"`
-		} `json:"issue"`
+		EventOccurredAt string              `json:"event_occurred_at"`
+		IdempotencyKey  string              `json:"idempotency_key"`
+		DecisionID      *string             `json:"decision_id"`
+		FromState       string              `json:"from_state"`
+		ToState         string              `json:"to_state"`
+		Issue           mutationResultIssue `json:"issue"`
 	}
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
 		return TransitionResult{}, fmt.Errorf("decode stored Issue transition result: %w", err)
 	}
-	return TransitionResult{DecisionID: value.DecisionID, ID: value.Issue.ID, Revision: value.Issue.Revision, FromState: value.FromState, ToState: value.ToState, EventID: eventID, OccurredAt: value.EventOccurredAt, IdempotencyKey: value.IdempotencyKey, Replayed: replayed}, nil
+	return TransitionResult{DecisionID: value.DecisionID, ID: value.Issue.ID, Revision: value.Issue.Revision, Summary: value.Issue.Summary, FromState: value.FromState, ToState: value.ToState, EventID: eventID, OccurredAt: value.EventOccurredAt, IdempotencyKey: value.IdempotencyKey, Replayed: replayed}, nil
 }
 
 func acAddResultJSON(result AddAcceptanceCriterionResult) (string, error) {

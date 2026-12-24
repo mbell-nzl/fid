@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,9 +14,10 @@ func TestIssueCreateSetsOptionalSummary(t *testing.T) {
 	root := clonePristineWorkspace(t)
 	epic := createIssueWithSummary(t, root, "epic", "Summary epic", "Begins with an epic.", "--scheduling", "prioritised")
 	task := createIssueWithSummary(t, root, "task", "Summary task", "  Explains why this task exists.  ", "--epic", epic)
-	subtask := createIssueWithSummary(t, root, "subtask", "Summary subtask", strings.Repeat("界", 500), "--parent", task)
+	boundary := strings.Repeat("界", 500)
+	subtask := createIssueWithSummary(t, root, "subtask", "Summary subtask", "  "+boundary+"  ", "--parent", task)
 	for id, want := range map[string]string{
-		epic: "Begins with an epic.", task: "Explains why this task exists.", subtask: strings.Repeat("界", 500),
+		epic: "Begins with an epic.", task: "Explains why this task exists.", subtask: boundary,
 	} {
 		assertIssueSummary(t, root, id, want)
 	}
@@ -73,7 +75,7 @@ func TestIssueUpdateSetsChangesAndClearsSummary(t *testing.T) {
 		from, to any
 	}{
 		{[]string{"--summary", "  First explanation.  "}, nil, "First explanation."},
-		{[]string{"--summary", strings.Repeat("é", 500)}, "First explanation.", strings.Repeat("é", 500)},
+		{[]string{"--summary", " " + strings.Repeat("é", 500) + " "}, "First explanation.", strings.Repeat("é", 500)},
 		{[]string{"--clear-summary"}, strings.Repeat("é", 500), nil},
 	} {
 		result, _ := lifecycleResult(t, executeCommandForTest(root, append(base, change.flags...)...), "issue.update")
@@ -81,9 +83,11 @@ func TestIssueUpdateSetsChangesAndClearsSummary(t *testing.T) {
 		if !reflect.DeepEqual(result["changes"], want) {
 			t.Fatalf("changes = %v, want %v", result["changes"], want)
 		}
+		assertSummaryValue(t, requireObject(t, result, "issue"), change.to)
 		assertIssueSummary(t, root, id, change.to)
 		if change.from == nil {
-			runFIDCommand(t, root, "issue", "update", id, "--priority", "1", "--actor", "human:mark")
+			result, _ := lifecycleResult(t, executeCommandForTest(root, append(base, "--priority", "1")...), "issue.update")
+			assertSummaryValue(t, requireObject(t, result, "issue"), change.to)
 			assertIssueSummary(t, root, id, change.to)
 		}
 	}
@@ -230,10 +234,13 @@ func TestIssueSummaryIdempotencySurvivesRebuild(t *testing.T) {
 		"--idempotency-key", "update-summary", "--expected-revision", "1"}
 	const latest = "Revised explanation."
 	updated, update := lifecycleResult(t, executeCommandForTest(root, append(updateArgs, "--summary", latest)...), "issue.update")
+	assertSummaryValue(t, requireObject(t, updated, "issue"), latest)
+	const afterUpdate = "Another explanation after the keyed update."
+	runFIDCommand(t, root, "issue", "update", id, "--summary", afterUpdate, "--actor", "human:mark")
 
 	before := snapshotWorkspacePersistence(t, root)
 	runFIDCommand(t, root, "rebuild")
-	assertIssueSummary(t, root, id, latest)
+	assertIssueSummary(t, root, id, afterUpdate)
 	for _, test := range []struct {
 		operation, original, changed string
 		args                         []string
@@ -256,6 +263,67 @@ func TestIssueSummaryIdempotencySurvivesRebuild(t *testing.T) {
 	}
 	if after := snapshotWorkspacePersistence(t, root); !before.equal(after) {
 		t.Fatal("summary replay changed the projection or journal")
+	}
+}
+
+func TestIssueTransitionSummaryReplaysAfterRebuild(t *testing.T) {
+	t.Parallel()
+	root := clonePristineWorkspace(t)
+	parent := transitionParent(t, root)
+	_, receipt := runFIDCommand(t, root, "issue", "create", "--kind", "subtask", "--parent", parent,
+		"--title", "Transition summary", "--actor", "human:mark")
+	id := parseCreatedIssueID(t, receipt)
+	transition := []string{"--json", "issue", "transition", id, "--actor", "human:mark"}
+	without := append(transition, "--to", "in_progress", "--idempotency-key", "start-without-summary")
+	with := append(transition, "--to", "done", "--idempotency-key", "finish-with-summary")
+	absent, start := lifecycleResult(t, executeCommandForTest(root, without...), "issue.transition")
+	assertNull(t, requireObject(t, absent, "issue"), "summary")
+	if bytes.Contains(snapshotWorkspacePersistence(t, root).journalBytes(), []byte(`\"summary\"`)) {
+		t.Fatal("transition with no summary added a summary field to the stored receipt")
+	}
+	const summary = "Explanation at the time of transition."
+	runFIDCommand(t, root, "issue", "update", id, "--summary", summary, "--actor", "human:mark")
+	present, finish := lifecycleResult(t, executeCommandForTest(root, with...), "issue.transition")
+	assertSummaryValue(t, requireObject(t, present, "issue"), summary)
+	runFIDCommand(t, root, "issue", "update", id, "--summary", "A later explanation.", "--actor", "human:mark")
+	runFIDCommand(t, root, "rebuild")
+	for _, test := range []struct {
+		args   []string
+		result map[string]any
+		event  any
+	}{{without, absent, start}, {with, present, finish}} {
+		retry, event := lifecycleResult(t, executeCommandForTest(root, test.args...), "issue.transition")
+		test.result["replayed"] = true
+		if !reflect.DeepEqual(retry, test.result) || !reflect.DeepEqual(event, test.event) {
+			t.Fatalf("transition retry = %v/%v, want %v/%v", retry, event, test.result, test.event)
+		}
+	}
+}
+
+func TestIssueUpdateClearSummaryBindsRetryRequest(t *testing.T) {
+	t.Parallel()
+	root := clonePristineWorkspace(t)
+	id := createIssueWithSummary(t, root, "task", "Summary clear retry", "An explanation to remove.")
+	base := []string{"--json", "issue", "update", id, "--priority", "2", "--actor", "human:mark",
+		"--idempotency-key", "clear-summary", "--expected-revision", "1"}
+	args := append(base, "--clear-summary")
+	first, event := lifecycleResult(t, executeCommandForTest(root, args...), "issue.update")
+	assertNull(t, requireObject(t, first, "issue"), "summary")
+	before := snapshotWorkspacePersistence(t, root)
+	runFIDCommand(t, root, "rebuild")
+	assertIssueSummary(t, root, id, nil)
+	retried, retryEvent := lifecycleResult(t, executeCommandForTest(root, args...), "issue.update")
+	first["replayed"] = true
+	if !reflect.DeepEqual(retried, first) || !reflect.DeepEqual(retryEvent, event) {
+		t.Fatalf("clear retry = %v/%v, want %v/%v", retried, retryEvent, first, event)
+	}
+	conflict := executeCommandForTest(root, base...)
+	if cli.ExitCode(conflict.err) != 4 || conflict.stdout != "" || !strings.Contains(conflict.stderr, `"differing_fields":["--clear-summary"]`) {
+		t.Fatalf("retry without --clear-summary = %#v, want idempotency conflict naming omitted flag", conflict)
+	}
+	assertJSONFailureCode(t, conflict.stderr, "issue.update", "idempotency-conflict")
+	if !before.equal(snapshotWorkspacePersistence(t, root)) {
+		t.Fatal("rebuild and retries changed the issue or journal")
 	}
 }
 

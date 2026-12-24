@@ -79,7 +79,7 @@ func renderIssueUpdateSuccess(cmd *cobra.Command, result issues.UpdateResult) er
 			changes = append(changes, map[string]any{"field": change.Field, "from": change.From, "to": change.To})
 		}
 		return cli.WriteSuccess(cmd.OutOrStdout(), "issue.update", map[string]any{
-			"issue":           map[string]any{"id": result.ID, "revision": result.Revision},
+			"issue":           map[string]any{"id": result.ID, "revision": result.Revision, "summary": result.Summary},
 			"changes":         changes,
 			"idempotency_key": result.IdempotencyKey,
 			"replayed":        result.Replayed,
@@ -104,7 +104,7 @@ func renderIssueTransitionSuccess(cmd *cobra.Command, result issues.TransitionRe
 	}
 	if jsonMode {
 		return cli.WriteSuccess(cmd.OutOrStdout(), "issue.transition", map[string]any{
-			"issue":           map[string]any{"id": result.ID, "revision": result.Revision},
+			"issue":           map[string]any{"id": result.ID, "revision": result.Revision, "summary": result.Summary},
 			"from_state":      result.FromState,
 			"decision_id":     result.DecisionID,
 			"to_state":        result.ToState,

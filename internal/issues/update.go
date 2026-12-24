@@ -36,6 +36,7 @@ type UpdateOptions struct {
 type UpdateResult struct {
 	ID             string
 	Revision       int
+	Summary        *string
 	Changes        []FieldChange
 	EventID        string
 	OccurredAt     string
@@ -224,7 +225,11 @@ func Update(options UpdateOptions) (UpdateResult, error) {
 			return err
 		}
 		event.Effects = append(effects, issueActivityEffect(activityID, prepared.EventID, actor.id, timestamp, current.ID, "issue-updated", map[string]any{"changes": activityDetailChanges(changes)}))
-		resultJSON, err := updateResultJSON(UpdateResult{ID: current.ID, Revision: current.Revision + 1, Changes: changes, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey})
+		summary := current.Summary
+		if request.summary != nil || request.clearSummary {
+			summary = request.summary
+		}
+		resultJSON, err := updateResultJSON(UpdateResult{ID: current.ID, Revision: current.Revision + 1, Summary: summary, Changes: changes, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey})
 		if err != nil {
 			return err
 		}

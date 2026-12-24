@@ -97,6 +97,17 @@ func validateIssueRow(event Event, effect Effect, seen map[string]bool) error {
 		if effect.Values["journal_event_id"] != event.EventID || effect.Values["ref_type"] != refType || effect.Values["ref_id"] != refID {
 			return rowFailure(event, effect.Table, "activity must name its own Event and subject")
 		}
+	case "idempotency_results":
+		if event.EventType == "issue.created" {
+			raw, _ := effect.Values["result_json"].(string)
+			summary, err := issueCreateResultSummary(raw)
+			if err != nil {
+				return err
+			}
+			if !currentValuesEqual(summary, event.Effects[0].Values["summary"]) {
+				return rowFailure(event, effect.Table, "creation result summary does not match the issue row")
+			}
+		}
 	}
 	return nil
 }

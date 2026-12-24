@@ -10,7 +10,7 @@ import (
 
 func loadIssueTransitionState(conn *sql.DB, issueID string) (issueTransitionState, error) {
 	row := conn.QueryRow(`
-		SELECT id, kind, workflow_id, status, updated_at, revision
+		SELECT id, kind, workflow_id, status, updated_at, revision, summary
 		FROM issues
 		WHERE id = ?
 	`, issueID)
@@ -18,8 +18,9 @@ func loadIssueTransitionState(conn *sql.DB, issueID string) (issueTransitionStat
 	var (
 		state     issueTransitionState
 		updatedAt sql.NullString
+		summary   sql.NullString
 	)
-	if err := row.Scan(&state.ID, &state.Kind, &state.WorkflowID, &state.Status, &updatedAt, &state.Revision); err != nil {
+	if err := row.Scan(&state.ID, &state.Kind, &state.WorkflowID, &state.Status, &updatedAt, &state.Revision, &summary); err != nil {
 		if err == sql.ErrNoRows {
 			return issueTransitionState{}, &NotFoundError{IssueID: issueID}
 		}
@@ -30,6 +31,7 @@ func loadIssueTransitionState(conn *sql.DB, issueID string) (issueTransitionStat
 	}
 
 	state.UpdatedAt = updatedAt.String
+	state.Summary = nullStringPointer(summary)
 	return state, nil
 }
 

@@ -102,6 +102,31 @@ func TestCreateRetryRejectsMalformedLane(t *testing.T) {
 	}
 }
 
+func TestCreateRetryRejectsMalformedSummary(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name  string
+		value any
+	}{
+		{"multiline", "First line\nSecond line"},
+		{"untrimmed", " Explanation. "},
+		{"too long", strings.Repeat("界", 501)},
+		{"not text", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newJournalStatusFixture(t)
+			args := []string{"--json", "issue", "create", "--kind", "task", "--title", "Receipt summary",
+				"--summary", "Original explanation.", "--actor", "human:mark", "--idempotency-key", "create"}
+			lifecycleResult(t, f.run(args...), "issue.create")
+			mutateStoredRetry(t, f, "create", func(result map[string]any) {
+				result["issue"].(map[string]any)["summary"] = test.value
+			})
+			assertMalformedRetryRefused(t, f, args, "summary")
+		})
+	}
+}
+
 func TestCreateRetryPreservesLaneAndUnsetAcrossRebuild(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct{ kind, lane string }{

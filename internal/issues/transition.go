@@ -31,6 +31,7 @@ type TransitionOptions struct {
 type TransitionResult struct {
 	ID             string
 	Revision       int
+	Summary        *string
 	DecisionID     *string
 	FromState      string
 	ToState        string
@@ -107,6 +108,7 @@ func (err *BlockedTransitionError) Error() string {
 type issueTransitionState struct {
 	ID         string
 	Kind       string
+	Summary    *string
 	WorkflowID string
 	Status     string
 	UpdatedAt  string
@@ -278,7 +280,7 @@ func Transition(options TransitionOptions) (TransitionResult, error) {
 			return err
 		}
 		event.Effects = append(effects, issueActivityEffect(activityID, prepared.EventID, actor.id, timestamp, current.ID, "status-changed", map[string]any{"from": current.Status, "to": toState}))
-		resultJSON, err := transitionResultJSON(TransitionResult{DecisionID: decisionID, ID: current.ID, Revision: current.Revision + 1, FromState: current.Status, ToState: toState, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey})
+		resultJSON, err := transitionResultJSON(TransitionResult{DecisionID: decisionID, ID: current.ID, Revision: current.Revision + 1, Summary: current.Summary, FromState: current.Status, ToState: toState, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey})
 		if err != nil {
 			return err
 		}

@@ -5,22 +5,33 @@ import (
 	"fmt"
 )
 
-// ValidateIssueCreateResult checks optional creation lanes at both retry and
-// replay boundaries. Results written before lanes existed may omit the field.
+// ValidateIssueCreateResult checks optional creation fields at retry and
+// replay. Historical results may omit the lane and summary.
 func ValidateIssueCreateResult(raw string) error {
+	_, err := issueCreateResultSummary(raw)
+	return err
+}
+
+func issueCreateResultSummary(raw string) (*string, error) {
 	var result struct {
 		Issue struct {
-			Kind string
-			Lane any
+			Kind    string  `json:"kind"`
+			Lane    any     `json:"lane"`
+			Summary *string `json:"summary"`
 		}
 	}
 	if err := unmarshalCurrentJSON(raw, &result); err != nil {
-		return fmt.Errorf("decode stored Issue create result: %w", err)
+		return nil, fmt.Errorf("decode stored Issue create result: %w", err)
 	}
 	if result.Issue.Lane != nil && (result.Issue.Kind != "task" || !validTaskLane(result.Issue.Lane)) {
-		return fmt.Errorf("invalid Issue create result: lane must be routine, standard or assured and belong to a task")
+		return nil, fmt.Errorf("invalid Issue create result: lane must be routine, standard or assured and belong to a task")
 	}
-	return nil
+	if result.Issue.Summary != nil {
+		if err := validateStoredIssueSummary(*result.Issue.Summary); err != nil {
+			return nil, fmt.Errorf("invalid Issue create result: %w", err)
+		}
+	}
+	return result.Issue.Summary, nil
 }
 
 func validTaskLane(value any) bool {
@@ -58,7 +69,7 @@ func ValidateIssueUpdateResult(raw string) error {
 // Lane changes use the existing issue Events, preserving their revision and
 // idempotency contracts. Replay enforces the same authority as the writer.
 func validateTaskLane(tx *sql.Tx, event Event) error {
-	if event.EventType == "issue.created" || event.EventType == "issue.updated" {
+	if event.EventType == "issue.updated" {
 		for _, effect := range event.Effects {
 			if effect.Table != "idempotency_results" {
 				continue
@@ -67,11 +78,7 @@ func validateTaskLane(tx *sql.Tx, event Event) error {
 			if !ok {
 				return fmt.Errorf("invalid Issue mutation result")
 			}
-			validate := ValidateIssueUpdateResult
-			if event.EventType == "issue.created" {
-				validate = ValidateIssueCreateResult
-			}
-			if err := validate(raw); err != nil {
+			if err := ValidateIssueUpdateResult(raw); err != nil {
 				return err
 			}
 		}
