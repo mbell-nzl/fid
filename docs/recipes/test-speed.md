@@ -58,10 +58,13 @@ fid epic validation pass FID-ad060c V1 --actor human:mark --reason 'Freshness ch
 Read receipts from the canonical journal. To check overlap on the same
 machine, add the other projects' checkout paths after `.` in this command.
 Each output row names its journal and check ID. A row with no result has no
-known duration.
+known finish or duration, even if it began before the cutoff. Keep the
+reader's warnings with the receipt list.
 
 ```sh
-python3 - "$cutoff" . > "$scratch/receipts.jsonl" <<'PY'
+(
+  set -e
+  python3 - "$cutoff" . > "$scratch/receipts.jsonl" <<'PY'
 import base64
 from datetime import datetime
 import json
@@ -72,9 +75,20 @@ import subprocess
 import sys
 
 cutoff = datetime.fromisoformat(sys.argv[1])
+uncached_pass = re.compile(r"ok\s+\S+/cmd/fid\s+\d+(?:\.\d+)?s\s*")
 
 def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+def journal_files(journal):
+    try:
+        paths = sorted(path for path in journal.iterdir() if path.suffix == ".jsonl")
+    except OSError as error:
+        print(f"warning: cannot list journal {journal}: {error.strerror}", file=sys.stderr)
+        return []
+    if not paths:
+        print(f"warning: no journal files under {journal}", file=sys.stderr)
+    return paths
 
 for checkout in sys.argv[2:]:
     common = subprocess.check_output(
@@ -83,8 +97,13 @@ for checkout in sys.argv[2:]:
     ).strip()
     journal = Path(common) / "fid" / "journal"
     starts, results = {}, {}
-    for path in sorted(journal.glob("*.jsonl")):
-        with path.open() as stream:
+    for path in journal_files(journal):
+        try:
+            stream = path.open()
+        except OSError as error:
+            print(f"warning: cannot read {path}: {error.strerror}", file=sys.stderr)
+            continue
+        with stream:
             for line in stream:
                 for effect in json.loads(line).get("effects", []):
                     if effect["op"] != "insert":
@@ -98,39 +117,68 @@ for checkout in sys.argv[2:]:
         began = timestamp(start["started_at"])
         end = result.get("finished_at")
         finished = timestamp(end) if end else None
-        if (finished or began) < cutoff:
+        if finished is not None and finished < cutoff:
             continue
+        cmd_fid = [line for line in result.get("output_excerpt", "").splitlines()
+                   if re.match(r"^(ok|FAIL)\s+\S+/cmd/fid(?:\s|$)", line)]
         print(json.dumps({
             "journal": str(journal), "check": check_id, "task": start["task_id"],
             "name": start["name"], "head": start["tree"]["head"],
             "start": start["started_at"], "finish": end,
+            "started_since_cutoff": began >= cutoff,
             "seconds": (finished - began).total_seconds() if finished else None,
             "outcome": result.get("outcome"),
             "paths": [os.fsdecode(base64.b64decode(p)) for p in start.get("changed_path_bytes", [])],
-            "cmd_fid": [line for line in result.get("output_excerpt", "").splitlines()
-                        if re.match(r"^(ok|FAIL)\s+\S+/cmd/fid(?:\s|$)", line)],
+            "cmd_fid": cmd_fid,
+            "cmd_fid_uncached_pass": any(uncached_pass.fullmatch(line) for line in cmd_fid),
         }))
 PY
-jq -c 'select(.name == "test")' "$scratch/receipts.jsonl"
+  journal=$(git rev-parse --path-format=absolute --git-common-dir)/fid/journal
+  jq -c --arg journal "$journal" '
+    select(.journal == $journal and .name == "test" and .started_since_cutoff)
+  ' "$scratch/receipts.jsonl"
+)
 ```
 
-Use fid's `test` receipts for changes built after the cutoff and order them
-by start time. Receipts only list paths when the check raised the lane.
+Use the filtered fid `test` receipts and order changes by their first
+attempt's start time. If fid's own journal could not be read in full,
+recover it before selecting samples. Receipts only list paths when the
+check raised the lane.
 Use `fid show <task>` to find the PR for each change and
 `gh pr diff "$pr" --name-only` to list its paths. If the PR head changed,
 check the recorded head's diff with `git diff --name-only "$base...$head"`,
 using the default-branch base of that attempt. A Go change touches a `.go`
-file and has receipt evidence that `cmd/fid` actually ran, such as a package
-timing or failure in place of `(cached)`. A docs-only change touches no Go,
-Python, migration, test fixture, `loops/` or `.github/` paths.
+file and has at least one receipt showing that a `cmd/fid` test executed.
+For the normal `make test` invocation, `cmd_fid_uncached_pass: true` is
+evidence of that. A timed `FAIL` can come from `TestMain` before any test
+runs. To inspect an ambiguous summary, set `check` to its receipt ID and
+read the retained output from the journal:
+
+```sh
+journal=$(git rev-parse --path-format=absolute --git-common-dir)/fid/journal
+jq -r --arg check "$check" '
+  .effects[]? | select(.op == "insert" and .table == "check_results" and .pk.check_id == $check)
+  | .values.result_json | fromjson | .output_excerpt
+' "$journal"/*.jsonl
+```
+
+Look for a named test that ran in the `cmd/fid` output, such as an
+attributable `--- FAIL: Test…` line, or use another receipt for the same
+change. When the excerpt is truncated, inspect full output if it was saved
+when the check ran. If evidence still leaves the first five Go changes
+uncertain, leave V2 open. A docs-only change touches no Go, Python,
+migration, test fixture, `loops/` or `.github/` paths.
 
 Take the first five qualifying Go changes and the first three docs-only
 changes. Include every run for those changes after the cutoff, including
 failed attempts, retries with cached results and timeouts. Compare each
-run's start and finish against the other projects' check intervals and note
-overlaps or missing evidence. Keep the receipt IDs, seconds and outcomes
-for each sample. If a selected run lacks a result, resolve it before
-recording a pass.
+run's start and finish against the other projects' check intervals in the
+unfiltered `receipts.jsonl`. Record a possible overlap when the other
+check started before the sampled run finished and its finish is unknown.
+If a project's journal could not be read in full, record the overlap
+evidence as incomplete. Keep the receipt IDs, seconds and outcomes for
+each sample. If a selected run lacks a result, resolve it before recording
+a pass.
 
 Pass when the median of the Go change runs is at most 420 seconds and the
 median of the docs-only runs is at most 180 seconds, with zero timeouts.
@@ -182,30 +230,70 @@ git -C "$scratch/main" worktree add --detach "$scratch/before" "$before"
 gh pr checks 268 --json name,link
 gh run list --workflow ci.yml --status success --json databaseId,event,headSha,url
 # Set before_run and main_run from the matching runs before downloading.
-for pair in "before:$before_run" "main:$main_run"; do
-  gh run download "${pair#*:}" --pattern 'shard-*' --dir "$scratch/${pair%:*}-evidence" || break
-  gh run download "${pair#*:}" --name coverage --dir "$scratch/${pair%:*}-evidence" || break
-done
 ```
 
-With both sets of evidence available, compare the lists and coverage.
+```sh
+(
+  set -e
+  for pair in "before:${before_run:?set before_run}" "main:${main_run:?set main_run}"; do
+    evidence="$scratch/${pair%:*}-evidence"
+    mkdir "$evidence"
+    gh run download "${pair#*:}" --pattern 'shard-*' --dir "$evidence"
+    gh run download "${pair#*:}" --name coverage --dir "$evidence"
+  done
+)
+```
+
+Continue after both runs' artifacts download successfully. Move aside any
+partial evidence directory before retrying. The comparison requires all
+four shard manifests for each tree and prints missing Go tests before the
+two coverage percentages, baseline first.
 
 ```sh
-jq -r '.inventory | to_entries[] | .key as $pkg | .value[] | [$pkg, .] | @tsv' \
-  "$scratch"/before-evidence/shard-*/manifest.json | LC_ALL=C sort -u > "$scratch/before-go"
-jq -r '.executed[] | @tsv' "$scratch"/main-evidence/shard-*/manifest.json \
-  | LC_ALL=C sort -u > "$scratch/main-go"
-LC_ALL=C comm -23 "$scratch/before-go" "$scratch/main-go"
-for side in before main; do
-  awk 'NR > 1 {total += $(NF-1); if ($NF) covered += $(NF-1)}
-       END {if (!total) exit 1; printf "%.6f%%\n", 100 * covered / total}' \
-    "$scratch/$side-evidence/coverage.out"
-done
+(
+  set -e
+  python3 - "$scratch" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+def tests(side, field):
+    directory = Path(sys.argv[1]) / f"{side}-evidence"
+    names = set()
+    for shard in range(4):
+        path = directory / f"shard-{shard}" / "manifest.json"
+        try:
+            manifest = json.loads(path.read_text())
+        except (OSError, ValueError) as error:
+            sys.exit(f"{path}: {error}")
+        if manifest["index"] != shard or manifest["count"] != 4:
+            sys.exit(f"{path}: expected shard {shard} of 4")
+        if field == "inventory":
+            for package, targets in manifest[field].items():
+                names.update((package, target) for target in targets)
+        else:
+            names.update((package, target) for package, target in manifest[field])
+    if not names:
+        sys.exit(f"{directory}: no Go tests in {field}")
+    return names
+
+before = tests("before", "inventory")
+main = tests("main", "executed")
+for package, target in sorted(before - main):
+    print(f"{package}\t{target}")
+PY
+  for side in before main; do
+    awk 'NR > 1 {total += $(NF-1); if ($NF) covered += $(NF-1)}
+         END {if (!total) exit 1; printf "%.6f%%\n", 100 * covered / total}' \
+      "$scratch/$side-evidence/coverage.out"
+  done
+)
 ```
 
 If the artifacts expired, regenerate the shard manifests and profiles in
-each corresponding checkout. From its root, set `evidence` to a fresh
-absolute output directory and run the same commands as CI.
+each corresponding checkout. From its root, set `evidence` to the fresh
+absolute path `$scratch/before-evidence` or `$scratch/main-evidence` and
+run the same commands as CI.
 
 ```sh
 (
