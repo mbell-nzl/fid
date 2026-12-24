@@ -25,7 +25,7 @@ func TestEpicCancellationRecordsPersonsDecision(t *testing.T) {
 			if !ok || !strings.HasPrefix(id, "PDN-") || len(id) != 10 {
 				t.Fatalf("decision ID = %v, want PDN- and six hex digits", result["decision_id"])
 			}
-			wantIssue := map[string]any{"id": epic, "revision": float64(2)}
+			wantIssue := map[string]any{"id": epic, "revision": float64(2), "summary": nil}
 			if result["from_state"] != "todo" || result["to_state"] != "cancelled" || result["idempotency_key"] != key || result["replayed"] != false || !reflect.DeepEqual(result["issue"], wantIssue) {
 				t.Fatalf("cancel result = %v", result)
 			}
