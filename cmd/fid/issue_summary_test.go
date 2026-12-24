@@ -203,6 +203,31 @@ func TestIssueSummaryAppearsInJSONListsAndReferences(t *testing.T) {
 	}
 }
 
+func TestEpicShowPlanIncludesCurrentIssueSummaries(t *testing.T) {
+	t.Parallel()
+	root := clonePristineWorkspace(t)
+	_, receipt := runFIDCommand(t, root, "issue", "create", "--kind", "epic", "--title", "Summary plan",
+		"--scheduling", "prioritised", "--actor", "human:mark")
+	epic := parseCreatedIssueID(t, receipt)
+	task := createIssueWithSummary(t, root, "task", "Edited task", "Original summary.", "--epic", epic)
+	const updated = "Current task summary."
+	runFIDCommand(t, root, "issue", "update", task, "--summary", updated, "--actor", "human:mark")
+	const nested = "Nested summary."
+	subtask := createIssueWithSummary(t, root, "subtask", "Nested work", nested, "--parent", task)
+	_, receipt = runFIDCommand(t, root, "issue", "create", "--kind", "task", "--title", "Unsummarised task",
+		"--epic", epic, "--actor", "human:mark")
+	unsummarised := parseCreatedIssueID(t, receipt)
+
+	output, _ := runFIDCommand(t, root, "--json", "show", epic)
+	result := decodeReadEnvelope(t, output, "issue.show").Result
+	for _, entry := range []struct {
+		id   string
+		want any
+	}{{task, updated}, {subtask, nested}, {unsummarised, nil}} {
+		assertSummaryValue(t, findSummaryIssue(t, result, "plan", entry.id), entry.want)
+	}
+}
+
 func assertSummaryValue(t *testing.T, issue map[string]any, want any) {
 	t.Helper()
 	if got, ok := issue["summary"]; !ok || got != want {

@@ -2823,9 +2823,10 @@ including ancestry proved since those results were recorded. Replay preserves
 that closure evidence without consulting Git objects.
 
 `show <epic>` adds Approval, Plan and VALIDATIONS after Spec. JSON adds
-optional `epic_approval`, `plan` and `validations`. Each validation shows its
-claim, verifier, recipe, state and evidence commit; review ones include round
-IDs. Human ones also show the committed recipe's text and add `recipe_text`
+optional `epic_approval`, `plan` and `validations`. Each task and subtask in
+`plan` includes its current `summary`, or `null` when absent. Each validation
+shows its claim, verifier, recipe, state and evidence commit. Review ones
+include round IDs. Human ones also show the committed recipe's text and add `recipe_text`
 and `recipe_error` as described in section 3. NEEDS YOU adds `epic-approval` for an epic with unstarted tasks awaiting
 approval. With no open tasks it lists `epic-validation-verify` or
 `epic-validation-pass` before the existing close item, with commands. Read

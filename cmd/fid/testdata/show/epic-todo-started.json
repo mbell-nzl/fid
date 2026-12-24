@@ -76,6 +76,7 @@
         "id": "FID-1f2e3d",
         "kind": "task",
         "title": "Contract fields and exit codes",
+        "summary": null,
         "state": "in_progress",
         "revision": 1,
         "accept": false
@@ -84,6 +85,7 @@
         "id": "FID-2f2e3d",
         "kind": "task",
         "title": "Golden tests for the contract and every exit code it names",
+        "summary": null,
         "state": "todo",
         "revision": 1,
         "accept": false
