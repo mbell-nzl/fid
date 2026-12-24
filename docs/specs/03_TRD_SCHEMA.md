@@ -1316,7 +1316,11 @@ creation result when the creator supplies one. With no summary it omits the
 field as earlier Events did. Replay checks the creation result summary
 against its issue row. An `issue.updated` Event records a change in its
 ordinary guarded scalar update. A clear writes SQL `NULL`. Stored update
-and transition results include the resulting summary when set. Replay accepts
-older issue rows with the column absent and rejects summary writes in
-Event-v1. Export, import, backup and restore carry the journal's issue Events.
+and transition results include the resulting summary when set. Admission
+checks those snapshots against the issue at that Event and checks any
+update receipt's summary change against the prior and resulting values.
+Keyed retries validate the stored summary text and return the original
+snapshot. Replay accepts older issue rows with the column absent and rejects
+summary writes in Event-v1. Export, import, backup and restore carry the
+journal's issue Events.
 A binary from before migration 50 refuses a journal that contains a summary.

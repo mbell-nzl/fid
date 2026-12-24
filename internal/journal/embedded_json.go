@@ -153,10 +153,12 @@ type reviewRetryJSON struct {
 // These Issue objects contain scalar fields; unknown nested members remain
 // untyped. Keep the shapes per family so unknown response maps stay exact.
 type issueObjectRetryJSON struct {
-	Issue struct{} `json:"issue"`
+	Issue struct {
+		Summary any `json:"summary"`
+	} `json:"issue"`
 }
 type issueUpdateRetryJSON struct {
-	Issue   struct{} `json:"issue"`
+	issueObjectRetryJSON
 	Changes []struct {
 		Field    string
 		From, To any

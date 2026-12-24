@@ -89,6 +89,9 @@ func transitionResultJSON(result TransitionResult) (string, error) {
 }
 
 func transitionResultFromJSON(raw, eventID string, replayed bool) (TransitionResult, error) {
+	if err := journal.ValidateIssueTransitionResult(raw); err != nil {
+		return TransitionResult{}, err
+	}
 	var value struct {
 		EventOccurredAt string              `json:"event_occurred_at"`
 		IdempotencyKey  string              `json:"idempotency_key"`

@@ -39,50 +39,9 @@ func validTaskLane(value any) bool {
 	return ok && (lane == "routine" || lane == "standard" || lane == "assured")
 }
 
-// ValidateIssueUpdateResult checks lane values before a stored update result
-// can be rendered or accepted into the projection by replay or archive import.
-func ValidateIssueUpdateResult(raw string) error {
-	var result struct {
-		Changes []struct {
-			Field string
-			From  any
-			To    any
-		} `json:"changes"`
-	}
-	if err := unmarshalCurrentJSON(raw, &result); err != nil {
-		return fmt.Errorf("decode stored Issue update result: %w", err)
-	}
-	for _, change := range result.Changes {
-		if change.Field != "lane" {
-			continue
-		}
-		if !validTaskLane(change.To) {
-			return fmt.Errorf("invalid lane change result: to must be routine, standard or assured")
-		}
-		if change.From != nil && !validTaskLane(change.From) {
-			return fmt.Errorf("invalid lane change result: from must be null, routine, standard or assured")
-		}
-	}
-	return nil
-}
-
 // Lane changes use the existing issue Events, preserving their revision and
 // idempotency contracts. Replay enforces the same authority as the writer.
 func validateTaskLane(tx *sql.Tx, event Event) error {
-	if event.EventType == "issue.updated" {
-		for _, effect := range event.Effects {
-			if effect.Table != "idempotency_results" {
-				continue
-			}
-			raw, ok := effect.Values["result_json"].(string)
-			if !ok {
-				return fmt.Errorf("invalid Issue mutation result")
-			}
-			if err := ValidateIssueUpdateResult(raw); err != nil {
-				return err
-			}
-		}
-	}
 	for _, effect := range event.Effects {
 		value, present := effect.Values["lane"]
 		if effect.Table != "issues" || !present {

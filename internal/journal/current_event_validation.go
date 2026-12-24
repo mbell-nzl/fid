@@ -184,6 +184,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if err := validateTaskStart(tx, event); err != nil {
 		return err
 	}
+	if err := validateIssueMutationReceipt(tx, event); err != nil {
+		return err
+	}
 	if err := validateTaskLane(tx, event); err != nil {
 		return err
 	}
