@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+from string import Template
 import subprocess
 import sys
 import tempfile
@@ -500,6 +501,94 @@ class GateCommandTests(unittest.TestCase):
                 self.assertIn("FAIL: CI did not pass", result.stderr)
                 self.assertNotIn("mode=", output)
                 self.assertNotIn("PASS", summary)
+
+
+class QualityTimingWorkflowTests(unittest.TestCase):
+    @staticmethod
+    def step_runs(step, success, contexts):
+        """Evaluate the step guards used here on a non-cancelled run."""
+        guard = re.search(r"(?m)^        if: (.+)$", step)
+        if not guard:
+            return success
+        expression = guard[1].removeprefix("${{").removesuffix("}}").strip()
+        terms = re.split(r"\s*&&\s*", expression)
+        statuses = {"always()": True, "cancelled()": False, "!cancelled()": True,
+                    "success()": success, "failure()": not success}
+        if not success and not statuses.keys() & set(terms):
+            return False  # GitHub Actions applies an implicit success() check.
+        for term in terms:
+            if term in statuses:
+                matches = statuses[term]
+            else:
+                comparison = re.fullmatch(r"([\w.]+)\s*(==|!=)\s*'([^']*)'", term)
+                if not comparison:
+                    raise ValueError(f"unsupported workflow guard: {term}")
+                key, op, value = comparison.groups()
+                equal = contexts[key].casefold() == value.casefold()
+                matches = equal if op == "==" else not equal
+            if not matches:
+                return False
+        return True
+
+    def run_step(self, step, subcommand, root, env):
+        command = re.search(r"(?m)^        run: (.+)((?:\n          .+)*)", step)
+        self.assertIsNotNone(command, step)
+        script = command[2] if command[1] == ">-" else command[1]
+        words = shlex.split(script)
+        self.assertEqual(words[:3], ["python3", ".github/scripts/ci_tests.py", subcommand])
+        args = [Template(arg).substitute(env) for arg in words[3:]]
+        return subprocess.run([sys.executable, SCRIPT, subcommand, *args],
+                              cwd=root, env=env, capture_output=True, text=True)
+
+    def test_failed_shard_keeps_its_timings_and_fails_quality(self):
+        # Read the checked-in quality steps. Simulate only GitHub's step guards
+        # and artifact transfer, then run the real gate and summary commands.
+        workflow = Path(SCRIPT).parents[2] / ci.WORKFLOW
+        quality = re.search(r"(?ms)^  quality:\n(.*?)(?=^  \w|\Z)", workflow.read_text())[1]
+        steps = re.split(r"(?m)^      - name: ", quality)[1:]
+        gate = next(step for step in steps if "\n        id: gate\n" in step)
+        download = next(step for step in steps if "\n        uses: actions/download-artifact@" in step)
+        summary = next(step for step in steps if "ci_tests.py summary " in step)
+        self.assertLess(steps.index(gate), steps.index(download))
+        self.assertLess(steps.index(download), steps.index(summary))
+
+        with tempfile.TemporaryDirectory(prefix="fid-ci-quality-timings-") as directory:
+            root = Path(directory)
+            events = [
+                {"Action": "start", "Time": "2026-12-23T22:00:00Z"},
+                {"Action": "fail", "Test": "TestFailed", "Elapsed": 11.0},
+                {"Action": "fail", "Time": "2026-12-23T22:00:12Z", "Elapsed": 12.0},
+            ]
+            write_files(root, {"retained/shard-1/tests-1-plain.jsonl": "".join(
+                json.dumps(dict(event, Package="fixture/failed")) + "\n" for event in events)})
+            output, report = root / "output", root / "summary.md"
+            env = {**os.environ, "XDG_CONFIG_HOME": str(root / "config"), "RUNNER_TEMP": directory,
+                   "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(report), "GITHUB_EVENT_NAME": "pull_request"}
+            contexts = {"needs.reuse.result": "success", "needs.checks.result": "success", "needs.tests.result": "failure",
+                        "needs.reuse.outputs.run": "", "needs.reuse.outputs.tree": ""}
+            env.update({key: contexts[value.strip()] for key, value in
+                        re.findall(r"(?m)^          (\w+): \$\{\{ (.+?) \}\}$", gate)})
+            self.assertTrue(self.step_runs(gate, True, contexts))
+            result = self.run_step(gate, "gate", root, env)
+            passed_gate = result.returncode == 0 or "\n        continue-on-error: true\n" in gate
+            gate_outputs = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
+            contexts["steps.gate.outputs.mode"] = gate_outputs.get("mode", "")
+
+            if self.step_runs(download, passed_gate, contexts):
+                pattern = re.search(r"(?m)^          pattern: (.+)$", download)[1]
+                destination = re.search(r"(?m)^          path: \$\{\{ runner.temp \}\}/(.+)$", download)[1]
+                for artifact in (root / "retained").glob(pattern):
+                    # GitHub flattens a single matching artifact into the destination.
+                    shutil.copytree(artifact, root / destination)
+            if self.step_runs(summary, passed_gate, contexts):
+                reporting = self.run_step(summary, "summary", root, env)
+                self.assertEqual(reporting.returncode, 0, reporting.stdout + reporting.stderr)
+
+            published = report.read_text() if report.exists() else ""
+            self.assertIn("| 1 | 12.00 s |", published)
+            self.assertIn("| `fixture/failed` | `TestFailed` | 1 | 11.00 s |", published)
+            self.assertIn("FAIL: CI did not pass", result.stderr)
+            self.assertFalse(passed_gate, "quality must fail even when the summary passes")
 
 
 class ReuseCommandTests(unittest.TestCase):
