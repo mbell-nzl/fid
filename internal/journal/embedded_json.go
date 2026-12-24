@@ -150,15 +150,17 @@ type reviewRetryJSON struct {
 	At    string             `json:"occurred_at"`
 }
 
-// These Issue objects contain scalar fields; unknown nested members remain
-// untyped. Keep the shapes per family so unknown response maps stay exact.
+type issueRetrySnapshotJSON struct {
+	Summary any `json:"summary"`
+}
+
+// Declare Issue directly in both receipt types so the key scanner applies
+// struct key matching there. Unknown nested members remain untyped.
 type issueObjectRetryJSON struct {
-	Issue struct {
-		Summary any `json:"summary"`
-	} `json:"issue"`
+	Issue issueRetrySnapshotJSON `json:"issue"`
 }
 type issueUpdateRetryJSON struct {
-	issueObjectRetryJSON
+	Issue   issueRetrySnapshotJSON `json:"issue"`
 	Changes []struct {
 		Field    string
 		From, To any

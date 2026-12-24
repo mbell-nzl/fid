@@ -38,6 +38,42 @@ func TestIssueMutationRetryRejectsMalformedSummary(t *testing.T) {
 	}
 }
 
+func TestIssueUpdateReceiptJSONKeys(t *testing.T) {
+	t.Parallel()
+	const summary = "Original explanation."
+	for _, test := range []struct {
+		name, prior, field, refusal string
+		value                       any
+	}{
+		{"summary alias", summary, "Summary", `duplicate key "summary"`, "First\nSecond"},
+		{"id alias without summary", "", "ID", `duplicate key "id"`, "FID-conflicting"},
+		{"case-sensitive nested map", summary, "extra", "", map[string]any{"key": 1, "Key": 2}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f, args := issueSummaryReceiptFixture(t, "update", test.prior, "--priority", "2")
+			edit := func(receipt map[string]any) {
+				requireObject(t, receipt, "issue")[test.field] = test.value
+			}
+			if test.refusal != "" {
+				mutateStoredRetry(t, f, "summary-receipt", edit)
+				assertMalformedRetryRefused(t, f, args, "duplicate key")
+				editSummaryJournalReceipt(t, f.workspace, edit)
+				assertIssueReceiptRebuildRefused(t, f, cli.CodeJournalReplayStopped, test.refusal)
+				return
+			}
+			editSummaryJournalReceipt(t, f.workspace, edit)
+			if got := f.run("--json", "rebuild"); got.err != nil {
+				t.Fatalf("rebuild with case-sensitive map keys: %v", got.err)
+			}
+			result, _ := lifecycleResult(t, f.run(args...), "issue.update")
+			if result["replayed"] != true || requireObject(t, result, "issue")["summary"] != summary {
+				t.Fatalf("update retry = %v, want replay with summary %q", result, summary)
+			}
+		})
+	}
+}
+
 func TestRebuildRejectsInconsistentIssueSummaryReceipts(t *testing.T) {
 	t.Parallel()
 	const original = "Original explanation."
@@ -90,17 +126,22 @@ func TestRebuildRejectsInconsistentIssueSummaryReceipts(t *testing.T) {
 					receipt["changes"].([]any)[0].(map[string]any)[test.edit] = test.value
 				}
 			})
-			before := snapshotWorkspacePersistence(t, f.workspace)
-			got := f.run("--json", "rebuild")
-			var refusal *cli.FailureError
-			if !errors.As(got.err, &refusal) || refusal.Code != cli.CodeProjectionFailed ||
-				got.stdout != "" || !strings.Contains(got.err.Error(), test.rule) {
-				t.Fatalf("rebuild error = %v, stdout = %q, want projection-failed containing %q", got.err, got.stdout, test.rule)
-			}
-			if !before.equal(snapshotWorkspacePersistence(t, f.workspace)) {
-				t.Fatal("refused rebuild changed the projection or journal")
-			}
+			assertIssueReceiptRebuildRefused(t, f, cli.CodeProjectionFailed, test.rule)
 		})
+	}
+}
+
+func assertIssueReceiptRebuildRefused(t *testing.T, f *statusFixture, code cli.Code, rule string) {
+	t.Helper()
+	before := snapshotWorkspacePersistence(t, f.workspace)
+	got := f.run("--json", "rebuild")
+	var refusal *cli.FailureError
+	if !errors.As(got.err, &refusal) || refusal.Code != code ||
+		got.stdout != "" || !strings.Contains(got.err.Error(), rule) {
+		t.Fatalf("rebuild error = %v, stdout = %q, want %s containing %q", got.err, got.stdout, code, rule)
+	}
+	if !before.equal(snapshotWorkspacePersistence(t, f.workspace)) {
+		t.Fatal("refused rebuild changed the projection or journal")
 	}
 }
 
