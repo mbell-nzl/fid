@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/mbell-nzl/fid/internal/validation"
 )
 
 // RowIdentityError refuses a malformed Event's row identity, cardinality or
@@ -17,7 +19,7 @@ func (err *RowIdentityError) Error() string {
 // Issue columns have the same domains throughout the retained profiles.
 // Optional columns may be absent on creation: SQLite supplies their defaults.
 var issueRowTables = map[string]currentTable{
-	"issues":              currentTableColumns("id", "id:s kind:s parent_id:s? title:s workflow_id:s status:s priority:i? sequence:i? spec_md_path:s? owner_role:s? owner_actor:s? created_at:s? updated_at:s? revision:i lane:s?"),
+	"issues":              currentTableColumns("id", "id:s kind:s parent_id:s? title:s workflow_id:s status:s priority:i? sequence:i? spec_md_path:s? owner_role:s? owner_actor:s? created_at:s? updated_at:s? revision:i lane:s? summary:s?"),
 	"acceptance_criteria": currentTableColumns("id", "id:s issue_id:s ordinal:i text:s"),
 	"epic_metadata":       currentTableColumns("issue_id", "issue_id:s scheduling:s brief_md_path:s? target_start:s? target_end:s?"),
 	"issue_labels":        currentTableColumns("issue_id label", "issue_id:s label:s"),
@@ -50,6 +52,15 @@ func validateIssueColumns(event Event, effect Effect) error {
 			if !found || !currentScalar(kind, currentEventValue(value)) {
 				return rowFailure(event, effect.Table, "invalid column or scalar "+col)
 			}
+		}
+	}
+	if summary, ok := currentEventValue(effect.Values["summary"]).(string); effect.Table == "issues" && ok {
+		normalized, err := validation.NormalizeIssueSummary(summary)
+		if err != nil {
+			return rowFailure(event, effect.Table, err.Error())
+		}
+		if normalized != summary {
+			return rowFailure(event, effect.Table, "summary must be trimmed")
 		}
 	}
 	if effect.Op == "insert" || effect.Op == "activity" {

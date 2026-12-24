@@ -55,7 +55,7 @@ func openIssueRead(options GetOptions, operation string) (*sql.DB, *issuestate.R
 // readIssue reads the issue whose ID is exactly id.
 func readIssue(conn *sql.DB, registry *issuestate.Registry, id string) (Issue, error) {
 	row := conn.QueryRow(`
-		SELECT id, kind, title, status, workflow_id, parent_id, priority, sequence,
+		SELECT id, kind, title, summary, status, workflow_id, parent_id, priority, sequence,
 		       spec_md_path, revision, owner_role, owner_actor,
 		       triage_status, created_at, updated_at, lane
 		FROM issues_enriched
@@ -67,12 +67,13 @@ func readIssue(conn *sql.DB, registry *issuestate.Registry, id string) (Issue, e
 		parentID, specMDPath, ownerRole                sql.NullString
 		ownerActor, triageStatus, createdAt, updatedAt sql.NullString
 		priority, sequence                             sql.NullInt64
-		lane                                           sql.NullString
+		summary, lane                                  sql.NullString
 	)
 	if err := row.Scan(
 		&record.ID,
 		&record.Kind,
 		&record.Title,
+		&summary,
 		&record.Status,
 		&record.WorkflowID,
 		&parentID,
@@ -104,6 +105,7 @@ func readIssue(conn *sql.DB, registry *issuestate.Registry, id string) (Issue, e
 	record.AcceptanceCriteria = []AcceptanceCriterion{}
 	record.Lane = nullStringPointer(lane)
 	record.ParentID = nullStringPointer(parentID)
+	record.Summary = nullStringPointer(summary)
 	record.SpecMDPath = nullStringPointer(specMDPath)
 	record.OwnerRole = nullStringPointer(ownerRole)
 	record.OwnerActor = nullStringPointer(ownerActor)

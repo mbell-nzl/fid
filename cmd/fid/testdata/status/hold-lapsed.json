@@ -39,6 +39,7 @@
         {
           "id": "FID-aaaaaa",
           "title": "Finish the greeting",
+          "summary": null,
           "status": "in_progress",
           "status_category": "started",
           "epic_id": null,

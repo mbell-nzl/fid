@@ -39,6 +39,7 @@
         {
           "id": "FID-<task>",
           "title": "Done evaluator subject",
+          "summary": null,
           "status": "in_review",
           "status_category": "started",
           "epic_id": null,
@@ -70,6 +71,7 @@
       {
         "id": "FID-<task>",
         "title": "Done evaluator subject",
+        "summary": null,
         "lane": "standard",
         "pr_number": 63,
         "pr_url": "https://github.com/MBELL-NZL/FID/pull/63",

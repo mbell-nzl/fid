@@ -8,10 +8,14 @@ import (
 )
 
 func createResultJSON(result CreateResult) (string, error) {
+	issue := map[string]any{"lane": result.Lane, "id": result.ID, "kind": result.Kind, "revision": result.Revision, "status": result.Status, "title": result.Title}
+	if result.Summary != nil {
+		issue["summary"] = *result.Summary
+	}
 	payload, err := journal.MarshalCanonicalJSON(map[string]any{
 		"event_occurred_at": result.OccurredAt,
 		"idempotency_key":   result.IdempotencyKey,
-		"issue":             map[string]any{"lane": result.Lane, "id": result.ID, "kind": result.Kind, "revision": result.Revision, "status": result.Status, "title": result.Title},
+		"issue":             issue,
 		"replayed":          false,
 	})
 	return string(payload), err
@@ -31,12 +35,13 @@ func createResultFromJSON(raw string, eventID string, replayed bool) (CreateResu
 			Revision int     `json:"revision"`
 			Status   string  `json:"status"`
 			Title    string  `json:"title"`
+			Summary  *string `json:"summary"`
 		} `json:"issue"`
 	}
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
 		return CreateResult{}, fmt.Errorf("decode stored Issue create result: %w", err)
 	}
-	return CreateResult{Lane: value.Issue.Lane, ID: value.Issue.ID, Kind: value.Issue.Kind, Title: value.Issue.Title, Status: value.Issue.Status, Revision: value.Issue.Revision, EventID: eventID, OccurredAt: value.EventOccurredAt, IdempotencyKey: value.IdempotencyKey, Replayed: replayed}, nil
+	return CreateResult{Lane: value.Issue.Lane, ID: value.Issue.ID, Kind: value.Issue.Kind, Title: value.Issue.Title, Summary: value.Issue.Summary, Status: value.Issue.Status, Revision: value.Issue.Revision, EventID: eventID, OccurredAt: value.EventOccurredAt, IdempotencyKey: value.IdempotencyKey, Replayed: replayed}, nil
 }
 
 func updateResultJSON(result UpdateResult) (string, error) {

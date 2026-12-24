@@ -15,6 +15,7 @@
       "id": "FID-e3a1c0",
       "kind": "epic",
       "title": "Operating experience",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started",
       "progress": {
@@ -29,6 +30,7 @@
       "id": "FID-aa02b3",
       "kind": "subtask",
       "title": "Validate member digests",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started",
       "workflow_id": "subtask-default",
@@ -58,6 +60,7 @@
       "id": "FID-71a0c2",
       "kind": "task",
       "title": "Export validation",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started"
     },

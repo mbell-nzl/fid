@@ -10,6 +10,7 @@
         "id": "FID-1a2b3c",
         "kind": "task",
         "title": "Escape controls in status",
+        "summary": null,
         "status": "done",
         "status_category": "completed"
       }
@@ -19,6 +20,7 @@
         "id": "FID-c2d4e5",
         "kind": "task",
         "title": "Retry a rejected backup push",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted"
       },
@@ -26,6 +28,7 @@
         "id": "FID-0d4e8b",
         "kind": "task",
         "title": "Document backup age",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted"
       }
@@ -37,6 +40,7 @@
         "id": "FID-aa01b2",
         "kind": "subtask",
         "title": "Check the manifest schema",
+        "summary": null,
         "status": "done",
         "status_category": "completed",
         "sequence": null,
@@ -47,6 +51,7 @@
         "id": "FID-aa02b3",
         "kind": "subtask",
         "title": "Validate member digests",
+        "summary": null,
         "status": "in_progress",
         "status_category": "started",
         "sequence": null,
@@ -57,6 +62,7 @@
         "id": "FID-aa03b4",
         "kind": "subtask",
         "title": "Refuse a truncated archive",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted",
         "sequence": null,
@@ -69,6 +75,7 @@
       "id": "FID-e3a1c0",
       "kind": "epic",
       "title": "Operating experience",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started",
       "progress": {
@@ -88,6 +95,7 @@
       "id": "FID-71a0c2",
       "kind": "task",
       "title": "Export validation",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started",
       "workflow_id": "task-default",

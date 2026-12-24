@@ -126,7 +126,7 @@ Success:
   "contract_version": "fid-cli.v2",
   "ok": true,
   "operation": "issue.get",
-  "result": {"issue": {"id": "FID-123", "kind": "task", "title": "Example", "status": "todo", "status_category": "unstarted", "workflow_id": "task-default", "parent_id": null, "priority": null, "sequence": null, "spec_md_path": null, "revision": 1, "labels": [], "lane": null, "created_at": "2026-08-22T00:00:00Z", "updated_at": "2026-08-22T00:00:00Z", "acceptance_criteria": []}},
+  "result": {"issue": {"id": "FID-123", "kind": "task", "title": "Example", "summary": null, "status": "todo", "status_category": "unstarted", "workflow_id": "task-default", "parent_id": null, "priority": null, "sequence": null, "spec_md_path": null, "revision": 1, "labels": [], "lane": null, "created_at": "2026-08-22T00:00:00Z", "updated_at": "2026-08-22T00:00:00Z", "acceptance_criteria": []}},
   "event": null
 }
 ```
@@ -897,6 +897,8 @@ without a known terminal size), its top border naming the issue's ID and kind:
 ╭ FID-71a0c2 ──────────────────────────────────────────────────── task ╮
 
   ● Export validation                                      in progress
+    Check archive members before import so damaged exports cannot
+    enter the ledger.
 
   Epic        ◆ FID-e3a1c0  Operating experience              2/7 done
   Priority    P1
@@ -925,6 +927,9 @@ without a known terminal size), its top border naming the issue's ID and kind:
   once its own state's category is `started` or any of its tasks has
   started or completed, `to do` before then, and its own workflow state,
   such as `done`, once it is completed or cancelled.
+- **Summary.** When set, it appears beneath the heading, aligned with the
+  title and wrapped at words to the box width. With no summary, the heading
+  takes its usual space.
 - **Marks.** `✓` completed, `●` started, `○` unstarted, `◆` an epic, and
   `✗` cancelled, muted rather than red, since cancelled isn't an error.
 - **Rows**, each only when it has something to show, in this order:
@@ -1151,6 +1156,22 @@ fid issue label add|remove
 fid link add|remove|list
 fid next [--claim --actor <actor>] [--epic <epic>] [--explain]
 ```
+
+**Issue summaries.** `fid issue create --summary <text>` and
+`fid issue update <id> --summary <text>` set the optional summary on any issue
+kind. It is one paragraph of valid UTF-8, trimmed at both ends. It must contain
+between 1 and 500 Unicode code points after trimming, with no line breaks or
+control characters. Invalid text refuses before recording an Event. Use
+`fid issue update <id> --clear-summary` to remove it. The flag conflicts with
+`--summary` and follows the clearing rules below.
+
+JSON issue objects include `summary`, a string when set or `null` when
+absent. This includes the create receipt, the issue in `show` and
+`issue get`, list results, and issue references and rows in `show`,
+`status` and `next`. Update receipts report changes to `summary` in
+`changes`. In text, `show` displays the current issue's summary beneath
+its title. Issue rows in `status`, `next` and `issue list` continue to
+show the title and state.
 
 **Clearing optional issue fields.** `fid issue update <id> --clear-spec-md`
 removes the spec Markdown path, and `--clear-priority` removes the priority.

@@ -88,6 +88,12 @@ form the work graph.
 Use when: referring to any tracked unit of work.
 Avoid: introducing a second durable Work Item hierarchy.
 
+**Summary**
+Definition: An optional plain-text paragraph of up to 500 characters that
+says what an issue is and why it exists. It helps a person decide what to
+do with the issue. Acceptance criteria remain the requirements for the work.
+Use when: explaining an issue in the space between its title and its brief.
+
 **Epic**
 Definition: A top-level Issue grouping tasks, with sequential or prioritised
 scheduling, a validation list and a person's plan approval. A person closes

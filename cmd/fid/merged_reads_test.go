@@ -48,6 +48,11 @@ func TestMergedOfflineReadsGolden(t *testing.T) {
 	lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "review", "human:courier", task), "review.record")
 	lifecycleResult(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher"), "task.done")
 	readMergedState(t, f, task, "", false)
+
+	const summary = "Why this merged task was needed."
+	runFIDCommand(t, f.workspace, "issue", "update", task, "--summary", summary, "--actor", "human:mark")
+	result, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+	assertSummaryValue(t, findSummaryIssue(t, result, "merged", task), summary)
 }
 
 func readMergedState(t *testing.T, f *statusFixture, task, ci string, golden bool) {

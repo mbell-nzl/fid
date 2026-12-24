@@ -220,7 +220,7 @@ func TestNextJSONNamesTheEpic(t *testing.T) {
 		_, created := runFIDCommand(t, workspace, append([]string{"issue", "create"}, append(args, "--actor", "human:mark")...)...)
 		return parseCreatedIssueID(t, created)
 	}
-	served, waiting := create("--kind", "epic", "--title", "Served epic", "--scheduling", "prioritised"), create("--kind", "epic", "--title", "Waiting epic", "--scheduling", "prioritised")
+	served, waiting := create("--kind", "epic", "--title", "Served epic", "--scheduling", "prioritised", "--summary", "This epic explains the served work."), create("--kind", "epic", "--title", "Waiting epic", "--scheduling", "prioritised")
 	approveTestEpic(t, &statusFixture{workspace: workspace}, served)
 	approveTestEpic(t, &statusFixture{workspace: workspace}, waiting)
 	blocker := create("--kind", "task", "--title", "Blocks the waiting epic", "--epic", served)
@@ -228,7 +228,7 @@ func TestNextJSONNamesTheEpic(t *testing.T) {
 	runFIDCommand(t, workspace, "link", "add", blocker, "blocks", waiting, "--from-type", "issue", "--to-type", "issue", "--actor", "human:mark")
 	result, _ := decodeNext(t, executeCommandForTest(workspace, "--json", "next"), "next.get")
 	epic, _ := json.Marshal(result["epic"])
-	if want := `{"id":"` + served + `","progress":{"done":0,"total":1},"title":"Served epic"}`; string(epic) != want {
+	if want := `{"id":"` + served + `","progress":{"done":0,"total":1},"summary":"This epic explains the served work.","title":"Served epic"}`; string(epic) != want {
 		t.Fatalf("next's epic = %s, want %s", epic, want)
 	}
 	got := map[string]string{}

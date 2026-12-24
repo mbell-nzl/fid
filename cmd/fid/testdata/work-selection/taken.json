@@ -11,6 +11,7 @@
         "done": 0,
         "total": 1
       },
+      "summary": null,
       "title": "Planned epic"
     },
     "hold": {
@@ -28,6 +29,7 @@
       {
         "id": "FID-9f13aa",
         "title": "Harden login rate limiting",
+        "summary": null,
         "status": "in_review",
         "status_category": "started",
         "epic_id": "FID-e3a1c0",
@@ -76,6 +78,7 @@
     "task": {
       "id": "FID-9f13aa",
       "title": "Harden login rate limiting",
+      "summary": null,
       "status": "in_review",
       "status_category": "started",
       "epic_id": "FID-e3a1c0",

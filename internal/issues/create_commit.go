@@ -18,6 +18,7 @@ type createRequest struct {
 	actor            standaloneActor
 	parentID         *string
 	specMDPath       *string
+	summary          *string
 	labels           []string
 }
 
@@ -36,6 +37,9 @@ func normalizeCreateRequest(options CreateOptions) (createRequest, error) {
 		return createRequest{}, &UnsupportedKindError{Kind: request.kind}
 	}
 	var err error
+	if request.summary, err = normalizeOptionalSummary(options.Summary); err != nil {
+		return createRequest{}, fmt.Errorf("create issue: %w", err)
+	}
 	if request.actor, err = standaloneActorForOptions(options.Actor); err != nil {
 		return createRequest{}, err
 	}
@@ -62,7 +66,7 @@ func commitCreate(options CreateOptions, request createRequest) (CreateResult, e
 	if err != nil {
 		return CreateResult{}, err
 	}
-	argv := issueCreateArgv(request.kind, options.Title, options.Actor, options.IdempotencyKey, request.parentID, options.Priority, options.Sequence, request.specMDPath, request.labels, request.scheduling)
+	argv := issueCreateArgv(options, request)
 	var result CreateResult
 	err = journal.WithLock(options.WorkspaceRoot, journal.LockOwner{Command: strings.Join(argv, " ")}, func(lock *journal.WriteLock) error {
 		conn, err := fiddb.Open(filepath.Join(config.LedgerDir(options.WorkspaceRoot), config.DatabaseFileName))
@@ -86,7 +90,7 @@ func createUnderLock(conn *sql.DB, lock *journal.WriteLock, options CreateOption
 	if err != nil {
 		return CreateResult{}, err
 	}
-	result := CreateResult{Lane: options.Lane, ID: issueID, Kind: request.kind, Title: options.Title, Status: resolved.InitialState, Revision: 1, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey}
+	result := CreateResult{Lane: options.Lane, ID: issueID, Kind: request.kind, Title: options.Title, Summary: request.summary, Status: resolved.InitialState, Revision: 1, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey}
 	return commitCreateEvent(conn, lock, project.ProjectID, request, options, event, result)
 }
 
@@ -112,6 +116,9 @@ func createIdentifiers(conn *sql.DB, prefix string, request createRequest) (stri
 func createIssueEffects(options CreateOptions, request createRequest, issueID string, resolved issuestate.ResolvedIssueWorkflow) (map[string]any, []journal.Effect) {
 	timestamp := issueMutationNow(options.Clock).Format(time.RFC3339)
 	values := map[string]any{"kind": request.kind, "title": options.Title, "workflow_id": resolved.ID, "status": resolved.InitialState, "revision": 1, "owner_role": defaultIssueOwnerRole(request.kind), "created_at": timestamp, "updated_at": timestamp}
+	if request.summary != nil {
+		values["summary"] = *request.summary
+	}
 	if options.Lane != nil {
 		values["lane"] = *options.Lane
 	}
@@ -156,6 +163,10 @@ func commitCreateEvent(conn *sql.DB, lock *journal.WriteLock, projectID string, 
 	}
 	input := map[string]any{"kind": options.Kind, "title": options.Title}
 	aliases := map[string]string{"kind": "--kind", "title": "--title", "priority": "--priority", "sequence": "--sequence", "spec_md_path": "--spec-md", "labels": "--label", "scheduling": "--scheduling"}
+	if options.Summary != nil {
+		input["summary"] = *options.Summary
+		aliases["summary"] = "--summary"
+	}
 	if options.ParentID != nil {
 		input["parent_id"] = *options.ParentID
 		if options.Kind == "subtask" {

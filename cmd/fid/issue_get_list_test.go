@@ -12,7 +12,7 @@ import (
 )
 
 var issueSummaryKeys = []string{
-	"id", "kind", "title", "status", "status_category", "workflow_id", "parent_id",
+	"id", "kind", "title", "summary", "status", "status_category", "workflow_id", "parent_id",
 	"priority", "sequence", "spec_md_path", "revision", "labels", "lane", "created_at", "updated_at",
 }
 
@@ -129,6 +129,7 @@ func TestIssueGetJSONMatchesClosedSchema(t *testing.T) {
 	assertNull(t, issue, "priority")
 	assertNull(t, issue, "sequence")
 	assertNull(t, issue, "spec_md_path")
+	assertNull(t, issue, "summary")
 	assertArray(t, issue, "labels", 0)
 	assertArray(t, issue, "acceptance_criteria", 0)
 }

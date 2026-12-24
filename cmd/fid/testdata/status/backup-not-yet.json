@@ -36,6 +36,7 @@
         {
           "id": "FID-77aa01",
           "title": "Tidy help text",
+          "summary": null,
           "status": "todo",
           "status_category": "unstarted",
           "epic_id": null,

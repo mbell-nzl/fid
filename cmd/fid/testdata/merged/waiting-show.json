@@ -136,6 +136,7 @@
       "id": "FID-<task>",
       "kind": "task",
       "title": "Done evaluator subject",
+      "summary": null,
       "status": "in_review",
       "status_category": "started",
       "workflow_id": "task-default",

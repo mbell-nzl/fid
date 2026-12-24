@@ -361,7 +361,7 @@ func (result Result) Fields() map[string]any {
 			"since": holds.Timestamp(result.Hold.Since), "last_heartbeat_at": holds.Timestamp(result.Hold.LastHeartbeat()), "expires_at": holds.Timestamp(result.Hold.ExpiresAt), "replaces": result.Hold.Replaces}
 	}
 	if result.Epic != nil {
-		epic = map[string]any{"id": result.Epic.ID, "title": result.Epic.Title, "progress": result.Epic.Progress}
+		epic = map[string]any{"id": result.Epic.ID, "title": result.Epic.Title, "summary": result.Epic.Summary, "progress": result.Epic.Progress}
 	}
 	fields := map[string]any{"waiting": result.Waiting, "answer": result.Answer, "kind": result.Kind, "worktree": result.Worktree, "hold": hold, "task": result.Task, "epic": epic, "queue": result.Queue}
 	if result.ReworkUnchanged != nil {

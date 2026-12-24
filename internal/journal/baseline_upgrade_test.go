@@ -46,7 +46,13 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 			if err != nil || !inspection.checkpointSeen || meta.LastEventID != inspection.checkpoint.EventID || meta.LastEventHash != inspection.checkpoint.EventHash || meta.JournalOffset != inspection.tail.Offset {
 				t.Fatalf("fixture checkpoint does not match journal: %+v/%v", inspection, err)
 			}
+			// Migration 50 appends a nullable summary; these older Events
+			// have no summary and every pre-existing value must compare equal.
 			before := currentProjectionSnapshot(t, conn)
+			before["issues"][0] = strings.Replace(before["issues"][0], "kind = 'task')),", "kind = 'task')), summary TEXT,", 1)
+			for index := 1; index < len(before["issues"]); index++ {
+				before["issues"][index] = strings.TrimSuffix(before["issues"][index], "]") + `,{"Type":"null","Value":""}]`
+			}
 			if _, err := conn.Exec(`CREATE TABLE pre_baseline_only (n INTEGER)`); err != nil {
 				t.Fatal(err)
 			}

@@ -140,33 +140,33 @@ func requireExistingLabels(conn *sql.DB, labels []string) error {
 	return nil
 }
 
-func issueCreateArgv(kind, title, actor, idempotencyKey string, parentID *string, priority, sequence *int, specMDPath *string, labels []string, scheduling string) []string {
-	argv := []string{"fid", "issue", "create", "--kind", kind, "--title", title}
-	switch kind {
-	case "task":
-		if parentID != nil {
-			argv = append(argv, "--epic", *parentID)
+func issueCreateArgv(options CreateOptions, request createRequest) []string {
+	argv := []string{"fid", "issue", "create", "--kind", request.kind, "--title", options.Title}
+	if request.summary != nil {
+		argv = append(argv, "--summary", *request.summary)
+	}
+	if request.parentID != nil {
+		switch request.kind {
+		case "task":
+			argv = append(argv, "--epic", *request.parentID)
+		case "subtask":
+			argv = append(argv, "--parent", *request.parentID)
 		}
-	case "subtask":
-		if parentID != nil {
-			argv = append(argv, "--parent", *parentID)
-		}
 	}
-	if priority != nil {
-		argv = append(argv, "--priority", fmt.Sprintf("%d", *priority))
+	if options.Priority != nil {
+		argv = append(argv, "--priority", fmt.Sprintf("%d", *options.Priority))
 	}
-	if sequence != nil {
-		argv = append(argv, "--sequence", fmt.Sprintf("%d", *sequence))
+	if options.Sequence != nil {
+		argv = append(argv, "--sequence", fmt.Sprintf("%d", *options.Sequence))
 	}
-	if specMDPath != nil {
-		argv = append(argv, "--spec-md", *specMDPath)
+	if request.specMDPath != nil {
+		argv = append(argv, "--spec-md", *request.specMDPath)
 	}
-	for _, label := range labels {
+	for _, label := range request.labels {
 		argv = append(argv, "--label", label)
 	}
-	if scheduling != "" {
-		argv = append(argv, "--scheduling", scheduling)
+	if request.scheduling != "" {
+		argv = append(argv, "--scheduling", request.scheduling)
 	}
-	argv = append(argv, "--actor", actor, "--idempotency-key", idempotencyKey)
-	return argv
+	return append(argv, "--actor", options.Actor, "--idempotency-key", options.IdempotencyKey)
 }

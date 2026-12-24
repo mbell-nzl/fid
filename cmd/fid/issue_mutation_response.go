@@ -55,7 +55,7 @@ func renderIssueCreateSuccess(cmd *cobra.Command, result issues.CreateResult) er
 		return cli.WriteSuccess(cmd.OutOrStdout(), "issue.create", map[string]any{
 			"issue": map[string]any{
 				"lane": result.Lane, "id": result.ID, "kind": result.Kind, "title": result.Title,
-				"status": result.Status, "revision": result.Revision,
+				"status": result.Status, "revision": result.Revision, "summary": result.Summary,
 			},
 			"idempotency_key": result.IdempotencyKey,
 			"replayed":        result.Replayed,

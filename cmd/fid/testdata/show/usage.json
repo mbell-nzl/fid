@@ -24,6 +24,7 @@
       "id": "FID-aaaaaa",
       "kind": "task",
       "title": "Build",
+      "summary": null,
       "status": "todo",
       "status_category": "unstarted",
       "workflow_id": "task-default",

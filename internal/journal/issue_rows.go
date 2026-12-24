@@ -154,7 +154,7 @@ func validateIssueUpdateRow(event Event, effect Effect, seen map[string]bool) er
 	case "issue.moved":
 		allowed = "parent_id sequence updated_at"
 	case "issue.updated":
-		allowed = "title priority spec_md_path lane updated_at"
+		allowed = "title summary priority spec_md_path lane updated_at"
 	case "issue.transitioned":
 		allowed = "status updated_at"
 	default:
