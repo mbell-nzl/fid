@@ -22,9 +22,10 @@ list. Read RESET.md before starting work.
    race detector runs only in packages whose non-test code starts goroutines
    (decision G, task 0.7). `make test` finds them by parsing the source; the
    integration tests have none, and run fid as a binary built without race.
-   Run the checks one at a time: `make test` takes about three minutes and
-   the integration suite about five, and two suites at once slow each other
-   enough to have pushed `cmd/fid` past Go's ten-minute test timeout.
+   Run the checks one at a time. In fid's receipts from 2026-12-23 to
+   2026-12-24 UTC after FID-ebd842 merged, the median was about five minutes
+   for `make test` and one minute 46 seconds for the integration suite.
+   Overlapping suites can slow one another down.
    When you hold a fid task, use targeted tests while working and run the full
    checks once through `fid check` after your last commit.
 6. **Open the PR.** Its description is the completion report:
