@@ -13,5 +13,5 @@ says unclear, a rehearsed automatic merge says automatic, and red CI stopped
 automatic merges only after the unclear one.
 
 ```sh
-fid epic validation pass FID-8f65bb V4 --actor human:mark --reason "<What you looked at and what you saw>"
+fid epic validation pass FID-8f65bb V3 --actor human:mark --reason "<What you looked at and what you saw>"
 ```

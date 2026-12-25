@@ -5,17 +5,19 @@ gives it.
 
 ## Goal
 
-When fid says Mark decided something, he did, and what he agreed to hasn't changed
-since. No agent can loosen the rules it works under without his approval. And three
-known faults no longer stop the loop or force a false record to get past them.
+What Mark approved is what gets built: his approval lapses if the plan changes. No
+agent can loosen the rules it works under without him. Only the fid he installed can
+touch a real ledger, and the record of who merged a change is true. He also knows how
+well the merge judge catches bad changes.
 
 ## Why
 
 Mark wants to approve larger pieces of work up front and let agents build them
 alone. Reviews of that idea on 2026-12-24 found places where fid's own records
 would overstate what he agreed to, or where an agent could change its own rules in
-a pull request that merges by itself. These come first, because everything later
-relies on them. They are worth having even if pre-approval is never built.
+a pull request that merges by itself. Pre-approval relies on these six, so they come
+first. They are worth having even if it is never built. The other gaps can follow
+it, in [FID-fe5f87](FID-fe5f87.md).
 
 ## Slices, in order
 
@@ -82,8 +84,8 @@ The accepted fid is the one that was installed on purpose. Mark chose this on
 ### 3. FID-64c269: an epic's plan approval goes stale when a task's criteria change
 
 Assured: `internal/epicplan/`, `internal/epicwork/`, `internal/holdwork/`,
-`internal/journal/`. Committed text is slice 11, and accepting a single
-task is slice 12.
+`internal/journal/`. Committed text is slice 6, and accepting a single task is
+FID-11da41, in the later epic.
 
 - **What approval covers:** the epic's tasks and subtasks, their criteria, planned
   lanes, sequence and declared blocking links, the epic's own blockers and scheduling,
@@ -103,18 +105,7 @@ task is slice 12.
 - **Approvals from before this change** stay in the record. An open epic with one
   needs approving again before another task starts or it closes.
 
-### 4. FID-468230: record the orchestrator as the one who answered, when it did
-
-Assured: `internal/persondecision/`, `internal/holdwork/`, `internal/journal/`,
-`internal/policy/`. Being listed in `[actors] orchestrators` on the default branch
-is the delegation. The record names the question answered and the policy it was
-answered under. `docs/specs/04_TRD_CONFIG.md` says today that the list never grants
-person decisions, and changes to say it grants moving tasks and answering, and
-nothing else. jig's orchestrate skill tells the orchestrator to answer as the
-person. The orchestrator files that change in jig, and it is installed here before
-V2 starts.
-
-### 5. FID-2c4cfb: record a merge as automatic only when the loop made it
+### 4. FID-2c4cfb: record a merge as automatic only when the loop made it
 
 Assured: `loops/loop_merge.py`, `internal/mergework/`, `internal/mergerecord/`,
 `internal/journal/`.
@@ -135,58 +126,14 @@ Assured: `loops/loop_merge.py`, `internal/mergework/`, `internal/mergerecord/`,
   automatic, manual or unclear.
 - A person's explicit HOLD is still recorded as it is now.
 
-### 6. FID-5c83aa: test the Opus judge on past hand-offs with known defects
+### 5. FID-5c83aa: test the Opus judge on past hand-offs with known defects
 
 Standard: `docs/reset/2026-10-31-reset-decisions.md`. The orchestrator runs the
 judge before this slice starts and gives the builder the results. The judge's input
 leaves out pull request comments, reviews and later commits, which would give the
 answers away.
 
-### 7. FID-0146b6: a person's validation pass needs a terminal and a real reason
-
-Assured: `internal/epicwork/`, `cmd/fid/epic*.go`, after slice 1. An unfilled
-placeholder is text in angle brackets with a letter straight after `<`, such as
-`<seconds>`. `5 < 10` and `<5 s` are ordinary text.
-
-### 8. FID-16e560: an unchanged hand-off after CHANGES leaves the task stuck
-
-Assured: `loops/loop.py`, `loops/prompts/`, `internal/next/`. The loop already stops
-when a builder session exits with an error, so the builder first finds out how the
-2026-12-21 case got past that. The rest is as filed: no hand-off of an unchanged
-head on rework, and fid offers rework instead of a review nobody can take.
-
-### 9. FID-19e1f9: red CI on a handed-off PR has no route back to its builder
-
-Assured: `loops/loop.py`, `internal/next/`, `internal/holdwork/`,
-`internal/journal/`. If it won't fit one PR, the builder proposes a split.
-
-- The loop looks at CI on every handed-off pull request, Assured ones included. fid
-  itself makes no new network call.
-- When a check the policy requires has failed on the hand-off's exact head, the loop
-  looks at the open pull request, its head and that check's latest run once more, then
-  records the failure once, with the run, attempt and link. A person can record the
-  same by hand.
-- fid then offers the task to its builder as rework in its kept worktree, with the
-  failure as guidance that survives an interruption. It refuses if the hand-off has
-  changed, a merge is recorded, or a review is under way.
-- A cancelled, skipped, missing or running check is not a failure.
-- The loop goes on to that rework in the same run instead of stopping.
-- Each return counts once towards the rework cap, so a test that keeps failing still
-  stops and asks Mark.
-
-### 10. FID-0eb729: try again when the project changes while fid is reading it
-
-Assured: `loops/loop.py`, `loops/prompts/builder.md`. Also `internal/project/` and
-`internal/checkrun/`.
-
-- fid repeats the whole look at the repository, up to three more times a second
-  apart, without holding the ledger's lock, before it refuses.
-- Builders usually run `fid check` themselves, so the second try applies to them as
-  well as to the loop. It happens once, outside the loop's general 180-second retry.
-- A check that had already started is closed without a pass first, and the second try
-  uses a new key, so it isn't answered with the old failure.
-
-### 11. FID-8b0954: an epic's approval covers the text of its brief and recipes
+### 6. FID-8b0954: an epic's approval covers the text of its brief and recipes
 
 Assured: `internal/epicplan/`, `internal/journal/`, `loops/loop.py`. Split from
 FID-64c269 to keep each PR reviewable.
@@ -203,15 +150,6 @@ FID-64c269 to keep each PR reviewable.
   approval. If it can't be read, or doesn't match its digest, the loop stops and says
   so. It never swaps in newer text silently.
 
-### 12. FID-11da41: accepting a single task lapses when its criteria change
-
-Assured: `internal/holdwork/`, `internal/workrecord/`, `internal/journal/`. It answers
-FID-64c269's criterion 2, as Mark decided on 2026-12-25.
-
-The task needs accepting again, or its epic's plan approving, before anyone can claim
-or start it. A started task carries on. Of 97 tasks Mark had accepted singly by
-2026-12-25, 21 had criteria added later.
-
 ## How we'll know it worked
 
 Evidence is gathered from each feature's install onward, and kept in the
@@ -221,14 +159,11 @@ unmet starting condition is blocked, not a pass.
 
 | | Promise | How it's checked | Pass |
 | --- | --- | --- | --- |
-| V1 | No change to the agents' rules merges without Mark. | Human, `docs/recipes/rules-need-mark.md`: the orchestrator lists every merge since slice 1 that touches a listed file, with its lane, approval, waivers and who merged it. The policy test covers every path, and controls that stay Routine or Standard. | At least three such merges, each Assured and approved by Mark or waived by him by name, and none automatic. |
-| V2 | A decision in Mark's name is Mark's. | Human, `docs/recipes/decisions-in-my-name.md`: Mark reads every decision recorded as his since the install, and at least one answer from the orchestrator and one from him. On a copy, a script tries a pass with a good reason, and a pass is tried from a terminal with a placeholder left in. | He recognises each as his. Each answer is under the right name. Both bad passes are refused for the right cause and record nothing. |
-| V3 | An approval covers what Mark read, and lasts while work goes to plan. | Human, `docs/recipes/approval-covers-plan.md`. On a copy: after approval, change a criterion, a lane, the order, a brief and a recipe, one at a time, once between claim and start; then re-approve and rebuild. On the live ledger, take one task whose lane is raised at hand-off, or a rehearsed one, from start to done. | Each change lapses the approval and is named, and the claimed task can't start. The finished task didn't lapse it. |
-| V4 | Merge records are right. | Human, `docs/recipes/merge-records.md`: compare every merge since the install with GitHub and the loop's logs. On a copy: a refused attempt then a manual merge, a lost reply, and red CI after each. | Every live merge is recorded correctly. On the copy the refused attempt says manual, the lost reply says unclear, and red CI stops automatic merges after the unclear one but not the manual one. If no live merge was automatic, one is rehearsed too, and must say automatic. |
-| V5 | Mark knows whether the Opus judge catches bad changes. | Human, `docs/recipes/opus-judge-test.md`: read the result and the inputs the judge was given. | All five calls are there, none of the inputs gave the answer away, and Mark has recorded what follows from any miss or false alarm. |
-| V6 | Unaccepted builds can't touch a protected ledger. | Human, `docs/recipes/accepted-build.md`, on a full copy that is on the protected list: run a read, a write, a rebuild, a restore and a backup with a build from an unmerged branch and with `go run`. Restore into an empty folder. From a second copy that isn't on the list, try a backup to the protected backup folder. Then use the accepted build, the one before it, and the accepted build in kauri. | Each unaccepted try is refused and every file's digest and the backup's last commit are unchanged. The accepted builds work. |
-| V7 | The loop's side: it gets past the three faults, or stops safely and says why. | `check:loop-selftest`. | Passes on main, with a named test for each of slices 8, 9 and 10. |
-| V8 | fid's side of the same three faults. | `check:integration`, with the real fid. | Passes on main, with a named journey each for `fid next`, `fid check` and the return from CI. |
+| V1 | No change to the agents' rules merges without Mark. | Human, `docs/recipes/rules-need-mark.md`: the orchestrator lists every merge since slice 1 that touches a listed file, with its lane, approval, waivers and who merged it. The policy test covers every path, and controls that stay Routine or Standard. | At least two such merges, each Assured and approved by Mark or waived by him by name, and none automatic. |
+| V2 | An approval covers what Mark read, and lasts while work goes to plan. | Human, `docs/recipes/approval-covers-plan.md`. On a copy: after approval, change a criterion, a lane, the order, a brief and a recipe, one at a time, once between claim and start; then re-approve and rebuild. On the live ledger, take one task whose lane is raised at hand-off, or a rehearsed one, from start to done. | Each change lapses the approval and is named, and the claimed task can't start. The finished task didn't lapse it. |
+| V3 | Merge records are right. | Human, `docs/recipes/merge-records.md`: compare every merge since the install with GitHub and the loop's logs. On a copy: a refused attempt then a manual merge, a lost reply, and red CI after each. | Every live merge is recorded correctly. On the copy the refused attempt says manual, the lost reply says unclear, and red CI stops automatic merges after the unclear one but not the manual one. If no live merge was automatic, one is rehearsed too, and must say automatic. |
+| V4 | Mark knows whether the Opus judge catches bad changes. | Human, `docs/recipes/opus-judge-test.md`: read the result and the inputs the judge was given. | All five calls are there, none of the inputs gave the answer away, and Mark has recorded what follows from any miss or false alarm. |
+| V5 | Unaccepted builds can't touch a protected ledger. | Human, `docs/recipes/accepted-build.md`, on a full copy that is on the protected list: run a read, a write, a rebuild, a restore and a backup with a build from an unmerged branch and with `go run`. Restore into an empty folder. From a second copy that isn't on the list, try a backup to the protected backup folder. Then use the accepted build, the one before it, and the accepted build in kauri. | Each unaccepted try is refused and every file's digest and the backup's last commit are unchanged. The accepted builds work. |
 
 ## Out of scope
 
@@ -236,11 +171,13 @@ unmet starting condition is blocked, not a pass.
 - Stopping an agent that sets out to get round fid.
 - Editing or removing criteria (FID-3ebd97).
 - Rewriting any past record.
+- The gaps in FID-fe5f87: three loop faults, a backup fault, answers under the
+  orchestrator's own name, passes from a terminal only, and single acceptance.
 
 ## Decision index
 
 - Address all the gaps the reviews found, as one epic: Mark, 2026-12-24.
-- FID-64c269, FID-16e560 and FID-19e1f9 join it: Mark, 2026-12-25.
-- Accepting a single task lapses when its criteria change: Mark, 2026-12-25.
+- FID-64c269 joins it: Mark, 2026-12-25.
+- Split it, so that what pre-approval needs comes first: Mark, 2026-12-25.
 - The accepted fid is the one installed on purpose, not any build from merged work:
   Mark, 2026-12-25.

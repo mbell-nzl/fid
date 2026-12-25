@@ -9,5 +9,5 @@ Pass if all five are there, nothing gave an answer away, and the record says wha
 decided about any missed fault or false alarm.
 
 ```sh
-fid epic validation pass FID-8f65bb V5 --actor human:mark --reason "<What you looked at and what you saw>"
+fid epic validation pass FID-8f65bb V4 --actor human:mark --reason "<What you looked at and what you saw>"
 ```

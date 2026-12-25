@@ -12,5 +12,5 @@ Pass if every change lapsed the approval and was named, the claimed task couldn'
 start, and the finished task and the rebuild lapsed nothing.
 
 ```sh
-fid epic validation pass FID-8f65bb V3 --actor human:mark --reason "<What you looked at and what you saw>"
+fid epic validation pass FID-8f65bb V2 --actor human:mark --reason "<What you looked at and what you saw>"
 ```

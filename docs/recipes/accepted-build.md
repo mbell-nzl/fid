@@ -16,5 +16,5 @@ Pass if every unaccepted try was refused and changed nothing, and the accepted
 builds worked everywhere.
 
 ```sh
-fid epic validation pass FID-8f65bb V6 --actor human:mark --reason "<What you looked at and what you saw>"
+fid epic validation pass FID-8f65bb V5 --actor human:mark --reason "<What you looked at and what you saw>"
 ```

@@ -8,11 +8,13 @@ must be at least one answer from each of you.
 2. On a ledger copy, the orchestrator tries a pass from a script with a good reason,
    then one from a terminal with `<what you saw>` left in the reason. Read both
    refusals.
+3. On the same copy, it adds a criterion to a task you had accepted. Read what
+   `fid status` says about it.
 
 Pass if you recognise every decision, each answer is under the right name, the first
-refusal says a terminal is needed, the second names the placeholder, and neither
-recorded a pass.
+refusal says a terminal is needed, the second names the placeholder, neither
+recorded a pass, and the changed task asks to be accepted again.
 
 ```sh
-fid epic validation pass FID-8f65bb V2 --actor human:mark --reason "<What you looked at and what you saw>"
+fid epic validation pass FID-fe5f87 V1 --actor human:mark --reason "<What you looked at and what you saw>"
 ```
