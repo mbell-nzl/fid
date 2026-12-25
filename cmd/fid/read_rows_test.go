@@ -134,7 +134,7 @@ func TestIssueACReadRowsHuman(t *testing.T) {
 	f := readRowsFixture(t)
 	f.screen = &display.Screen{Width: 53, Height: 200}
 	got := f.run("issue", "ac", "list", "FID-71a0c2")
-	want := "1. Keep every word of a long acceptance criterion\n   while wrapping its continuation under the\n   criterion text\n2. Escape \\u001b[2J\\ncontrols\n"
+	want := "1. Keep every word of a long acceptance criterion\n   while wrapping its continuation under the\n   criterion text\n\n2. Escape \\u001b[2J\\ncontrols\n"
 	if got.err != nil || got.stderr != "" || got.stdout != want {
 		t.Fatalf("criteria = %#v, want %q", got, want)
 	}

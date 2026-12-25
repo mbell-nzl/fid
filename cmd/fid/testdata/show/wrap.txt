@@ -12,7 +12,9 @@
   ACCEPTANCE CRITERIA
   1  A title too long for one line wraps at spaces, its continuation
      lines indented to where it began, and is never cut
+
   2  A criterion wraps the same way
+
   3  A path such as
      docs/specs/a-very-long-directory-name/another-long-directory/06_DESIGN_PLAN_CLI.md
      stands whole past the edge

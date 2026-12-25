@@ -918,6 +918,7 @@ without a known terminal size), its top border naming the issue's ID and kind:
   ACCEPTANCE CRITERIA
   1  fid export validate refuses an archive whose member digests don't
      match its manifest, naming the first bad member
+
   2  A truncated archive is refused, not read to its end
 
   SUBTASKS                                                    1/3 done
@@ -994,7 +995,9 @@ without a known terminal size), its top border naming the issue's ID and kind:
   means waiting now. Both lists, and the children, are in `status`'s
   order.
 - **ACCEPTANCE CRITERIA**, for tasks and subtasks: each criterion's
-  ordinal, then its text, wrapped under itself, in ordinal order.
+  ordinal, then its text, wrapped under itself, in ordinal order. One blank
+  line separates consecutive criteria, with no extra blank line before the
+  first or after the last. JSON retains the recorded criteria.
 - **Children.** An epic's `TASKS` lists every task, completed and
   cancelled included, uncapped. Each task row shows the lane beside the
   full ID with the same labels and colours as `status`: `[routine]`,
@@ -1239,6 +1242,17 @@ starts align across a list. States read `to do`, `in progress`, `in review`,
 `issue get` prints one issue row with any continuations.
 Acceptance criteria keep their numbered prose without IDs; ordinal columns
 align, with full text wrapping beneath its own text in the following lines.
+One blank line separates consecutive criteria, with no extra blank line
+before the first or after the last. The two criteria in the `show` example
+read this way in `fid issue ac list`.
+
+```text
+1. fid export validate refuses an archive whose member digests don't
+   match its manifest, naming the first bad member
+
+2. A truncated archive is refused, not read to its end
+```
+
 Controls are escaped before layout. Empty lists print `○ No matching issues`
 or `○ No acceptance criteria` in the muted role. These reads use stdout's
 width and page when taller than its terminal, following section 7.

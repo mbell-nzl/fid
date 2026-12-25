@@ -10,6 +10,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
@@ -135,6 +136,34 @@ func TestShowGolden(t *testing.T) {
 				fixture.golden(filepath.Join("show", test.name+"."+format), args...)
 			})
 		}
+	}
+}
+
+func TestAcceptanceCriteriaWidthGolden(t *testing.T) {
+	t.Parallel()
+	for _, size := range []struct {
+		name  string
+		width int
+	}{{"floor", terminalFloor}, {"wide", 140}} {
+		t.Run(size.name, func(t *testing.T) {
+			t.Parallel()
+			f := newStatusFixture(t, 100*time.Hour)
+			showWork(f)
+			f.detail(showDetail{id: "FID-aa01b2", criteria: []string{
+				"The manifest schema is checked before any archive member is read into the ledger",
+				"A missing field is named",
+				"An unknown field is refused",
+			}})
+			f.screen = &display.Screen{Width: size.width, Height: 200}
+			f.environ = []string{"PAGER=cat"}
+			for _, issue := range []struct{ name, id string }{
+				{"single", "FID-aa02b3"}, {"multiple", "FID-aa01b2"},
+			} {
+				name := "criteria-" + issue.name + "-" + size.name + ".txt"
+				f.golden(filepath.Join("show", name), "show", issue.id)
+				f.golden(filepath.Join("issue-ac", name), "issue", "ac", "list", issue.id)
+			}
+		})
 	}
 }
 

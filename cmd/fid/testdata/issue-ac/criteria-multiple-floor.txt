@@ -1,0 +1,6 @@
+1. The manifest schema is checked before any archive
+   member is read into the ledger
+
+2. A missing field is named
+
+3. An unknown field is refused

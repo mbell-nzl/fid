@@ -24,6 +24,7 @@
   1  A criterion wraps at words and keeps its
      indentation while using every available column
      inside the box
+
   2  A terminal narrower than the floor still
      leaves ten columns for a title beside the
      longest generated ID

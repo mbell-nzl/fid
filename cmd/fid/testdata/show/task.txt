@@ -14,6 +14,7 @@
   ACCEPTANCE CRITERIA
   1  fid export validate refuses an archive whose member digests don't
      match its manifest, naming the first bad member
+
   2  A truncated archive is refused, not read to its end
 
   SUBTASKS                                                    1/3 done
