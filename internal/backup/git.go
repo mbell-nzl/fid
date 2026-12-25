@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -130,37 +131,92 @@ func streamGitWithTimeout(directory string, environment []string, stdin io.Reade
 	}
 	arguments = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, arguments...)
 	command := exec.CommandContext(ctx, "git", arguments...)
-	if ctx.Done() != nil {
-		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		command.Cancel = func() error {
-			if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); errors.Is(err, syscall.ESRCH) {
-				return os.ErrProcessDone
-			} else {
-				return err
-			}
-		}
-		command.WaitDelay = 100 * time.Millisecond
-	}
 	command.Dir = directory
 	command.Env = environment
 	command.Stdin = stdin
 	var stderr bytes.Buffer
 	command.Stdout = stdout
 	command.Stderr = &stderr
-	err := command.Run()
-	if err != nil && command.Cancel != nil && command.Process != nil {
-		// WaitDelay closes inherited pipes without calling Cancel. A nonzero
-		// git exit can also mask ErrWaitDelay, so clean up the transport group
-		// after any failure before the caller releases its clone lock.
-		_ = command.Cancel()
-	}
-	if ctx.Err() != nil {
-		err = fmt.Errorf("git network command timed out after %s: %w", timeout, ctx.Err())
+	var err error
+	if deadline, network := ctx.Deadline(); network {
+		err = runNetworkGit(ctx, command, deadline)
+		if ctx.Err() != nil || errors.Is(err, os.ErrDeadlineExceeded) {
+			err = fmt.Errorf("git network command timed out after %s: %w", timeout, context.DeadlineExceeded)
+		}
+	} else {
+		err = command.Run()
 	}
 	if err != nil {
 		return &gitError{arguments: arguments, stderr: stderr.String(), err: err}
 	}
 	return nil
+}
+
+// runNetworkGit waits for output through the same deadline as git itself.
+// Own the pipes so we can reap git and distinguish a failed exit from a
+// successful one while helpers still hold descriptors open. Cmd.WaitDelay
+// starts at git's exit, regardless of how much network time remains.
+func runNetworkGit(ctx context.Context, command *exec.Cmd, deadline time.Time) error {
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Exec's context watcher can stop as soon as git exits. Keep our own
+	// cancellation armed until the output is drained and the group is stopped.
+	command.Cancel = nil
+	if command.Stdin != nil {
+		// Only stdin may still use an os/exec-managed pipe.
+		command.WaitDelay = time.Until(deadline)
+	}
+	outputs := []io.Writer{command.Stdout, command.Stderr}
+	readers := make([]*os.File, len(outputs))
+	writers := make([]*os.File, len(outputs))
+	for i := range outputs {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			return fmt.Errorf("open git output pipe: %w", err)
+		}
+		defer func() { _ = reader.Close() }()
+		defer func() { _ = writer.Close() }()
+		if err := reader.SetReadDeadline(deadline); err != nil {
+			return fmt.Errorf("set git output deadline: %w", err)
+		}
+		readers[i], writers[i] = reader, writer
+	}
+	command.Stdout, command.Stderr = writers[0], writers[1]
+	if err := command.Start(); err != nil {
+		return err
+	}
+	stop := sync.OnceFunc(func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) })
+	stopWatching := context.AfterFunc(ctx, stop)
+	defer func() {
+		stopWatching()
+		// Even a successful helper can leave a descendant with closed
+		// output pipes. Stop it before the caller releases its clone lock.
+		stop()
+	}()
+	for _, writer := range writers {
+		_ = writer.Close()
+	}
+	copied := make(chan error, len(outputs))
+	for i, reader := range readers {
+		go func() {
+			output := outputs[i]
+			if output == nil {
+				output = io.Discard
+			}
+			_, err := io.Copy(output, reader)
+			_ = reader.Close()
+			copied <- err
+		}()
+	}
+	err := command.Wait()
+	if err != nil {
+		stop()
+	}
+	for range outputs {
+		if copyErr := <-copied; err == nil {
+			err = copyErr
+		}
+	}
+	return err
 }
 
 // text runs git and returns its output less one trailing newline.
