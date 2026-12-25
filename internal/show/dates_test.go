@@ -1,10 +1,11 @@
 package show
 
 import (
-	"github.com/mbell-nzl/fid/internal/display"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/display"
 )
 
 func TestIssueDatesUseLocalCalendarDays(t *testing.T) {
