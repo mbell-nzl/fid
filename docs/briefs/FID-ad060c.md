@@ -1,8 +1,9 @@
 # Epic: faster tests and CI, with evidence just as strong
 
-Status: Mark approved the first six tasks on 2026-12-23. Five more, FID-851d47 to
-FID-e21647, and validation V7 were added later that day at his request and await his
-approval of FID-ad060c.
+Status: Mark approved the first six tasks on 2026-12-23, then five more, FID-851d47
+to FID-e21647, and validation V7 later that day. All eleven are done. FID-703fd0 and
+V2's new docs-only sample were added on 2026-12-25 and await his approval of
+FID-ad060c.
 
 ## Goal
 
@@ -201,6 +202,26 @@ Assured: `.fid.toml`. Also `docs/specs/04_TRD_CONFIG.md`, `AGENTS.md` and
 2. `AGENTS.md` gives the current timings of `make test` and the integration suite, taken from fid's receipts.
 3. `docs/recipes/test-speed.md` has one section per human validation below: the commands to run, what counts as a pass, and the command that records it.
 
+### FID-703fd0: don't rerun tests because an unrelated file came or went
+
+Standard. Tests only: `internal/gittest/cache_inputs.go`,
+`internal/gittest/fresh_test_results_test.go`,
+`internal/export/archive_limits_test.go` and `archive_scale_test.go`.
+
+FID-b4de79, the first docs-only change after FID-39a61a, took 313 s and 294 s
+against V2's 180 s. Only one document changed between its two runs, yet `cmd/fid`
+and `internal/export` ran in full both times. Go's test cache counts the modified
+time of any folder a test looks at. `fidBuildCommand` starts `go` with its folder set
+to the checkout, and Go looks at that folder first, so creating or deleting any file
+there reruns both packages. When nothing reruns, the whole check takes about 42 s.
+
+In a trial, passing the folder with `go -C` instead kept one `internal/export` test
+cached when a file came and went, and an edit to `cmd/fid/main.go` still reran it.
+
+1. Creating and deleting a file in the checkout's top folder, or in its .cache folder, no longer reruns a test result. After a passing make test, doing both and running make test again reports (cached) for ./cmd/fid and ./internal/export. The PR shows both runs, and the time of the second. Today gittest's fidBuildCommand starts go with its folder set to the checkout, and the export limit tests write to ../../.cache, so both folders' modified times count as test inputs.
+2. Nothing a test depends on stops counting. Everything make check-fresh-test-results proves today still passes with its existing probes unchanged, and adding vendor/modules.txt or go.sum where there was none still causes a rerun. No test is removed, skipped or weakened, and the export limit tests still write their large files to disk in a gitignored place that they clean up.
+3. make check-fresh-test-results also fails if an unrelated file in the top folder or in .cache causes a rerun. The PR shows it failing with the old code and passing with the new.
+
 ## How we'll know it worked
 
 These check the epic's outcome on real work after the last task merges, not
@@ -210,7 +231,7 @@ the human passes. An unmet starting condition is blocked, not a pass.
 | | Promise | How it's checked | Pass |
 | --- | --- | --- | --- |
 | V1 | A pass is honest: a result is never reused after something it depends on has changed. | Human, `docs/recipes/test-speed.md`: run `make check-fresh-test-results` on main, then change one loop file in a scratch clone and run `make test`'s loop package. | The check passes, and the changed loop file makes the self-test run again. |
-| V2 | Builders wait less on real work. | Human, same recipe: take `test` receipts from the first five Go changes and the first three docs-only changes built after FID-39a61a merged, in the order they ran. Count every run, including failures and timeouts, and note which overlapped another project's checks. | Median 7 minutes or less for Go changes and 3 or less for docs-only. None timed out. |
+| V2 | Builders wait less on real work. | Human, same recipe: take `test` receipts from the first five Go changes built after FID-39a61a merged and the first three docs-only changes built after FID-703fd0 merged, in the order they ran. Count every run, including failures and timeouts, and note which overlapped another project's checks. | Median 7 minutes or less for Go changes, and 3 or less for the first three docs-only changes built after FID-703fd0 merged. None timed out. |
 | V3 | CI is faster on real pull requests. | Human, same recipe: the first ten full pull request runs after FID-39a61a merged. | Median 5 minutes or less from start to finish. |
 | V4 | Nothing was given up for speed. | Human, same recipe: compare the tests listed at the epic's first commit with those on main, including the loop self-test's own tests, and total coverage. | Every test is still there and still runs in CI, or the PR that removed it says why for a reason other than speed. Coverage is no more than 0.5 points lower. |
 | V5 | Growth gets noticed. | Human, same recipe: open the latest full CI run. | The summary shows shard times and the slowest tests without searching the logs, and warns if a limit was passed. |
@@ -219,6 +240,9 @@ the human passes. An unmet starting condition is blocked, not a pass.
 
 If V2 or V3 misses its target, the epic stays open. The orchestrator brings
 Mark the measured gap and what would close it, rather than changing the target.
+V2's docs-only half was heading for a miss on 2026-12-25: FID-b4de79's median was
+303 s. Mark kept the target and chose to add FID-703fd0, then count again. FID-b4de79
+stays on record as the miss behind it and doesn't count in the new sample.
 
 A Go change here is one whose diff touches a `.go` file and whose receipt shows
 `cmd/fid`'s tests really ran. Docs-only means no Go, Python, migration, test
@@ -238,5 +262,6 @@ fixture, `loops/` or `.github/` change.
 - Raise the limit to 25 minutes for now: Mark, 2026-12-23, FID-252eec.
 - These five fixes, with validations of the goal itself: Mark, 2026-12-23.
 - Five tasks from the `cmd/fid` profile and a limit on `git` starts: Mark, 2026-12-23.
+- Fix the needless reruns, then count three new docs-only changes: Mark, 2026-12-25.
 - Four CI shards: Mark, 2026-11-23, in `.github/workflows/ci.yml`.
 - Race detection only where goroutines start: decision G, task 0.7.
