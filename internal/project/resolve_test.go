@@ -147,6 +147,51 @@ func TestResolveRejectsSymlinkedFIDDirectory(t *testing.T) {
 	}
 }
 
+// The discovery tests must not use an acceptance record inherited from the
+// developer's environment. Run representative tests with a registered but
+// unreadable ledger outside their own fixtures.
+func TestDiscoveryTestsIsolateInheritedInstallationSettings(t *testing.T) {
+	t.Parallel()
+	settings := t.TempDir()
+	ledger := config.LedgerDir(newDiscoveryRepository(t))
+	if err := os.Mkdir(ledger, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(settings, "fid"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record, err := json.Marshal(config.AcceptedBuilds{
+		Current: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Ledgers: []string{ledger}, BackupFolders: []string{"project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settings, "fid", "accepted-build.json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ledger, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(ledger, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := os.ReadDir(ledger); !errors.Is(err, os.ErrPermission) {
+		if err == nil {
+			t.Skip("runner can read directories with no permissions")
+		}
+		t.Fatal(err)
+	}
+	child := exec.CommandContext(t.Context(), os.Args[0],
+		"-test.run=^Test(ResolveRejectsSymlinkedFIDDirectory|DiscoverAcceptsLayoutsWhereGitCannotTrackTheLedger)$", "-test.v")
+	child.Env = append(child.Environ(), "XDG_CONFIG_HOME="+settings)
+	if output, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("discovery tests with inherited installation settings: %v\n%s", err, output)
+	}
+}
+
 func TestDiscoverRefusesProtectedLinkedLedgerMember(t *testing.T) { //nolint:paralleltest // Discovery reads the process's XDG config.
 	settings := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", settings)

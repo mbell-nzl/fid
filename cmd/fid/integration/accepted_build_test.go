@@ -274,6 +274,19 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 	for _, root := range []string{independent, linked, hardLinkCopy} {
 		installedFID(t, env, root, installed, "--json", "init", "--prefix", "IND").expectExit(t, 0)
 	}
+	// A supported Git directory alias must still refuse a linked member.
+	moveAcceptanceGitDirectory(t, linked, true)
+	separate, symlinked := gittest.NewWorkspace(t), gittest.NewWorkspace(t)
+	for _, row := range []struct {
+		root    string
+		symlink bool
+	}{
+		{separate, false},
+		{symlinked, true},
+	} {
+		installedFID(t, env, row.root, installed, "--json", "init", "--prefix", "IND").expectExit(t, 0)
+		moveAcceptanceGitDirectory(t, row.root, row.symlink)
+	}
 	linkedJournal := filepath.Join(config.LedgerDir(linked), config.JournalDirName)
 	if err := os.RemoveAll(linkedJournal); err != nil {
 		t.Fatal(err)
@@ -294,8 +307,10 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 	commitAcceptanceSources(t, source, "Second build")
 	secondRevision := p22GitOutput(t, source, "rev-parse", "HEAD")
 	second := buildAcceptanceFID(t, source)
-	installedFID(t, env, independent, second, "--json", "status").expectExit(t, 0)
-	installedFID(t, env, independent, second, "--json", "rebuild").expectExit(t, 0)
+	for _, root := range []string{independent, separate, symlinked} {
+		installedFID(t, env, root, second, "--json", "status").expectExit(t, 0)
+		installedFID(t, env, root, second, "--json", "rebuild").expectExit(t, 0)
+	}
 	journalBefore := p21JournalBytes(t, linked)
 	projectionBefore := readP21File(t, hardLinkProjection)
 
@@ -315,8 +330,16 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 	}
 
 	// An unreadable registered project must not block an unrelated one.
-	installedFID(t, env, independent, second, "--json", "status").expectExit(t, 0)
-	installedFID(t, env, independent, second, "--json", "rebuild").expectExit(t, 0)
+	for _, row := range []struct{ name, root string }{
+		{"ordinary .git", independent},
+		{"gitdir file", separate},
+		{"symlinked .git", symlinked},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			installedFID(t, env, row.root, second, "--json", "status").expectExit(t, 0)
+			installedFID(t, env, row.root, second, "--json", "rebuild").expectExit(t, 0)
+		})
+	}
 	expectBuildRefusal(t, installedFID(t, env, journey.workspace, second, "--json", "status"), revision, secondRevision)
 	expectBuildRefusal(t, installedFID(t, env, linked, second, "--json", "issue", "create", "--kind", "task", "--title", "Must not append",
 		"--actor", "human:mark", "--idempotency-key", "unavailable-root"), revision, secondRevision)
@@ -327,6 +350,24 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 	}
 	if !bytes.Equal(journalBefore, p21JournalBytes(t, linked)) || !bytes.Equal(projectionBefore, readP21File(t, hardLinkProjection)) {
 		t.Fatal("commands changed the protected journal or projection")
+	}
+}
+
+// Move an initialized project's Git directory outside its worktree. Git
+// supports both a gitdir file and a symlink referring to that directory.
+func moveAcceptanceGitDirectory(t *testing.T, root string, symlink bool) {
+	t.Helper()
+	dotGit := filepath.Join(root, ".git")
+	separate := filepath.Join(t.TempDir(), "repository.git")
+	if err := os.Rename(dotGit, separate); err != nil {
+		t.Fatal(err)
+	}
+	if symlink {
+		if err := os.Symlink(separate, dotGit); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.WriteFile(dotGit, []byte("gitdir: "+separate+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

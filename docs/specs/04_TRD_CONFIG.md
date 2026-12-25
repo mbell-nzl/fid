@@ -25,6 +25,8 @@ F1). fid finds it from the project root, the worktree's top level, by reading
 the worktree's `.git` entry as git does, without running git: a `.git`
 directory is the common directory, and a `.git` file names the worktree's git
 directory, whose `commondir` file names the common directory.
+fid resolves symlinks in the common directory before forming the ledger
+path. The ledger directory itself and its members are checked separately.
 
 Discovery checks that git agrees: a second `git rev-parse` reports the common
 directory (git 2.31 or later). fid refuses, before it writes anything, where
@@ -440,7 +442,8 @@ acquiring a write lock. Independently copied files, including hard links
 between unprotected locations, remain available when their independence can
 be established. The recorded paths remain protected when a registered ledger
 is unreadable or absent. An unreadable protected directory does not stop an
-independent project using ordinary files. The guard still discovers links in
+independent project using ordinary files, including one with a symlinked
+Git common directory. The guard still discovers links in
 accessible protected directories and refuses uncertain aliases when it cannot
 complete the metadata check.
 Explicit archive paths in `export create`, `export import` and

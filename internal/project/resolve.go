@@ -199,9 +199,9 @@ func notARepository(directory string, err error) error {
 }
 
 // checkLedgerLocation refuses unless git and LedgerDir name the same ledger
-// for the worktree root, and git can't track it. LedgerDir reads paths
-// lexically while git resolves symlinks, so both sides are compared resolved:
-// a .git that is itself a symlink is no disagreement.
+// for the worktree root, and git can't track it. Both sides are compared
+// with the common directory resolved: a .git that is itself a symlink is
+// no disagreement. The ledger directory itself is still checked separately.
 func checkLedgerLocation(root, common string) error {
 	resolvedGitLedger, agree := agreedLedger(root, common)
 	if !agree {
