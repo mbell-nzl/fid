@@ -69,6 +69,63 @@ func TestUnacceptedBuildRefusesLinkedLedgerMembers(t *testing.T) { //nolint:para
 	}
 }
 
+func TestUnacceptedBuildRefusesCopyOfProtectedJournalLink(t *testing.T) { //nolint:paralleltest // Protect this isolated project via the process's XDG config.
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	original := clonePristineWorkspace(t)
+	ledger := config.LedgerDir(original)
+	id, err := config.ReadProjectIdentity(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := filepath.Join(t.TempDir(), "external-journal")
+	if err := os.Rename(filepath.Join(ledger, config.JournalDirName), shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(ledger, config.JournalDirName)); err != nil {
+		t.Fatal(err)
+	}
+	// In a link-preserving copy both journal directory entries point
+	// at the same external files, outside either ledger directory.
+	copied := t.TempDir()
+	cloneWorkspaceTreeInto(t, original, copied)
+	if err := gittest.CheckRepository(copied); err != nil {
+		t.Fatal(err)
+	}
+	protectTestLedgers(t, configHome, []string{ledger}, []string{id})
+	before := grammarTree(t, shared)
+	projection := filepath.Join(ledger, config.DatabaseFileName)
+	projectionBefore, err := os.ReadFile(projection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"status"},
+		{"issue", "create", "--kind", "task", "--title", "Rehearsal only", "--actor", "human:mark", "--idempotency-key", "shared-journal"},
+		{"rebuild"},
+	} {
+		result := grammarExecute(copied, append([]string{"--json"}, args...)...)
+		if result.err == nil || cli.ExitCode(result.err) != 4 || result.stdout != "" ||
+			!strings.Contains(result.stderr, "unaccepted-build") || !strings.Contains(result.stderr, protectedRevision) {
+			t.Errorf("expected refusal for %v, got %#v", args, result)
+		}
+		if !reflect.DeepEqual(before, grammarTree(t, shared)) {
+			t.Fatal("rehearsal changed the shared journal")
+		}
+		if after, err := os.ReadFile(projection); err != nil || !reflect.DeepEqual(projectionBefore, after) {
+			t.Fatalf("rehearsal changed the original projection: %v", err)
+		}
+	}
+	independent := clonePristineWorkspace(t)
+	result := grammarExecute(independent, "--json", "issue", "create", "--kind", "task", "--title", "Independent rehearsal", "--actor", "human:mark", "--idempotency-key", "independent-rehearsal")
+	if result.err != nil || !strings.Contains(result.stdout, `"ok":true`) {
+		t.Fatalf("independent copy refused: %#v", result)
+	}
+	if !reflect.DeepEqual(before, grammarTree(t, shared)) {
+		t.Fatal("independent rehearsal changed the shared journal")
+	}
+}
+
 func TestUnacceptedBuildRefusesHardlinkedLedgerMembers(t *testing.T) { //nolint:paralleltest // Protect isolated projects via the process's XDG config.
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)

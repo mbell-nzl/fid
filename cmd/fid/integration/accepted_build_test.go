@@ -213,14 +213,26 @@ func TestAcceptedBuildProtectResolvesRepositoryAliases(t *testing.T) {
 	if err := os.Symlink(child, alias); err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []struct{ name, path string }{
-		{"relative", "recent/.."},
-		{"absolute", alias + "/.."},
+	for _, row := range []struct {
+		name, path string
+		gitEnv     []string
+	}{
+		{name: "relative", path: "recent/.."},
+		{name: "absolute", path: alias + "/.."},
+		{name: "relative git dir", path: intended, gitEnv: []string{"GIT_DIR=.git"}},
+		{name: "absolute git dir and worktree", path: intended, gitEnv: []string{
+			"GIT_DIR=" + filepath.Join(journey.workspace, ".git"), "GIT_WORK_TREE=" + journey.workspace,
+		}},
+		{name: "common dir", path: intended, gitEnv: []string{"GIT_COMMON_DIR=" + filepath.Join(journey.workspace, ".git")}},
+		{name: "inherited worktree config", path: intended, gitEnv: []string{
+			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.worktree", "GIT_CONFIG_VALUE_0=" + journey.workspace,
+		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			configHome := t.TempDir()
 			env := journey.environment(configHome)
-			installedFID(t, env, journey.workspace, installed, "--json", "maintenance", "accept-build", "--protect", row.path).expectExit(t, 0)
+			installEnv := append(slices.Clone(env), row.gitEnv...)
+			installedFID(t, installEnv, journey.workspace, installed, "--json", "maintenance", "accept-build", "--protect", row.path).expectExit(t, 0)
 			data, err := os.ReadFile(filepath.Join(configHome, "fid", "accepted-build.json"))
 			if err != nil {
 				t.Fatal(err)

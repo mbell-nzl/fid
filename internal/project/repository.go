@@ -347,10 +347,14 @@ func gitText(root string, arguments ...string) (string, error) {
 }
 
 func gitOutput(root string, arguments ...string) ([]byte, error) {
+	return gitOutputWithEnvironment(root, os.Environ(), arguments...)
+}
+
+func gitOutputWithEnvironment(root string, environment []string, arguments ...string) ([]byte, error) {
 	command := exec.Command("git", append([]string{"-C", root, "-c", "core.fsmonitor=false"}, arguments...)...)
 	// Raw validation reads run under the journal lock. Never fetch a missing
 	// promisor object or invoke a configured filesystem-monitor process.
-	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
+	command.Env = append(environment, "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0")
 	output, err := command.Output()
 	if err != nil {
 		return nil, err

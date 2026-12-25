@@ -97,8 +97,9 @@ including explanations of descriptor input fields. Descriptor-backed
   `repository-unavailable` / 4 with `reason: unaccepted-build`, names both
   the running and accepted builds, and includes the protected location in
   `detail`. An unreadable or malformed acceptance gives the same code with
-  `reason: accepted-build-unavailable`. Links from ledger members to
-  protected ledgers also cause a refusal. Export commands check their
+  `reason: accepted-build-unavailable`. Linked ledger members sharing a
+  protected location or file identity also cause a refusal, including links
+  to a journal stored outside the registered ledger. Export commands check their
   archive paths, and `artifact verify`, `review record` and `usage record`
   check their explicit input file paths against protected ledger directories,
   even when working with an unlisted project. Help and version remain

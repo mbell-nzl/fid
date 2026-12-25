@@ -17,11 +17,86 @@ func CheckLedgerAccess(getenv func(string) string, ledger string) error {
 	if err != nil || len(record.Ledgers) == 0 || ledger == "" {
 		return err
 	}
-	canonical, err := record.checkPathAccess(stamp, ledger)
+	canonical, err := record.checkPathWithLinkedProtection(stamp, ledger)
 	if err != nil {
 		return err
 	}
 	return record.checkLedgerMembers(stamp, canonical, make(map[string]bool))
+}
+
+// Inspect protected-side links as well as candidate-side links. A copy that
+// preserves a link to an external journal still shares the live journal.
+// Keep the recorded roots and add resolved targets for this guard only.
+func (record *AcceptedBuilds) checkPathWithLinkedProtection(stamp buildStamp, path string) (string, error) {
+	canonical, err := record.checkPathAccess(stamp, path)
+	if err != nil {
+		return "", err
+	}
+	locations := append([]string(nil), record.Ledgers...)
+	visited := make(map[string]bool)
+	for _, ledger := range record.Ledgers {
+		if err := collectLinkedLocations(ledger, &locations, visited); err != nil {
+			return "", unavailableAcceptance(err)
+		}
+		if err := collectProjectionSidecars(ledger, &locations, visited); err != nil {
+			return "", unavailableAcceptance(err)
+		}
+	}
+	if len(locations) == len(record.Ledgers) {
+		return canonical, nil
+	}
+	record.Ledgers = locations
+	return record.checkPathAccess(stamp, path)
+}
+
+// Walk directory metadata, following links to discover their targets, even
+// when the target does not yet exist. Visit each directory at most once so
+// links back to an ancestor do not cause unbounded recursion.
+func collectLinkedLocations(root string, locations *[]string, visited map[string]bool) error {
+	canonical, err := canonicalLedgerPath(root)
+	if err != nil {
+		return err
+	}
+	if canonical != root {
+		*locations = append(*locations, canonical)
+	}
+	return filepath.WalkDir(canonical, func(path string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if visited[path] {
+				return filepath.SkipDir
+			}
+			visited[path] = true
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return collectLinkedLocations(path, locations, visited)
+		}
+		return nil
+	})
+}
+
+// SQLite resolves the database path before placing its rollback journal,
+// WAL and shared memory files beside it. For a linked projection those
+// locations may be outside the ledger, and may not exist between commands.
+func collectProjectionSidecars(ledger string, locations *[]string, visited map[string]bool) error {
+	projection := filepath.Join(ledger, DatabaseFileName)
+	canonical, err := canonicalLedgerPath(projection)
+	if err != nil || canonical == projection {
+		return err
+	}
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		path := canonical + suffix
+		*locations = append(*locations, path)
+		if err := collectLinkedLocations(path, locations, visited); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (record AcceptedBuilds) checkLedgerMembers(stamp buildStamp, root string, visited map[string]bool) error {
@@ -33,7 +108,7 @@ func (record AcceptedBuilds) checkLedgerMembers(stamp buildStamp, root string, v
 		if err != nil {
 			return unavailableAcceptance(err)
 		}
-		if protected := record.ledgerContaining(path); protected != "" {
+		if protected := record.overlappingLedger(path); protected != "" {
 			return record.refusal(stamp, "protected ledger "+protected)
 		}
 		if entry.IsDir() {

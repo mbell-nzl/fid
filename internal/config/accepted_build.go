@@ -99,7 +99,7 @@ func checkBuildAccess(getenv func(string) string, stamp buildStamp, ledger, back
 		return err
 	}
 	if ledger != "" {
-		if _, err := record.checkPathAccess(stamp, ledger); err != nil {
+		if _, err := record.checkPathWithLinkedProtection(stamp, ledger); err != nil {
 			return err
 		}
 	}
@@ -131,29 +131,34 @@ func (record AcceptedBuilds) checkPathAccess(stamp buildStamp, path string) (str
 	if err != nil {
 		return "", unavailableAcceptance(err)
 	}
-	if protected := record.ledgerContaining(parentResolved); protected != "" {
+	if protected := record.overlappingLedger(parentResolved); protected != "" {
 		return "", record.refusal(stamp, "protected ledger "+protected)
 	}
 	canonical, err := canonicalLedgerPath(parentResolved)
 	if err != nil {
 		return "", unavailableAcceptance(err)
 	}
-	if protected := record.ledgerContaining(canonical); protected != "" {
+	if protected := record.overlappingLedger(canonical); protected != "" {
 		return "", record.refusal(stamp, "protected ledger "+protected)
 	}
 	return canonical, record.checkHardLink(stamp, canonical)
 }
 
-// Explicit archive paths can name files inside a ledger even when the
-// selected project is a different, unprotected repository.
-func (record AcceptedBuilds) ledgerContaining(path string) string {
+// Explicit paths can name files inside a protected location. A path that
+// contains a protected location is unsafe as well: creating or replacing a
+// ledger there could create a currently dangling protected member.
+func (record AcceptedBuilds) overlappingLedger(path string) string {
 	for _, ledger := range record.Ledgers {
-		relative, err := filepath.Rel(ledger, path)
-		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		if containsPath(ledger, path) || containsPath(path, ledger) {
 			return ledger
 		}
 	}
 	return ""
+}
+
+func containsPath(base, path string) bool {
+	relative, err := filepath.Rel(base, path)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 func unavailableAcceptance(cause error) error {

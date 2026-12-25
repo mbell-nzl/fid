@@ -401,8 +401,11 @@ fid maintenance accept-build --protect /path/to/fid --protect /path/to/kauri
 
 Each `--protect` names a Git repository with a valid project ID in
 `.fid.toml`. Symlinks and parent traversal are resolved in filesystem order
-before Git discovers the repository. It registers the canonical absolute
-path of the shared ledger and that project's backup folder ID. For an existing
+before Git discovers the repository. Installation discovery ignores inherited
+Git repository selectors and command-line configuration overrides, and
+requires the discovered worktree to contain the supplied path.
+It registers the canonical absolute path of the shared ledger and that
+project's backup folder ID. For an existing
 ledger, the project ID in its config must match the worktree's ID before
 acceptance is published.
 The ledger directory may be absent, as it is before a restore. A later
@@ -423,10 +426,12 @@ Projection access and write-lock acquisition also check it. Every linked
 worktree shares the registered location. Only a clean build matching
 `current` or `previous` can access a registered ledger. Other builds can
 still use unrelated ledgers and replay independent copies elsewhere. The
-guard also checks ledger members for symlinks resolving inside a protected
-ledger and for regular files sharing a file identity with a protected ledger
-member before opening them or acquiring a write lock. Independently copied
-files, including hard links between unprotected locations, remain available.
+guard also checks resolved locations of linked members on both sides, including
+targets outside a protected ledger's registered directory, dangling targets
+and the SQLite sidecars beside a linked projection. It checks regular files
+sharing a file identity with protected members before opening them or
+acquiring a write lock. Independently copied files, including hard links
+between unprotected locations, remain available.
 Explicit archive paths in `export create`, `export import` and
 `export validate`, JSON input files for `artifact verify` and
 `review record`, and files supplied to `usage record --tool-output` are
