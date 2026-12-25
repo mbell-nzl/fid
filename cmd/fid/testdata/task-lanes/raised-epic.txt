@@ -6,8 +6,6 @@
   Progress    ░░░░░░░░░░  0/1 tasks done
   Scheduling  by priority
   Approval    current · human:planner · 2026-10-31T01:00:00Z
-  Plan        FID-9f13aa Harden login rate limiting · in_review ·
-              assured
   VALIDATIONS
 
   TASKS

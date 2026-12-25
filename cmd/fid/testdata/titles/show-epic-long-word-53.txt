@@ -1,0 +1,17 @@
+╭ FID-e3a1c0 ───────────────────────────────── epic ╮
+
+  ◆ Epic with a long child title              to do
+
+  Dates       created 2026-10-31
+  Progress    ░░░░░░░░░░  0/1 tasks done
+  Scheduling  by priority
+  Approval    current · human:planner ·
+              2026-10-31T01:00:00Z
+  VALIDATIONS
+
+  TASKS
+  ○ FID-9f13aa  [standard]  abcdefghijabcdef  to do
+                            ghijabcdefghijabcdefghi
+                            jabcdefghijabcdefghijab
+                            cdefghijabcdefghij
+╰───────────────────────────────────────────────────╯

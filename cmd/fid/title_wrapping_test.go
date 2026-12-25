@@ -70,3 +70,21 @@ func TestIssueTitleWrappingGoldens(t *testing.T) {
 		}
 	}
 }
+
+func TestEpicShowWrapsLongChildTitle(t *testing.T) {
+	t.Parallel()
+	f := cloneStatusFixture(t, time.Hour)
+	const epic, task = "FID-e3a1c0", "FID-9f13aa"
+	f.seed([]readyCommandRow{
+		statusEpic(epic, "Epic with a long child title", "todo", nil),
+		statusTask(task, strings.Repeat("abcdefghij", 8), "todo", stringPointer(epic), nil, nil),
+	}, nil)
+	startSQL(t, f, `UPDATE issues SET lane = 'standard' WHERE kind = 'task'`)
+	f.screen = &display.Screen{Width: terminalFloor, Height: 200}
+	got := f.run("show", epic)
+	if got.err != nil || got.stderr != "" {
+		t.Fatalf("show = %#v", got)
+	}
+	assertTerminalBox(t, got.stdout, terminalFloor)
+	assertGolden(t, "titles/show-epic-long-word-53.txt", got.stdout)
+}

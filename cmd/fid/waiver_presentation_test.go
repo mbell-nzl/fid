@@ -93,6 +93,29 @@ func TestWaiverPresentationAndCurrency(t *testing.T) {
 	}
 }
 
+func TestEpicShowListsWaivedTaskOnce(t *testing.T) {
+	t.Parallel()
+	f := approvalDisplayFixture(t)
+	const task, epic = "FID-9f13aa", "FID-e3a1c0"
+	waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", "standard"))
+	fields := commandResultFields(t, f, "show", epic)
+	for field, lane := range map[string]string{"plan": "assured", "children": "standard"} {
+		entries := fields[field].([]any)
+		if len(entries) != 1 || entries[0].(map[string]any)["id"] != task {
+			t.Fatalf("%s = %v, want only %s", field, entries, task)
+		}
+		assertTaskLane(t, entries[0].(map[string]any), lane)
+	}
+	got := f.run("show", epic)
+	if got.err != nil || got.stderr != "" {
+		t.Fatalf("show = %#v", got)
+	}
+	if strings.Count(got.stdout, task) != 1 || strings.Contains(got.stdout, "\n  Plan ") {
+		t.Fatalf("show must list the task once, under TASKS:\n%s", got.stdout)
+	}
+	assertGolden(t, "task-lanes/waived-epic.txt", got.stdout)
+}
+
 func TestWaivedRoutineAcceptsOnlyRequiredTestAdequacyProfile(t *testing.T) {
 	t.Parallel()
 	f, task := waivedRoutineTestAdequacyFixture(t)
