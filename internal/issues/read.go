@@ -9,6 +9,7 @@ type IssueSummary struct {
 	ID             string   `json:"id"`
 	Kind           string   `json:"kind"`
 	Title          string   `json:"title"`
+	Summary        *string  `json:"summary"`
 	Status         string   `json:"status"`
 	StatusCategory string   `json:"status_category"`
 	WorkflowID     string   `json:"workflow_id"`
@@ -93,6 +94,7 @@ func issueDetailFromIssue(issue Issue) IssueDetail {
 			ID:             issue.ID,
 			Kind:           issue.Kind,
 			Title:          issue.Title,
+			Summary:        issue.Summary,
 			Status:         issue.Status,
 			StatusCategory: issue.StatusCategory,
 			WorkflowID:     issue.WorkflowID,

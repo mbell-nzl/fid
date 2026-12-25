@@ -24,6 +24,7 @@
       "id": "FID-c0c0c0",
       "kind": "task",
       "title": "Title\u001b[2J\nINJECTED",
+      "summary": null,
       "status": "todo",
       "status_category": "unstarted",
       "workflow_id": "task-default",

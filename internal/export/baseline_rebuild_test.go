@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
@@ -34,6 +35,11 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	// Migration 49 adds these tables; historical Events produce no rows in them.
 	for _, table := range []string{"automatic_merge_intents", "automatic_merge_clears", "automatic_merge_stops"} {
 		want[table] = []string{}
+	}
+	// Migration 50 appends a nullable column. Keep the old fixture and
+	// compare every earlier value together with the expected NULL summary.
+	for index, row := range want["issues"] {
+		want["issues"][index] = strings.TrimSuffix(row, "]") + ",null]"
 	}
 	root := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	result, err := Import(ImportOptions{ArchivePath: "testdata/real-shaped-45.zip", RepositoryRoot: root, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "baseline-journey"})

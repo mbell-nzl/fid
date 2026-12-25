@@ -47,11 +47,12 @@ type IssueView struct {
 
 // IssueReference names another issue and its state.
 type IssueReference struct {
-	ID             string `json:"id"`
-	Kind           string `json:"kind"`
-	Title          string `json:"title"`
-	Status         string `json:"status"`
-	StatusCategory string `json:"status_category"`
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Title          string  `json:"title"`
+	Summary        *string `json:"summary"`
+	Status         string  `json:"status"`
+	StatusCategory string  `json:"status_category"`
 }
 
 // EpicReference is an issue's epic, with its tasks' progress.
@@ -190,12 +191,12 @@ func issueReference(conn *sql.DB, registry *issuestate.Registry, id *string) (*I
 		return nil, nil, nil
 	}
 	var (
-		reference  IssueReference
-		workflowID string
-		parentID   sql.NullString
+		reference         IssueReference
+		workflowID        string
+		parentID, summary sql.NullString
 	)
-	err := conn.QueryRow(`SELECT id, kind, title, status, workflow_id, parent_id FROM issues WHERE id = ?`, *id).
-		Scan(&reference.ID, &reference.Kind, &reference.Title, &reference.Status, &workflowID, &parentID)
+	err := conn.QueryRow(`SELECT id, kind, title, summary, status, workflow_id, parent_id FROM issues WHERE id = ?`, *id).
+		Scan(&reference.ID, &reference.Kind, &reference.Title, &summary, &reference.Status, &workflowID, &parentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}
@@ -205,6 +206,7 @@ func issueReference(conn *sql.DB, registry *issuestate.Registry, id *string) (*I
 	if reference.StatusCategory, err = registryStatusCategory(registry, workflowID, reference.Status); err != nil {
 		return nil, nil, err
 	}
+	reference.Summary = nullStringPointer(summary)
 	return &reference, nullStringPointer(parentID), nil
 }
 
@@ -213,7 +215,7 @@ func issueReference(conn *sql.DB, registry *issuestate.Registry, id *string) (*I
 // status's order.
 func blockLinks(conn *sql.DB, registry *issuestate.Registry, id string) ([]IssueReference, []IssueReference, error) {
 	rows, err := conn.Query(`
-		SELECT pair.direction, other.id, other.kind, other.title, other.status, other.workflow_id
+		SELECT pair.direction, other.id, other.kind, other.title, other.summary, other.status, other.workflow_id
 		FROM (
 			SELECT 'blocked_by' AS direction, to_id AS other FROM links
 			WHERE relation = 'blocked_by' AND from_type = 'issue' AND to_type = 'issue' AND from_id = ?
@@ -235,13 +237,15 @@ func blockLinks(conn *sql.DB, registry *issuestate.Registry, id string) ([]Issue
 		var (
 			reference             IssueReference
 			direction, workflowID string
+			summary               sql.NullString
 		)
-		if err := rows.Scan(&direction, &reference.ID, &reference.Kind, &reference.Title, &reference.Status, &workflowID); err != nil {
+		if err := rows.Scan(&direction, &reference.ID, &reference.Kind, &reference.Title, &summary, &reference.Status, &workflowID); err != nil {
 			return nil, nil, fmt.Errorf("scan blocks link for %q: %w", id, err)
 		}
 		if reference.StatusCategory, err = registryStatusCategory(registry, workflowID, reference.Status); err != nil {
 			return nil, nil, err
 		}
+		reference.Summary = nullStringPointer(summary)
 		if direction == "blocks" {
 			blocks = append(blocks, reference)
 		} else {
@@ -259,7 +263,7 @@ func blockLinks(conn *sql.DB, registry *issuestate.Registry, id string) ([]Issue
 // priority last.
 func childIssues(conn *sql.DB, registry *issuestate.Registry, parentID, kind string) ([]ChildIssue, error) {
 	rows, err := conn.Query(`
-		SELECT id, kind, title, status, workflow_id, sequence, priority
+		SELECT id, kind, title, summary, status, workflow_id, sequence, priority
 		FROM issues
 		WHERE parent_id = ? AND kind = ?
 		ORDER BY sequence IS NULL, sequence, priority IS NULL, priority, created_at, id`, parentID, kind)
@@ -273,13 +277,15 @@ func childIssues(conn *sql.DB, registry *issuestate.Registry, parentID, kind str
 			child              ChildIssue
 			workflowID         string
 			sequence, priority sql.NullInt64
+			summary            sql.NullString
 		)
-		if err := rows.Scan(&child.ID, &child.Kind, &child.Title, &child.Status, &workflowID, &sequence, &priority); err != nil {
+		if err := rows.Scan(&child.ID, &child.Kind, &child.Title, &summary, &child.Status, &workflowID, &sequence, &priority); err != nil {
 			return nil, fmt.Errorf("scan child of %q: %w", parentID, err)
 		}
 		if child.StatusCategory, err = registryStatusCategory(registry, workflowID, child.Status); err != nil {
 			return nil, err
 		}
+		child.Summary = nullStringPointer(summary)
 		child.Sequence, child.Priority, child.BlockedBy = nullIntPointer(sequence), nullIntPointer(priority), []string{}
 		children = append(children, child)
 	}

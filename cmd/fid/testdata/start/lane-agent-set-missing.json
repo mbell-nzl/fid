@@ -17,7 +17,8 @@
     "idempotency_key": "k2",
     "issue": {
       "id": "FID-9f13aa",
-      "revision": 2
+      "revision": 2,
+      "summary": null
     },
     "replayed": false
   }

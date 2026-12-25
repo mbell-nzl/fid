@@ -12,7 +12,8 @@
     "idempotency_key": "cancel-1",
     "issue": {
       "id": "FID-71a0c2",
-      "revision": 2
+      "revision": 2,
+      "summary": null
     },
     "replayed": false,
     "to_state": "cancelled"

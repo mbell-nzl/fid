@@ -67,7 +67,10 @@ func canonicalFlagError(operation string) func(*cobra.Command, error) error {
 			value = invalid.GetValue()
 			allowed = flagDomainFor(cmd, invalid.GetFlag()).Allowed
 			var domainError *flagDomainError
-			if errors.As(cause, &domainError) {
+			if _, summary := invalid.GetFlag().Value.(*issueSummaryFlag); summary {
+				// Keep the rule in the message even when the supplied text is long.
+				cause = invalid.Unwrap()
+			} else if errors.As(cause, &domainError) {
 				cause = fmt.Errorf("invalid argument %q for %q flag", invalid.GetValue(), argument)
 			}
 		}

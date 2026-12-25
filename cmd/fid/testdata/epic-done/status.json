@@ -29,6 +29,7 @@
         {
           "id": "FID-e00003",
           "title": "Open epic",
+          "summary": null,
           "status": "in_progress",
           "status_category": "started",
           "state": "in-progress",
@@ -42,6 +43,7 @@
             {
               "id": "FID-a00003",
               "title": "Task in review",
+              "summary": null,
               "status": "in_review",
               "status_category": "started",
               "epic_id": "FID-e00003",
@@ -78,6 +80,7 @@
         {
           "id": "FID-e00001",
           "title": "Finished epic",
+          "summary": null,
           "status": "todo",
           "status_category": "unstarted",
           "state": "to-do",
@@ -92,6 +95,7 @@
         {
           "id": "FID-e00002",
           "title": "Empty epic",
+          "summary": null,
           "status": "todo",
           "status_category": "unstarted",
           "state": "to-do",

@@ -175,6 +175,13 @@ func validateLegacyEffects(event Event) error {
 		if !legacyIssueTables[effect.Table] {
 			return fmt.Errorf("Event-v1 %q may change only Issue tables, not %q", event.EventID, effect.Table)
 		}
+		if effect.Table == "issues" {
+			for _, fields := range []map[string]any{effect.PK, effect.Values} {
+				if _, present := fields["summary"]; present {
+					return rowFailure(event, "issues", "summary requires Event-v2")
+				}
+			}
+		}
 	}
 	return nil
 }

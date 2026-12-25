@@ -10,6 +10,7 @@
         "id": "FID-71a0c2",
         "kind": "task",
         "title": "Export validation",
+        "summary": null,
         "status": "in_progress",
         "status_category": "started"
       }
@@ -23,6 +24,7 @@
       "id": "FID-e3a1c0",
       "kind": "epic",
       "title": "Operating experience",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started",
       "progress": {
@@ -42,6 +44,7 @@
       "id": "FID-c2d4e5",
       "kind": "task",
       "title": "Retry a rejected backup push",
+      "summary": null,
       "status": "todo",
       "status_category": "unstarted",
       "workflow_id": "task-default",

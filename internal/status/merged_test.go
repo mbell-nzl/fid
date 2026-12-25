@@ -24,7 +24,7 @@ func mergedDB(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = q.Close() })
 	for _, statement := range []string{
-		`CREATE TABLE issues(id TEXT, title TEXT, kind TEXT, status TEXT)`,
+		`CREATE TABLE issues(id TEXT, title TEXT, kind TEXT, status TEXT, summary TEXT)`,
 		`CREATE TABLE handoffs(id TEXT,task_id TEXT,record_json TEXT)`,
 		`CREATE TABLE merge_observations(id TEXT,task_id TEXT,handoff_id TEXT,record_json TEXT)`,
 		`CREATE TABLE merge_holds(task_id TEXT,handoff_id TEXT,at TEXT)`,
@@ -55,7 +55,7 @@ func mergedJSON(t *testing.T, v any) string {
 }
 func seedMerged(t *testing.T, q *sql.DB, id, kind, state string, at time.Time) {
 	t.Helper()
-	mergedExec(t, q, `INSERT INTO issues VALUES(?,?,?,?)`, id, "Title of "+id, kind, state)
+	mergedExec(t, q, `INSERT INTO issues(id, title, kind, status) VALUES(?,?,?,?)`, id, "Title of "+id, kind, state)
 	h := handoffrecord.Record{View: handoffrecord.View{ID: "H-" + id}, TaskID: id, Lane: "standard"}
 	mergedExec(t, q, `INSERT INTO handoffs VALUES(?,?,?)`, h.ID, id, mergedJSON(t, h))
 	m := mergerecord.Merge{ID: "M-" + id, TaskID: id, HandoffID: h.ID, Number: 63, PR: "https://github.com/mbell-nzl/fid/pull/63", Repository: "mbell-nzl/fid", BaseBranch: "trunk", MergeCommit: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40), HeadTree: strings.Repeat("c", 40), MergedAt: at.UTC().Format(time.RFC3339), ObservedAt: at.UTC().Format(time.RFC3339)}

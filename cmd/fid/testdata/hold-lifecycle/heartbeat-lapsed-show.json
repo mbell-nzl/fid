@@ -24,6 +24,7 @@
       "id": "FID-aaaaaa",
       "kind": "task",
       "title": "Interrupted work",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started",
       "workflow_id": "task-default",

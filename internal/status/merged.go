@@ -21,6 +21,7 @@ type MergedTask struct {
 	Automatic   bool    `json:"automatic,omitempty"`
 	ID          string  `json:"id"`
 	Title       string  `json:"title"`
+	Summary     *string `json:"summary"`
 	Lane        string  `json:"lane"`
 	PRNumber    int64   `json:"pr_number"`
 	PRURL       string  `json:"pr_url"`
@@ -78,7 +79,7 @@ type mergedCandidate struct {
 
 // Pick each task's latest durable merge before applying the time window.
 func readMergedCandidates(q reviewrecord.Queryer, start, now time.Time) ([]mergedCandidate, error) {
-	rows, err := q.Query(`SELECT i.id,i.title,i.status,m.record_json FROM issues i JOIN merge_observations m ON m.task_id=i.id WHERE i.kind='task' AND m.rowid=(SELECT max(rowid) FROM merge_observations WHERE task_id=i.id)`)
+	rows, err := q.Query(`SELECT i.id,i.title,i.summary,i.status,m.record_json FROM issues i JOIN merge_observations m ON m.task_id=i.id WHERE i.kind='task' AND m.rowid=(SELECT max(rowid) FROM merge_observations WHERE task_id=i.id)`)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,7 @@ func readMergedCandidates(q reviewrecord.Queryer, start, now time.Time) ([]merge
 	for rows.Next() {
 		var c mergedCandidate
 		var raw string
-		if err := rows.Scan(&c.task.ID, &c.task.Title, &c.task.DoneState, &raw); err != nil {
+		if err := rows.Scan(&c.task.ID, &c.task.Title, &c.task.Summary, &c.task.DoneState, &raw); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(raw), &c.merge); err != nil {

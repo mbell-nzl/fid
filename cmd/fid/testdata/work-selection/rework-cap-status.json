@@ -30,6 +30,7 @@
         {
           "id": "FID-e3a1c0",
           "title": "Planned epic",
+          "summary": null,
           "status": "todo",
           "status_category": "unstarted",
           "state": "in-progress",
@@ -43,6 +44,7 @@
             {
               "id": "FID-9f13aa",
               "title": "Harden login rate limiting",
+              "summary": null,
               "status": "in_progress",
               "status_category": "started",
               "epic_id": "FID-e3a1c0",

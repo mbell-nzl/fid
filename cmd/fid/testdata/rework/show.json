@@ -15,6 +15,7 @@
       "id": "FID-e3a1c0",
       "kind": "epic",
       "title": "Planned epic",
+      "summary": null,
       "status": "todo",
       "status_category": "unstarted",
       "progress": {
@@ -52,6 +53,7 @@
       "id": "FID-9f13aa",
       "kind": "task",
       "title": "Harden login rate limiting",
+      "summary": null,
       "status": "in_progress",
       "status_category": "started",
       "workflow_id": "task-default",

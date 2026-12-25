@@ -97,6 +97,11 @@ func (text textWriter) heading(result Result) []string {
 	if !beside {
 		lines = append(lines, strings.Repeat(" ", max(text.rowWidth-display.VisibleWidth(state), 0))+text.renderer.Colorize(display.RoleMuted, state))
 	}
+	if result.Issue.Summary != nil {
+		for _, line := range display.Wrap(cli.EscapeControlText(*result.Issue.Summary), width, width) {
+			lines = append(lines, headingIndent+line)
+		}
+	}
 	return lines
 }
 

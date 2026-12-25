@@ -29,9 +29,9 @@ normalized `sqlite_master`, every seed row and connection pragmas. The
 baseline retains the frozen V1 telemetry tables; their removal is separate
 work.
 
-The migration/export version is **46** and the projection cache version is
-**27**. On next use, a projection with an older cache version is replaced by
-a fresh baseline projection replayed from its canonical journal. Existing
+At the squash, the migration/export version was **46** and the projection
+cache version was **27**. On next use, an older cache version is replaced by a
+fresh baseline projection replayed from its canonical journal. Existing
 projections are never migrated in place across the squash. The down migration
 drops the entire derived schema, including its data; it cannot undo journal
 history. A rollback to the previous binary rebuilds its own projection from
@@ -1303,3 +1303,24 @@ Evaluation can select automatic merges with
 Person-call evaluation continues to use `merge_calls`, which excludes these
 observations. Usage reports bind attribution through the completion's named
 merge, rather than any newer observation for the task.
+
+## Issue summaries (FID-96779d)
+
+Migration `0050_issue_summary` adds nullable `issues.summary TEXT` for epics,
+tasks and subtasks. The migration and archive projection schema version is
+50, and projection cache version 31 rebuilds older projections from the
+journal on first use. The down migration drops only the derived column.
+
+An `issue.created` Event includes the summary in its issue row and stored
+creation result when the creator supplies one. With no summary it omits the
+field as earlier Events did. Replay checks the creation result summary
+against its issue row. An `issue.updated` Event records a change in its
+ordinary guarded scalar update. A clear writes SQL `NULL`. Stored update
+and transition results include the resulting summary when set. Admission
+checks those snapshots against the issue at that Event and checks any
+update receipt's summary change against the prior and resulting values.
+Keyed retries validate the stored summary text and return the original
+snapshot. Replay accepts older issue rows with the column absent and rejects
+summary writes in Event-v1. Export, import, backup and restore carry the
+journal's issue Events.
+A binary from before migration 50 refuses a journal that contains a summary.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/validation"
 )
 
 func issueMutationNow(now func() time.Time) time.Time {
@@ -52,4 +53,15 @@ func issueActivityEffect(
 			"occurred_at":      timestamp,
 		},
 	}
+}
+
+func normalizeOptionalSummary(value *string) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	summary, err := validation.NormalizeIssueSummary(*value)
+	if err != nil {
+		return nil, err
+	}
+	return &summary, nil
 }

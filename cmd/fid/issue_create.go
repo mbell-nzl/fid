@@ -14,6 +14,7 @@ func newIssueCreateCommand() *cobra.Command {
 	var lane string
 	var kind string
 	var title string
+	var summary issueSummaryFlag
 	var actor string
 	var idempotencyKey string
 	var epicID string
@@ -54,6 +55,7 @@ func newIssueCreateCommand() *cobra.Command {
 				MigrationsFS:  fidmigrations.FS,
 				Kind:          kind, Lane: issueCreateOptionalString(cmd, "lane", lane),
 				Title:          title,
+				Summary:        issueCreateOptionalString(cmd, "summary", string(summary)),
 				Actor:          actor,
 				IdempotencyKey: idempotencyKey,
 				ParentID:       issueParentID,
@@ -74,6 +76,7 @@ func newIssueCreateCommand() *cobra.Command {
 	cmd.Flags().StringVar(&lane, "lane", "", "Set the task lane: routine, standard or assured")
 	cmd.Flags().StringVar(&kind, "kind", "", "Set the issue kind")
 	cmd.Flags().StringVar(&title, "title", "", "Set the issue title")
+	cmd.Flags().Var(&summary, "summary", "Set the issue summary")
 	cmd.Flags().StringVar(&epicID, "epic", "", "Set the parent epic ID")
 	cmd.Flags().StringVar(&parentID, "parent", "", "Set the parent task ID")
 	cmd.Flags().IntVar(&priority, "priority", 0, "Set the issue priority")

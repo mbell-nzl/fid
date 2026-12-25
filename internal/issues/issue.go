@@ -21,6 +21,7 @@ type CreateOptions struct {
 	Lane           *string
 	Kind           string
 	Title          string
+	Summary        *string
 	Actor          string
 	IdempotencyKey string
 	ParentID       *string
@@ -36,6 +37,7 @@ type CreateResult struct {
 	Lane           *string
 	Kind           string
 	Title          string
+	Summary        *string
 	Status         string
 	Revision       int
 	EventID        string
@@ -115,6 +117,7 @@ type Issue struct {
 	ID                 string                `json:"id"`
 	Kind               string                `json:"kind"`
 	Title              string                `json:"title"`
+	Summary            *string               `json:"summary"`
 	Status             string                `json:"status"`
 	StatusCategory     string                `json:"status_category"`
 	WorkflowID         string                `json:"workflow_id"`

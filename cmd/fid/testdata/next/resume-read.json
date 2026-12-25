@@ -11,6 +11,7 @@
         "done": 0,
         "total": 4
       },
+      "summary": null,
       "title": "Operating experience"
     },
     "hold": null,
@@ -19,6 +20,7 @@
       {
         "id": "FID-9f13aa",
         "title": "Harden login rate limiting",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted",
         "epic_id": "FID-e3a1c0",
@@ -45,6 +47,7 @@
       {
         "id": "FID-c2d4e5",
         "title": "Retry a rejected backup push",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted",
         "epic_id": "FID-e3a1c0",
@@ -63,6 +66,7 @@
       {
         "id": "FID-0d4e8b",
         "title": "Document backup age",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted",
         "epic_id": "FID-e3a1c0",
@@ -79,6 +83,7 @@
       {
         "id": "FID-1f2e3d",
         "title": "Contract fields and exit codes",
+        "summary": null,
         "status": "in_progress",
         "status_category": "started",
         "epic_id": "FID-8a1b2c",
@@ -105,6 +110,7 @@
       {
         "id": "FID-2f2e3d",
         "title": "Golden tests for the contract",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted",
         "epic_id": "FID-8a1b2c",
@@ -121,6 +127,7 @@
       {
         "id": "FID-3f2e3d",
         "title": "Scenario test for rework",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted",
         "epic_id": "FID-8a1b2c",
@@ -137,6 +144,7 @@
       {
         "id": "FID-77aa01",
         "title": "Tidy help text",
+        "summary": null,
         "status": "todo",
         "status_category": "unstarted",
         "epic_id": null,
@@ -154,6 +162,7 @@
     "task": {
       "id": "FID-9f13aa",
       "title": "Harden login rate limiting",
+      "summary": null,
       "status": "todo",
       "status_category": "unstarted",
       "epic_id": "FID-e3a1c0",

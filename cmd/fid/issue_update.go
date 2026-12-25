@@ -14,6 +14,8 @@ func newIssueUpdateCommand() *cobra.Command {
 	var (
 		lane             string
 		title            string
+		summary          issueSummaryFlag
+		clearSummary     bool
 		priority         int
 		clearPriority    bool
 		labels           []string
@@ -52,6 +54,8 @@ func newIssueUpdateCommand() *cobra.Command {
 				IdempotencyKey:   idempotencyKey,
 				Lane:             issueCreateOptionalString(cmd, "lane", lane),
 				Title:            issueCreateOptionalString(cmd, "title", title),
+				Summary:          issueCreateOptionalString(cmd, "summary", string(summary)),
+				ClearSummary:     clearSummary,
 				Priority:         issueCreateOptionalInt(cmd, "priority", priority),
 				ClearPriority:    clearPriority,
 				Labels:           issueOptionalStringSlice(cmd, "labels", labels),
@@ -69,6 +73,8 @@ func newIssueUpdateCommand() *cobra.Command {
 
 	cmd.Flags().StringVar(&lane, "lane", "", "Set the task lane: routine, standard or assured")
 	cmd.Flags().StringVar(&title, "title", "", "Set the new title")
+	cmd.Flags().Var(&summary, "summary", "Set the new summary")
+	cmd.Flags().BoolVar(&clearSummary, "clear-summary", false, "Clear the issue summary")
 	cmd.Flags().IntVar(&priority, "priority", 0, "Set the new priority")
 	cmd.Flags().BoolVar(&clearPriority, "clear-priority", false, "Clear the issue priority")
 	cmd.Flags().StringSliceVar(&labels, "labels", nil, "Replace the issue labels")

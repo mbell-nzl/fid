@@ -43,13 +43,14 @@ type Approval struct {
 }
 
 type Task struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
-	State    string `json:"state"`
-	Lane     string `json:"lane,omitempty"`
-	Revision int    `json:"revision"`
-	Accept   bool   `json:"accept"`
+	ID       string  `json:"id"`
+	Kind     string  `json:"kind"`
+	Title    string  `json:"title"`
+	Summary  *string `json:"summary"`
+	State    string  `json:"state"`
+	Lane     string  `json:"lane,omitempty"`
+	Revision int     `json:"revision"`
+	Accept   bool    `json:"accept"`
 }
 
 type Plan struct {
@@ -140,7 +141,17 @@ func Current(q db.Queryer, epic string) (Approval, error) {
 	return a, rows.Err()
 }
 
+// Preview also runs during journal replay into schemas before migration 50.
 func Preview(q Queryer, epic string) (Plan, error) {
+	return preview(q, epic, "NULL")
+}
+
+// PreviewWithSummaries reads the plan for show from the current projection.
+func PreviewWithSummaries(q Queryer, epic string) (Plan, error) {
+	return preview(q, epic, "i.summary")
+}
+
+func preview(q Queryer, epic, summaryColumn string) (Plan, error) {
 	p := Plan{EpicID: epic, Tasks: []Task{}}
 	if err := q.QueryRow(`SELECT status,revision FROM issues WHERE id=? AND kind='epic'`, epic).Scan(&p.State, &p.Revision); err != nil {
 		return p, err
@@ -152,7 +163,7 @@ func Preview(q Queryer, epic string) (Plan, error) {
 		return p, err
 	}
 	p.Binding = ListBinding(p.Validations, generation)
-	rows, err := q.Query(`SELECT i.id,i.kind,i.title,i.status,coalesce(i.lane,''),i.revision,
+	rows, err := q.Query(`SELECT i.id,i.kind,i.title,`+summaryColumn+`,i.status,coalesce(i.lane,''),i.revision,
  coalesce(c.actor,'') LIKE 'agent:%' AND s.category NOT IN ('completed','cancelled')
  AND NOT EXISTS(SELECT 1 FROM person_decisions d WHERE d.kind='accept' AND d.subject_id=i.id)
  AND NOT EXISTS(SELECT 1 FROM epic_plan_acceptances a WHERE a.issue_id=i.id)
@@ -166,7 +177,7 @@ func Preview(q Queryer, epic string) (Plan, error) {
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var t Task
-		if err := rows.Scan(&t.ID, &t.Kind, &t.Title, &t.State, &t.Lane, &t.Revision, &t.Accept); err != nil {
+		if err := rows.Scan(&t.ID, &t.Kind, &t.Title, &t.Summary, &t.State, &t.Lane, &t.Revision, &t.Accept); err != nil {
 			return p, err
 		}
 		p.Tasks = append(p.Tasks, t)

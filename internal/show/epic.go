@@ -35,7 +35,7 @@ func (r *Result) readEpic(root string) error {
 	}
 	defer func() { _ = q.Close() }()
 	e := &EpicPlan{}
-	e.Plan, err = epicplan.Preview(q, r.Issue.ID)
+	e.Plan, err = epicplan.PreviewWithSummaries(q, r.Issue.ID)
 	if err != nil {
 		return err
 	}

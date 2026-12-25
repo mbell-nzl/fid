@@ -118,7 +118,7 @@ func validPrioritySet(value string) bool {
 // declaredBooleanFlags names each command's boolean flags, separated by spaces.
 var declaredBooleanFlags = map[string]string{
 	"fid":               "version",
-	"issue update":      "clear-priority clear-spec-md",
+	"issue update":      "clear-priority clear-spec-md clear-summary",
 	"maintenance check": "warn-as-error",
 	"next":              "claim explain",
 	"park":              "interrupted",

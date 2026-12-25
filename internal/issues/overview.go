@@ -41,6 +41,7 @@ type OverviewEpic struct {
 	CancelledTasks int            `json:"-"`
 	ID             string         `json:"id"`
 	Title          string         `json:"title"`
+	Summary        *string        `json:"summary"`
 	Status         string         `json:"status"`
 	StatusCategory string         `json:"status_category"`
 	State          string         `json:"state"`
@@ -83,6 +84,7 @@ func epicState(category string, begun bool) string {
 type OverviewTask struct {
 	ID             string   `json:"id"`
 	Title          string   `json:"title"`
+	Summary        *string  `json:"summary"`
 	Status         string   `json:"status"`
 	StatusCategory string   `json:"status_category"`
 	EpicID         *string  `json:"epic_id"`
@@ -187,7 +189,7 @@ func (epic *overviewEpic) with(tasks []OverviewTask) OverviewEpic {
 
 func overviewRows(conn fiddb.Queryer, registry *issuestate.Registry, blockers map[string][]string) ([]*overviewEpic, []OverviewTask, error) {
 	rows, err := conn.Query(`
-		SELECT id, kind, parent_id, title, status, workflow_id, sequence, priority, lane
+		SELECT id, kind, parent_id, title, summary, status, workflow_id, sequence, priority, lane
 		FROM issues
 		WHERE kind IN ('epic', 'task')
 		ORDER BY sequence IS NULL, sequence, priority IS NULL, priority, created_at, id`)
@@ -198,20 +200,21 @@ func overviewRows(conn fiddb.Queryer, registry *issuestate.Registry, blockers ma
 	epics, tasks := []*overviewEpic{}, []OverviewTask{}
 	for rows.Next() {
 		var (
-			task               OverviewTask
-			kind, workflowID   string
-			parentID, lane     sql.NullString
-			sequence, priority sql.NullInt64
+			task                    OverviewTask
+			kind, workflowID        string
+			parentID, summary, lane sql.NullString
+			sequence, priority      sql.NullInt64
 		)
-		if err := rows.Scan(&task.ID, &kind, &parentID, &task.Title, &task.Status, &workflowID, &sequence, &priority, &lane); err != nil {
+		if err := rows.Scan(&task.ID, &kind, &parentID, &task.Title, &summary, &task.Status, &workflowID, &sequence, &priority, &lane); err != nil {
 			return nil, nil, fmt.Errorf("scan overview row: %w", err)
 		}
 		if task.StatusCategory, err = registryStatusCategory(registry, workflowID, task.Status); err != nil {
 			return nil, nil, err
 		}
+		task.Summary = nullStringPointer(summary)
 		task.Sequence, task.Priority = nullIntPointer(sequence), nullIntPointer(priority)
 		if kind == "epic" {
-			epics = append(epics, &overviewEpic{OverviewEpic: OverviewEpic{ID: task.ID, Title: task.Title, Status: task.Status,
+			epics = append(epics, &overviewEpic{OverviewEpic: OverviewEpic{ID: task.ID, Title: task.Title, Summary: task.Summary, Status: task.Status,
 				StatusCategory: task.StatusCategory, Sequence: task.Sequence, Priority: task.Priority}})
 			continue
 		}

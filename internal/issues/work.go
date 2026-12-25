@@ -25,6 +25,7 @@ type Work struct {
 type WorkEpic struct {
 	ID             string
 	Title          string
+	Summary        *string
 	Status         string
 	StatusCategory string
 	Unapproved     bool
@@ -67,7 +68,7 @@ func ReadWork(conn fiddb.Queryer) (Work, error) {
 		if err != nil {
 			return Work{}, err
 		}
-		work.Epics[epic.ID] = WorkEpic{ID: epic.ID, Title: epic.Title, Status: epic.Status, StatusCategory: epic.StatusCategory,
+		work.Epics[epic.ID] = WorkEpic{ID: epic.ID, Title: epic.Title, Summary: epic.Summary, Status: epic.Status, StatusCategory: epic.StatusCategory,
 			Unapproved: approval.State != "current", Sequential: sequential[epic.ID], BlockedBy: append([]string{}, blockers[epic.ID]...)}
 	}
 	waitedOn, begun := map[string]bool{}, map[string]bool{}

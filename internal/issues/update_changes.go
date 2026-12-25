@@ -20,6 +20,13 @@ func buildIssueUpdateChanges(current issueUpdateState, request normalizedUpdateR
 		prior["title"] = current.Title
 		changes = append(changes, FieldChange{Field: "title", From: current.Title, To: *request.title})
 	}
+	if (request.summary != nil || request.clearSummary) && !sameOptionalString(current.Summary, request.summary) {
+		from, to := stringPointerValue(current.Summary), stringPointerValue(request.summary)
+		values["summary"] = to
+		preconditions["summary"] = from
+		prior["summary"] = from
+		changes = append(changes, FieldChange{Field: "summary", From: from, To: to})
+	}
 	if (request.priority != nil || request.clearPriority) && !sameOptionalInt(current.Priority, request.priority) {
 		from, to := intPointerValue(current.Priority), intPointerValue(request.priority)
 		values["priority"] = to

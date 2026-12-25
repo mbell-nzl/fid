@@ -22,6 +22,8 @@ type UpdateOptions struct {
 	IdempotencyKey   string
 	Lane             *string
 	Title            *string
+	Summary          *string
+	ClearSummary     bool
 	Priority         *int
 	ClearPriority    bool
 	Labels           *[]string
@@ -34,6 +36,7 @@ type UpdateOptions struct {
 type UpdateResult struct {
 	ID             string
 	Revision       int
+	Summary        *string
 	Changes        []FieldChange
 	EventID        string
 	OccurredAt     string
@@ -52,6 +55,7 @@ type issueUpdateState struct {
 	Kind, Status string
 	ID           string
 	Title        string
+	Summary      *string
 	Priority     *int
 	Labels       []string
 	SpecMDPath   *string
@@ -92,6 +96,12 @@ func Update(options UpdateOptions) (UpdateResult, error) {
 	if options.Title != nil {
 		input["title"] = *options.Title
 	}
+	if options.Summary != nil {
+		input["summary"] = *options.Summary
+	}
+	if options.ClearSummary {
+		input["clear_summary"] = true
+	}
 	if options.Priority != nil {
 		input["priority"] = *options.Priority
 	}
@@ -113,6 +123,7 @@ func Update(options UpdateOptions) (UpdateResult, error) {
 	aliases := map[string]string{
 		"lane": "--lane", "id": "id", "title": "--title", "labels": "--labels",
 		"priority": "--priority", "clear_priority": "--clear-priority",
+		"summary": "--summary", "clear_summary": "--clear-summary",
 		"spec_md_path": "--spec-md", "clear_spec_md": "--clear-spec-md",
 		"expected_revision": "--expected-revision",
 	}
@@ -214,7 +225,11 @@ func Update(options UpdateOptions) (UpdateResult, error) {
 			return err
 		}
 		event.Effects = append(effects, issueActivityEffect(activityID, prepared.EventID, actor.id, timestamp, current.ID, "issue-updated", map[string]any{"changes": activityDetailChanges(changes)}))
-		resultJSON, err := updateResultJSON(UpdateResult{ID: current.ID, Revision: current.Revision + 1, Changes: changes, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey})
+		summary := current.Summary
+		if request.summary != nil || request.clearSummary {
+			summary = request.summary
+		}
+		resultJSON, err := updateResultJSON(UpdateResult{ID: current.ID, Revision: current.Revision + 1, Summary: summary, Changes: changes, OccurredAt: event.OccurredAt.UTC().Format(time.RFC3339Nano), IdempotencyKey: options.IdempotencyKey})
 		if err != nil {
 			return err
 		}
@@ -236,21 +251,22 @@ func Update(options UpdateOptions) (UpdateResult, error) {
 
 func loadIssueUpdateState(conn *sql.DB, issueID string) (issueUpdateState, error) {
 	row := conn.QueryRow(`
-		SELECT id, title, priority, spec_md_path, updated_at, revision, lane, kind, status
+		SELECT id, title, summary, priority, spec_md_path, updated_at, revision, lane, kind, status
 		FROM issues
 		WHERE id = ?
 	`, issueID)
 
 	var (
-		state      issueUpdateState
-		priority   sql.NullInt64
-		specMDPath sql.NullString
-		updatedAt  sql.NullString
-		lane       sql.NullString
+		state               issueUpdateState
+		priority            sql.NullInt64
+		summary, specMDPath sql.NullString
+		updatedAt           sql.NullString
+		lane                sql.NullString
 	)
 	if err := row.Scan(
 		&state.ID,
 		&state.Title,
+		&summary,
 		&priority,
 		&specMDPath,
 		&updatedAt,
@@ -263,6 +279,7 @@ func loadIssueUpdateState(conn *sql.DB, issueID string) (issueUpdateState, error
 	}
 	state.Lane = nullStringPointer(lane)
 	state.Priority = nullIntPointer(priority)
+	state.Summary = nullStringPointer(summary)
 	state.SpecMDPath = nullStringPointer(specMDPath)
 	if !updatedAt.Valid || strings.TrimSpace(updatedAt.String) == "" {
 		return issueUpdateState{}, fmt.Errorf("query issue %q: updated_at is required", issueID)

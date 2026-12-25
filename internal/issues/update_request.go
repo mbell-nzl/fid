@@ -9,6 +9,8 @@ import (
 type normalizedUpdateRequest struct {
 	lane          *string
 	title         *string
+	summary       *string
+	clearSummary  bool
 	priority      *int
 	clearPriority bool
 	labels        *[]string
@@ -23,7 +25,15 @@ func normalizeUpdateRequest(options UpdateOptions) (normalizedUpdateRequest, err
 	if options.ClearSpecMD && options.SpecMDPath != nil {
 		return normalizedUpdateRequest{}, fmt.Errorf("update issue: --clear-spec-md and --spec-md are mutually exclusive")
 	}
+	if options.ClearSummary && options.Summary != nil {
+		return normalizedUpdateRequest{}, fmt.Errorf("update issue: --clear-summary and --summary are mutually exclusive")
+	}
+	summary, err := normalizeOptionalSummary(options.Summary)
+	if err != nil {
+		return normalizedUpdateRequest{}, fmt.Errorf("update issue: %w", err)
+	}
 	request := normalizedUpdateRequest{
+		summary: summary, clearSummary: options.ClearSummary,
 		priority: options.Priority, lane: options.Lane,
 		clearPriority: options.ClearPriority, clearSpecMD: options.ClearSpecMD,
 	}
@@ -63,6 +73,11 @@ func issueUpdateArgv(issueID, actor, idempotencyKey string, request normalizedUp
 	}
 	if request.title != nil {
 		argv = append(argv, "--title", *request.title)
+	}
+	if request.summary != nil {
+		argv = append(argv, "--summary", *request.summary)
+	} else if request.clearSummary {
+		argv = append(argv, "--clear-summary")
 	}
 	if request.priority != nil {
 		argv = append(argv, "--priority", fmt.Sprintf("%d", *request.priority))
