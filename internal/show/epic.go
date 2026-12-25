@@ -69,22 +69,6 @@ func (text textWriter) epic(e *EpicPlan) []string {
 		a += " · " + e.Approval.Actor + " · " + e.Approval.At
 	}
 	lines := text.value("Approval", a)
-	plan := []string{}
-	for _, t := range e.Plan.Tasks {
-		value := fmt.Sprintf("%s %s · %s", t.ID, t.Title, t.State)
-		if t.Kind == "task" {
-			lane := t.Lane
-			if lane == "" {
-				lane = "not set"
-			}
-			value += " · " + lane
-		}
-		plan = append(plan, value)
-	}
-	if len(plan) == 0 {
-		plan = []string{"No tasks"}
-	}
-	lines = append(lines, text.value("Plan", strings.Join(plan, "; "))...)
 	lines = append(lines, indent+"VALIDATIONS")
 	for _, v := range e.Validations {
 		value := fmt.Sprintf("%s · %s · %s", v.Claim, v.Verifier, v.State)

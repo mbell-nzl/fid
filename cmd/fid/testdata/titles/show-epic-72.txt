@@ -7,12 +7,6 @@
   Progress    ░░░░░░░░░░  0/3 tasks done
   Scheduling  by priority
   Approval    current · human:planner · 2026-10-31T01:00:00Z
-  Plan        ABCDEFGHIJKLMNOP-a00001 Keep the complete title readable
-              across several terminal lines · todo · standard;
-              ABCDEFGHIJKLMNOP-a00002 Check abc\u001bdef controls
-              before displaying the title · todo · standard;
-              ABCDEFGHIJKLMNOP-a00003 Read 你好世界🚀你好世界🚀你好世界 and emoji 🎉
-              to the end · todo · standard
   VALIDATIONS
 
   TASKS

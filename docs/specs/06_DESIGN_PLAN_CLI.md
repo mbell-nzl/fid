@@ -982,7 +982,7 @@ without a known terminal size), its top border naming the issue's ID and kind:
   Labels are 10 columns wide after the two-space indent, so values begin
   at column 14. Checks follows `Approval` (or `Lane` when approval does not
   apply). Done tasks use their completion receipt below; later tasks add
-  next as the last, a NEEDS YOU block under the heading, and an epic's plan
+  next as the last, a NEEDS YOU block under the heading, and an epic's approval
   and validations.
 - **Reference lines**, in rows and lists, follow `status`'s row rules: a
   mark, the ID, two spaces, the whole title wrapped under itself, and the
@@ -998,7 +998,7 @@ without a known terminal size), its top border naming the issue's ID and kind:
   ordinal, then its text, wrapped under itself, in ordinal order. One blank
   line separates consecutive criteria, with no extra blank line before the
   first or after the last. JSON retains the recorded criteria.
-- **Children.** An epic's `TASKS` lists every task, completed and
+- **Children.** An epic's `TASKS` lists each task once, completed and
   cancelled included, uncapped. Each task row shows the lane beside the
   full ID with the same labels and colours as `status`: `[routine]`,
   `[standard]`, `[ASSURED]` or `[no lane]`. The lane includes any
@@ -2882,9 +2882,12 @@ decision records the approval, result IDs and completed-task merges it counted,
 including ancestry proved since those results were recorded. Replay preserves
 that closure evidence without consulting Git objects.
 
-`show <epic>` adds Approval, Plan and VALIDATIONS after Spec. JSON adds
+`show <epic>` adds Approval and VALIDATIONS after Spec. JSON adds
 optional `epic_approval`, `plan` and `validations`. Each task and subtask in
-`plan` includes its current `summary`, or `null` when absent. Each validation
+`plan` includes its current `summary`, or `null` when absent. A task's
+`plan[].lane` is its recorded lane, omitted when unset. The `children[].lane`
+field gives the effective lane used by `TASKS`, following the hand-off and
+waiver rules in section 3, or `null` when unset. Each validation
 shows its claim, verifier, recipe, state and evidence commit. Review ones
 include round IDs. Human ones also show the committed recipe's text and add `recipe_text`
 and `recipe_error` as described in section 3. NEEDS YOU adds `epic-approval` for an epic with unstarted tasks awaiting

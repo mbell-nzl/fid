@@ -31,10 +31,13 @@ func TestEpicPlanAndValidationDisplayTextAndJSON(t *testing.T) {
 	if text.err != nil {
 		t.Fatal(text.err)
 	}
-	for _, part := range []string{"Approval", "current", "human:mark", "Plan", "VALIDATIONS", "V1", "Review complete", "review:code", "missing"} {
+	for _, part := range []string{"Approval", "current", "human:mark", "TASKS", "VALIDATIONS", "V1", "Review complete", "review:code", "missing"} {
 		if !strings.Contains(text.stdout, part) {
 			t.Fatalf("show missing %s: %s", part, text.stdout)
 		}
+	}
+	if strings.Contains(text.stdout, "\n  Plan ") || strings.Count(text.stdout, task) != 1 {
+		t.Fatalf("show must list the task once, under TASKS: %s", text.stdout)
 	}
 	lifecycleResult(t, f.run("--json", "issue", "transition", task, "--to", "cancelled", "--actor", "human:mark", "--reason", "No delivery needed"), "issue.transition")
 	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
