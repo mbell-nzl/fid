@@ -8,6 +8,8 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issuestate"
@@ -62,9 +64,11 @@ type EpicReference struct {
 }
 
 // ChildIssue is an epic's task or a task's subtask, with the IDs of its
-// blockers that aren't completed or cancelled.
+// open blockers. Lane is the effective lane for a task; show adds it to
+// epic child JSON only.
 type ChildIssue struct {
 	IssueReference
+	Lane      *string  `json:"-"`
 	Sequence  *int     `json:"sequence"`
 	Priority  *int     `json:"priority"`
 	BlockedBy []string `json:"blocked_by"`
@@ -93,15 +97,8 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 		return IssueView{}, err
 	}
 	if kind, ok := childKinds[issue.Kind]; ok {
-		if view.Children, err = childIssues(conn, registry, issue.ID, kind); err != nil {
+		if view.Children, err = viewChildren(options.WorkspaceRoot, conn, registry, issue.ID, kind); err != nil {
 			return IssueView{}, err
-		}
-		blockers, err := openBlockers(conn, registry)
-		if err != nil {
-			return IssueView{}, err
-		}
-		for index := range view.Children {
-			view.Children[index].BlockedBy = append([]string{}, blockers[view.Children[index].ID]...)
 		}
 	}
 	progress, begun := childProgress(view.Children)
@@ -158,6 +155,34 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 		view.Scheduling = nullStringPointer(scheduling)
 	}
 	return view, nil
+}
+
+// Read the listed children, blockers and effective lanes on one snapshot.
+func viewChildren(root string, conn *sql.DB, registry *issuestate.Registry, parentID, kind string) ([]ChildIssue, error) {
+	tx, err := conn.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin child issue snapshot: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	children, err := childIssues(tx, registry, parentID, kind)
+	if err != nil {
+		return nil, err
+	}
+	blockers, err := openBlockers(tx, registry)
+	if err != nil {
+		return nil, err
+	}
+	for i := range children {
+		child := &children[i]
+		child.BlockedBy = append([]string{}, blockers[child.ID]...)
+		if kind == "task" {
+			child.Lane, err = decisionview.ReadTaskLane(root, tx, child.ID, child.StatusCategory, child.Lane)
+			if err != nil {
+				return nil, fmt.Errorf("read lane of child %q: %w", child.ID, err)
+			}
+		}
+	}
+	return children, nil
 }
 
 // issueParents reads the epic and task above an issue whose parent is
@@ -261,9 +286,9 @@ func blockLinks(conn *sql.DB, registry *issuestate.Registry, id string) ([]Issue
 // childIssues reads parentID's children of kind in fid status's order:
 // sequence, then priority, then creation and ID, a missing sequence or
 // priority last.
-func childIssues(conn *sql.DB, registry *issuestate.Registry, parentID, kind string) ([]ChildIssue, error) {
+func childIssues(conn fiddb.Queryer, registry *issuestate.Registry, parentID, kind string) ([]ChildIssue, error) {
 	rows, err := conn.Query(`
-		SELECT id, kind, title, summary, status, workflow_id, sequence, priority
+		SELECT id, kind, title, summary, status, workflow_id, sequence, priority, lane
 		FROM issues
 		WHERE parent_id = ? AND kind = ?
 		ORDER BY sequence IS NULL, sequence, priority IS NULL, priority, created_at, id`, parentID, kind)
@@ -277,15 +302,16 @@ func childIssues(conn *sql.DB, registry *issuestate.Registry, parentID, kind str
 			child              ChildIssue
 			workflowID         string
 			sequence, priority sql.NullInt64
-			summary            sql.NullString
+			summary, lane      sql.NullString
 		)
-		if err := rows.Scan(&child.ID, &child.Kind, &child.Title, &summary, &child.Status, &workflowID, &sequence, &priority); err != nil {
+		if err := rows.Scan(&child.ID, &child.Kind, &child.Title, &summary, &child.Status, &workflowID, &sequence, &priority, &lane); err != nil {
 			return nil, fmt.Errorf("scan child of %q: %w", parentID, err)
 		}
 		if child.StatusCategory, err = registryStatusCategory(registry, workflowID, child.Status); err != nil {
 			return nil, err
 		}
 		child.Summary = nullStringPointer(summary)
+		child.Lane = nullStringPointer(lane)
 		child.Sequence, child.Priority, child.BlockedBy = nullIntPointer(sequence), nullIntPointer(priority), []string{}
 		children = append(children, child)
 	}

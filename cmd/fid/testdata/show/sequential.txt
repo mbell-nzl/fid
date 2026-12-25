@@ -12,7 +12,7 @@
   VALIDATIONS
 
   TASKS
-  ● FID-1f2e3d  Contract fields and exit codes             in progress
-  ○ FID-2f2e3d  Golden tests for the contract                    to do
-  ○ FID-3f2e3d  Scenario test for rework                         to do
+  ● FID-1f2e3d  [no lane]   Contract fields and exit cod…  in progress
+  ○ FID-2f2e3d  [no lane]   Golden tests for the contract        to do
+  ○ FID-3f2e3d  [no lane]   Scenario test for rework             to do
 ╰──────────────────────────────────────────────────────────────────────╯

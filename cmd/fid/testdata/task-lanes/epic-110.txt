@@ -1,0 +1,21 @@
+╭ FID-e3a1c0 ────────────────────────────────────────────────────────────────────────────────────────── epic ╮
+
+  ◆ An epic with task lanes                                                                      in progress
+
+  Progress    ██░░░░░░░░  1/4 tasks done
+  Scheduling  one at a time, in sequence
+  Approval    current · human:planner · 2026-10-31T01:00:00Z
+  Plan        A123456789012345-000001 Change the configuration that controls the project's checks ·
+              in_progress · assured; A123456789012345-000002 Build the remaining export feature · todo ·
+              standard; A123456789012345-000003 Fix spelling in the contributor guide · done · routine;
+              A123456789012345-000004 Decide which work comes after the export · todo · not set;
+              A123456789012345-000005 Remove the old export screen · cancelled · assured
+  VALIDATIONS
+
+  TASKS
+  ● A123456789012345-000001  [ASSURED]   Change the configuration that controls the project's …  in progress
+  ○ A123456789012345-000002  [standard]  Build the remaining export fea…  blocked by A123456789012345-000001
+  ✓ A123456789012345-000003  [routine]   Fix spelling in the contributor guide                          done
+  ○ A123456789012345-000004  [no lane]   Decide which work comes after the export                      to do
+  ✗ A123456789012345-000005  [ASSURED]   Remove the old export screen                              cancelled
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

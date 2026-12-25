@@ -267,17 +267,26 @@ func (text textWriter) children(result Result) []string {
 		if child.StatusCategory == "unstarted" && len(child.BlockedBy) > 0 {
 			right, role = display.BlockedText(child.BlockedBy), display.RoleWarning
 		}
-		lines = append(lines, text.reference(indent, child.IssueReference, right, role)...)
+		row := text.referenceRow(indent, child.IssueReference, right, role)
+		if result.Issue.Kind == "epic" {
+			lines = append(lines, text.renderer.TaskReferenceRow(row, child.Lane)...)
+		} else {
+			lines = append(lines, text.renderer.ReferenceRow(row)...)
+		}
 	}
 	return lines
 }
 
 func (text textWriter) reference(prefix string, ref issues.IssueReference, right string, role display.Role) []string {
+	return text.renderer.ReferenceRow(text.referenceRow(prefix, ref, right, role))
+}
+
+func (text textWriter) referenceRow(prefix string, ref issues.IssueReference, right string, role display.Role) display.ReferenceRow {
 	symbol, symbolRole := mark(ref.Kind, ref.StatusCategory)
-	return text.renderer.ReferenceRow(display.ReferenceRow{
+	return display.ReferenceRow{
 		Prefix: prefix, Symbol: symbol, SymbolRole: symbolRole, ID: ref.ID, Title: ref.Title, Right: right,
 		IDWidth: text.idWidth, Width: text.rowWidth, RightRole: role,
-	})
+	}
 }
 
 // mark is the symbol for an issue and its colour: ◆ for an epic, otherwise

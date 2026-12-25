@@ -19,7 +19,8 @@
         "status_category": "started",
         "sequence": 1,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       },
       {
         "id": "FID-2f2e3d",
@@ -30,7 +31,8 @@
         "status_category": "unstarted",
         "sequence": 2,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       },
       {
         "id": "FID-3f2e3d",
@@ -41,7 +43,8 @@
         "status_category": "unstarted",
         "sequence": 3,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       }
     ],
     "completion": null,

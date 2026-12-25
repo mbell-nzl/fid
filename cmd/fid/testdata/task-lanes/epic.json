@@ -1,0 +1,175 @@
+{
+  "contract_version": "fid-cli.v2",
+  "event": null,
+  "ok": true,
+  "operation": "issue.show",
+  "result": {
+    "approval": null,
+    "blocked_by": [],
+    "blocks": [],
+    "checks": [],
+    "checks_base": null,
+    "children": [
+      {
+        "id": "A123456789012345-000001",
+        "kind": "task",
+        "title": "Change the configuration that controls the project's checks",
+        "summary": null,
+        "status": "in_progress",
+        "status_category": "started",
+        "sequence": 1,
+        "priority": null,
+        "blocked_by": [],
+        "lane": "assured"
+      },
+      {
+        "id": "A123456789012345-000002",
+        "kind": "task",
+        "title": "Build the remaining export feature",
+        "summary": null,
+        "status": "todo",
+        "status_category": "unstarted",
+        "sequence": 2,
+        "priority": null,
+        "blocked_by": [
+          "A123456789012345-000001"
+        ],
+        "lane": "standard"
+      },
+      {
+        "id": "A123456789012345-000003",
+        "kind": "task",
+        "title": "Fix spelling in the contributor guide",
+        "summary": null,
+        "status": "done",
+        "status_category": "completed",
+        "sequence": 3,
+        "priority": null,
+        "blocked_by": [],
+        "lane": "routine"
+      },
+      {
+        "id": "A123456789012345-000004",
+        "kind": "task",
+        "title": "Decide which work comes after the export",
+        "summary": null,
+        "status": "todo",
+        "status_category": "unstarted",
+        "sequence": 4,
+        "priority": null,
+        "blocked_by": [],
+        "lane": null
+      },
+      {
+        "id": "A123456789012345-000005",
+        "kind": "task",
+        "title": "Remove the old export screen",
+        "summary": null,
+        "status": "cancelled",
+        "status_category": "cancelled",
+        "sequence": 5,
+        "priority": null,
+        "blocked_by": [],
+        "lane": "assured"
+      }
+    ],
+    "completion": null,
+    "epic": null,
+    "epic_approval": {
+      "state": "current",
+      "decision_id": "PDN-fixture-FID-e3a1c0",
+      "actor": "human:planner",
+      "at": "2026-10-31T01:00:00Z",
+      "reason": "Approved fixture plan",
+      "binding": {
+        "digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "generation": 0
+      }
+    },
+    "floor": null,
+    "handoff": null,
+    "issue": {
+      "lane": null,
+      "id": "FID-e3a1c0",
+      "kind": "epic",
+      "title": "An epic with task lanes",
+      "summary": null,
+      "status": "in_progress",
+      "status_category": "started",
+      "workflow_id": "epic-default",
+      "parent_id": null,
+      "priority": null,
+      "sequence": null,
+      "spec_md_path": null,
+      "revision": 1,
+      "labels": [],
+      "created_at": "2026-10-31T01:00:00Z",
+      "updated_at": "2026-10-31T01:00:00Z",
+      "acceptance_criteria": []
+    },
+    "kept": null,
+    "no_other_model_review": null,
+    "plan": [
+      {
+        "id": "A123456789012345-000001",
+        "kind": "task",
+        "title": "Change the configuration that controls the project's checks",
+        "summary": null,
+        "state": "in_progress",
+        "lane": "assured",
+        "revision": 1,
+        "accept": false
+      },
+      {
+        "id": "A123456789012345-000002",
+        "kind": "task",
+        "title": "Build the remaining export feature",
+        "summary": null,
+        "state": "todo",
+        "lane": "standard",
+        "revision": 1,
+        "accept": false
+      },
+      {
+        "id": "A123456789012345-000003",
+        "kind": "task",
+        "title": "Fix spelling in the contributor guide",
+        "summary": null,
+        "state": "done",
+        "lane": "routine",
+        "revision": 1,
+        "accept": false
+      },
+      {
+        "id": "A123456789012345-000004",
+        "kind": "task",
+        "title": "Decide which work comes after the export",
+        "summary": null,
+        "state": "todo",
+        "revision": 1,
+        "accept": false
+      },
+      {
+        "id": "A123456789012345-000005",
+        "kind": "task",
+        "title": "Remove the old export screen",
+        "summary": null,
+        "state": "cancelled",
+        "lane": "assured",
+        "revision": 1,
+        "accept": false
+      }
+    ],
+    "progress": {
+      "done": 1,
+      "total": 4
+    },
+    "questions": [],
+    "scheduling": "sequential",
+    "state": "in-progress",
+    "task": null,
+    "validations": [],
+    "warnings": [],
+    "working": null
+  }
+}

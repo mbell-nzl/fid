@@ -195,6 +195,8 @@ func TestLaneFloorShowGolden(t *testing.T) {
 	assertActiveTaskLane(t, f, "assured")
 	f.golden("task-lanes/raised-status.txt", "status")
 	f.golden("task-lanes/raised-next.txt", "next", "--explain")
+	f.golden("task-lanes/raised-epic.txt", "show", "FID-e3a1c0")
+	f.golden("task-lanes/raised-epic.json", "--json", "show", "FID-e3a1c0")
 	for _, unavailable := range []string{"known", "comparison-unavailable", "policy-unavailable"} {
 		if unavailable == "comparison-unavailable" {
 			writeBackupTestFile(t, filepath.Join(f.workspace, ".git", "shallow"), strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))+"\n")

@@ -978,10 +978,20 @@ without a known terminal size), its top border naming the issue's ID and kind:
 - **ACCEPTANCE CRITERIA**, for tasks and subtasks: each criterion's
   ordinal, then its text, wrapped under itself, in ordinal order.
 - **Children.** An epic's `TASKS` lists every task, completed and
-  cancelled included, uncapped. A task's `SUBTASKS`, headed `N/M done`,
-  lists every subtask. Each child shows its state on the right or, while
-  it is unstarted and has open blockers, `blocked by <ID>` and `+N` as
-  `status` does. A subtask has no children.
+  cancelled included, uncapped. Each task row shows the lane beside the
+  full ID with the same labels and colours as `status`: `[routine]`,
+  `[standard]`, `[ASSURED]` or `[no lane]`. The lane includes any
+  hand-off raise, and a current waiver takes precedence for started work.
+  A stale or unverifiable waiver leaves the recorded lane visible.
+  As in MERGED, a completed task uses its merged hand-off's lane and
+  reads waiver currency from the completion's fingerprint, without Git
+  objects. Older completed tasks without a merge or an applicable waiver
+  show their recorded lane. Cancelled tasks always show their recorded
+  lane. Titles shorten to fit the lane and the existing right-hand layout.
+  A task's `SUBTASKS`, headed `N/M done`, lists every subtask. Each child
+  shows its state on the right or, while it is unstarted and has open
+  blockers, `blocked by <ID>` and `+N` as `status` does. A subtask has
+  no children.
 - **Validation recipes (RESET 3.1b).** In an epic's VALIDATIONS block, each
   human validation's recipe text follows its row, indented to the value
   column. It comes from the locally known default-branch commit that
@@ -1128,7 +1138,10 @@ commands, so no declared loop-contract field changes.
 - `progress` counts the children, completed over not cancelled; it is
   null for a subtask and for a task with no subtasks.
 - `children` is `[]` when there are none; a child's `blocked_by` lists
-  its open blockers' IDs, in order.
+  its open blockers' IDs, in order. Each entry on an epic also carries
+  `lane` with the same effective lane as its text row (`"routine"`,
+  `"standard"`, `"assured"` or null when unset). Subtask entries have
+  their existing fields.
 
 An unknown ID, including an ID of another kind of record, such as an
 acceptance criterion's, is `issue-not-found` (exit 3), as for `issue get`.

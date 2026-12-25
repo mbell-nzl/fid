@@ -1,0 +1,86 @@
+{
+  "contract_version": "fid-cli.v2",
+  "event": null,
+  "ok": true,
+  "operation": "issue.show",
+  "result": {
+    "approval": null,
+    "blocked_by": [],
+    "blocks": [],
+    "checks": [],
+    "checks_base": null,
+    "children": [
+      {
+        "id": "FID-9f13aa",
+        "kind": "task",
+        "title": "Harden login rate limiting",
+        "summary": null,
+        "status": "in_review",
+        "status_category": "started",
+        "sequence": null,
+        "priority": null,
+        "blocked_by": [],
+        "lane": "assured"
+      }
+    ],
+    "completion": null,
+    "epic": null,
+    "epic_approval": {
+      "state": "current",
+      "decision_id": "PDN-fixture-FID-e3a1c0",
+      "actor": "human:planner",
+      "at": "2026-10-31T01:00:00Z",
+      "reason": "Approved fixture plan",
+      "binding": {
+        "digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "generation": 0
+      }
+    },
+    "floor": null,
+    "handoff": null,
+    "issue": {
+      "lane": null,
+      "id": "FID-e3a1c0",
+      "kind": "epic",
+      "title": "Planned epic",
+      "summary": null,
+      "status": "todo",
+      "status_category": "unstarted",
+      "workflow_id": "epic-default",
+      "parent_id": null,
+      "priority": null,
+      "sequence": null,
+      "spec_md_path": null,
+      "revision": 1,
+      "labels": [],
+      "created_at": "2026-10-31T01:00:00Z",
+      "updated_at": "2026-10-31T01:00:00Z",
+      "acceptance_criteria": []
+    },
+    "kept": null,
+    "no_other_model_review": null,
+    "plan": [
+      {
+        "id": "FID-9f13aa",
+        "kind": "task",
+        "title": "Harden login rate limiting",
+        "summary": null,
+        "state": "in_review",
+        "lane": "assured",
+        "revision": 2,
+        "accept": false
+      }
+    ],
+    "progress": {
+      "done": 0,
+      "total": 1
+    },
+    "questions": [],
+    "scheduling": "prioritised",
+    "state": "in-progress",
+    "task": null,
+    "validations": [],
+    "warnings": [],
+    "working": null
+  }
+}

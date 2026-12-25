@@ -19,7 +19,8 @@
         "status_category": "completed",
         "sequence": 1,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       },
       {
         "id": "FID-2b3c4d",
@@ -30,7 +31,8 @@
         "status_category": "completed",
         "sequence": 2,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       },
       {
         "id": "FID-71a0c2",
@@ -41,7 +43,8 @@
         "status_category": "started",
         "sequence": 3,
         "priority": 1,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       },
       {
         "id": "FID-3b9e01",
@@ -52,7 +55,8 @@
         "status_category": "started",
         "sequence": 4,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       },
       {
         "id": "FID-9f13aa",
@@ -63,7 +67,8 @@
         "status_category": "unstarted",
         "sequence": 5,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       },
       {
         "id": "FID-c2d4e5",
@@ -76,7 +81,8 @@
         "priority": 2,
         "blocked_by": [
           "FID-71a0c2"
-        ]
+        ],
+        "lane": null
       },
       {
         "id": "FID-0d4e8b",
@@ -89,7 +95,8 @@
         "priority": null,
         "blocked_by": [
           "FID-71a0c2"
-        ]
+        ],
+        "lane": null
       },
       {
         "id": "FID-4c5d6e",
@@ -100,7 +107,8 @@
         "status_category": "cancelled",
         "sequence": 8,
         "priority": null,
-        "blocked_by": []
+        "blocked_by": [],
+        "lane": null
       }
     ],
     "completion": null,

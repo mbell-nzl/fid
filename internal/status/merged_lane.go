@@ -1,12 +1,7 @@
 package status
 
 import (
-	"database/sql"
-	"errors"
-
-	"github.com/mbell-nzl/fid/internal/completionrecord"
 	"github.com/mbell-nzl/fid/internal/decisionview"
-	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -17,14 +12,7 @@ func mergedLane(root string, conn reviewrecord.Queryer, h handoffrecord.Record, 
 	if done {
 		// Completion freezes the comparison, so historical git objects and
 		// today's policy are not needed to display the lane done accepted.
-		c, readErr := completionrecord.Read(conn, h.TaskID)
-		if errors.Is(readErr, sql.ErrNoRows) {
-			return h.Lane, nil
-		}
-		if readErr != nil {
-			return "", readErr
-		}
-		waivers, err = decisionview.ReadRecordedWaivers(conn, h.TaskID, fingerprint.Result{Algorithm: c.Fingerprint.Algorithm, Fingerprint: c.Fingerprint.Fingerprint})
+		waivers, err = decisionview.ReadCompletionWaivers(conn, h.TaskID)
 	} else {
 		// Compare the merged hand-off, even if a newer hand-off exists. A
 		// matching fingerprint retains a waiver across unchanged hand-offs.

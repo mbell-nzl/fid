@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
@@ -111,12 +112,8 @@ func readMergedCandidates(q reviewrecord.Queryer, start, now time.Time) ([]merge
 }
 
 func (task *MergedTask) readDetails(root string, q reviewrecord.Queryer, merge mergerecord.Merge) error {
-	var raw string
-	if err := q.QueryRow(`SELECT record_json FROM handoffs WHERE id=?`, merge.HandoffID).Scan(&raw); err != nil {
-		return err
-	}
-	var h handoffrecord.Record
-	if err := json.Unmarshal([]byte(raw), &h); err != nil {
+	h, err := decisionview.ReadMergedHandoff(q, merge)
+	if err != nil {
 		return err
 	}
 	task.Automatic = merge.Automatic

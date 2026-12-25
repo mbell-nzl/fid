@@ -105,6 +105,12 @@ func canonicalReviewFixtureWithClock(t *testing.T, lane string, linked bool, clo
 	}
 	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Review freshness", "--lane", lane, "--actor", "human:mark", "--idempotency-key", "create"), "issue.create")
 	task := created["issue"].(map[string]any)["id"].(string)
+	startCanonicalReview(t, f, task)
+	return f, task
+}
+
+func startCanonicalReview(t *testing.T, f *statusFixture, task string) {
+	t.Helper()
 	taken, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
 	hold := taken["hold"].(map[string]any)["id"].(string)
 	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
@@ -113,8 +119,6 @@ func canonicalReviewFixtureWithClock(t *testing.T, lane string, linked bool, clo
 	runGitForTest(t, f.workspace, "add", ".")
 	runGitForTest(t, f.workspace, "commit", "-m", "Task change")
 	reviewHandoffTask(t, f, "first-handoff", task)
-
-	return f, task
 }
 
 func TestReviewReadKnownBindingWithoutObjects(t *testing.T) {
