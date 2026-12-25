@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
@@ -37,16 +36,4 @@ func readRecipe(root, path string) RecipeContent {
 	}
 	text := string(data)
 	return RecipeContent{Text: &text}
-}
-
-func (text textWriter) recipe(path string, recipe RecipeContent) []string {
-	if recipe.Text == nil {
-		// This diagnostic is deliberately one line, including for long paths.
-		return []string{valueIndent + cli.EscapeControlText(path+": recipe unavailable: "+*recipe.Error)}
-	}
-	lines := strings.Split(strings.TrimSuffix(*recipe.Text, "\n"), "\n")
-	for i, line := range lines {
-		lines[i] = valueIndent + cli.EscapeControlText(line)
-	}
-	return lines
 }
