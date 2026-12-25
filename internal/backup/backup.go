@@ -1,7 +1,8 @@
 // Package backup copies a project's ledger off the machine: it exports the
 // ledger into the project's folder in the backup repository, through fid's
 // own clone of that repository, commits and pushes. It records every
-// attempt, successful or not, beside the ledger. It never writes the journal.
+// attempt that reaches the ledger, successful or not, except a build
+// refusal. It never writes the journal.
 package backup
 
 import (
@@ -118,17 +119,29 @@ func failure(kind Kind, cause error, format string, arguments ...any) *Error {
 	return &Error{Kind: kind, Message: fmt.Sprintf(format, arguments...), Detail: detail, Err: cause}
 }
 
-// Run backs up the project and appends the attempt to its record, whatever
-// the outcome, while it still holds fid's clone. It returns the record and
-// the record file's path. A failed backup returns an *Error.
+// Run backs up the project and appends the attempt to its record while it
+// still holds fid's clone. It returns the record and the record file's path.
+// A failed backup returns an *Error. A build refusal returns before recording
+// an attempt or acquiring the clone lock.
 func Run(options Options) (Record, string, error) {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	recordPath := filepath.Join(config.LedgerDir(options.WorkspaceRoot), RecordFileName)
+	ledger := config.LedgerDir(options.WorkspaceRoot)
+	getenv := lookup(options.Environment)
+	if err := config.CheckBuildAccess(getenv, ledger, ""); err != nil {
+		return Record{}, "", err
+	}
+	recordPath := filepath.Join(ledger, RecordFileName)
 	record := Record{Schema: RecordSchema, StartedAt: stamp(options.Now())}
-	run := &attempt{options: options, getenv: lookup(options.Environment), record: &record}
+	run := &attempt{options: options, getenv: getenv, record: &record}
 	unlock, err := run.prepare()
+	var refused *config.BuildAccessError
+	if errors.As(err, &refused) {
+		// A build refusal comes before the clone lock and must not append
+		// even a failed attempt to the ledger's backup record.
+		return Record{}, "", err
+	}
 	if err == nil {
 		err = run.push()
 	}
@@ -182,6 +195,9 @@ func (run *attempt) prepare() (func(), error) {
 	root := run.options.WorkspaceRoot
 	id, err := projectIdentity(root)
 	if err != nil {
+		return nil, err
+	}
+	if err := config.CheckBuildAccess(run.getenv, "", id); err != nil {
 		return nil, err
 	}
 	ledger, err := config.ReadProjectConfig(filepath.Join(config.LedgerDir(root), config.ConfigFileName))

@@ -47,8 +47,24 @@ func Resolve(start string) (string, error) {
 // Discover refuses with ErrUnsafeLedger where fid could write outside <common>/fid or
 // where git could track the ledger: where LedgerDir names a different ledger
 // from git's, or where the common directory is inside the worktree but not
-// within a .git directory, or the worktree is inside the ledger.
+// within a .git directory, or the worktree is inside the ledger. Once the
+// location is verified, it checks build acceptance before inspecting the
+// ledger itself.
 func Discover(start string) (string, error) {
+	root, err := DiscoverForInstallation(start)
+	if err != nil {
+		return "", err
+	}
+	if err := config.CheckBuildAccess(os.Getenv, config.LedgerDir(root), ""); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+// DiscoverForInstallation verifies a repository's ledger location without
+// opening the ledger or applying its current build acceptance. Only the
+// installation command needs to discover protected locations before acceptance.
+func DiscoverForInstallation(start string) (string, error) {
 	directory, err := absoluteDirectory(start)
 	if err != nil {
 		return "", err

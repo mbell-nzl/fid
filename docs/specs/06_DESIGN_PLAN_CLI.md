@@ -90,6 +90,17 @@ including explanations of descriptor input fields. Descriptor-backed
   may itself end in one. An older git echoes `--path-format=absolute` back
   in its report, so fid refuses with `unsafe-path`; the detail names the
   installed Git version and the required Git 2.31 or later.
+- A project whose ledger directory is registered in the user's
+  `accepted-build.json` requires a clean build matching the currently or
+  previously accepted commit (FID-0bb80c). All project commands check before
+  reading, locking or creating the ledger. A mismatch gives
+  `repository-unavailable` / 4 with `reason: unaccepted-build`, names both
+  the running and accepted builds, and includes the protected location in
+  `detail`. An unreadable or malformed acceptance gives the same code with
+  `reason: accepted-build-unavailable`. Export commands also check their
+  archive path against protected ledger directories, even when working
+  with an unlisted project. Help and version remain independent of the
+  ledger.
 - Output names ledger files by absolute path, in Human text and in JSON, never
   relative to the project root, because a linked worktree's ledger is outside
   that worktree. That covers `init`'s `journal_path`
@@ -243,6 +254,17 @@ results stay on stdout; failures, including `--warn-as-error`, stay on stderr
 with exit 6. Success, warning and error roles apply on a terminal; `NO_COLOR`
 removes colour without changing the layout. These short diagnostics never page.
 
+`fid maintenance accept-build [--protect <repository> ...]` records this
+executable's acceptance in the user's settings. Run it as the last step of
+installation after rehearsing replay on a copy. Each repeatable `--protect`
+adds the repository's shared ledger and project backup folder ID. Existing
+protected projects and one previous accepted commit are retained. A first
+installation with no protected projects can use an empty list. The command
+works outside a Git repository and supports `--json` (`maintenance.accept-build`), with a result
+containing `acceptance: {current,previous,ledgers,backup_folders}` and a null
+Event. A dirty or unstamped build is refused. See
+`04_TRD_CONFIG.md` section 2.2 for recovery and storage details.
+
 `fid maintenance vacuum` remains unavailable. Its Human refusal explains
 `maintenance vacuum is unavailable; compacting the projection is not implemented`.
 The typed `capability-unavailable` reason, its capability/phase evidence, JSON
@@ -363,11 +385,13 @@ made no commit and pushed nothing. The `project.backup` JSON result is
 `{backup:<record line>,record_path}`: the attempt's line in the record, and
 the record file's absolute path. `event` is null.
 
-Every attempt that reaches the ledger is recorded, failed ones included, and
-every failure exits non-zero with a typed failure:
+Every attempt that reaches the ledger is recorded, failed ones included,
+except a build-acceptance refusal. Every failure exits non-zero with a typed
+failure:
 
 | Failure | Code / exit | Details | Recorded kind |
 |---|---|---|---|
+| Build refused for a protected ledger or backup folder | `repository-unavailable` / 4 | `reason: unaccepted-build` or `accepted-build-unavailable`; `detail`: protected location or settings error | No record |
 | No target set | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["[backup] target: a git URL or local path"]` | `no-target` |
 | Malformed or unreadable user config | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["valid project.backup configuration"]` | `user-config` |
 | `.fid.toml` missing, invalid, or naming a project other than the ledger's | `invalid-argument` / 2 | `argument`: absolute `.fid.toml` path; `allowed`: `["[project] id matching the ledger's project ID"]` | `project-identity` |
@@ -422,7 +446,8 @@ leaves no ledger where there was none:
 
 | Failure | Code / exit | Details |
 |---|---|---|
-| A ledger already exists, checked before config or the network; or one appeared while the restore fetched | `project-already-initialized` / 4 | subject the project root; `path`: the root |
+| Build refused for a protected destination ledger | `repository-unavailable` / 4 | `reason: unaccepted-build` or `accepted-build-unavailable`; `detail`: protected location or settings error |
+| A ledger already exists, checked after build protection and before backup config or the network; or one appeared while the restore fetched | `project-already-initialized` / 4 | subject the project root; `path`: the root |
 | Another import holds the target repository directory lock | `lock-unavailable` / 4 | null subject; `lock_path`: the absolute repository root; retryable |
 | `.fid.toml` missing or invalid | `invalid-argument` / 2 | `argument`: absolute `.fid.toml` path; `allowed`: `["[project] id naming the backup folder"]` |
 | No target set | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["[backup] target: a git URL or local path"]` |

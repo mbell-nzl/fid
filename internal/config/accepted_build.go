@@ -1,0 +1,240 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"slices"
+	"strings"
+)
+
+const acceptedBuildFileName = "accepted-build.json"
+
+// BuildAccessError means fid cannot establish that its build may access a
+// protected ledger or write its backup. No ledger or backup work may follow.
+type BuildAccessError struct {
+	Reason  string
+	Message string
+	Detail  string
+}
+
+func (err *BuildAccessError) Error() string {
+	return err.Message + ": " + err.Detail
+}
+
+// AcceptedBuilds is the local installation record, including one rollback build.
+type AcceptedBuilds struct {
+	Current       string   `json:"current"`
+	Previous      string   `json:"previous"`
+	Ledgers       []string `json:"ledgers"`
+	BackupFolders []string `json:"backup_folders"`
+}
+
+type buildStamp struct {
+	revision string
+	modified string
+}
+
+func currentBuildStamp() buildStamp {
+	info, _ := debug.ReadBuildInfo()
+	var stamp buildStamp
+	if info != nil {
+		for _, setting := range info.Settings {
+			switch setting.Key {
+			case "vcs.revision":
+				stamp.revision = setting.Value
+			case "vcs.modified":
+				stamp.modified = setting.Value
+			}
+		}
+	}
+	return stamp
+}
+
+func validCommit(commit string) bool {
+	return (len(commit) == 40 || len(commit) == 64) && strings.Trim(commit, "0123456789abcdef") == ""
+}
+
+func (stamp buildStamp) clean() bool {
+	return validCommit(stamp.revision) && stamp.modified == "false"
+}
+
+func (stamp buildStamp) description() string {
+	if !validCommit(stamp.revision) {
+		return "unstamped"
+	}
+	switch stamp.modified {
+	case "false":
+		return stamp.revision
+	case "true":
+		return stamp.revision + " (modified)"
+	default:
+		return stamp.revision + " (unknown modification status)"
+	}
+}
+
+func acceptedBuildPath(getenv func(string) string) (string, error) {
+	path, err := UserConfigPathFrom(getenv)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), acceptedBuildFileName), nil
+}
+
+// CheckBuildAccess checks the shared ledger location (or a path within it)
+// and, for a backup write, the project ID naming the folder in the backup
+// repository. A missing acceptance record means no protection is configured.
+func CheckBuildAccess(getenv func(string) string, ledger, backupFolder string) error {
+	return checkBuildAccess(getenv, currentBuildStamp(), ledger, backupFolder)
+}
+
+func checkBuildAccess(getenv func(string) string, stamp buildStamp, ledger, backupFolder string) error {
+	path, err := acceptedBuildPath(getenv)
+	if err != nil {
+		return unavailableAcceptance(err)
+	}
+	record, err := readAcceptedBuilds(path)
+	if err != nil {
+		return unavailableAcceptance(err)
+	}
+	if len(record.Ledgers) == 0 || stamp.clean() && (stamp.revision == record.Current || stamp.revision == record.Previous) {
+		return nil
+	}
+
+	if ledger != "" {
+		path, err := ledgerPathWithResolvedParent(ledger)
+		if err != nil {
+			return unavailableAcceptance(err)
+		}
+		if protected := record.ledgerContaining(path); protected != "" {
+			return record.refusal(stamp, "protected ledger "+protected)
+		}
+		canonical, err := canonicalLedgerPath(path)
+		if err != nil {
+			return unavailableAcceptance(err)
+		}
+		if protected := record.ledgerContaining(canonical); protected != "" {
+			return record.refusal(stamp, "protected ledger "+protected)
+		}
+	}
+	if backupFolder != "" && slices.Contains(record.BackupFolders, backupFolder) {
+		return record.refusal(stamp, "protected backup folder "+backupFolder)
+	}
+	return nil
+}
+
+// Explicit archive paths can name files inside a ledger even when the
+// selected project is a different, unprotected repository.
+func (record AcceptedBuilds) ledgerContaining(path string) string {
+	for _, ledger := range record.Ledgers {
+		relative, err := filepath.Rel(ledger, path)
+		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return ledger
+		}
+	}
+	return ""
+}
+
+func unavailableAcceptance(cause error) error {
+	return &BuildAccessError{Reason: "accepted-build-unavailable", Message: "cannot check accepted fid builds", Detail: cause.Error()}
+}
+
+func (record AcceptedBuilds) refusal(stamp buildStamp, resource string) error {
+	accepted := record.Current
+	if record.Previous != "" {
+		accepted += " or previous build " + record.Previous
+	}
+	return &BuildAccessError{
+		Reason:  "unaccepted-build",
+		Message: fmt.Sprintf("fid build %s is refused. Use accepted build %s", stamp.description(), accepted),
+		Detail:  resource,
+	}
+}
+
+func readAcceptedBuilds(path string) (AcceptedBuilds, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return AcceptedBuilds{Ledgers: []string{}, BackupFolders: []string{}}, nil
+	}
+	if err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("inspect acceptance %q: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return AcceptedBuilds{}, fmt.Errorf("read acceptance %q: expected a regular file", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("read acceptance %q: %w", path, err)
+	}
+	var record AcceptedBuilds
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&record); err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("decode acceptance %q: %w", path, err)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return AcceptedBuilds{}, fmt.Errorf("decode acceptance %q: expected a single record", path)
+	}
+	if err := record.validate(); err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("invalid acceptance %q: %w", path, err)
+	}
+	return record, nil
+}
+
+func (record AcceptedBuilds) validate() error {
+	if !validCommit(record.Current) || record.Previous != "" && !validCommit(record.Previous) {
+		return fmt.Errorf("invalid accepted commit")
+	}
+	if record.Ledgers == nil || record.BackupFolders == nil {
+		return fmt.Errorf("protected ledger and backup folder lists are required")
+	}
+	if (len(record.Ledgers) == 0) != (len(record.BackupFolders) == 0) {
+		return fmt.Errorf("protected ledger and backup folder lists must both be populated or both be empty")
+	}
+	for _, path := range record.Ledgers {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return fmt.Errorf("invalid protected ledger path %q", path)
+		}
+	}
+	for _, folder := range record.BackupFolders {
+		if !validBackupProjectID(folder) {
+			return fmt.Errorf("invalid protected backup folder %q", folder)
+		}
+	}
+	return nil
+}
+
+// The ledger itself may be absent (for example before a restore). Resolve its
+// existing parent, and resolve a ledger symlink too if one is present, so
+// different spellings of a shared ledger cannot bypass the list.
+func canonicalLedgerPath(path string) (string, error) {
+	canonical, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return ledgerPathWithResolvedParent(path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve ledger %q: %w", path, err)
+	}
+	return filepath.Abs(canonical)
+}
+
+// Resolve the parent first so a recorded path remains protected even if the
+// ledger directory itself is absent or has been replaced with a symlink.
+func ledgerPathWithResolvedParent(path string) (string, error) {
+	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if errors.Is(err, os.ErrNotExist) {
+		// A missing parent cannot expose an existing ledger through that
+		// path. Still compare the absolute spelling with registered paths,
+		// and let unlisted callers report their usual missing-path error.
+		return filepath.Abs(path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve ledger parent %q: %w", path, err)
+	}
+	return filepath.Abs(filepath.Join(parent, filepath.Base(path)))
+}

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/export"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -37,6 +39,9 @@ func newExportImportCommand() *cobra.Command {
 				return err
 			}
 		}
+		if err := config.CheckBuildAccess(os.Getenv, args[0], ""); err != nil {
+			return renderExportError(cmd, "export.import", args[0], err)
+		}
 		target, err := project.Discover(repository)
 		if repositoryRefusalMessage(err) != "" {
 			return renderExportError(cmd, "export.import", args[0], err)
@@ -63,6 +68,9 @@ func newExportImportCommand() *cobra.Command {
 func newExportCreateCommand() *cobra.Command {
 	var repository string
 	cmd := &cobra.Command{Use: "create <archive-path>", Short: "Create a deterministic export archive", Args: canonicalExactArgs("export.create", 1), RunE: func(cmd *cobra.Command, args []string) error {
+		if err := config.CheckBuildAccess(os.Getenv, args[0], ""); err != nil {
+			return renderExportError(cmd, "export.create", args[0], err)
+		}
 		workspace, err := issueMutationWorkspaceRoot(cmd)
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
@@ -89,6 +97,9 @@ func newExportCreateCommand() *cobra.Command {
 
 func newExportValidateCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "validate <archive-path>", Short: "Validate an export archive without mutation", Args: canonicalExactArgs("export.validate", 1), RunE: func(cmd *cobra.Command, args []string) error {
+		if err := config.CheckBuildAccess(os.Getenv, args[0], ""); err != nil {
+			return renderExportError(cmd, "export.validate", args[0], err)
+		}
 		result, err := export.Validate(export.ValidateOptions{ArchivePath: args[0], MigrationsFS: fidmigrations.FS})
 		if err != nil {
 			return renderExportError(cmd, "export.validate", args[0], err)

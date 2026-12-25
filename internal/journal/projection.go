@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 )
 
@@ -29,6 +30,9 @@ func EnsureProjectionFreshWithLock(lock *WriteLock, migrationsFS fs.FS) (EnsureP
 }
 
 func ensureProjectionFresh(ledgerDir string, migrationsFS fs.FS, heldLock *WriteLock) (EnsureProjectionResult, error) {
+	if err := config.CheckBuildAccess(os.Getenv, ledgerDir, ""); err != nil {
+		return EnsureProjectionResult{}, err
+	}
 	return ensureProjectionFreshForBuild(ledgerDir, migrationsFS, heldLock, currentValidationBuild())
 }
 
@@ -412,6 +416,9 @@ func readAppliedHistory(conn *sql.DB, ledgerDir string, meta fiddb.ProjectionMet
 // EnsureProjectionFresh rechecks under the ledger lock before rebuilding.
 func AppliedHistoryChanges(root string) ([]string, error) {
 	ledger := workspaceLedgerDir(root)
+	if err := config.CheckBuildAccess(os.Getenv, ledger, ""); err != nil {
+		return nil, err
+	}
 	path := filepath.Join(ledger, "fid.sqlite")
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil, nil

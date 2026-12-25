@@ -213,7 +213,9 @@ person's decisions. This includes `AGENTS.md`, `CLAUDE.md`, `RESET.md`,
 effect once the policy change is merged and fetched. `docs/briefs/**` and
 `docs/recipes/**` retain their Routine floor. Ordinary Go paths in the
 reservation, repository and display packages and other command adapters
-retain their existing floor as listed in `.fid.toml`.
+retain their existing floor as listed in `.fid.toml`. FID-0bb80c adds the
+installation record and build access rules in `internal/config/accept_build*.go`
+and `internal/config/accepted_build*.go` to the Assured list.
 
 fid's RESET validations define eight checks that no lane lists:
 `two-worktree` (V3), `interrupt-scenario` (V4), `done-refusals` (V5),
@@ -382,6 +384,57 @@ single-line basic (double-quoted, with TOML escapes) or literal (single-quoted)
 string, and `[checks] max_parallel` takes an integer. Blank lines and comments
 are allowed; duplicate or unknown tables and keys are refused. Saving a backup
 target preserves the configured check limit.
+
+**Accepted builds (FID-0bb80c).** The installation record is a separate file,
+`$XDG_CONFIG_HOME/fid/accepted-build.json` (by default
+`~/.config/fid/accepted-build.json`). It is written by the new executable
+itself, using its embedded Git commit and modification status, as the last
+step of an intentional installation. A clean build with a VCS commit stamp
+is required. Stop running fid commands and loops before installing, and
+replay a copy of each live ledger with the new build first. The first
+installation can name the repositories to protect in one command.
+
+```sh
+fid maintenance accept-build --protect /path/to/fid --protect /path/to/kauri
+```
+
+Each `--protect` names a Git repository with a valid project ID in
+`.fid.toml`. It registers the canonical absolute path of the shared ledger
+and that project's backup folder ID. The ledger directory may be absent,
+as it is before a restore. A later installation needs only
+`fid maintenance accept-build`. It retains all registered projects, and
+additional `--protect` flags add projects. Repeating acceptance of the same
+commit keeps the earlier rollback commit. The first acceptance has no prior
+recorded commit and may register an empty list on a new installation.
+
+The record has `current` and `previous` (full commit IDs, with an empty
+`previous` on the first acceptance), `ledgers` (absolute paths), and
+`backup_folders` (project IDs). It is replaced atomically with mode `0600`.
+Concurrent installations are serialized. Missing acceptance means no
+protection is configured. A malformed or unreadable record refuses ledger
+and backup operations until the settings are repaired.
+
+Project discovery checks the running build before opening the ledger.
+Projection access and write-lock acquisition also check it. Every linked
+worktree shares the registered location. Only a clean build matching
+`current` or `previous` can access a registered ledger. Other builds can
+still use unrelated ledgers and replay copies elsewhere. Explicit archive
+paths in `export create`, `export import` and `export validate` are checked
+too, so an archive operation on a copy cannot access files in a protected
+ledger. Backup checks the
+project ID before reading the ledger for export or acquiring the clone lock,
+including when the ledger is an unprotected copy. The folder ID is protected
+regardless of the spelling of the backup target. Restore checks the
+destination ledger, including when it does not exist yet. A rehearsal that
+needs to write a backup for the same project ID uses its own backup target
+and isolated fid settings.
+
+If a protected access is refused, fid reports the running and accepted
+builds and performs no ledger work or backup writes, including appending a
+failed backup record. The previously accepted executable can be used
+immediately for recovery without changing the record. The guard applies to
+builds containing this feature and covers accidental access. Deliberate
+evasion is outside its scope.
 
 Check slots are transient `flock` files in
 `<git-common-dir>/fid-operations/check-slots/`, one per slot, with holder
@@ -602,8 +655,8 @@ fid's writes. A write that lands while the export is read can make that
 export fail validation; the failure is recorded and the next backup retries.
 
 **The record.** `<ledger>/backups.jsonl` gets one line for every attempt that
-found the ledger, successful or not. fid appends and syncs each line while it
-holds an exclusive `flock` on the record, and, where the attempt reached
+found the ledger, successful or not, except a build-acceptance refusal. fid
+appends and syncs each line while it holds an exclusive `flock` on the record, and, where the attempt reached
 fid's clone, while the backup still holds the clone, so lines are in the
 order attempts finished. A write cut short, by a full disk or a killed
 process, can leave the record without its final newline; the attempt that

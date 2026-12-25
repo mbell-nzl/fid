@@ -1,0 +1,108 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
+)
+
+// ProtectedLedger binds a ledger directory to the project ID naming its
+// backup folder. The ID is obtained from the project's working-tree identity.
+type ProtectedLedger struct {
+	Path         string
+	BackupFolder string
+}
+
+// AcceptBuild records the running, clean, VCS-stamped build. Installing
+// another build keeps the previous accepted commit and all protected projects.
+// Repeating an install of the same commit preserves the rollback commit.
+func AcceptBuild(protected []ProtectedLedger) (AcceptedBuilds, error) {
+	return acceptBuild(os.Getenv, currentBuildStamp(), protected)
+}
+
+func acceptBuild(getenv func(string) string, stamp buildStamp, protected []ProtectedLedger) (AcceptedBuilds, error) {
+	if !stamp.clean() {
+		return AcceptedBuilds{}, &BuildAccessError{
+			Reason:  "unaccepted-build",
+			Message: fmt.Sprintf("fid build %s cannot be accepted", stamp.description()),
+			Detail:  "install a build with a clean VCS commit stamp",
+		}
+	}
+	path, err := acceptedBuildPath(getenv)
+	if err != nil {
+		return AcceptedBuilds{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("create fid settings directory: %w", err)
+	}
+	// Serialize installers while reading and replacing the record. Readers
+	// need no lock because publication of the complete record is atomic.
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("open acceptance lock: %w", err)
+	}
+	defer closeConfigFile(lock)
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("lock acceptance for installation: %w", err)
+	}
+	record, err := readAcceptedBuilds(path)
+	if err != nil {
+		return AcceptedBuilds{}, err
+	}
+	if err := record.addProtection(protected); err != nil {
+		return AcceptedBuilds{}, err
+	}
+	if stamp.revision != record.Current {
+		record.Previous = record.Current
+		record.Current = stamp.revision
+	}
+	if err := record.validate(); err != nil {
+		return AcceptedBuilds{}, err
+	}
+	payload, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("encode accepted build: %w", err)
+	}
+	if err := writeStringConfig(path, string(payload)+"\n", 0o600, true); err != nil {
+		return AcceptedBuilds{}, err
+	}
+	directory, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("open acceptance directory: %w", err)
+	}
+	defer closeConfigFile(directory)
+	if err := directory.Sync(); err != nil {
+		return AcceptedBuilds{}, fmt.Errorf("sync acceptance directory: %w", err)
+	}
+	return record, nil
+}
+
+func (record *AcceptedBuilds) addProtection(protected []ProtectedLedger) error {
+	for _, ledger := range protected {
+		if !filepath.IsAbs(ledger.Path) || !utf8.ValidString(ledger.Path) {
+			return fmt.Errorf("protected ledger path must be absolute, valid UTF-8: %q", ledger.Path)
+		}
+		if !validBackupProjectID(ledger.BackupFolder) {
+			return fmt.Errorf("invalid protected backup folder %q", ledger.BackupFolder)
+		}
+		canonical, err := canonicalLedgerPath(ledger.Path)
+		if err != nil {
+			return err
+		}
+		if !utf8.ValidString(canonical) {
+			return fmt.Errorf("resolved protected ledger path must be valid UTF-8: %q", canonical)
+		}
+		record.Ledgers = append(record.Ledgers, canonical)
+		record.BackupFolders = append(record.BackupFolders, ledger.BackupFolder)
+	}
+	slices.Sort(record.Ledgers)
+	record.Ledgers = slices.Compact(record.Ledgers)
+	slices.Sort(record.BackupFolders)
+	record.BackupFolders = slices.Compact(record.BackupFolders)
+	return nil
+}

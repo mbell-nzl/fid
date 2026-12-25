@@ -1,0 +1,189 @@
+//go:build integration
+
+package integration
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/gittest"
+)
+
+// Build in a private Git repository so the clean and dirty VCS stamps are
+// genuine even when the checkout running this test has uncommitted changes.
+func acceptanceSources(t *testing.T) string {
+	t.Helper()
+	root := gittest.NewWorkspace(t)
+	source := integrationRepositoryRoot()
+	for _, name := range []string{"cmd", "internal", "migrations"} {
+		if err := os.CopyFS(filepath.Join(root, name), os.DirFS(filepath.Join(source, name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p22Write(t, root, "stamp.txt", "first build\n")
+	p22Git(t, root, "add", "-f", "stamp.txt")
+	commitAcceptanceSources(t, root, "First build")
+	return root
+}
+
+func commitAcceptanceSources(t *testing.T, root, message string) {
+	t.Helper()
+	p22Git(t, root, "add", "-A")
+	p22Git(t, root, "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "-c", "commit.gpgsign=false",
+		"-c", "core.hooksPath=/dev/null", "commit", "-qm", message)
+}
+
+func buildAcceptanceFID(t *testing.T, root string) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "fid")
+	command := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=true", "-o", binary, "./cmd/fid")
+	command.Dir = root
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("build stamped fid: %v\n%s", err, output)
+	}
+	return binary
+}
+
+func installedFID(t *testing.T, env []string, root, binary string, args ...string) *backupJourneyRun {
+	t.Helper()
+	run := &backupJourneyRun{command: exec.CommandContext(t.Context(), binary, args...)}
+	run.command.Dir, run.command.Env = root, env
+	run.command.Stdout, run.command.Stderr = &run.stdout, &run.stderr
+	if err := run.command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return run.wait()
+}
+
+func expectBuildRefusal(t *testing.T, run *backupJourneyRun, current, running string) {
+	t.Helper()
+	run.expectExit(t, 4)
+	if run.stdout.Len() != 0 || !strings.Contains(run.stderr.String(), current) ||
+		!strings.Contains(run.stderr.String(), running) || !strings.Contains(run.stderr.String(), "unaccepted-build") {
+		t.Fatalf("refusal does not name both builds: %s", run.stderr.String())
+	}
+}
+
+func TestAcceptedBuildInstallationAndRollback(t *testing.T) {
+	t.Parallel()
+	source := acceptanceSources(t)
+	firstRevision := p22GitOutput(t, source, "rev-parse", "HEAD")
+	first := buildAcceptanceFID(t, source)
+	journey := newBackupJourney(t)
+	workspace, env := journey.workspace, journey.env
+	another := gittest.NewNamedWorkspace(t, "kauri")
+	installedFID(t, env, another, first, "--json", "init").expectExit(t, 0)
+	id, err := config.ReadProjectIdentity(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := gittest.NewWorkspace(t)
+	if err := config.EnsureProjectIdentity(empty, id); err != nil {
+		t.Fatal(err)
+	}
+
+	outside := t.TempDir()
+	installedFID(t, env, outside, first, "--json", "maintenance", "accept-build",
+		"--protect", workspace, "--protect", another, "--protect", empty).expectExit(t, 0)
+	recordPath := filepath.Join(filepath.Dir(journey.configPath), "accepted-build.json")
+	before, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installedFID(t, env, workspace, first, "--json", "status").expectExit(t, 0)
+	installedFID(t, env, workspace, first, "--json", "backup").expectExit(t, 0)
+
+	// A build of the accepted commit with a dirty tree must still refuse.
+	p22Write(t, source, "stamp.txt", "new build\n")
+	dirty := buildAcceptanceFID(t, source)
+	expectBuildRefusal(t, installedFID(t, env, workspace, dirty, "--json", "status"), firstRevision, "(modified)")
+	denied := installedFID(t, env, outside, dirty, "--json", "maintenance", "accept-build")
+	denied.expectExit(t, 4)
+	if !strings.Contains(denied.stderr.String(), "(modified)") {
+		t.Fatalf("dirty installation refusal: %s", denied.stderr.String())
+	}
+	if after, err := os.ReadFile(recordPath); err != nil || string(after) != string(before) {
+		t.Fatalf("dirty installation changed acceptance: %q, %v", after, err)
+	}
+
+	commitAcceptanceSources(t, source, "Second build")
+	secondRevision := p22GitOutput(t, source, "rev-parse", "HEAD")
+	second := buildAcceptanceFID(t, source)
+	expectBuildRefusal(t, installedFID(t, env, workspace, second, "--json", "status"), firstRevision, secondRevision)
+	expectBuildRefusal(t, installedFID(t, env, another, second, "--json", "rebuild"), firstRevision, secondRevision)
+	expectBuildRefusal(t, installedFID(t, env, empty, second, "--json", "restore"), firstRevision, secondRevision)
+	installedFID(t, env, empty, first, "--json", "restore").expectExit(t, 0)
+
+	// Keep Go's toolchain caches in the suite environment but point it at
+	// this installation's isolated config. Disable telemetry there as well.
+	goEnv := append(os.Environ(), "XDG_CONFIG_HOME="+filepath.Dir(filepath.Dir(journey.configPath)))
+	installedFID(t, goEnv, source, "go", "telemetry", "off").expectExit(t, 0)
+	run := installedFID(t, goEnv, source, "go", "run", "./cmd/fid", "--json", "--project", workspace, "status")
+	run.expectExit(t, 1) // go run reports the program's nonzero exit as its own exit 1.
+	message := run.stderr.String()
+	if run.stdout.Len() != 0 || !strings.Contains(message, firstRevision) ||
+		(!strings.Contains(message, "unstamped") && !strings.Contains(message, secondRevision)) ||
+		!strings.Contains(message, "unaccepted-build") || !strings.Contains(message, "exit status 4") {
+		t.Fatalf("go run did not refuse the protected ledger: %s", message)
+	}
+
+	// A full copy of the ledger is safe to replay using the unaccepted
+	// build. The same project ID must still protect the remote folder.
+	copied := t.TempDir()
+	if err := os.CopyFS(copied, os.DirFS(workspace)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gittest.CheckRepository(copied); err != nil {
+		t.Fatal(err)
+	}
+	installedFID(t, env, copied, second, "--json", "rebuild").expectExit(t, 0)
+	expectBuildRefusal(t, installedFID(t, env, copied, second, "--json", "backup"), firstRevision, secondRevision)
+
+	// A different project's folder in the same target remains available.
+	// Reading the protected folder to restore into an unlisted repository
+	// is also safe, because it cannot update the remote backup.
+	unlisted := gittest.NewNamedWorkspace(t, "unlisted")
+	installedFID(t, env, unlisted, second, "--json", "init").expectExit(t, 0)
+	installedFID(t, env, unlisted, second, "--json", "backup").expectExit(t, 0)
+	restoredCopy := gittest.NewWorkspace(t)
+	if err := config.EnsureProjectIdentity(restoredCopy, id); err != nil {
+		t.Fatal(err)
+	}
+	installedFID(t, env, restoredCopy, second, "--json", "restore").expectExit(t, 0)
+
+	// Installation retains the exact registered projects. The formerly
+	// accepted executable works immediately if the new one must be rolled back.
+	installedFID(t, env, outside, second, "--json", "maintenance", "accept-build").expectExit(t, 0)
+	installedFID(t, env, outside, second, "--json", "maintenance", "accept-build").expectExit(t, 0)
+	after, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accepted struct {
+		Current, Previous string
+		Ledgers           []string
+		BackupFolders     []string `json:"backup_folders"`
+	}
+	if err := json.Unmarshal(after, &accepted); err != nil || accepted.Current != secondRevision ||
+		accepted.Previous != firstRevision || len(accepted.Ledgers) != 3 || len(accepted.BackupFolders) != 2 {
+		t.Fatalf("installation record = %s, %v", after, err)
+	}
+	installedFID(t, env, another, second, "--json", "status").expectExit(t, 0)
+	installedFID(t, env, workspace, first, "--json", "issue", "create", "--kind", "task", "--title", "Rolled back",
+		"--actor", "human:mark", "--idempotency-key", "rollback").expectExit(t, 0)
+	installedFID(t, env, workspace, first, "--json", "backup").expectExit(t, 0)
+}
