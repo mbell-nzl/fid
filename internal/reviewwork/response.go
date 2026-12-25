@@ -11,12 +11,14 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
+	"github.com/mbell-nzl/fid/internal/validation"
 )
 
 type ResponseOptions struct {
 	WorkspaceRoot                               string
 	MigrationsFS                                fs.FS
 	FindingID, Actor, Text, Title, EpicID, Lane string
+	Summary                                     *string
 	Defer                                       bool
 	Clock                                       func() time.Time
 }
@@ -28,6 +30,13 @@ type ResponseResult struct {
 
 func Respond(o ResponseOptions) (ResponseResult, error) {
 	var result ResponseResult
+	if o.Defer && o.Summary != nil {
+		summary, err := validation.NormalizeIssueSummary(*o.Summary)
+		if err != nil {
+			return result, err
+		}
+		o.Summary = &summary
+	}
 	err := journal.WithLock(o.WorkspaceRoot, journal.LockOwner{Command: "fid finding response"}, func(lock *journal.WriteLock) error {
 		if _, err := journal.EnsureProjectionFreshWithLock(lock, o.MigrationsFS); err != nil {
 			return err
@@ -81,7 +90,7 @@ func Respond(o ResponseOptions) (ResponseResult, error) {
 			if lane == "" {
 				lane = "standard"
 			}
-			r.DeferredTask = &reviewrecord.DeferredTask{ID: newTask, Title: o.Title, EpicID: parent, Lane: lane}
+			r.DeferredTask = &reviewrecord.DeferredTask{ID: newTask, Title: o.Title, EpicID: parent, Lane: lane, Summary: o.Summary}
 			f, err := reviewrecord.ReadFinding(conn, o.FindingID)
 			if err != nil {
 				return err

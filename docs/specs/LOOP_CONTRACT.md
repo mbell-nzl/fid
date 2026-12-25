@@ -328,9 +328,10 @@ is restored. Unscoped selection is unchanged.
   This existing read command makes a restarted loop independent of local
   agent reports. These and the show fields are additive in `fid-cli.v2`.
 - `finding answer <finding> --actor <builder> --text <text>` and
-  `finding defer <finding> --actor <builder> --title <title>`: `response`
+  `finding defer <finding> --actor <builder> --title <title> [--summary <text>]`: `response`
   contains `id`, `finding_id`, `task_id`, `handoff_id`, `actor`, `text`, `at`
-  and, for a deferral, `deferred_task` with `id`, `title`, `epic_id`, `lane`.
+  and, for a deferral, `deferred_task` with `id`, `title`, `epic_id`, `lane`
+  and optional `summary` (the trimmed issue summary when supplied).
   Answers leave findings open; a minor/nit deferral closes the finding and
   files discovered work awaiting a person's acceptance. After a fixer session,
   record its answers before `check`. These commands have no retry key: skip
@@ -793,7 +794,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "response.deferred_task.id",
       "response.deferred_task.title",
       "response.deferred_task.epic_id",
-      "response.deferred_task.lane"
+      "response.deferred_task.lane",
+      "response.deferred_task.summary?"
     ],
     "task.done": [
       "status?",

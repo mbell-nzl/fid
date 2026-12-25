@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/validation"
 )
 
 // Response is a builder's or person's immutable answer or discovered work.
@@ -23,10 +24,11 @@ type Response struct {
 }
 
 type DeferredTask struct {
-	ID     string  `json:"id"`
-	Title  string  `json:"title"`
-	EpicID *string `json:"epic_id"`
-	Lane   string  `json:"lane"`
+	ID      string  `json:"id"`
+	Title   string  `json:"title"`
+	EpicID  *string `json:"epic_id"`
+	Lane    string  `json:"lane"`
+	Summary *string `json:"summary,omitempty"`
 }
 
 func ReadFinding(conn Queryer, id string) (Finding, error) {
@@ -112,6 +114,15 @@ func (r Response) Admit(conn Queryer) error {
 		}
 		if d.ID == "" || d.ID == task || strings.TrimSpace(d.Title) == "" || (d.Lane != "standard" && d.Lane != "assured") {
 			return fmt.Errorf("deferral requires a new task, title and at least Standard lane")
+		}
+		if d.Summary != nil {
+			normalized, err := validation.NormalizeIssueSummary(*d.Summary)
+			if err != nil {
+				return err
+			}
+			if normalized != *d.Summary {
+				return fmt.Errorf("summary must be trimmed")
+			}
 		}
 		if r.Text != DeferralCriterion(f) {
 			return fmt.Errorf("deferral criterion differs from finding")
