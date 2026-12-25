@@ -416,7 +416,12 @@ recorded commit and may register an empty list on a new installation.
 
 The record has `current` and `previous` (full commit IDs, with an empty
 `previous` on the first acceptance), `ledgers` (absolute paths), and
-`backup_folders` (project IDs). It is replaced atomically with mode `0600`.
+`backup_folders` (project IDs). When a registered ledger has linked members
+outside its registered directory, `linked_locations` records their resolved
+absolute paths, including SQLite sidecar paths that do not yet exist.
+Registration requires access to inspect those locations. Later installations
+retain recorded locations and add newly discovered ones.
+The record is replaced atomically with mode `0600`.
 Concurrent installations are serialized. Missing acceptance means no
 protection is configured. A malformed or unreadable record refuses ledger
 and backup operations until the settings are repaired.
@@ -428,10 +433,16 @@ worktree shares the registered location. Only a clean build matching
 still use unrelated ledgers and replay independent copies elsewhere. The
 guard also checks resolved locations of linked members on both sides, including
 targets outside a protected ledger's registered directory, dangling targets
-and the SQLite sidecars beside a linked projection. It checks regular files
+and the SQLite rollback journal, WAL and shared memory files beside either
+side's linked projection, before SQLite opens the database. It checks regular files
 sharing a file identity with protected members before opening them or
 acquiring a write lock. Independently copied files, including hard links
-between unprotected locations, remain available.
+between unprotected locations, remain available when their independence can
+be established. The recorded paths remain protected when a registered ledger
+is unreadable or absent. An unreadable protected directory does not stop an
+independent project using ordinary files. The guard still discovers links in
+accessible protected directories and refuses uncertain aliases when it cannot
+complete the metadata check.
 Explicit archive paths in `export create`, `export import` and
 `export validate`, JSON input files for `artifact verify` and
 `review record`, and files supplied to `usage record --tool-output` are

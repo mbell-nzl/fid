@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 )
 
@@ -21,82 +22,116 @@ func CheckLedgerAccess(getenv func(string) string, ledger string) error {
 	if err != nil {
 		return err
 	}
+	sidecars, err := linkedProjectionSidecars(canonical)
+	if err != nil {
+		return unavailableAcceptance(err)
+	}
+	for _, path := range sidecars {
+		if _, err := record.checkPathAccess(stamp, path); err != nil {
+			return err
+		}
+	}
 	return record.checkLedgerMembers(stamp, canonical, make(map[string]bool))
 }
 
-// Inspect protected-side links as well as candidate-side links. A copy that
-// preserves a link to an external journal still shares the live journal.
-// Keep the recorded roots and add resolved targets for this guard only.
+// Keep the registered locations even if a protected root cannot currently
+// be inspected. Discover additional aliases wherever metadata is accessible.
+// Ordinary independent files need no identity comparison with these roots.
 func (record *AcceptedBuilds) checkPathWithLinkedProtection(stamp buildStamp, path string) (string, error) {
-	canonical, err := record.checkPathAccess(stamp, path)
-	if err != nil {
+	ledgers := record.Ledgers
+	record.Ledgers = append(slices.Clone(ledgers), record.LinkedLocations...)
+	if _, err := record.checkPathLocation(stamp, path); err != nil {
 		return "", err
 	}
-	locations := append([]string(nil), record.Ledgers...)
-	visited := make(map[string]bool)
-	for _, ledger := range record.Ledgers {
-		if err := collectLinkedLocations(ledger, &locations, visited); err != nil {
-			return "", unavailableAcceptance(err)
-		}
-		if err := collectProjectionSidecars(ledger, &locations, visited); err != nil {
-			return "", unavailableAcceptance(err)
-		}
-	}
-	if len(locations) == len(record.Ledgers) {
-		return canonical, nil
-	}
-	record.Ledgers = locations
+	locations := collectProtectedLocations(ledgers, record.LinkedLocations)
+	record.Ledgers = append(record.Ledgers, locations.paths...)
+	record.inaccessible = locations.inaccessible
 	return record.checkPathAccess(stamp, path)
+}
+
+type linkedLocations struct {
+	paths        []string
+	visited      map[string]bool
+	inaccessible error
+}
+
+func collectProtectedLocations(ledgers, known []string) linkedLocations {
+	locations := linkedLocations{visited: make(map[string]bool)}
+	for _, ledger := range ledgers {
+		locations.collect(ledger)
+		locations.collectProjectionSidecars(ledger)
+	}
+	// Recorded external directories can still be available when the
+	// original ledger directory is inaccessible.
+	for _, path := range known {
+		locations.collect(path)
+	}
+	return locations
+}
+
+// Remember unreadable locations without preventing inspection of the rest.
+// Installation of a new protected ledger requires a complete collection.
+// At access time, the recorded paths still apply, and uncertain file aliases
+// can be refused without blocking ordinary independent files.
+func (locations *linkedLocations) noteInspectionError(err error) {
+	if err != nil && !errors.Is(err, os.ErrNotExist) && locations.inaccessible == nil {
+		locations.inaccessible = err
+	}
 }
 
 // Walk directory metadata, following links to discover their targets, even
 // when the target does not yet exist. Visit each directory at most once so
 // links back to an ancestor do not cause unbounded recursion.
-func collectLinkedLocations(root string, locations *[]string, visited map[string]bool) error {
+func (locations *linkedLocations) collect(root string) {
 	canonical, err := canonicalLedgerPath(root)
 	if err != nil {
-		return err
+		locations.noteInspectionError(err)
+		return
 	}
 	if canonical != root {
-		*locations = append(*locations, canonical)
+		locations.paths = append(locations.paths, canonical)
 	}
-	return filepath.WalkDir(canonical, func(path string, entry fs.DirEntry, err error) error {
-		if errors.Is(err, os.ErrNotExist) {
+	err = filepath.WalkDir(canonical, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			locations.noteInspectionError(err)
 			return nil
 		}
-		if err != nil {
-			return err
-		}
 		if entry.IsDir() {
-			if visited[path] {
+			if locations.visited[path] {
 				return filepath.SkipDir
 			}
-			visited[path] = true
+			locations.visited[path] = true
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
-			return collectLinkedLocations(path, locations, visited)
+			locations.collect(path)
 		}
 		return nil
 	})
+	locations.noteInspectionError(err)
 }
 
 // SQLite resolves the database path before placing its rollback journal,
 // WAL and shared memory files beside it. For a linked projection those
 // locations may be outside the ledger, and may not exist between commands.
-func collectProjectionSidecars(ledger string, locations *[]string, visited map[string]bool) error {
+func (locations *linkedLocations) collectProjectionSidecars(ledger string) {
+	sidecars, err := linkedProjectionSidecars(ledger)
+	if err != nil {
+		locations.noteInspectionError(err)
+		return
+	}
+	for _, path := range sidecars {
+		locations.paths = append(locations.paths, path)
+		locations.collect(path)
+	}
+}
+
+func linkedProjectionSidecars(ledger string) ([]string, error) {
 	projection := filepath.Join(ledger, DatabaseFileName)
 	canonical, err := canonicalLedgerPath(projection)
 	if err != nil || canonical == projection {
-		return err
+		return nil, err
 	}
-	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
-		path := canonical + suffix
-		*locations = append(*locations, path)
-		if err := collectLinkedLocations(path, locations, visited); err != nil {
-			return err
-		}
-	}
-	return nil
+	return []string{canonical + "-journal", canonical + "-wal", canonical + "-shm"}, nil
 }
 
 func (record AcceptedBuilds) checkLedgerMembers(stamp buildStamp, root string, visited map[string]bool) error {
@@ -173,6 +208,9 @@ func (record AcceptedBuilds) checkHardLink(stamp buildStamp, path string) error 
 		if err != nil {
 			return err
 		}
+	}
+	if record.inaccessible != nil {
+		return unavailableAcceptance(record.inaccessible)
 	}
 	return nil
 }

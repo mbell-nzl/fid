@@ -92,6 +92,7 @@ func releaseAcceptanceLock(lock *os.File) {
 }
 
 func (record *AcceptedBuilds) addProtection(protected []ProtectedLedger) error {
+	requested := make([]string, 0, len(protected))
 	for _, ledger := range protected {
 		if !filepath.IsAbs(ledger.Path) || !utf8.ValidString(ledger.Path) {
 			return fmt.Errorf("protected ledger path must be absolute, valid UTF-8: %q", ledger.Path)
@@ -111,11 +112,36 @@ func (record *AcceptedBuilds) addProtection(protected []ProtectedLedger) error {
 		}
 		record.Ledgers = append(record.Ledgers, canonical)
 		record.BackupFolders = append(record.BackupFolders, ledger.BackupFolder)
+		requested = append(requested, canonical)
 	}
 	slices.Sort(record.Ledgers)
 	record.Ledgers = slices.Compact(record.Ledgers)
 	slices.Sort(record.BackupFolders)
 	record.BackupFolders = slices.Compact(record.BackupFolders)
+	return record.recordLinkedLocations(requested)
+}
+
+// Preserve resolved member locations in the installation record so a copy
+// cannot reach them when the registered ledger itself is offline. Refresh
+// available locations on later installations while retaining earlier ones.
+func (record *AcceptedBuilds) recordLinkedLocations(requested []string) error {
+	added := collectProtectedLocations(requested, nil)
+	if added.inaccessible != nil {
+		return added.inaccessible
+	}
+	current := collectProtectedLocations(record.Ledgers, record.LinkedLocations)
+	for _, path := range append(added.paths, current.paths...) {
+		if !utf8.ValidString(path) {
+			return fmt.Errorf("linked protected location must be valid UTF-8: %q", path)
+		}
+		// The root already protects paths within its directory.
+		if slices.ContainsFunc(record.Ledgers, func(ledger string) bool { return containsPath(ledger, path) }) {
+			continue
+		}
+		record.LinkedLocations = append(record.LinkedLocations, path)
+	}
+	slices.Sort(record.LinkedLocations)
+	record.LinkedLocations = slices.Compact(record.LinkedLocations)
 	return nil
 }
 

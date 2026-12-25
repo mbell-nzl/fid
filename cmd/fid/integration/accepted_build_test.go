@@ -3,7 +3,9 @@
 package integration
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -247,6 +249,84 @@ func TestAcceptedBuildProtectResolvesRepositoryAliases(t *testing.T) {
 			expectBuildRefusal(t, installedFID(t, env, intended, dirty, "--json", "status"), revision, "(modified)")
 			installedFID(t, env, journey.workspace, dirty, "--json", "status").expectExit(t, 0)
 		})
+	}
+}
+
+func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing.T) {
+	t.Parallel()
+	journey := newBackupJourney(t)
+	ledger := config.LedgerDir(journey.workspace)
+	// The installed build needs access during registration. Later the
+	// registered directory may be unavailable, even though a linked
+	// external journal and an ordinary protected file are still reachable.
+	sharedJournal := filepath.Join(t.TempDir(), "journal")
+	if err := os.Rename(filepath.Join(ledger, config.JournalDirName), sharedJournal); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sharedJournal, filepath.Join(ledger, config.JournalDirName)); err != nil {
+		t.Fatal(err)
+	}
+	source := acceptanceSources(t)
+	revision := p22GitOutput(t, source, "rev-parse", "HEAD")
+	installed := buildAcceptanceFID(t, source)
+	env := journey.env
+	independent, linked, hardlinked := gittest.NewWorkspace(t), gittest.NewWorkspace(t), gittest.NewWorkspace(t)
+	for _, root := range []string{independent, linked, hardlinked} {
+		installedFID(t, env, root, installed, "--json", "init", "--prefix", "IND").expectExit(t, 0)
+	}
+	linkedJournal := filepath.Join(config.LedgerDir(linked), config.JournalDirName)
+	if err := os.RemoveAll(linkedJournal); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sharedJournal, linkedJournal); err != nil {
+		t.Fatal(err)
+	}
+	protectedProjection := filepath.Join(ledger, config.DatabaseFileName)
+	hardlinkedProjection := filepath.Join(config.LedgerDir(hardlinked), config.DatabaseFileName)
+	if err := os.Remove(hardlinkedProjection); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(protectedProjection, hardlinkedProjection); err != nil {
+		t.Fatal(err)
+	}
+	installedFID(t, env, t.TempDir(), installed, "--json", "maintenance", "accept-build", "--protect", journey.workspace).expectExit(t, 0)
+	p22Write(t, source, "stamp.txt", "second clean build\n")
+	commitAcceptanceSources(t, source, "Second build")
+	secondRevision := p22GitOutput(t, source, "rev-parse", "HEAD")
+	second := buildAcceptanceFID(t, source)
+	installedFID(t, env, independent, second, "--json", "status").expectExit(t, 0)
+	installedFID(t, env, independent, second, "--json", "rebuild").expectExit(t, 0)
+	journalBefore := p21JournalBytes(t, linked)
+	projectionBefore := readP21File(t, hardlinkedProjection)
+
+	if err := os.Chmod(ledger, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(ledger, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := os.ReadDir(ledger); !errors.Is(err, os.ErrPermission) {
+		if err == nil {
+			t.Skip("runner can read directories with no permissions")
+		}
+		t.Fatal(err)
+	}
+
+	// An unreadable registered project must not block an unrelated one.
+	installedFID(t, env, independent, second, "--json", "status").expectExit(t, 0)
+	installedFID(t, env, independent, second, "--json", "rebuild").expectExit(t, 0)
+	expectBuildRefusal(t, installedFID(t, env, journey.workspace, second, "--json", "status"), revision, secondRevision)
+	expectBuildRefusal(t, installedFID(t, env, linked, second, "--json", "issue", "create", "--kind", "task", "--title", "Must not append",
+		"--actor", "human:mark", "--idempotency-key", "unavailable-root"), revision, secondRevision)
+	run := installedFID(t, env, hardlinked, second, "--json", "rebuild")
+	run.expectExit(t, 4)
+	if !strings.Contains(run.stderr.String(), "accepted-build-unavailable") && !strings.Contains(run.stderr.String(), "unaccepted-build") {
+		t.Fatalf("uncertain hard link was not refused by the build guard: %s", run.stderr.String())
+	}
+	if !bytes.Equal(journalBefore, p21JournalBytes(t, linked)) || !bytes.Equal(projectionBefore, readP21File(t, hardlinkedProjection)) {
+		t.Fatal("commands changed the protected journal or projection")
 	}
 }
 

@@ -136,8 +136,15 @@ func checkedArchivePath(path string) (string, error) {
 		}
 		return "", err
 	}
-	if err := config.CheckBuildAccess(os.Getenv, archive, ""); err != nil {
+	// Preserve the supplied alias for the build guard. An inaccessible
+	// protected location can make its relationship to the archive uncertain.
+	if err := config.CheckBuildAccess(os.Getenv, path, ""); err != nil {
 		return "", err
+	}
+	if archive != path {
+		if err := config.CheckBuildAccess(os.Getenv, archive, ""); err != nil {
+			return "", err
+		}
 	}
 	return archive, nil
 }

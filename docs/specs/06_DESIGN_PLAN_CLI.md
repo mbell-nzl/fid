@@ -99,7 +99,11 @@ including explanations of descriptor input fields. Descriptor-backed
   `detail`. An unreadable or malformed acceptance gives the same code with
   `reason: accepted-build-unavailable`. Linked ledger members sharing a
   protected location or file identity also cause a refusal, including links
-  to a journal stored outside the registered ledger. Export commands check their
+  to a journal stored outside the registered ledger and sidecars beside a
+  linked SQLite projection. Recorded linked locations remain protected even
+  when the registered ledger is unreadable. Ordinary independent files remain
+  available, and an alias whose independence cannot be established is refused
+  with `reason: accepted-build-unavailable`. Export commands check their
   archive paths, and `artifact verify`, `review record` and `usage record`
   check their explicit input file paths against protected ledger directories,
   even when working with an unlisted project. Help and version remain
@@ -265,8 +269,9 @@ the worktree and ledger IDs to match when a ledger already exists. Existing
 protected projects and one previous accepted commit are retained. A first
 installation with no protected projects can use an empty list. The command
 works outside a Git repository and supports `--json` (`maintenance.accept-build`), with a result
-containing `acceptance: {current,previous,ledgers,backup_folders}` and a null
-Event. A dirty or unstamped build is refused. See
+containing `acceptance: {current,previous,ledgers,backup_folders}` with optional
+`linked_locations` (resolved protected locations outside the ledger folders)
+and a null Event. A dirty or unstamped build is refused. See
 `04_TRD_CONFIG.md` section 2.2 for recovery and storage details.
 
 `fid maintenance vacuum` remains unavailable. Its Human refusal explains

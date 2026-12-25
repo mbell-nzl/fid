@@ -29,10 +29,15 @@ func (err *BuildAccessError) Error() string {
 
 // AcceptedBuilds is the local installation record, including one rollback build.
 type AcceptedBuilds struct {
-	Current       string   `json:"current"`
-	Previous      string   `json:"previous"`
-	Ledgers       []string `json:"ledgers"`
-	BackupFolders []string `json:"backup_folders"`
+	Current         string   `json:"current"`
+	Previous        string   `json:"previous"`
+	Ledgers         []string `json:"ledgers"`
+	BackupFolders   []string `json:"backup_folders"`
+	LinkedLocations []string `json:"linked_locations,omitempty"`
+
+	// Set only while checking an unaccepted build, when some protected
+	// locations could not be inspected for new aliases.
+	inaccessible error
 }
 
 type buildStamp struct {
@@ -127,6 +132,18 @@ func unacceptedProtection(getenv func(string) string, stamp buildStamp) (Accepte
 }
 
 func (record AcceptedBuilds) checkPathAccess(stamp buildStamp, path string) (string, error) {
+	canonical, err := record.checkPathLocation(stamp, path)
+	if err != nil {
+		return "", err
+	}
+	return canonical, record.checkHardLink(stamp, canonical)
+}
+
+func (record AcceptedBuilds) checkPathLocation(stamp buildStamp, path string) (string, error) {
+	path, err := absoluteRawPath(path)
+	if err != nil {
+		return "", unavailableAcceptance(err)
+	}
 	parentResolved, err := ledgerPathWithResolvedParent(path)
 	if err != nil {
 		return "", unavailableAcceptance(err)
@@ -141,7 +158,13 @@ func (record AcceptedBuilds) checkPathAccess(stamp buildStamp, path string) (str
 	if protected := record.overlappingLedger(canonical); protected != "" {
 		return "", record.refusal(stamp, "protected ledger "+protected)
 	}
-	return canonical, record.checkHardLink(stamp, canonical)
+	// A linked candidate may refer to a newly linked protected member
+	// which cannot be inspected. Ordinary independent paths need no such
+	// proof. A file with multiple hard links is checked separately.
+	if record.inaccessible != nil && canonical != filepath.Clean(path) {
+		return "", unavailableAcceptance(record.inaccessible)
+	}
+	return canonical, nil
 }
 
 // Explicit paths can name files inside a protected location. A path that
@@ -217,7 +240,10 @@ func (record AcceptedBuilds) validate() error {
 	if (len(record.Ledgers) == 0) != (len(record.BackupFolders) == 0) {
 		return fmt.Errorf("protected ledger and backup folder lists must both be populated or both be empty")
 	}
-	for _, path := range record.Ledgers {
+	if len(record.Ledgers) == 0 && len(record.LinkedLocations) != 0 {
+		return fmt.Errorf("linked locations require a protected ledger")
+	}
+	for _, path := range append(slices.Clone(record.Ledgers), record.LinkedLocations...) {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return fmt.Errorf("invalid protected ledger path %q", path)
 		}

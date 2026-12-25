@@ -179,7 +179,11 @@ func TestMalformedAcceptanceRefusesAccessAndCannotBeOverwritten(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, contents := range []string{"{}", "broken JSON", `{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":[]}`} {
+	for _, contents := range []string{
+		"{}", "broken JSON", `{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":[]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":["/protected"],"backup_folders":["project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"linked_locations":["relative"]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":[],"backup_folders":[],"linked_locations":["/unowned"]}`,
+	} {
 		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
 		}
