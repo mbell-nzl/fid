@@ -19,21 +19,38 @@ type zipLimitMember struct {
 	size     int64
 }
 
-func writeZeroZIP(t *testing.T, members []zipLimitMember) string {
+func archiveTempPath(t *testing.T, prefix, name string) string {
 	t.Helper()
-	if err := os.MkdirAll("../../.cache", 0o755); err != nil {
+	const cacheDir = "../../.cache"
+	// Keep these large files on disk, without statting the shared cache
+	// directory (MkdirAll) or opening it during cleanup (RemoveAll). Go's
+	// test cache would treat unrelated changes there as test inputs.
+	if err := os.Mkdir(cacheDir, 0o755); err != nil && !os.IsExist(err) {
 		t.Fatal(err)
 	}
-	d, err := os.MkdirTemp("../../.cache", "archive-limit-")
+	d, err := os.MkdirTemp(cacheDir, prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(d) })
-	p := filepath.Join(d, "a.zip")
+	p := filepath.Join(d, name)
+	t.Cleanup(func() {
+		for _, path := range []string{p, d} {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				t.Error(err)
+			}
+		}
+	})
+	return p
+}
+
+func writeZeroZIP(t *testing.T, members []zipLimitMember) string {
+	t.Helper()
+	p := archiveTempPath(t, "archive-limit-", "a.zip")
 	f, err := os.Create(p)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = f.Close() }()
 	buffer := bufio.NewWriter(f)
 	z := zip.NewWriter(buffer)
 	zero := make([]byte, 64<<10)
