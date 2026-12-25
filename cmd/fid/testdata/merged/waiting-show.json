@@ -148,7 +148,8 @@
       "labels": [],
       "created_at": "<time>",
       "updated_at": "<time>",
-      "acceptance_criteria": []
+      "acceptance_criteria": [],
+      "edited_at": null
     },
     "kept": {
       "worktree": "<ROOT>",

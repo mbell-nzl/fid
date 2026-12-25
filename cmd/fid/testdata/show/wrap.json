@@ -59,7 +59,8 @@
           "ordinal": 3,
           "text": "A path such as docs/specs/a-very-long-directory-name/another-long-directory/06_DESIGN_PLAN_CLI.md stands whole past the edge"
         }
-      ]
+      ],
+      "edited_at": null
     },
     "kept": null,
     "no_other_model_review": null,

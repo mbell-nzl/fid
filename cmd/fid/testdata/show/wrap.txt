@@ -3,6 +3,7 @@
   ○ Wrap the heading of fid show when an issue's title is far    to do
     too long for one line
 
+  Dates       created 2026-11-01
   Priority    P3
   Labels      display, documentation, golden-tests, human-output,
               status, wrapping

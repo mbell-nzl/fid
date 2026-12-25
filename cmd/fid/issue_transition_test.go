@@ -417,6 +417,14 @@ func TestIssueMutationCanonicalAttributionAvoidsProtectedEffects(t *testing.T) {
 
 			afterCounts := commandProjectionTableCounts(t, workspace)
 			for table, before := range beforeCounts {
+				if table == "projection_issue_edits" {
+					// Each current activity has a classification, including
+					// creations and transitions that record a null edit date.
+					if afterCounts[table] != before+1 {
+						t.Fatalf("derived edit table count = %d, want %d", afterCounts[table], before+1)
+					}
+					continue
+				}
 				if table == "projection_event_ids" || table == "projection_aggregates" || table == "projection_dates" {
 					want := before
 					if table == "projection_event_ids" || table == "projection_aggregates" && tt.name == "create" {

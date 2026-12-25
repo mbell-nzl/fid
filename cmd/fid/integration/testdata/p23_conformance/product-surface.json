@@ -37,6 +37,7 @@
     "projection_dates",
     "projection_event_ids",
     "projection_files",
+    "projection_issue_edits",
     "projection_meta",
     "projection_validation",
     "questions",

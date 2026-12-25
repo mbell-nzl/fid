@@ -19,6 +19,9 @@ func applyEventEffects(tx *sql.Tx, input ProjectionInput, executor fiddb.Project
 		if err := validateStateMove(tx, input.Event, effect); err != nil {
 			return err
 		}
+		if err := projectIssueEdit(tx, input.Event, effect); err != nil {
+			return err
+		}
 		if err := applyEffect(tx, input, effect, executor); err != nil {
 			return err
 		}

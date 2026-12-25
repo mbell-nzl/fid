@@ -2,6 +2,7 @@
 
   ◆ Loop contract                                          in progress
 
+  Dates       created 2026-11-01
   Progress    ░░░░░░░░░░  0/2 tasks done
   Scheduling  by priority
   Approval    current · human:planner · 2026-10-31T13:00:00Z

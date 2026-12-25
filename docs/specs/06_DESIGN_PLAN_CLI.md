@@ -126,7 +126,7 @@ Success:
   "contract_version": "fid-cli.v2",
   "ok": true,
   "operation": "issue.get",
-  "result": {"issue": {"id": "FID-123", "kind": "task", "title": "Example", "summary": null, "status": "todo", "status_category": "unstarted", "workflow_id": "task-default", "parent_id": null, "priority": null, "sequence": null, "spec_md_path": null, "revision": 1, "labels": [], "lane": null, "created_at": "2026-08-22T00:00:00Z", "updated_at": "2026-08-22T00:00:00Z", "acceptance_criteria": []}},
+  "result": {"issue": {"id": "FID-123", "kind": "task", "title": "Example", "summary": null, "status": "todo", "status_category": "unstarted", "workflow_id": "task-default", "parent_id": null, "priority": null, "sequence": null, "spec_md_path": null, "revision": 1, "labels": [], "lane": null, "created_at": "2026-08-22T00:00:00Z", "updated_at": "2026-08-22T00:00:00Z", "acceptance_criteria": [], "edited_at": null}},
   "event": null
 }
 ```
@@ -907,6 +907,7 @@ without a known terminal size), its top border naming the issue's ID and kind:
     Check archive members before import so damaged exports cannot
     enter the ledger.
 
+  Dates       created 2026-12-21 · edited 2026-12-24
   Epic        ◆ FID-e3a1c0  Operating experience              2/7 done
   Priority    P1
   Blocks      ○ FID-c2d4e5  Retry a rejected backup push         to do
@@ -941,6 +942,14 @@ without a known terminal size), its top border naming the issue's ID and kind:
 - **Marks.** `✓` completed, `●` started, `○` unstarted, `◆` an epic, and
   `✗` cancelled, muted rather than red, since cancelled isn't an error.
 - **Rows**, each only when it has something to show, in this order:
+  - `Dates`: always present, showing `created YYYY-MM-DD` and, when it
+    falls on a different local calendar date, ` · edited YYYY-MM-DD`.
+    With no recorded creation time, it shows `created unknown`. Edits are
+    changes to the title, summary, lane or brief link through `issue update`
+    and additions of acceptance criteria. Updating the status, priority or
+    labels, changing links or moving an issue, recording work and decisions,
+    raising the lane at hand-off, editing the contents of a brief file and
+    changing epic validations do not count.
   - `Task`: a subtask's task, with its state;
   - `Epic`: the issue's epic (a subtask's is its task's epic), with
     `N/M done`;
@@ -1132,7 +1141,15 @@ git objects and make no GitHub call. Epics, subtasks and cancelled tasks keep
 their existing displays, with `completion: null`. Show is outside the loop
 commands, so no declared loop-contract field changes.
 
-- `issue` is exactly `issue get`'s. `state` is null except on an epic,
+- `issue` is exactly `issue get`'s, including `edited_at`: the timestamp
+  of the latest recorded edit as defined by the Dates row, with the full
+  precision of its journal event, or null when no qualifying dated edit
+  is recorded. Older history can supply a date from a criterion addition,
+  explicit field changes or dated activity that identifies an edit. Current
+  Events supply their edit classification from their Effects, regardless of
+  what their activity details say. History without enough detail supplies no
+  edit timestamp. `created_at`
+  and `updated_at` keep their existing meanings. `state` is null except on an epic,
   where it is `in-progress` or `to-do` as in `status`, or `completed` or
   `cancelled` by its own state's category.
 - `epic` is the issue's epic and `task` a subtask's task, or null.

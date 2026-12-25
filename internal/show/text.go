@@ -115,7 +115,8 @@ func headingState(result Result) string {
 
 // rows are the labelled rows that have something to show, in order.
 func (text textWriter) rows(result Result) []string {
-	issue, lines := result.Issue, []string{}
+	issue := result.Issue
+	lines := text.value("Dates", datesText(issue, result.Now))
 	if result.Task != nil {
 		lines = append(lines, text.reference(text.label("Task"), *result.Task, display.StateText(result.Task.Status), display.RoleMuted)...)
 	}

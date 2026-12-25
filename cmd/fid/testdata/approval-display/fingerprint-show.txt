@@ -2,6 +2,7 @@
 
   ● Harden login rate limiting                               in review
 
+  Dates       created 2026-10-31
   Epic        ◆ FID-e3a1c0  Planned epic                      0/1 done
   Lane        Assured
   Checks      ⚠ Comparison unavailable: git rev-parse --verify

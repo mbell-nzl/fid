@@ -2,6 +2,7 @@
 
   ● Contract fields and exit codes                         in progress
 
+  Dates       created 2026-10-31
   Epic        ◆ FID-8a1b2c  Loop contract                     0/3 done
   Lane        not set
   Working     ⚠ interrupted in /home/mark/projects/fid-wt2 by

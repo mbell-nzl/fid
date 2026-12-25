@@ -86,7 +86,7 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 			if err := conn.QueryRow(`SELECT count(*) FROM projection_event_ids`).Scan(&admissionCount); err != nil || admissionCount != 3 {
 				t.Fatalf("rebuilt admission records = %d/%v", admissionCount, err)
 			}
-			for _, table := range []string{"projection_event_ids", "projection_aggregates", "projection_dates"} {
+			for _, table := range []string{"projection_event_ids", "projection_aggregates", "projection_dates", "projection_issue_edits"} {
 				// Historical caches predate these derived indexes. All
 				// their rows must match the independent fresh rebuild below.
 				before[table] = after[table]

@@ -30,8 +30,13 @@ func TestIssueSummaryCompatibilityAcrossVersions(t *testing.T) {
 	created := runPreSummaryFID(t, previousFID, previous, "issue", "create", "--kind", "task", "--title", "Historical task",
 		"--actor", actor, "--idempotency-key", "historical-create")
 	id := requireObject(t, decodeCanonicalResult(t, created), "issue")["id"].(string)
-	runPreSummaryFID(t, previousFID, previous, "issue", "ac", "add", id, "--text", "Keep the original criterion",
+	criterion := runPreSummaryFID(t, previousFID, previous, "issue", "ac", "add", id, "--text", "Keep the original criterion",
 		"--ordinal", "1", "--actor", actor, "--idempotency-key", "historical-criterion")
+	event := requireObject(t, decodeCommandJSONStructure(t, criterion).(map[string]any), "event")
+	criterionAt, err := time.Parse(time.RFC3339, event["occurred_at"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
 	get := []string{"issue", "get", id}
 	historical := runPreSummaryFID(t, previousFID, previous, get...)
 	if err := os.CopyFS(config.LedgerDir(current), os.DirFS(config.LedgerDir(previous))); err != nil {
@@ -39,6 +44,7 @@ func TestIssueSummaryCompatibilityAcrossVersions(t *testing.T) {
 	}
 	oldIssue := requireObject(t, decodeReadEnvelope(t, historical, "issue.get").Result, "issue")
 	oldIssue["summary"] = nil
+	oldIssue["edited_at"] = criterionAt.UTC().Format(time.RFC3339Nano)
 	upgraded, _ := runFIDCommand(t, current, append([]string{"--json"}, get...)...)
 	if got := requireObject(t, decodeReadEnvelope(t, upgraded, "issue.get").Result, "issue"); !reflect.DeepEqual(got, oldIssue) {
 		t.Fatalf("upgraded issue = %v, want %v", got, oldIssue)
