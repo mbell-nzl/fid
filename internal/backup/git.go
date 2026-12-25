@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -89,6 +90,17 @@ func (err *gitError) Error() string {
 
 func (err *gitError) Unwrap() error { return err.err }
 
+// gitCleanupError identifies a failed process-group cleanup even when git
+// itself also failed. Rejected pushes report their porcelain detail and this
+// additional failure.
+type gitCleanupError struct{ err error }
+
+func (err *gitCleanupError) Error() string {
+	return fmt.Sprintf("clean up git process group: %v", err.err)
+}
+
+func (err *gitCleanupError) Unwrap() error { return err.err }
+
 func (repository clone) run(stdin io.Reader, arguments ...string) (string, error) {
 	return runGit(repository.workingDir, repository.environment, stdin, append([]string{"--git-dir=" + repository.gitDir}, arguments...)...)
 }
@@ -101,8 +113,21 @@ func (repository clone) stream(stdout io.Writer, arguments ...string) error {
 
 // runGit runs git with the overrides every backup command needs.
 func runGit(directory string, environment []string, stdin io.Reader, arguments ...string) (string, error) {
+	return gitWithTimeout(networkTimeout).run(directory, environment, stdin, arguments...)
+}
+
+type gitRunner struct {
+	timeout      time.Duration
+	waitForGroup func(int) error
+}
+
+func gitWithTimeout(timeout time.Duration) gitRunner {
+	return gitRunner{timeout: timeout, waitForGroup: waitForGitGroup}
+}
+
+func (runner gitRunner) run(directory string, environment []string, stdin io.Reader, arguments ...string) (string, error) {
 	var stdout bytes.Buffer
-	err := streamGit(directory, environment, stdin, &stdout, arguments...)
+	err := runner.stream(directory, environment, stdin, &stdout, arguments...)
 	var failed *gitError
 	if errors.As(err, &failed) {
 		failed.stdout = stdout.String()
@@ -112,10 +137,10 @@ func runGit(directory string, environment []string, stdin io.Reader, arguments .
 
 // streamGit is runGit writing git's output to stdout.
 func streamGit(directory string, environment []string, stdin io.Reader, stdout io.Writer, arguments ...string) error {
-	return streamGitWithTimeout(directory, environment, stdin, stdout, networkTimeout, arguments...)
+	return gitWithTimeout(networkTimeout).stream(directory, environment, stdin, stdout, arguments...)
 }
 
-func streamGitWithTimeout(directory string, environment []string, stdin io.Reader, stdout io.Writer, timeout time.Duration, arguments ...string) error {
+func (runner gitRunner) stream(directory string, environment []string, stdin io.Reader, stdout io.Writer, arguments ...string) error {
 	if err := lockguard.Git(arguments); err != nil {
 		return err
 	}
@@ -123,44 +148,117 @@ func streamGitWithTimeout(directory string, environment []string, stdin io.Reade
 	for _, arg := range arguments {
 		if arg == "ls-remote" || arg == "fetch" || arg == "push" || arg == "clone" {
 			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, timeout)
+			ctx, cancel = context.WithTimeout(ctx, runner.timeout)
 			defer cancel()
 			break
 		}
 	}
 	arguments = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, arguments...)
 	command := exec.CommandContext(ctx, "git", arguments...)
-	if ctx.Done() != nil {
-		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		command.Cancel = func() error {
-			if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); errors.Is(err, syscall.ESRCH) {
-				return os.ErrProcessDone
-			} else {
-				return err
-			}
-		}
-		command.WaitDelay = 100 * time.Millisecond
-	}
 	command.Dir = directory
 	command.Env = environment
 	command.Stdin = stdin
 	var stderr bytes.Buffer
 	command.Stdout = stdout
 	command.Stderr = &stderr
-	err := command.Run()
-	if err != nil && command.Cancel != nil && command.Process != nil {
-		// WaitDelay closes inherited pipes without calling Cancel. A nonzero
-		// git exit can also mask ErrWaitDelay, so clean up the transport group
-		// after any failure before the caller releases its clone lock.
-		_ = command.Cancel()
-	}
-	if ctx.Err() != nil {
-		err = fmt.Errorf("git network command timed out after %s: %w", timeout, ctx.Err())
+	var err, cleanupErr error
+	if deadline, network := ctx.Deadline(); network {
+		err, cleanupErr = runner.runNetworkGit(ctx, command, deadline)
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+			err = fmt.Errorf("git network command timed out after %s: %w", runner.timeout, context.DeadlineExceeded)
+		}
+	} else {
+		err = command.Run()
 	}
 	if err != nil {
-		return &gitError{arguments: arguments, stderr: stderr.String(), err: err}
+		err = &gitError{arguments: arguments, stderr: stderr.String(), err: err}
 	}
-	return nil
+	if cleanupErr != nil {
+		// Preserve stderr and porcelain stdout when reporting both failures.
+		err = errors.Join(err, &gitCleanupError{err: cleanupErr})
+	}
+	return err
+}
+
+// runNetworkGit waits for output through the same deadline as git itself.
+// Own the pipes so we can reap git and distinguish a failed exit from a
+// successful one while helpers still hold descriptors open. Cmd.WaitDelay
+// starts at git's exit, regardless of how much network time remains.
+// Return the command and cleanup errors separately so that both can be reported.
+func (runner gitRunner) runNetworkGit(ctx context.Context, command *exec.Cmd, deadline time.Time) (commandErr, cleanupErr error) {
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Exec's context watcher can stop as soon as git exits. Keep our own
+	// cancellation armed until the output is drained and the group is stopped.
+	command.Cancel = nil
+	if command.Stdin != nil {
+		// Only stdin may still use an os/exec-managed pipe.
+		command.WaitDelay = time.Until(deadline)
+	}
+	outputs := []io.Writer{command.Stdout, command.Stderr}
+	readers := make([]*os.File, len(outputs))
+	writers := make([]*os.File, len(outputs))
+	for i := range outputs {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			return fmt.Errorf("open git output pipe: %w", err), nil
+		}
+		defer func() { _ = reader.Close() }()
+		defer func() { _ = writer.Close() }()
+		if err := reader.SetReadDeadline(deadline); err != nil {
+			return fmt.Errorf("set git output deadline: %w", err), nil
+		}
+		readers[i], writers[i] = reader, writer
+	}
+	command.Stdout, command.Stderr = writers[0], writers[1]
+	if err := command.Start(); err != nil {
+		return err, nil
+	}
+	group := command.Process.Pid
+	stop := sync.OnceValue(func() error {
+		if err := syscall.Kill(-group, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return fmt.Errorf("kill git process group: %w", err)
+		}
+		return nil
+	})
+	stopWatching := context.AfterFunc(ctx, func() { _ = stop() })
+	for _, writer := range writers {
+		_ = writer.Close()
+	}
+	copied := make(chan error, len(outputs))
+	for i, reader := range readers {
+		go func() {
+			output := outputs[i]
+			if output == nil {
+				output = io.Discard
+			}
+			_, err := io.Copy(output, reader)
+			_ = reader.Close()
+			copied <- err
+		}()
+	}
+	err := command.Wait()
+	if err != nil {
+		_ = stop()
+	}
+	for range outputs {
+		if copyErr := <-copied; err == nil {
+			err = copyErr
+		}
+	}
+	// The network deadline covers git and its output. Cleanup has its own
+	// bounded wait, so finishing cleanup after that deadline cannot turn a
+	// completed network operation into a timeout.
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	stopWatching()
+	// Even a successful helper can leave a descendant with closed output
+	// pipes. SIGKILL only requests termination; wait for the group's live
+	// members to exit before the caller releases its clone lock.
+	if cleanupErr := stop(); cleanupErr != nil {
+		return err, cleanupErr
+	}
+	return err, runner.waitForGroup(group)
 }
 
 // text runs git and returns its output less one trailing newline.
@@ -201,7 +299,12 @@ func rejectedPush(err error) string {
 					remote = append(remote, strings.TrimSpace(strings.TrimPrefix(message, "remote:")))
 				}
 			}
-			return bounded(strings.TrimSpace(strings.Join(append([]string{fields[2]}, remote...), "; ")))
+			detail := bounded(strings.TrimSpace(strings.Join(append([]string{fields[2]}, remote...), "; ")))
+			var cleanup *gitCleanupError
+			if errors.As(err, &cleanup) {
+				detail += "; " + bounded(cleanup.Error())
+			}
+			return detail
 		}
 	}
 	return ""
