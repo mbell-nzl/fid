@@ -18,7 +18,8 @@
 
   IN PROGRESS
   ◆ FID-e3a1c0  Planned epic                      ░░░░░░░░░░  0/1 done
-      ● FID-9f13aa  [ASSURED]   Harden login rate…  rework in worktree
+      ● FID-9f13aa  [ASSURED]   Harden login rate   rework in worktree
+                                limiting
 
   ⚠ PR comments pending for 6 reviews
       → fid review post RND-<new>

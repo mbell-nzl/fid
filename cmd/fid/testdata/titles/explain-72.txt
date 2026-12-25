@@ -1,0 +1,27 @@
+╭ fid next ──────────────────────────────────────────────── 2026-11-08 ╮
+
+  ○ ABCDEFGHIJKLMNOP-a00001  [standard]  Keep the complete       to do
+                                         title readable across several
+                                         terminal lines
+
+  Epic        ◆ ABCDEFGHIJKLMNOP-e00001  Read every issue     0/3 done
+                                         title even when the terminal
+                                         leaves little room
+  Priority    P1
+
+  IN ORDER
+  ○ ABCDEFGHIJKLMNOP-a00001  [standard]  Keep the complete title  next
+                                         readable across several
+                                         terminal lines
+  ○ ABCDEFGHIJKLMNOP-a00003  [standard]  Read 你好世界🚀你好世界🚀你好世界     ready
+                                         and emoji 🎉 to the end
+  ○ ABCDEFGHIJKLMNOP-a00004  [standard]  abcdefghijabcdefghijab  ready
+                                         cdefghijabcdefghijabcdefghija
+                                         bcdefghijabcdefghijabcdefghij
+                                         abcdefghijabcdefghijabcdefghi
+                                         j
+  ○ ABCDEFGHIJKLMNOP-a00005  [standard]  Short                   ready
+  ○ ABCDEFGHIJKLMNOP-a00002  [standard]  Check abc\u001bdef controls
+                                         before displaying the title
+                                    blocked by ABCDEFGHIJKLMNOP-a00001
+╰──────────────────────────────────────────────────────────────────────╯

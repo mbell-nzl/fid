@@ -16,10 +16,16 @@
   VALIDATIONS
 
   TASKS
-  ● A123456789012345-000001  [ASSURED]   Change the conf…  in progress
-  ○ A123456789012345-000002  [standard]  Build the remaining export f…
+  ● A123456789012345-000001  [ASSURED]   Change the        in progress
+                                         configuration that controls
+                                         the project's checks
+  ○ A123456789012345-000002  [standard]  Build the remaining export
+                                         feature
                                     blocked by A123456789012345-000001
-  ✓ A123456789012345-000003  [routine]   Fix spelling in the co…  done
-  ○ A123456789012345-000004  [no lane]   Decide which work com…  to do
-  ✗ A123456789012345-000005  [ASSURED]   Remove the old ex…  cancelled
+  ✓ A123456789012345-000003  [routine]   Fix spelling in the      done
+                                         contributor guide
+  ○ A123456789012345-000004  [no lane]   Decide which work       to do
+                                         comes after the export
+  ✗ A123456789012345-000005  [ASSURED]   Remove the old      cancelled
+                                         export screen
 ╰──────────────────────────────────────────────────────────────────────╯

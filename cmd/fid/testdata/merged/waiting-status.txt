@@ -5,7 +5,8 @@
       standard · PR #63 · merged <date> <clock> · no judge
 
   IN PROGRESS
-  ● FID-<task>  [standard]  Done evaluator su…  merged, waiting for CI
+  ● FID-<task>  [standard]  Done evaluator      merged, waiting for CI
+                            subject
 
   ✓ Backed up 1 minute ago
 ╰──────────────────────────────────────────────────────────────────────╯

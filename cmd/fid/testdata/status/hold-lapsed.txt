@@ -7,7 +7,8 @@
       → fid takeover FID-aaaaaa --actor human:<name> --reason "<why>"
 
   IN PROGRESS
-  ● FID-aaaaaa  [no lane]   Finish the greeti…  interrupted in builder
+  ● FID-aaaaaa  [no lane]   Finish the          interrupted in builder
+                            greeting
 
   ✓ Backed up 1 hour ago
 ╰──────────────────────────────────────────────────────────────────────╯

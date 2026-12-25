@@ -1,11 +1,28 @@
 ╭ fid next ───────────────────────────── 2026-11-08 ╮
 
-  ○ FID-9f13aa  [no lane]   Use all the ava…  to do
+  ○ FID-9f13aa  [no lane]   Use all the       to do
+                            available room for this
+                            task's description
+                            before cutting it with
+                            an ellipsis
 
-  Epic        ◆ A123456789012345-abcdef  Read long…
+  Epic        ◆ A123456789012345-abcdef  Read
+                                         longer
+                                         issue
+                                         descriptio
+                                         ns while
+                                         keeping
+                                         every
+                                         section
+                                         easy to
+                                         scan
                                            0/2 done
   Priority    P2
 
   IN ORDER
-  ○ FID-9f13aa  [no lane]   Use all the avai…  next
+  ○ FID-9f13aa  [no lane]   Use all the        next
+                            available room for this
+                            task's description
+                            before cutting it with
+                            an ellipsis
 ╰───────────────────────────────────────────────────╯

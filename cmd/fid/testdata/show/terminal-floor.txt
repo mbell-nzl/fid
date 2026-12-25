@@ -3,7 +3,16 @@
   ● Draw status, show and next at the   in progress
     terminal's width with the existing formatting
 
-  Epic        ◆ A123456789012345-abcdef  Read long…
+  Epic        ◆ A123456789012345-abcdef  Read
+                                         longer
+                                         issue
+                                         descriptio
+                                         ns while
+                                         keeping
+                                         every
+                                         section
+                                         easy to
+                                         scan
                                            0/2 done
   Priority    P1
   Labels      display, terminal, wrapping
@@ -19,5 +28,9 @@
      longest generated ID
 
   SUBTASKS                                 0/1 done
-  ○ FID-aa01b2               Keep the exist…  to do
+  ○ FID-aa01b2               Keep the         to do
+                             existing colours,
+                             spacing and symbols
+                             when more room is
+                             available
 ╰───────────────────────────────────────────────────╯

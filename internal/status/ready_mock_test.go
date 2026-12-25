@@ -51,17 +51,22 @@ func TestReadyApprovedMock(t *testing.T) {
   ◆ FID-e3a1c0  Operating experience              ██░░░░░░░░  1/4 done
       ● FID-71a0c2  [standard]  Export validation          in progress
   ◆ FID-8a1b2c  Loop contract                     ░░░░░░░░░░  0/4 done
-      ● FID-1f2e3d  [ASSURED]   Contract fiel…  interrupted in fid-wt2
+      ● FID-1f2e3d  [ASSURED]   Contract        interrupted in fid-wt2
+                                fields and exit codes
 
   READY
   ◆ FID-e3a1c0  Operating experience                           3 to do
-      ○ FID-c2d4e5  [standard]  Retry a reject…  blocked by FID-71a0c2
+      ○ FID-c2d4e5  [standard]  Retry a          blocked by FID-71a0c2
+                                rejected backup push
       ○ FID-9f13aa  [ASSURED]   Harden login rate limiting        next
-      ○ FID-0d4e8b  [routine]   Document backup a…  working in fid-wt3
+      ○ FID-0d4e8b  [routine]   Document backup     working in fid-wt3
+                                age
 
   ◆ FID-8a1b2c  Loop contract                                  3 to do
-      ○ FID-2f2e3d  [standard]  Golden tests for th…  after FID-1f2e3d
-      ○ FID-3f2e3d  [standard]  Scenario test for r…  after FID-1f2e3d
+      ○ FID-2f2e3d  [standard]  Golden tests for the  after FID-1f2e3d
+                                contract
+      ○ FID-3f2e3d  [standard]  Scenario test for     after FID-1f2e3d
+                                rework
       ○ FID-4f2e3d  [routine]   Version the contract  after FID-1f2e3d
   ○ FID-77aa01  [no lane]   Tidy help text
 ╰──────────────────────────────────────────────────────────────────────╯

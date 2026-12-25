@@ -27,7 +27,8 @@
   ● FID-71a0c2  [no lane]   Export validation              in progress
   ● FID-3b9e01  [no lane]   Tidy resume output               in review
   ○ FID-9f13aa  [no lane]   Harden login rate limiting           to do
-  ○ FID-c2d4e5  [no lane]   Retry a rejected b…  blocked by FID-71a0c2
+  ○ FID-c2d4e5  [no lane]   Retry a rejected     blocked by FID-71a0c2
+                            backup push
   ○ FID-0d4e8b  [no lane]   Document backup age  blocked by FID-71a0c2
   ✗ FID-4c5d6e  [no lane]   Drop the V1 resume view          cancelled
 ╰──────────────────────────────────────────────────────────────────────╯

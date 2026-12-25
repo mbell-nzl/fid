@@ -147,8 +147,11 @@ func TestWriteTextFitsRowsInTheBox(t *testing.T) {
 	result := textResult(issues.OverviewSection{Epics: []issues.OverviewEpic{}, Tasks: []issues.OverviewTask{long}})
 	text := writeText(t, result, display.Renderer{}, false)
 	assertRowsFitTheBox(t, text)
-	if !strings.Contains(text, "  ○ FID-long  [no lane]   A very long title A v…  blocked by FID-b1 +2\n") {
-		t.Fatalf("long title isn't cut to fit its column:\n%s", text)
+	if want := "  ○ FID-long  [no lane]   A very long title A     blocked by FID-b1 +2\n" +
+		strings.Repeat(" ", 26) + "very long title A very long title A very\n" +
+		strings.Repeat(" ", 26) + "long title A very long title A very long\n" +
+		strings.Repeat(" ", 26) + "title\n"; !strings.Contains(text, want) {
+		t.Fatalf("long title doesn't wrap to fit its column:\n%s", text)
 	}
 
 	// The longest IDs fid makes, a 16-letter prefix and six hex digits, and
@@ -170,12 +173,16 @@ func TestWriteTextFitsRowsInTheBox(t *testing.T) {
 			text = fidColors.Replace(text)
 		}
 		for _, want := range []string{
-			"  ◆ ABCDEFGHIJKLMNOP-e00001  Title of ABCDEFGHI…  ███░░░░░░░  3/8 done\n",
-			"      ● ABCDEFGHIJKLMNOP-a00001  [no lane]   Title of ABCDEFGHIJKLMNO…\n" +
+			"  ◆ ABCDEFGHIJKLMNOP-e00001  Title of             ███░░░░░░░  3/8 done\n" +
+				strings.Repeat(" ", 29) + "ABCDEFGHIJKLMNOP-e00001\n",
+			"      ● ABCDEFGHIJKLMNOP-a00001  [no lane]   Title of\n" +
+				strings.Repeat(" ", 45) + "ABCDEFGHIJKLMNOP-a00001\n" +
 				strings.Repeat(" ", 6) + "waiting waiting waiting waiting waiting waiting waiting reviewer\n",
-			"      ○ ABCDEFGHIJKLMNOP-a00002  [no lane]   Title of ABCDEFGHIJKLMNO…\n" +
+			"      ○ ABCDEFGHIJKLMNOP-a00002  [no lane]   Title of\n" +
+				strings.Repeat(" ", 45) + "ABCDEFGHIJKLMNOP-a00002\n" +
 				strings.Repeat(" ", 33) + "blocked by ABCDEFGHIJKLMNOP-b00001 +1\n",
-			"  ○ ABCDEFGHIJKLMNOP-a00003  [no lane]   Title of ABCDEFGHIJKLMNOP-a0…\n" +
+			"  ○ ABCDEFGHIJKLMNOP-a00003  [no lane]   Title of\n" +
+				strings.Repeat(" ", 41) + "ABCDEFGHIJKLMNOP-a00003\n" +
 				strings.Repeat(" ", 36) + "blocked by ABCDEFGHIJKLMNOP-b00003\n",
 		} {
 			if !strings.Contains(text, want) {
@@ -277,14 +284,15 @@ func TestWriteTextWrapsLongLines(t *testing.T) {
 	}
 }
 
-// A title cut to its column drops an escape that crosses the cut whole.
-func TestWriteTextCutsATitleBeforeAnEscape(t *testing.T) {
+// An escape that crosses the wrap point moves whole to the next line.
+func TestWriteTextWrapsATitleBeforeAnEscape(t *testing.T) {
 	t.Parallel()
 	task := textTask("FID-x", "todo", "unstarted")
 	task.Title = strings.Repeat("a", 43) + controls
 	result := textResult(issues.OverviewSection{Epics: []issues.OverviewEpic{}, Tasks: []issues.OverviewTask{task}})
 	text := writeText(t, result, display.Renderer{}, false)
-	if want := "  ○ FID-x   [no lane]   " + strings.Repeat("a", 43) + "…\n"; !strings.Contains(text, want) {
+	if want := "  ○ FID-x   [no lane]   " + strings.Repeat("a", 43) + "\n" +
+		strings.Repeat(" ", 24) + escapedControls + "\n"; !strings.Contains(text, want) {
 		t.Fatalf("text doesn't show %q:\n%s", want, text)
 	}
 }

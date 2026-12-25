@@ -1,0 +1,18 @@
+◆ ABCDEFGHIJKLMNOP-e00001  Read every issue     to do
+                           title even when the
+                           terminal leaves little
+                           room
+○ ABCDEFGHIJKLMNOP-a00001  Keep the complete    to do
+                           title readable across
+                           several terminal lines
+○ ABCDEFGHIJKLMNOP-a00002  Check abc\u001bdef   to do
+                           controls before displaying
+                           the title
+○ ABCDEFGHIJKLMNOP-a00003  Read 你好世界🚀你好世界🚀你好世界  to do
+                           and emoji 🎉 to the end
+○ ABCDEFGHIJKLMNOP-a00004  abcdefghijabcdefghi  to do
+                           jabcdefghijabcdefghijabcde
+                           fghijabcdefghijabcdefghija
+                           bcdefghijabcdefghijabcdefg
+                           hijabcdefghij
+○ ABCDEFGHIJKLMNOP-a00005  Short                to do

@@ -70,18 +70,17 @@ type textWriter struct {
 
 // heading is the issue's mark, its title and its state flush right. The
 // title wraps and is never cut. When the state would leave it fewer than
-// minTitle columns, or its first word doesn't fit beside the state, the
-// state takes a line of its own beneath.
+// minTitle columns, the state takes a line of its own beneath.
 func (text textWriter) heading(result Result) []string {
 	symbol, role := mark(result.Issue.Kind, result.Issue.StatusCategory)
-	title, state := cli.EscapeControlText(result.Issue.Title), cli.EscapeControlText(headingState(result))
+	state := cli.EscapeControlText(headingState(result))
 	width := text.rowWidth - len(headingIndent)
 	first := width - 2 - display.VisibleWidth(state)
-	titles := display.Wrap(title, first, width, text.paths...)
-	beside := first >= minTitle && display.VisibleWidth(titles[0]) <= first
+	beside := first >= minTitle
 	if !beside {
-		titles = display.Wrap(title, width, width, text.paths...)
+		first = width
 	}
+	titles := display.WrapTitle(result.Issue.Title, first, width)
 	lines := []string{}
 	for index, line := range titles {
 		prefix := headingIndent

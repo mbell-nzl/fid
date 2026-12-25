@@ -1,0 +1,56 @@
+╭ fid status ─────────────────────────── 2026-11-08 ╮
+
+  READY
+  ◆ ABCDEFGHIJKLMNOP-e00001  Read every     3 tasks
+                             issue title even when
+                             the terminal leaves
+                             little room
+      ○ ABCDEFGHIJKLMNOP-a00001  [standard]  Keep
+                                             the
+                                             comple
+                                             te
+                                             title
+                                             readab
+                                             le
+                                             across
+                                             severa
+                                             l
+                                             termin
+                                             al
+                                             lines
+                                               next
+      ○ ABCDEFGHIJKLMNOP-a00002  [standard]  Check
+                                             abc
+                                             \u001b
+                                             def
+                                             contro
+                                             ls
+                                             before
+                                             displa
+                                             ying
+                                             the
+                                             title
+                 blocked by ABCDEFGHIJKLMNOP-a00001
+      ○ ABCDEFGHIJKLMNOP-a00003  [standard]  Read
+                                             你好世界🚀你
+                                             好世界🚀你好
+                                             世界 and
+                                             emoji
+                                             🎉 to
+                                             the
+                                             end
+  ○ ABCDEFGHIJKLMNOP-a00004  [standard]  abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+  ○ ABCDEFGHIJKLMNOP-a00005  [standard]  Short
+
+  ○ Not backed up yet
+╰───────────────────────────────────────────────────╯

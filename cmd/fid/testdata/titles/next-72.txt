@@ -1,0 +1,12 @@
+╭ fid next ──────────────────────────────────────────────── 2026-11-08 ╮
+
+  ○ ABCDEFGHIJKLMNOP-a00001  [standard]  Keep the complete       to do
+                                         title readable across several
+                                         terminal lines
+
+  Epic        ◆ ABCDEFGHIJKLMNOP-e00001  Read every issue     0/3 done
+                                         title even when the terminal
+                                         leaves little room
+  Priority    P1
+      → fid show ABCDEFGHIJKLMNOP-a00001
+╰──────────────────────────────────────────────────────────────────────╯

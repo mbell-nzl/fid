@@ -111,12 +111,13 @@ func TestNeedsYouCommandsAreSeparateAndComplete(t *testing.T) {
 
 func TestNeedsYouTitleAtNarrowWidth(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ title, shown string }{
-		{strings.Repeat("a", 70), strings.Repeat("a", 22) + "…"},
-		{strings.Repeat("a", 21) + "\nmore", strings.Repeat("a", 21) + "…"},
-		{"A\nB", `A\nB`},
+	continuation := "\n" + strings.Repeat(" ", 28)
+	for _, tc := range []struct{ name, title, shown string }{
+		{"long word", strings.Repeat("a", 70), strings.Repeat(strings.Repeat("a", 23)+continuation, 3) + "a"},
+		{"escape at wrap", strings.Repeat("a", 21) + "\nmore", strings.Repeat("a", 21) + `\n` + continuation + "more"},
+		{"short escape", "A\nB", `A\nB`},
 	} {
-		t.Run(tc.shown, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			options, _ := snapshotWorkspace(t)
 			created, err := issues.Create(issues.CreateOptions{WorkspaceRoot: options.WorkspaceRoot, MigrationsFS: options.MigrationsFS,

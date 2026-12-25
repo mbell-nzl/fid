@@ -111,10 +111,10 @@ func writeIssueReadRows(cmd *cobra.Command, items []issues.IssueSummary) error {
 				IDWidth: idWidth, Width: width,
 			})
 			id := cli.EscapeControlText(item.ID)
-			for _, line := range lines {
-				before, after, found := strings.Cut(line, id)
+			for index, line := range lines {
 				coloured := renderer.Colorize(role, line)
-				if found {
+				if index == 0 {
+					before, after, _ := strings.Cut(line, id)
 					coloured = renderer.Colorize(role, before) + renderer.Colorize(display.RoleID, id) + renderer.Colorize(role, after)
 				}
 				if _, err := fmt.Fprintln(w, coloured); err != nil {

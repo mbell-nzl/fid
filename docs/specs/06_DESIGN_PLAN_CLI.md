@@ -514,17 +514,22 @@ columns takes its own line under the existing rule. The box is headed
   ◆ FID-e3a1c0  Operating experience              ██░░░░░░░░  1/4 done
       ● FID-71a0c2  [standard]  Export validation          in progress
   ◆ FID-8a1b2c  Loop contract                     ░░░░░░░░░░  0/4 done
-      ● FID-1f2e3d  [ASSURED]   Contract fiel…  interrupted in fid-wt2
+      ● FID-1f2e3d  [ASSURED]   Contract        interrupted in fid-wt2
+                                fields and exit codes
 
   READY
   ◆ FID-e3a1c0  Operating experience                           3 to do
-      ○ FID-c2d4e5  [standard]  Retry a reject…  blocked by FID-71a0c2
+      ○ FID-c2d4e5  [standard]  Retry a          blocked by FID-71a0c2
+                                rejected backup push
       ○ FID-9f13aa  [ASSURED]   Harden login rate limiting        next
-      ○ FID-0d4e8b  [routine]   Document backup a…  working in fid-wt3
+      ○ FID-0d4e8b  [routine]   Document backup     working in fid-wt3
+                                age
 
   ◆ FID-8a1b2c  Loop contract                                  3 to do
-      ○ FID-2f2e3d  [standard]  Golden tests for th…  after FID-1f2e3d
-      ○ FID-3f2e3d  [standard]  Scenario test for r…  after FID-1f2e3d
+      ○ FID-2f2e3d  [standard]  Golden tests for the  after FID-1f2e3d
+                                contract
+      ○ FID-3f2e3d  [standard]  Scenario test for     after FID-1f2e3d
+                                rework
       ○ FID-4f2e3d  [routine]   Version the contract  after FID-1f2e3d
   ○ FID-77aa01  [no lane]   Tidy help text
 ╰──────────────────────────────────────────────────────────────────────╯
@@ -532,7 +537,7 @@ columns takes its own line under the existing rule. The box is headed
 
 - **NEEDS YOU** lists what waits on a person. Each item's `✗` line names
   its subject by ID and title, using the reference rows' ID alignment and
-  title ellipsis at the box width. Its reason follows on an indented line,
+  title wrapping at the box width. Its reason follows on an indented line,
   wrapping under itself without repeating the subject ID. This applies to
   every issue-backed kind, including epic plans and validations, acceptance,
   held work and rework caps. Backup has no issue subject: its first line is
@@ -635,7 +640,7 @@ columns takes its own line under the existing rule. The box is headed
   `[no lane]`. The recorded task lane includes any hand-off raise. A
   current waiver against the latest hand-off takes precedence, as in
   `fid show`. A stale or unverifiable waiver leaves the recorded lane
-  visible. Titles shorten to fit the lane and the existing verdict layout.
+  visible. Titles wrap to fit the lane and the existing verdict layout.
 - **WAITING CHECKS** shows every live check waiting for a slot, with its
   task (or epic), check, worktree and each current slot holder's task, check,
   worktree and since time. JSON adds optional `result.waiting_checks`, an
@@ -676,11 +681,13 @@ columns takes its own line under the existing rule. The box is headed
   each section, no blank line between its heading and its first item, and
   none before the box's bottom edge.
 - Rows run to two columns inside the box (column 70 at the default width),
-  the right-hand text flush right. A title too long for its column ends
-  in `…`, dropping whole an escape (below) that would
-  cross the cut, as failure messages do. When the right-hand text would
-  leave a title fewer than 10 columns, as the longest IDs and workflow
-  states can, it takes a line of its own beneath the row, still flush
+  the right-hand text flush right. Every title wraps in full at spaces,
+  with continuation lines aligned under its first character. A word too
+  wide for its line breaks at rune boundaries, keeping each escape (below)
+  whole. An escape wider than its column stands alone and may run past the
+  edge. When the right-hand text leaves at least 10 title columns, it shares
+  the title's first line; continuations use the full remaining row width.
+  Otherwise it takes a line of its own beneath the whole title, still flush
   right. If that text is wider than the row, it wraps at words, each line
   flush right; worktree directory names stay whole, including spaces.
 - Summaries, next steps and paths are never cut. Prose wraps at
@@ -921,10 +928,11 @@ without a known terminal size), its top border naming the issue's ID and kind:
 
 - **Heading.** The issue's mark, its title, and its state flush right.
   Workflow states read with underscores as spaces, and `todo` as `to do`.
-  The title wraps and is never cut, its state staying on the first line;
-  a state that would leave the title fewer than 10 columns takes a line
-  of its own beneath. An epic reads as `status` reads it: `in progress`
-  once its own state's category is `started` or any of its tasks has
+  The title follows the same wrapping rule as the reference lines,
+  its state staying on the first line when that leaves at least 10 title
+  columns, or taking a line of its own beneath the whole title. An epic reads
+  as `status` reads it: `in progress` once its own state's category is
+  `started` or any of its tasks has
   started or completed, `to do` before then, and its own workflow state,
   such as `done`, once it is completed or cancelled.
 - **Summary.** When set, it appears beneath the heading, aligned with the
@@ -967,9 +975,10 @@ without a known terminal size), its top border naming the issue's ID and kind:
   next as the last, a NEEDS YOU block under the heading, and an epic's plan
   and validations.
 - **Reference lines**, in rows and lists, follow `status`'s row rules: a
-  mark, the ID, two spaces, the title cut with `…`, and the right-hand
-  text flush to two columns inside the box, or on a line of its own beneath
-  when it would leave the title fewer than 10 columns.
+  mark, the ID, two spaces, the whole title wrapped under itself, and the
+  right-hand text flush to two columns inside the box on the first line,
+  or on a line of its own beneath the title when sharing would leave fewer
+  than 10 title columns.
 - **Blockers** are read from either link, the blocker's `blocks` or this
   issue's `blocked_by`, any issue kind; `Blocks` is the reverse. The text
   lists only issues that aren't completed or cancelled, so `Blocked by`
@@ -987,7 +996,7 @@ without a known terminal size), its top border naming the issue's ID and kind:
   reads waiver currency from the completion's fingerprint, without Git
   objects. Older completed tasks without a merge or an applicable waiver
   show their recorded lane. Cancelled tasks always show their recorded
-  lane. Titles shorten to fit the lane and the existing right-hand layout.
+  lane. Titles wrap to fit the lane and the existing right-hand layout.
   A task's `SUBTASKS`, headed `N/M done`, lists every subtask. Each child
   shows its state on the right or, while it is unstarted and has open
   blockers, `blocked by <ID>` and `+N` as `status` does. A subtask has
@@ -1206,10 +1215,11 @@ Text and JSON return the same matches in the requested order.
 
 **Human reads (`issue get`, `issue list`, `issue ac list`).** Issue reads
 use aligned, unboxed rows: a state symbol, the complete ID in the ID role,
-a title cut with `…` to fit, and the human state flush right. IDs and title
+the whole title wrapped under itself, and the human state flush right,
+using the same wrapping and 10-column rule as `status`. IDs and title
 starts align across a list. States read `to do`, `in progress`, `in review`,
 `done` and `cancelled`; cancelled rows are muted, retaining the ID role.
-`issue get` keeps this single-row summary rather than repeating `show`.
+`issue get` prints one issue row with any continuations.
 Acceptance criteria keep their numbered prose without IDs; ordinal columns
 align, with full text wrapping beneath its own text in the following lines.
 Controls are escaped before layout. Empty lists print `○ No matching issues`
@@ -1584,9 +1594,10 @@ included, and doesn't page:
   `+N`), `after <ID>`, `working in <dir>`, `interrupted in <dir>`, `epic
   blocked by <ID>` and `epic closed`, `<dir>` being the worktree's
   directory name.
-  The served and IN ORDER task rows use status's lane labels and keep
-  complete IDs at every width. JSON carries the same effective `lane` on
-  `task` when served and on every `queue` entry, null when unset.
+  The served and IN ORDER task rows use status's lane labels and row
+  wrapping rule, keeping complete IDs and titles at every width. JSON carries
+  the same effective `lane` on `task` when served and on every `queue` entry,
+  null when unset.
 
 **Review reservations and the cap (RESET 2.1).** Review JSON adds
 `review: {handoff: {id, pr, head, base}, stream, required_profiles}`. Text
@@ -3531,9 +3542,11 @@ rules. Use the shared `internal/display` helpers and semantic roles.
 - **Wrapping.** Prose wraps at spaces with `display.Wrap`. Keep structured
   paths whole, including spaces, by supplying literal spans. Commands use
   `display.WrapCommand`, keeping flags with their values and ending each
-  broken line with ` \` so it remains a shell continuation. Titles in list
-  or reference rows may end in `…`; a detail heading's title wraps in full.
-  Long indivisible words and paths may exceed the width. Never silently cut
+  broken line with ` \` so it remains a shell continuation. Issue titles
+  wrap in full at words with `display.WrapTitle`, breaking overlong words
+  at rune boundaries and keeping escapes whole. Titles in list and reference
+  rows continue under their first character. Long indivisible prose words,
+  paths and title escapes may exceed the width. Never silently cut
   evidence; retain the existing bounded refusal construction above.
   Dead-lock recovery guidance is a typed literal span: keep its embedded
   quoted shell command intact, including substitutions for unsafe path bytes.
