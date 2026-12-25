@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -188,6 +189,53 @@ func TestAcceptedBuildInstallationAndRollback(t *testing.T) {
 	installedFID(t, env, workspace, first, "--json", "issue", "create", "--kind", "task", "--title", "Rolled back",
 		"--actor", "human:mark", "--idempotency-key", "rollback").expectExit(t, 0)
 	installedFID(t, env, workspace, first, "--json", "backup").expectExit(t, 0)
+}
+
+func TestAcceptedBuildProtectResolvesRepositoryAliases(t *testing.T) {
+	t.Parallel()
+	source := acceptanceSources(t)
+	revision := p22GitOutput(t, source, "rev-parse", "HEAD")
+	installed := buildAcceptanceFID(t, source)
+	p22Write(t, source, "stamp.txt", "dirty build\n")
+	dirty := buildAcceptanceFID(t, source)
+	journey := newBackupJourney(t)
+	intended := gittest.NewNamedWorkspace(t, "intended")
+	installedFID(t, journey.env, intended, installed, "--json", "init", "--prefix", "INT").expectExit(t, 0)
+	id, err := config.ReadProjectIdentity(intended)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(intended, "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(journey.workspace, "recent")
+	if err := os.Symlink(child, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct{ name, path string }{
+		{"relative", "recent/.."},
+		{"absolute", alias + "/.."},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			configHome := t.TempDir()
+			env := journey.environment(configHome)
+			installedFID(t, env, journey.workspace, installed, "--json", "maintenance", "accept-build", "--protect", row.path).expectExit(t, 0)
+			data, err := os.ReadFile(filepath.Join(configHome, "fid", "accepted-build.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record config.AcceptedBuilds
+			if err := json.Unmarshal(data, &record); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(record.Ledgers, []string{config.LedgerDir(intended)}) || !slices.Equal(record.BackupFolders, []string{id}) {
+				t.Errorf("alias registered the wrong ledger or backup folder: %s", data)
+			}
+			expectBuildRefusal(t, installedFID(t, env, intended, dirty, "--json", "status"), revision, "(modified)")
+			installedFID(t, env, journey.workspace, dirty, "--json", "status").expectExit(t, 0)
+		})
+	}
 }
 
 // Installation discovers a shared ledger from the chosen worktree, but

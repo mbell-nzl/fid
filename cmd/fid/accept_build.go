@@ -53,7 +53,12 @@ func installationProjects(cmd *cobra.Command, repositories []string) ([]config.P
 	for _, repository := range repositories {
 		path := repository
 		if !filepath.IsAbs(path) {
-			path = filepath.Join(workingDirectory, path)
+			// Preserve parent traversal until the filesystem resolves links.
+			path = workingDirectory + string(filepath.Separator) + path
+		}
+		path, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil, fmt.Errorf("resolve protected repository %q: %w", repository, err)
 		}
 		root, err := project.DiscoverForInstallation(path)
 		if err != nil {

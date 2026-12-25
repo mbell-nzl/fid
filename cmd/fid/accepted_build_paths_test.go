@@ -69,6 +69,73 @@ func TestUnacceptedBuildRefusesLinkedLedgerMembers(t *testing.T) { //nolint:para
 	}
 }
 
+func TestUnacceptedBuildRefusesHardlinkedLedgerMembers(t *testing.T) { //nolint:paralleltest // Protect isolated projects via the process's XDG config.
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	for _, row := range []struct{ name, member string }{
+		{"dated journal", config.JournalDirName},
+		{"projection", config.DatabaseFileName},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			workspace, copied := clonePristineWorkspace(t), clonePristineWorkspace(t)
+			ledger, copyLedger := config.LedgerDir(workspace), config.LedgerDir(copied)
+			id, err := config.ReadProjectIdentity(workspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			members := []string{row.member}
+			if row.member == config.JournalDirName {
+				entries, err := os.ReadDir(filepath.Join(ledger, row.member))
+				if err != nil || len(entries) == 0 {
+					t.Fatalf("journal files: %v, %v", entries, err)
+				}
+				members = nil
+				for _, entry := range entries {
+					members = append(members, filepath.Join(row.member, entry.Name()))
+				}
+			}
+			for _, member := range members {
+				alias := filepath.Join(copyLedger, member)
+				if err := os.Remove(alias); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Link(filepath.Join(ledger, member), alias); err != nil {
+					t.Fatal(err)
+				}
+			}
+			protectTestLedgers(t, configHome, []string{ledger}, []string{id})
+			before, copyBefore := grammarTree(t, ledger), grammarTree(t, copyLedger)
+			for _, args := range [][]string{
+				{"issue", "create", "--kind", "task", "--title", "Must not be written", "--actor", "human:mark", "--idempotency-key", "hardlinked-member"},
+				{"status"},
+				{"rebuild"},
+			} {
+				result := grammarExecute(copied, append([]string{"--json"}, args...)...)
+				if result.err == nil || cli.ExitCode(result.err) != 4 || result.stdout != "" ||
+					!strings.Contains(result.stderr, "unaccepted-build") || !strings.Contains(result.stderr, protectedRevision) {
+					t.Errorf("expected hard-linked member refusal for %v, got %#v", args, result)
+				}
+				if !reflect.DeepEqual(before, grammarTree(t, ledger)) || !reflect.DeepEqual(copyBefore, grammarTree(t, copyLedger)) {
+					t.Fatalf("%v changed the original or copied ledger", args)
+				}
+			}
+			independent := clonePristineWorkspace(t)
+			// Two links to an independent member are safe. Its inode is
+			// different even though the initial contents match the original.
+			if err := os.Link(filepath.Join(config.LedgerDir(independent), config.ConfigFileName), filepath.Join(t.TempDir(), "config")); err != nil {
+				t.Fatal(err)
+			}
+			result := grammarExecute(independent, "--json", "issue", "create", "--kind", "task", "--title", "Independent copy", "--actor", "human:mark", "--idempotency-key", "independent-copy")
+			if result.err != nil || !strings.Contains(result.stdout, `"ok":true`) {
+				t.Fatalf("independent copy refused: %#v", result)
+			}
+			if !reflect.DeepEqual(before, grammarTree(t, ledger)) {
+				t.Fatal("independent copy changed protected files")
+			}
+		})
+	}
+}
+
 func TestUnacceptedBackupRefusesLinkedJournalBeforeAttempt(t *testing.T) {
 	t.Parallel()
 	fixture := newBackupFixture(t)
@@ -233,6 +300,10 @@ func TestUnacceptedBuildRefusesProtectedExplicitInputFiles(t *testing.T) { //nol
 	if err := os.Symlink(input, alias); err != nil {
 		t.Fatal(err)
 	}
+	hardlink := filepath.Join(t.TempDir(), "hardlink")
+	if err := os.Link(input, hardlink); err != nil {
+		t.Fatal(err)
+	}
 	directoryAlias := filepath.Join(t.TempDir(), "recent")
 	if err := os.Symlink(filepath.Join(ledger, config.JournalDirName), directoryAlias); err != nil {
 		t.Fatal(err)
@@ -240,7 +311,7 @@ func TestUnacceptedBuildRefusesProtectedExplicitInputFiles(t *testing.T) { //nol
 	protectTestLedgers(t, configHome, []string{ledger}, []string{id})
 	before := grammarTree(t, ledger)
 	copyBefore := grammarTree(t, config.LedgerDir(copied))
-	for _, path := range []string{input, alias, directoryAlias + "/../" + config.ConfigFileName} {
+	for _, path := range []string{input, alias, hardlink, directoryAlias + "/../" + config.ConfigFileName} {
 		for _, args := range protectedInputCommands(path) {
 			result := grammarExecute(copied, append([]string{"--json"}, args...)...)
 			if result.err == nil || cli.ExitCode(result.err) != 4 || result.stdout != "" ||

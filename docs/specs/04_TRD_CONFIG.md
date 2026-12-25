@@ -214,8 +214,9 @@ effect once the policy change is merged and fetched. `docs/briefs/**` and
 `docs/recipes/**` retain their Routine floor. Ordinary Go paths in the
 reservation, repository and display packages and other command adapters
 retain their existing floor as listed in `.fid.toml`. FID-0bb80c adds the
-installation record and build access rules in `internal/config/accept_build*.go`
-and `internal/config/accepted_build*.go` to the Assured list.
+installation record and build access rules in `internal/config/accept_build*.go`,
+`internal/config/accepted_build*.go` and `internal/config/ledger_access*.go` to
+the Assured list.
 
 fid's RESET validations define eight checks that no lane lists:
 `two-worktree` (V3), `interrupt-scenario` (V4), `done-refusals` (V5),
@@ -399,9 +400,11 @@ fid maintenance accept-build --protect /path/to/fid --protect /path/to/kauri
 ```
 
 Each `--protect` names a Git repository with a valid project ID in
-`.fid.toml`. It registers the canonical absolute path of the shared ledger
-and that project's backup folder ID. For an existing ledger, the project ID
-in its config must match the worktree's ID before acceptance is published.
+`.fid.toml`. Symlinks and parent traversal are resolved in filesystem order
+before Git discovers the repository. It registers the canonical absolute
+path of the shared ledger and that project's backup folder ID. For an existing
+ledger, the project ID in its config must match the worktree's ID before
+acceptance is published.
 The ledger directory may be absent, as it is before a restore. A later
 installation needs only `fid maintenance accept-build`. It retains all
 registered projects, and additional `--protect` flags add projects. Repeating acceptance of the same
@@ -420,15 +423,18 @@ Projection access and write-lock acquisition also check it. Every linked
 worktree shares the registered location. Only a clean build matching
 `current` or `previous` can access a registered ledger. Other builds can
 still use unrelated ledgers and replay independent copies elsewhere. The
-guard also checks ledger members for links resolving inside a protected
-ledger before opening them or acquiring a write lock.
+guard also checks ledger members for symlinks resolving inside a protected
+ledger and for regular files sharing a file identity with a protected ledger
+member before opening them or acquiring a write lock. Independently copied
+files, including hard links between unprotected locations, remain available.
 Explicit archive paths in `export create`, `export import` and
 `export validate`, JSON input files for `artifact verify` and
 `review record`, and files supplied to `usage record --tool-output` are
 checked before use, even for an unlisted project. Path checks resolve
-symlinks and parent traversal in filesystem order. Archive operations use
-the checked parent for temporary files and the final archive. Backup checks
-the project ID before reading the ledger for export or acquiring the clone lock,
+symlinks and parent traversal in filesystem order and check hard-linked file
+identities. Archive operations use the checked parent for temporary files
+and the final archive. Backup checks the project ID before reading the ledger
+for export or acquiring the clone lock,
 including when the ledger is an unprotected copy. The folder ID is protected
 regardless of the spelling of the backup target. Restore checks the
 destination ledger, including when it does not exist yet. A rehearsal that

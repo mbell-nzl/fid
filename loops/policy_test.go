@@ -114,6 +114,8 @@ func TestRepositoryLaneFloors(t *testing.T) {
 		{"internal/config/accept_build.go", "assured"},
 		{"internal/config/accepted_build.go", "assured"},
 		{"internal/config/accepted_build_test.go", "assured"},
+		{"internal/config/ledger_access.go", "assured"},
+		{"internal/config/ledger_access_test.go", "assured"},
 		{"internal/issues/lane.go", "assured"},
 		{"internal/issues/transition.go", "assured"},
 		{"internal/issues/work.go", "assured"},

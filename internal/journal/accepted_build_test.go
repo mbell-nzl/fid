@@ -15,7 +15,7 @@ import (
 func TestUnacceptedBuildRefusesJournalEntryPoints(t *testing.T) { //nolint:paralleltest // The journal guard reads the process's XDG config.
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	root, _ := journalEditsWorkspace(t, false)
+	root, journalFile := journalEditsWorkspace(t, false)
 	ledger := config.LedgerDir(root)
 	journalCopy, _ := journalEditsWorkspace(t, false)
 	projectionCopy, _ := journalEditsWorkspace(t, false)
@@ -28,6 +28,19 @@ func TestUnacceptedBuildRefusesJournalEntryPoints(t *testing.T) { //nolint:paral
 			t.Fatal(err)
 		}
 		if err := os.Symlink(filepath.Join(ledger, row.member), alias); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hardlinkedJournal, copiedJournalFile := journalEditsWorkspace(t, false)
+	hardlinkedProjection, _ := journalEditsWorkspace(t, false)
+	for _, row := range []struct{ source, alias string }{
+		{journalFile, copiedJournalFile},
+		{filepath.Join(ledger, config.DatabaseFileName), filepath.Join(config.LedgerDir(hardlinkedProjection), config.DatabaseFileName)},
+	} {
+		if err := os.Remove(row.alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(row.source, row.alias); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -53,6 +66,8 @@ func TestUnacceptedBuildRefusesJournalEntryPoints(t *testing.T) { //nolint:paral
 		{"protected root", root},
 		{"linked journal", journalCopy},
 		{"linked projection", projectionCopy},
+		{"hard-linked journal", hardlinkedJournal},
+		{"hard-linked projection", hardlinkedProjection},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			assertJournalEntryPointsRefused(t, row.root, database)

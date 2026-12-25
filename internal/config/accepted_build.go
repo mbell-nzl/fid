@@ -141,7 +141,7 @@ func (record AcceptedBuilds) checkPathAccess(stamp buildStamp, path string) (str
 	if protected := record.ledgerContaining(canonical); protected != "" {
 		return "", record.refusal(stamp, "protected ledger "+protected)
 	}
-	return canonical, nil
+	return canonical, record.checkHardLink(stamp, canonical)
 }
 
 // Explicit archive paths can name files inside a ledger even when the

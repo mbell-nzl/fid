@@ -160,6 +160,7 @@ paths = [
   "internal/mergehold/**", "internal/questions/**", "internal/decisionview/**",
   "internal/policysnapshot/**", "internal/config/policy_config.go",
   "internal/config/accept_build*.go", "internal/config/accepted_build*.go",
+  "internal/config/ledger_access*.go",
   "internal/issues/lane.go", "internal/issues/transition.go", "internal/issues/work.go", "internal/issues/move.go",
   "loops/loop.py", "loops/loop_merge.py", "loops/prompts/**",
   "AGENTS.md", "CLAUDE.md", "RESET.md", "docs/specs/LOOP_CONTRACT.md",

@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -26,6 +27,10 @@ func TestUnacceptedBuildRefusesBeforeOpeningExplicitInput(t *testing.T) { //noli
 	}
 	protectTestLedgers(t, configHome, []string{ledger}, []string{id})
 	input := filepath.Join(ledger, config.ConfigFileName)
+	hardlink := filepath.Join(t.TempDir(), "hardlink")
+	if err := os.Link(input, hardlink); err != nil {
+		t.Fatal(err)
+	}
 	watch, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
 	if err != nil {
 		t.Fatal(err)
@@ -34,14 +39,16 @@ func TestUnacceptedBuildRefusesBeforeOpeningExplicitInput(t *testing.T) { //noli
 	if _, err := unix.InotifyAddWatch(watch, input, unix.IN_OPEN); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range protectedInputCommands(input) {
-		result := grammarExecute(copied, append([]string{"--json"}, args...)...)
-		if result.err == nil || cli.ExitCode(result.err) != 4 {
-			t.Fatalf("expected build refusal for %v, got %#v", args, result)
-		}
-		buffer := make([]byte, 4096)
-		if n, err := unix.Read(watch, buffer); !errors.Is(err, unix.EAGAIN) {
-			t.Fatalf("%v opened the protected input: %d event bytes, %v", args, n, err)
+	for _, path := range []string{input, hardlink} {
+		for _, args := range protectedInputCommands(path) {
+			result := grammarExecute(copied, append([]string{"--json"}, args...)...)
+			if result.err == nil || cli.ExitCode(result.err) != 4 {
+				t.Fatalf("expected build refusal for %v, got %#v", args, result)
+			}
+			buffer := make([]byte, 4096)
+			if n, err := unix.Read(watch, buffer); !errors.Is(err, unix.EAGAIN) {
+				t.Fatalf("%v opened the protected input: %d event bytes, %v", args, n, err)
+			}
 		}
 	}
 }
