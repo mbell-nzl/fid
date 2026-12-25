@@ -11,7 +11,28 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+// The shell owns descriptor 9. Python takes a flock on that shared open file
+// description, so the shell and its descendants keep the lock after Python
+// exits. Python is already required by the repository's test runner.
+const lockTransportHelper = `exec 9>"$FID_TIMEOUT_MARKER.lock"
+python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)' || exit 4
+`
+
+func assertTransportLockReleased(t *testing.T, marker string) {
+	t.Helper()
+	file, err := os.OpenFile(marker+".lock", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatalf("transport lock still held after git returned: %v", err)
+	}
+}
 
 func TestGitNetworkCommandsTimeOutAndStopTheirHelpers(t *testing.T) {
 	t.Parallel()
@@ -27,7 +48,7 @@ func TestGitNetworkCommandsTimeOutAndStopTheirHelpers(t *testing.T) {
 			marker := filepath.Join(bin, "helper-finished")
 			// The descendant retains git's output pipes and would finish after
 			// the deadline if only the top-level git process were killed.
-			helper := "#!/bin/sh\necho started > \"$FID_TIMEOUT_MARKER.started\"\n(sleep 3; echo survived > \"$FID_TIMEOUT_MARKER\") &\nwait\n"
+			helper := "#!/bin/sh\n" + lockTransportHelper + "echo started > \"$FID_TIMEOUT_MARKER.started\"\n(sleep 3; echo survived > \"$FID_TIMEOUT_MARKER\") &\nwait\n"
 			if err := os.WriteFile(filepath.Join(bin, "git-remote-fidtimeout"), []byte(helper), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -42,6 +63,7 @@ func TestGitNetworkCommandsTimeOutAndStopTheirHelpers(t *testing.T) {
 			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
 				t.Fatalf("%s = %v, want a deadline error naming the timeout", verb, err)
 			}
+			assertTransportLockReleased(t, marker)
 			if elapsed := time.Since(started); elapsed > 3*time.Second {
 				t.Fatalf("%s took %s, want its inherited pipes bounded too", verb, elapsed)
 			}
@@ -135,8 +157,7 @@ func TestGitNetworkSuccessStopsHelpersWithClosedPipes(t *testing.T) {
 	marker := filepath.Join(bin, "helper-finished")
 	// A transport descendant can close both output streams and still be
 	// running. A successful git exit must stop that descendant too.
-	helper := `#!/bin/sh
-read -r command
+	helper := "#!/bin/sh\n" + lockTransportHelper + `read -r command
 [ "$command" = capabilities ] || exit 2
 printf '\n'
 read -r command
@@ -155,6 +176,7 @@ exit 0
 	if err != nil {
 		t.Fatalf("git = %v, want success", err)
 	}
+	assertTransportLockReleased(t, marker)
 	time.Sleep(1100 * time.Millisecond)
 	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
 		t.Fatalf("transport descendant survived successful exit: %v", err)
@@ -177,8 +199,7 @@ func TestGitCompletedNetworkProtocolStopsHelpersHoldingOutputPipes(t *testing.T)
 			if exitCode == "0" {
 				delay = 3
 			}
-			helper := `#!/bin/sh
-read -r command
+			helper := "#!/bin/sh\n" + lockTransportHelper + `read -r command
 [ "$command" = capabilities ] || exit 2
 printf '\n'
 read -r command
@@ -196,6 +217,7 @@ exit "$FID_TIMEOUT_HELPER_EXIT"
 			started := time.Now()
 			err := streamGitWithTimeout(repository.workingDir, environment, nil, io.Discard, 2*time.Second,
 				"--git-dir="+repository.gitDir, "ls-remote", "fidtimeout::offline")
+			assertTransportLockReleased(t, marker)
 			if exitCode == "0" {
 				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
 					t.Fatalf("git = %v, want successful exit followed by the network deadline", err)
