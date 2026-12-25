@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
@@ -69,8 +70,11 @@ func (text textWriter) epic(e *EpicPlan) []string {
 		a += " · " + e.Approval.Actor + " · " + e.Approval.At
 	}
 	lines := text.value("Approval", a)
-	lines = append(lines, indent+"VALIDATIONS")
-	for _, v := range e.Validations {
+	lines = append(lines, "", indent+"VALIDATIONS")
+	for i, v := range e.Validations {
+		if i > 0 {
+			lines = append(lines, "")
+		}
 		value := fmt.Sprintf("%s · %s · %s", v.Claim, v.Verifier, v.State)
 		if v.Recipe != "" {
 			value += " · " + v.Recipe
@@ -82,8 +86,9 @@ func (text textWriter) epic(e *EpicPlan) []string {
 			value += " · rounds " + strings.Join(v.Rounds, ", ")
 		}
 		lines = append(lines, text.value(v.ID, value)...)
-		if v.RecipeContent != nil {
-			lines = append(lines, text.recipe(v.Recipe, *v.RecipeContent)...)
+		if v.RecipeContent != nil && v.RecipeContent.Error != nil {
+			// Keep the diagnostic on one line, even for long paths.
+			lines = append(lines, valueIndent+cli.EscapeControlText(v.Recipe+": recipe unavailable: "+*v.RecipeContent.Error))
 		}
 	}
 	return lines
