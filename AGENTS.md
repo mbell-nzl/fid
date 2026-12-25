@@ -65,6 +65,11 @@ If you have to stop early, push the branch and open a draft PR that says
 where you stopped and what comes next. The next session resumes from that
 branch and PR; it's still one task and one PR.
 
+When an agent files a task, give it a one-paragraph summary of at most 500
+characters. Say what is wrong, why it matters and what would change, in words
+a person can understand without knowing the code. Update the summary whenever
+the criteria change.
+
 ## Evidence
 
 - Claim only what you observed in this session. Report failures as failures,

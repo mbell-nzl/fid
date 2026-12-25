@@ -301,6 +301,8 @@ print(time.perf_counter() - started)
             "- Bad\x7ftitle\n", "- " + "é" * 256 + "x\n",
             "- Bad\n  " + "é" * 2046 + "x\n",
             "- Bad detail\r\n  Contains\ta tab.  \r\n",
+            "- Bad detail\n  Summary: Contains\x00NUL.\n",
+            "- Bad detail\n  Summary: " + "界" * 1500 + "\n",
             "- \x85\n", "- \u2028\n", "- \u2029\n",
         ):
             for mixed in (False, True):
@@ -480,7 +482,9 @@ print(time.perf_counter() - started)
         for stop_after in (None, 1, 2, 3, 4, 5, 6):
             with self.subTest(stop_after=stop_after), tempfile.TemporaryDirectory() as tmp:
                 report = Path(tmp) / "report.md"
-                original = "Report\n\n## Left over\n- First task\n  Keep `details`.\n- Second task\n\n## Rollback\nRevert.\n"
+                first = "- First task\n  Summary: A problem matters.\n  Fix it.\n\n  Keep `details`.\n"
+                second = "- Second task\n"
+                original = "Report\n\n## Left over\n" + first + second + "\n## Rollback\nRevert.\n"
                 report.write_text(original)
                 recorded = {}
                 def fid_reply(cwd, *args):
@@ -503,11 +507,11 @@ print(time.perf_counter() - started)
                     resumed = Path(tmp) / "resumed"
                     resumed.mkdir()
                     fresh = resumed / "report.md"
-                    fresh.write_text("## Left over\n- Second task\n- First task\n  Keep `details`.\n")
+                    fresh.write_text("## Left over\n" + second + first)
                     loop.file_leftovers(tmp, "agent:builder", "FID-source", fresh)
                 self.assertEqual(len(recorded), 6)
                 self.assertEqual(report.read_text(), original, "keep the builder's original report")
-                self.assertIn("- `FID-first`: First task\n  Keep `details`.", body.read_text())
+                self.assertIn("- `FID-first`: First task\n  Summary: A problem matters.\n  Fix it.\n  \n  Keep `details`.", body.read_text())
                 self.assertIn("- `FID-second`: Second task", body.read_text())
                 self.assertTrue(body.read_text().endswith("## Rollback\nRevert.\n"))
                 creates = [a for a, _ in recorded.values() if a[:2] == ("issue", "create")]
@@ -515,10 +519,48 @@ print(time.perf_counter() - started)
                 for args in creates:
                     for flag, value in (("--kind", "task"), ("--lane", "standard"), ("--actor", "agent:builder"), ("--epic", "FID-backlog")):
                         self.assertEqual(args[args.index(flag) + 1], value)
+                self.assertEqual(field(creates[0], "--summary"), "A problem matters. Fix it.")
+                self.assertNotIn("--summary", creates[1])
                 criteria = [a for a, _ in recorded.values() if a[:3] == ("issue", "ac", "add")]
-                self.assertEqual({a[a.index("--text") + 1] for a in criteria}, {"First task Keep `details`.", "Second task"})
+                self.assertEqual({field(a, "--text") for a in criteria}, {"First task Summary: A problem matters. Fix it.  Keep `details`.", "Second task"})
                 links = [a for a, _ in recorded.values() if a[:2] == ("link", "add")]
                 self.assertEqual({a[2:5] for a in links}, {("FID-first", "discovered_from", "FID-source"), ("FID-second", "discovered_from", "FID-source")})
+
+    def test_summary_paragraph_and_fallback(self):
+        cases = (
+            ("  Summary: \u00a0" + "界" * 500 + "\u00a0\n", "界" * 500),
+            ("  Summary: " + "界" * 501 + "\n", None),
+            ("  Summary: Good words\r\n  continued.\r\n\r\n  Details.\r\n", "Good words continued."),
+            ("\n  Summary: A paragraph after a blank line.\n", "A paragraph after a blank line."),
+            ("  Summary:\n  A wrapped paragraph.\n", "A wrapped paragraph."),
+            ("  Details.\n\n  Summary: Too late.\n", None),
+            ("  Summary: \n\n  Details.\n", None),
+            ("  Summary: Control\x80inside.\n", None),
+            ("  Summary: Line\u2028break.\n", None),
+            ("  Details only.\n", None),
+        )
+        for detail, expected in cases:
+            with self.subTest(detail=detail), tempfile.TemporaryDirectory() as tmp:
+                report = Path(tmp) / "report.md"
+                report.write_bytes(("## Left over\n- Task\n" + detail).encode())
+                with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                     mock.patch.object(loop, "fid", return_value={"issue": {"id": "FID-new"}}) as fid, \
+                     mock.patch("builtins.print") as output:
+                    body = loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
+                self.assertEqual(fid.call_count, 3)
+                create, criterion, link = [c.args[1:] for c in fid.call_args_list]
+                self.assertEqual(field(create, "--title"), "Task")
+                if expected is None:
+                    self.assertNotIn("--summary", create)
+                else:
+                    self.assertEqual(field(create, "--summary"), expected)
+                warnings = [c.args[0] for c in output.call_args_list if "without summary" in c.args[0]]
+                self.assertEqual(len(warnings), int(expected is None))
+                if warnings: self.assertIn("FID-new", warnings[0])
+                text = loop.leftover_section(report.read_bytes().decode())[1][0]
+                self.assertEqual(field(criterion, "--text"), " ".join(text.split("\n")))
+                self.assertEqual(link[:5], ("link", "add", "FID-new", "discovered_from", "FID-source"))
+                self.assertIn("- `FID-new`: " + text.replace("\n", "\n  "), body.read_text())
 
     def test_configuration_and_no_leftovers(self):
         with tempfile.TemporaryDirectory() as tmp:
