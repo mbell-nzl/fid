@@ -83,6 +83,36 @@ func TestWriteTextColorsOnlyWhenTheRendererDoes(t *testing.T) {
 	}
 }
 
+func TestEpicTaskLaneColors(t *testing.T) {
+	t.Parallel()
+	assured, standard, routine := "assured", "standard", "routine"
+	result := Result{IssueView: issues.IssueView{
+		Issue:    issues.IssueDetail{IssueSummary: issues.IssueSummary{ID: "FID-epic", Kind: "epic", Title: "Epic", Status: "todo"}},
+		Progress: &issues.Progress{Total: 4},
+		Children: []issues.ChildIssue{
+			{IssueReference: reference("FID-a", "task", "todo", "unstarted"), Lane: &assured},
+			{IssueReference: reference("FID-b", "task", "todo", "unstarted"), Lane: &standard},
+			{IssueReference: reference("FID-c", "task", "todo", "unstarted"), Lane: &routine},
+			{IssueReference: reference("FID-d", "task", "todo", "unstarted")},
+		},
+	}}
+	colored := writeText(t, result, display.Renderer{Color: true})
+	plain := writeText(t, result, display.Renderer{})
+	if fidColors.Replace(colored) != plain || strings.Contains(plain, "\033") {
+		t.Fatalf("colour changed task row layout:\n%s\n%s", colored, plain)
+	}
+	for _, want := range []string{
+		"\033[36mFID-a\033[0m  \033[33m[ASSURED]\033[0m   ",
+		"\033[36mFID-b\033[0m  [standard]  ",
+		"\033[36mFID-c\033[0m  [routine]   ",
+		"\033[36mFID-d\033[0m  \033[2m[no lane]\033[0m   ",
+	} {
+		if !strings.Contains(colored, want) {
+			t.Fatalf("coloured output missing %q:\n%q", want, colored)
+		}
+	}
+}
+
 // Text lists only the blockers that aren't completed or cancelled, and a
 // blocked unstarted child names its first blocker.
 func TestWriteTextShowsWhatIsWaitingNow(t *testing.T) {

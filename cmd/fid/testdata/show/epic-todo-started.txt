@@ -11,6 +11,6 @@
   VALIDATIONS
 
   TASKS
-  ● FID-1f2e3d  Contract fields and exit codes             in progress
-  ○ FID-2f2e3d  Golden tests for the contract …  blocked by FID-1f2e3d
+  ● FID-1f2e3d  [no lane]   Contract fields and exit cod…  in progress
+  ○ FID-2f2e3d  [no lane]   Golden tests for t…  blocked by FID-1f2e3d
 ╰──────────────────────────────────────────────────────────────────────╯

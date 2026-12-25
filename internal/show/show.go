@@ -103,7 +103,7 @@ func (result Result) Fields() map[string]any {
 		"blocked_by":            result.BlockedBy,
 		"blocks":                result.Blocks,
 		"progress":              result.Progress,
-		"children":              result.Children,
+		"children":              result.childrenFields(),
 		"working":               result.Working,
 		"kept":                  result.Kept,
 		"scheduling":            result.Scheduling,
@@ -135,4 +135,20 @@ func (result Result) Fields() map[string]any {
 		fields["merge"] = result.Merge
 	}
 	return fields
+}
+
+// Only an epic's task entries have a lane, including null for an unset lane.
+func (result Result) childrenFields() any {
+	if result.Issue.Kind != "epic" {
+		return result.Children
+	}
+	type taskChild struct {
+		issues.ChildIssue
+		Lane *string `json:"lane"`
+	}
+	children := make([]taskChild, 0, len(result.Children))
+	for _, child := range result.Children {
+		children = append(children, taskChild{ChildIssue: child, Lane: child.Lane})
+	}
+	return children
 }

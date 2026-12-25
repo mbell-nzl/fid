@@ -22,12 +22,12 @@
   VALIDATIONS
 
   TASKS
-  ✓ FID-1a2b3c  Escape controls in status                         done
-  ✓ FID-2b3c4d  Port the display package                          done
-  ● FID-71a0c2  Export validation                          in progress
-  ● FID-3b9e01  Tidy resume output                           in review
-  ○ FID-9f13aa  Harden login rate limiting                       to do
-  ○ FID-c2d4e5  Retry a rejected backup push     blocked by FID-71a0c2
-  ○ FID-0d4e8b  Document backup age              blocked by FID-71a0c2
-  ✗ FID-4c5d6e  Drop the V1 resume view                      cancelled
+  ✓ FID-1a2b3c  [no lane]   Escape controls in status             done
+  ✓ FID-2b3c4d  [no lane]   Port the display package              done
+  ● FID-71a0c2  [no lane]   Export validation              in progress
+  ● FID-3b9e01  [no lane]   Tidy resume output               in review
+  ○ FID-9f13aa  [no lane]   Harden login rate limiting           to do
+  ○ FID-c2d4e5  [no lane]   Retry a rejected b…  blocked by FID-71a0c2
+  ○ FID-0d4e8b  [no lane]   Document backup age  blocked by FID-71a0c2
+  ✗ FID-4c5d6e  [no lane]   Drop the V1 resume view          cancelled
 ╰──────────────────────────────────────────────────────────────────────╯

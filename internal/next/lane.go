@@ -1,11 +1,7 @@
 package next
 
 import (
-	"database/sql"
-	"errors"
-
 	"github.com/mbell-nzl/fid/internal/decisionview"
-	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -31,24 +27,5 @@ func taskLane(root string, conn reviewrecord.Queryer, task issues.WorkTask, obse
 		}
 		return task.Lane, nil
 	}
-	if task.StatusCategory != "started" {
-		return task.Lane, nil
-	}
-	// Show still compares against the latest hand-off during rework.
-	h, err := reviewrecord.LatestHandoff(conn, task.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return task.Lane, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	waivers, err := decisionview.ReadWaivers(root, conn, h)
-	var unavailable *fingerprint.Failure
-	if errors.As(err, &unavailable) {
-		return task.Lane, nil
-	}
-	if waiver := decisionview.LatestWaiver(waivers); waiver != nil && waiver.Current {
-		return &waiver.Binding.Lane, nil
-	}
-	return task.Lane, err
+	return decisionview.ReadTaskLane(root, conn, task.ID, task.StatusCategory, task.Lane)
 }

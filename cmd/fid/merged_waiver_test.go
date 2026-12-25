@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -13,17 +14,27 @@ import (
 func TestMergedDigestEffectiveWaiverLane(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, waived, want string
-		rehandoff, edit    bool
+		name, planned, waived, want string
+		rehandoff, edit             bool
 	}{
-		{"matching", "routine", "routine", false, false},
-		{"unchanged handoff", "standard", "standard", true, false},
-		{"stale", "standard", "assured", true, true},
+		{"matching", "assured", "routine", "routine", false, false},
+		{"unchanged handoff", "assured", "standard", "standard", true, false},
+		{"stale", "assured", "standard", "assured", true, true},
+		{"later lane raise", "standard", "", "standard", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f, task := canonicalReviewFixtureWithLane(t, "assured")
-			waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", tc.waived))
+			f := newLifecycleFixture(t)
+			now := time.Now().Add(time.Minute)
+			f.clock = func() time.Time { return now }
+			epic := moveCreate(t, f, "epic", "", "prioritised", "human:mark", 0)
+			created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--title", "Review freshness", "--lane", tc.planned, "--actor", "human:mark", "--idempotency-key", "create"), "issue.create")
+			task := created["issue"].(map[string]any)["id"].(string)
+			approveTestEpic(t, f, epic)
+			startCanonicalReview(t, f, task)
+			if tc.waived != "" {
+				waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", tc.waived))
+			}
 			finding := ""
 			if tc.rehandoff {
 				changed, _ := lifecycleResult(t, recordReviewTask(t, f, changesInput("primary"), "changes", "human:courier", task), "review.record")
@@ -55,15 +66,22 @@ func TestMergedDigestEffectiveWaiverLane(t *testing.T) {
 			facts.CI = &github.CI{Commit: green.Commit, Runs: []github.WorkflowRun{}}
 			assertJSONFailureCode(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher").stderr, "task.done", "done-ci-waiting")
 			assertMergedLane(t, f, task, tc.want, false)
+			assertEpicChildLane(t, f, epic, task, tc.want)
 			facts.CI = green
 			done, _ := lifecycleResult(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher"), "task.done")
+			if tc.waived == "" {
+				lifecycleResult(t, f.run("--json", "issue", "update", task, "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "later-lane"), "issue.update")
+			}
 			assertMergedLane(t, f, task, tc.want, true)
+			assertEpicChildLane(t, f, epic, task, tc.want)
 			hideWaivedCompletionObjects(t, f, done["completion"].(map[string]any))
 			assertMergedLane(t, f, task, tc.want, true)
+			assertEpicChildLane(t, f, epic, task, tc.want)
 			if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
 				t.Fatal(err)
 			}
 			assertMergedLane(t, f, task, tc.want, true)
+			assertEpicChildLane(t, f, epic, task, tc.want)
 		})
 	}
 }

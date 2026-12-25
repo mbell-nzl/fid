@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,29 @@ import (
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
+
+func TestEpicTaskLaneFallsBackToRecordedLane(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"unavailable", "cancelled"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			f := approvalDisplayFixture(t)
+			const task, epic = "FID-9f13aa", "FID-e3a1c0"
+			waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", "standard"))
+			if state == "unavailable" {
+				head := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+				objects := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "--path-format=absolute", "--git-path", "objects"))
+				if err := os.Remove(filepath.Join(objects, head[:2], head[2:])); err != nil {
+					t.Fatal(err)
+				}
+				assertActiveTaskLane(t, f, "assured")
+			} else {
+				lifecycleResult(t, f.run("--json", "issue", "transition", task, "--to", "cancelled", "--actor", "human:mark", "--reason", "No longer needed"), "issue.transition")
+			}
+			assertEpicChildLane(t, f, epic, task, "assured")
+		})
+	}
+}
 
 func TestWaiverPresentationAndCurrency(t *testing.T) {
 	t.Parallel()
@@ -110,4 +134,5 @@ func TestLatestCurrentWaiverSetsEffectiveLane(t *testing.T) {
 	if got.err != nil || !strings.Contains(got.stdout, "waiver to routine") {
 		t.Fatal("show chose an earlier waiver", got)
 	}
+	assertActiveTaskLane(t, f, "routine")
 }
