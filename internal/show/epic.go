@@ -86,9 +86,9 @@ func (text textWriter) epic(e *EpicPlan) []string {
 			value += " · rounds " + strings.Join(v.Rounds, ", ")
 		}
 		lines = append(lines, text.value(v.ID, value)...)
-		if v.RecipeContent != nil && v.RecipeContent.Error != nil {
+		if v.RecipeContent != nil && v.Error != nil {
 			// Keep the diagnostic on one line, even for long paths.
-			lines = append(lines, valueIndent+cli.EscapeControlText(v.Recipe+": recipe unavailable: "+*v.RecipeContent.Error))
+			lines = append(lines, valueIndent+cli.EscapeControlText(v.Recipe+": recipe unavailable: "+*v.Error))
 		}
 	}
 	return lines
