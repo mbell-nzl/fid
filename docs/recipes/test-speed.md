@@ -169,16 +169,20 @@ when the check ran. If evidence still leaves the first five Go changes
 uncertain, leave V2 open. A docs-only change touches no Go, Python,
 migration, test fixture, `loops/` or `.github/` paths.
 
-Take the first five qualifying Go changes and the first three docs-only
-changes. Include every run for those changes after the cutoff, including
-failed attempts, retries with cached results and timeouts. Compare each
-run's start and finish against the other projects' check intervals in the
-unfiltered `receipts.jsonl`. Record a possible overlap when the other
-check started before the sampled run finished and its finish is unknown.
-If a project's journal could not be read in full, record the overlap
-evidence as incomplete. Keep the receipt IDs, seconds and outcomes for
-each sample. If a selected run lacks a result, resolve it before recording
-a pass.
+Take the first five qualifying Go changes since the cutoff, and the
+first three docs-only changes built on FID-703fd0. A docs-only change
+counts when `git merge-base --is-ancestor "$rerun_fix" "$head"` succeeds
+for its first `test` receipt's head, where `rerun_fix` is FID-703fd0's
+merge commit from `fid show FID-703fd0`. FID-b4de79 came before that
+fix, so it doesn't count. Include every run for those changes after the
+cutoff, including failed attempts, retries with cached results and
+timeouts. Compare each run's start and finish against the other
+projects' check intervals in the unfiltered `receipts.jsonl`. Record a
+possible overlap when the other check started before the sampled run
+finished and its finish is unknown. If a project's journal could not be
+read in full, record the overlap evidence as incomplete. Keep the
+receipt IDs, seconds and outcomes for each sample. If a selected run
+lacks a result, resolve it before recording a pass.
 
 Pass when the median of the Go change runs is at most 420 seconds and the
 median of the docs-only runs is at most 180 seconds, with zero timeouts.
