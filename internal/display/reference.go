@@ -7,12 +7,14 @@ import (
 )
 
 // ReferenceRow describes an issue reference. Prefix may contain renderer colour
-// codes; ID, Title and Right are caller text and are escaped before layout.
+// codes; ID, Title, Right and Note are caller text and are escaped before
+// layout. Note is an optional short annotation beneath the title.
 type ReferenceRow struct {
 	Prefix           string
 	Symbol           Symbol
 	SymbolRole       Role
 	ID, Title, Right string
+	Note             string
 	IDWidth, Width   int
 	RightRole        Role
 }
@@ -54,7 +56,11 @@ func (r Renderer) referenceRow(row ReferenceRow, lane string, keep ...string) []
 	if beside {
 		titles[0] += strings.Repeat(" ", first-VisibleWidth(titles[0])+2) + r.Colorize(row.RightRole, right)
 	}
-	lines := r.prefixedLines(RoleNormal, line, strings.Repeat(" ", VisibleWidth(line)), titles)
+	continuation := strings.Repeat(" ", VisibleWidth(line))
+	lines := r.prefixedLines(RoleNormal, line, continuation, titles)
+	if row.Note != "" {
+		lines = append(lines, continuation+r.Colorize(RoleMuted, cli.EscapeControlText(row.Note)))
+	}
 	if right != "" && !beside {
 		for _, part := range Wrap(right, row.Width, row.Width, keep...) {
 			lines = append(lines, strings.Repeat(" ", max(row.Width-VisibleWidth(part), 0))+r.Colorize(row.RightRole, part))

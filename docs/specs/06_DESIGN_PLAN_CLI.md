@@ -2786,9 +2786,16 @@ Epic approval is person-only. Both input and error streams must be terminals,
 including keyed retries. The preview lists tasks and subtasks, states, task
 lanes, validations and verifiers, recipes, and every agent-created issue
 that approval will accept. Human output puts the preview in a rounded
-`fid epic approve` box on stderr, with PLAN and VALIDATIONS sections. States
-use human wording and lanes use sentence case; rows retain every title,
-claim, verifier, recipe and `will accept` annotation. Empty sections say
+`fid epic approve` box on stderr, with PLAN and VALIDATIONS sections. The
+PLAN lists every task and subtask, including cancelled ones. Task rows use
+the same layout as an epic's `TASKS` in `fid show`: a state mark, the full
+ID, the lane as `[routine]`, `[standard]`, `[ASSURED]` or `[no lane]`,
+the whole title wrapped under itself, and the human-readable state flush
+right. The preview shows the recorded lane covered by approval. Subtasks
+use reference rows without a lane. As in `show`, the state moves beneath
+the title if fewer than ten title columns would remain. Each issue that
+approval will accept has a `will accept` line beneath its title. Validation
+rows retain every claim, verifier and recipe. Empty sections say
 `○ No tasks` and `○ No validations`. The preview uses stderr's width and
 colour settings, wraps prose while keeping IDs and recipe paths whole, and
 never pages. The `Type <epic> to approve:` prompt follows the bottom border.

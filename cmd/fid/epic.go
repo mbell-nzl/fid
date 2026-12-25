@@ -154,24 +154,7 @@ func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
 		if len(p.Tasks) == 0 {
 			lines = append(lines, "  "+strings.Join(r.Muted("No tasks", width-4), "\n  "))
 		}
-		for _, t := range p.Tasks {
-			state := display.StateText(t.State)
-			if t.Kind == "task" {
-				lane := "not set"
-				if t.Lane != "" {
-					lane = laneLabel(t.Lane)
-				}
-				state += " · " + lane
-			}
-			if t.Accept {
-				state += " · will accept"
-			}
-			textRole := display.RoleNormal
-			if t.State == "cancelled" {
-				textRole = display.RoleMuted
-			}
-			row(role(display.RoleID, t.ID)+" "+role(textRole, t.Title)+" · "+role(textRole, state), cli.EscapeControlText(t.ID))
-		}
+		lines = append(lines, epicPreviewRows(r, width-2, p.Tasks)...)
 		lines = append(lines, "", "  "+role(display.RoleHeader, "VALIDATIONS:"))
 		if len(p.Validations) == 0 {
 			lines = append(lines, "  "+strings.Join(r.Muted("No validations", width-4), "\n  "))
@@ -183,6 +166,35 @@ func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
 		_, err := fmt.Fprintf(w, "%s\nType %s to approve: ", strings.Join(lines, "\n"), cli.EscapeControlText(p.EpicID))
 		return err
 	})
+}
+
+func epicPreviewRows(r display.Renderer, width int, tasks []epicplan.Task) []string {
+	idWidth := 0
+	for _, task := range tasks {
+		idWidth = max(idWidth, display.VisibleWidth(cli.EscapeControlText(task.ID)))
+	}
+	var lines []string
+	for _, task := range tasks {
+		symbol, symbolRole := issueReadMark(task.Kind, task.State)
+		row := display.ReferenceRow{
+			Prefix: "  ", Symbol: symbol, SymbolRole: symbolRole,
+			ID: task.ID, Title: task.Title, Right: display.StateText(task.State),
+			IDWidth: idWidth, Width: width, RightRole: display.RoleMuted,
+		}
+		if task.Accept {
+			row.Note = "will accept"
+		}
+		if task.Kind == "task" {
+			var lane *string
+			if task.Lane != "" {
+				lane = &task.Lane
+			}
+			lines = append(lines, r.TaskReferenceRow(row, lane)...)
+		} else {
+			lines = append(lines, r.ReferenceRow(row)...)
+		}
+	}
+	return lines
 }
 
 func epicFailure(cmd *cobra.Command, op, actor string, cause error) error {

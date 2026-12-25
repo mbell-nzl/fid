@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -90,19 +91,35 @@ func TestEpicHumanVerifyOutcomes(t *testing.T) {
 
 func TestEpicHumanPreview(t *testing.T) {
 	t.Parallel()
-	for _, empty := range []bool{false, true} {
-		t.Run(fmt.Sprint(empty), func(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+		empty bool
+	}{
+		{"default", 72, false},
+		{"empty", 72, true},
+		{"60 columns", 60, false},
+		{"120 columns", 120, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			p := epicOutputPlan(empty)
+			p := epicOutputPlan(tc.empty)
 			var out, errout bytes.Buffer
 			cmd := &cobra.Command{}
 			cmd.SetOut(&out)
 			cmd.SetErr(&errout)
-			cmd.SetContext(context.WithValue(context.Background(), displayEnvironmentKey{}, displayEnvironment{screen: func(io.Writer) *display.Screen { return nil }}))
+			cmd.SetContext(context.WithValue(context.Background(), displayEnvironmentKey{}, displayEnvironment{
+				screen: func(io.Writer) *display.Screen {
+					if tc.width == 72 {
+						return nil
+					}
+					return &display.Screen{Width: tc.width, Height: 1}
+				},
+			}))
 			if err := writeEpicPreview(cmd, p); err != nil {
 				t.Fatal(err)
 			}
-			assertEpicPreview(t, errout.String(), p, 72)
+			assertEpicPreview(t, errout.String(), p, tc.width)
 			if out.Len() != 0 || strings.ContainsRune(errout.String(), '\x1b') {
 				t.Fatalf("preview streams/colour = %q, %q", out.String(), errout.String())
 			}
@@ -115,8 +132,11 @@ func epicOutputPlan(empty bool) epicplan.Plan {
 	if !empty {
 		p.Tasks = []epicplan.Task{
 			{ID: "FID-111111", Kind: "task", Title: strings.Repeat("Long task title ", 6) + "sentinel\n\x1b[2J", State: "in_progress", Lane: "standard", Accept: true},
-			{ID: "FID-222222", Kind: "subtask", Title: "A subtask", State: "todo"},
+			{ID: "FID-222222", Kind: "subtask", Title: "A subtask", State: "todo", Accept: true},
 			{ID: "FID-333333", Kind: "task", Title: "Unset lane", State: "cancelled"},
+			{ID: "FID-444444", Kind: "task", Title: "Write the recipe", State: "done", Lane: "routine"},
+			{ID: "FID-555555", Kind: "task", Title: "Review the plan", State: "in_review", Lane: "assured"},
+			{ID: "FID-666666", Kind: "task", Title: "Cancelled review", State: "cancelled", Lane: "assured"},
 		}
 		p.Validations = []epicplan.Validation{{ID: "V1", Claim: strings.Repeat("Every claim word ", 6) + "sentinel", Verifier: "human", Recipe: "docs/a long recipe directory/fixture with spaces.md"}}
 	}
@@ -141,11 +161,12 @@ func assertEpicPreview(t *testing.T, text string, p epicplan.Plan, width int) {
 		}
 		return
 	}
-	for _, part := range []string{cli.EscapeControlText(p.Tasks[0].Title), "in progress · Standard · will accept", "to do", "not set", cli.EscapeControlText(p.Validations[0].Claim), p.Validations[0].Recipe} {
+	for _, part := range []string{cli.EscapeControlText(p.Validations[0].Claim), p.Validations[0].Recipe} {
 		if !strings.Contains(flat, part) {
 			t.Errorf("preview lost %q: %s", part, text)
 		}
 	}
+	assertGolden(t, filepath.Join("epic-approve", fmt.Sprintf("preview-%d.txt", width)), text)
 }
 
 func assertEpicOutputWidth(t *testing.T, text string, width int) {

@@ -100,13 +100,36 @@ func TestEpicHumanPreviewTerminal(t *testing.T) {
 				t.Fatalf("preview colour = %q", got)
 			}
 			if noColor == "" {
-				for _, token := range []string{"\033[1mfid epic approve\033[0m", "\033[36mFID-111111\033[0m", "\033[36mV1\033[0m", "\033[2m"} {
+				for _, token := range []string{
+					"\033[1mfid epic approve\033[0m", "\033[36mFID-111111\033[0m", "\033[36mV1\033[0m",
+					"\033[33m[ASSURED]\033[0m", "\033[2m[no lane]\033[0m", "\033[2mwill accept\033[0m",
+					"\033[32m✓\033[0m", "\033[2m✗\033[0m",
+				} {
 					if !strings.Contains(got, token) {
 						t.Errorf("missing role %q: %q", token, got)
 					}
 				}
 			}
 		})
+	}
+}
+
+func TestEpicHumanPreviewUsesRecordedLane(t *testing.T) {
+	t.Parallel()
+	f := approvalDisplayFixture(t)
+	const task, epic = "FID-9f13aa", "FID-e3a1c0"
+	waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", "standard"))
+	show := f.run("show", epic)
+	if show.err != nil || !strings.Contains(show.stdout, "  ● "+task+"  [standard]  Harden login rate limiting       in review\n") {
+		t.Fatalf("show must display the effective lane: %#v", show)
+	}
+	before := snapshotWorkspacePersistence(t, f.workspace)
+	got := runEpicHuman(t, f, []string{"epic", "approve", epic, "--actor", "human:mark", "--reason", "Check recorded lane"}, "\n", nil, nil, "")
+	if got.err != nil || got.stdout != "" || !strings.Contains(got.stderr, "  ● "+task+"  [ASSURED]   Harden login rate limiting       in review\n") {
+		t.Fatalf("preview must display the recorded lane: %#v", got)
+	}
+	if !before.equal(snapshotWorkspacePersistence(t, f.workspace)) {
+		t.Fatal("cancelling the preview changed the ledger")
 	}
 }
 
