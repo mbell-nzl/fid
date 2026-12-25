@@ -14,6 +14,10 @@ list. Read RESET.md before starting work.
 2. **Branch** from an up-to-date `main`, named `reset-<task>-<slug>`.
 3. **Set the lane** using RESET.md's rules: Routine, Standard or Assured. If in
    doubt, pick the higher lane. Never lower a lane; only Mark does.
+   `.fid.toml` lists the Assured path floor, including the agents' instructions,
+   settings and skills, the loop contract, and code that records or checks
+   Mark's decisions or selects the loop's next work. Changes to the path list
+   take effect once merged and fetched.
 4. **TDD for behaviour changes.** Write the failing test, watch it fail, then
    make it pass. Test observable behaviour, not internals. Never delete or
    weaken a test to get green.
@@ -36,9 +40,10 @@ list. Read RESET.md before starting work.
    - decisions and deviations;
    - anything left over.
 
-   In the same PR, mark the task done in RESET.md by appending `(done <date>)`
-   to its "Done when" cell. It counts as done once merged into `main` with CI
-   green on that commit.
+   For a task in the RESET.md table, mark it done in the same PR by appending
+   `(done <date>)` to its "Done when" cell. Tasks filed in fid have their
+   completion recorded in the ledger. Work counts as done once merged into
+   `main` with CI green on that commit.
 7. **Review by lane.** Routine needs no code review. In every lane, changes
    to Go code, loop or CI Python code, or test fixtures require the
    test-adequacy profile even when no test changes. Standard adds the code

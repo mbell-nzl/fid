@@ -136,7 +136,7 @@ auto_merge = true
 checks = ["fmt", "lint", "test", "build", "integration"]
 rework_cap = 5
 
-# token_budget is parsed and validated, but not enforced until FID-fb8271.
+# token_budget currently has parsing and validation only.
 [lanes.assured]
 # The trust boundary: code that decides what an agent may do, or makes the
 # receipts Mark relies on at approval and done (Mark, 2026-11-21; D5).
@@ -153,7 +153,16 @@ paths = [
   "internal/checkrun/**", "internal/checkrecord/**", "internal/checkread/**",
   "internal/handoffrecord/**",
   "internal/issuestate/**",
+  "internal/epicplan/**", "internal/epicwork/**", "cmd/fid/epic*.go",
+  "internal/next/**",
+  "internal/holdwork/**", "internal/workrecord/**",
+  "internal/epicrecord/**", "internal/completionrecord/**",
+  "internal/mergehold/**", "internal/questions/**", "internal/decisionview/**",
+  "internal/policysnapshot/**", "internal/config/policy_config.go",
+  "internal/issues/lane.go", "internal/issues/transition.go", "internal/issues/work.go", "internal/issues/move.go",
   "loops/loop.py", "loops/loop_merge.py", "loops/prompts/**",
+  "AGENTS.md", "CLAUDE.md", "RESET.md", "docs/specs/LOOP_CONTRACT.md",
+  ".agents/skills/**", ".codex/**", ".claude/**",
 ]
 checks = ["fmt", "lint", "test", "build", "integration"]
 rework_cap = 5

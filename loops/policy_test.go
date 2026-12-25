@@ -83,7 +83,7 @@ func TestTestAdequacyRequiredForRepositoryTests(t *testing.T) {
 	}
 }
 
-func TestRepositoryLoopLaneFloors(t *testing.T) {
+func TestRepositoryLaneFloors(t *testing.T) {
 	t.Parallel()
 	effective := repositoryPolicy(t)
 	for _, test := range []struct {
@@ -93,6 +93,42 @@ func TestRepositoryLoopLaneFloors(t *testing.T) {
 		{"loops/loop.py", "assured"},
 		{"loops/loop_merge.py", "assured"},
 		{"loops/prompts/builder.md", "assured"},
+		{"internal/epicplan/record.go", "assured"},
+		{"internal/epicwork/write.go", "assured"},
+		{"cmd/fid/epic.go", "assured"},
+		{"cmd/fid/epic_verify.go", "assured"},
+		{"internal/next/next.go", "assured"},
+		{"AGENTS.md", "assured"},
+		{"CLAUDE.md", "assured"},
+		{".agents/skills/build/SKILL.md", "assured"},
+		{"docs/specs/LOOP_CONTRACT.md", "assured"},
+		{"internal/holdwork/accept.go", "assured"},
+		{"internal/workrecord/allowance.go", "assured"},
+		{"internal/epicrecord/epic.go", "assured"},
+		{"internal/completionrecord/record.go", "assured"},
+		{"internal/mergehold/write.go", "assured"},
+		{"internal/questions/questions.go", "assured"},
+		{"internal/decisionview/approval.go", "assured"},
+		{"internal/policysnapshot/snapshot.go", "assured"},
+		{"internal/config/policy_config.go", "assured"},
+		{"internal/issues/lane.go", "assured"},
+		{"internal/issues/transition.go", "assured"},
+		{"internal/issues/work.go", "assured"},
+		{"internal/issues/move.go", "assured"},
+		{".codex/config.toml", "assured"},
+		{".codex/agents/reviewer.toml", "assured"},
+		{".claude/agents/reviewer.md", "assured"},
+		{".claude/skills/build", "assured"},
+		{"RESET.md", "assured"},
+		{"docs/briefs/FID-8f65bb.md", "routine"},
+		{"docs/recipes/rules-need-mark.md", "routine"},
+		{"internal/holds/holds.go", "standard"},
+		{"internal/project/repository.go", "standard"},
+		{"internal/status/status.go", "standard"},
+		{"internal/show/show.go", "standard"},
+		{"internal/issues/detail.go", "standard"},
+		{"internal/config/config.go", "standard"},
+		{"cmd/fid/main.go", "standard"},
 		{"loops/README.md", "routine"},
 		{"loops/selftest.py", "standard"},
 	} {

@@ -199,6 +199,22 @@ No changed paths means no floor, so the planned lane stands. Only the two
 built-in patterns set an unwaivable hard floor; `defined_by` and configured
 Assured paths can be waived by a person with `fid waive`.
 
+For fid itself, FID-b9208d extends the Assured path list in `.fid.toml` to
+cover the rules agents work under and the code that records or checks a
+person's decisions. This includes `AGENTS.md`, `CLAUDE.md`, `RESET.md`,
+`.agents/skills/**`, `.codex/**`, `.claude/**` and
+`docs/specs/LOOP_CONTRACT.md`. It also covers `internal/next/**`,
+`internal/epicplan/**`, `internal/epicwork/**`, `cmd/fid/epic*.go`,
+`internal/holdwork/**`, `internal/workrecord/**`, `internal/epicrecord/**`,
+`internal/completionrecord/**`, `internal/mergehold/**`, `internal/questions/**`,
+`internal/decisionview/**`, `internal/policysnapshot/**`,
+`internal/config/policy_config.go` and the four files `lane.go`, `transition.go`,
+`work.go` and `move.go` in `internal/issues/`. These configured floors take
+effect once the policy change is merged and fetched. `docs/briefs/**` and
+`docs/recipes/**` retain their Routine floor. Ordinary Go paths in the
+reservation, repository and display packages and other command adapters
+retain their existing floor as listed in `.fid.toml`.
+
 fid's RESET validations define eight checks that no lane lists:
 `two-worktree` (V3), `interrupt-scenario` (V4), `done-refusals` (V5),
 `approval-binding` (V6), `policy-from-main` (V7), `restore` (V8),
