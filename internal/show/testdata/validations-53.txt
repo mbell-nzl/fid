@@ -1,0 +1,22 @@
+╭ FID-e3a1c0 ───────────────────────────────── epic ╮
+
+  ◆ Recipes                                   to do
+
+  Dates       created unknown
+  Approval    missing
+
+  VALIDATIONS
+  V1          Confirm the first result · human ·
+              current · docs/recipe.md ·
+              0123456789abcdef0123456789abcdef01234567
+
+  V2          Confirm the second result · human ·
+              missing · docs/recipe.md
+
+  V3          Inspect another result · human ·
+              missing · other.md
+              other.md: recipe unavailable: not readable as text
+
+  V4          Review complete · review:code ·
+              missing · rounds REV-123456
+╰───────────────────────────────────────────────────╯

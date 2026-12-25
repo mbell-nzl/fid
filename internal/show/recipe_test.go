@@ -3,6 +3,7 @@ package show
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,9 +57,10 @@ func TestShowHumanRecipes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths := []string{"recipe.md", "missing.md", "binary", "invalid-utf8", "nul"}
-	for _, path := range paths {
-		_, err := epicwork.Change(epicwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, EpicID: e.ID, Actor: "human:mark", IdempotencyKey: path, Validation: epicplan.Validation{Claim: "Inspect " + path, Verifier: "human", Recipe: path}}, "add")
+	paths := []string{"recipe.md", "recipe.md", "missing.md", "binary", "invalid-utf8", "nul"}
+	for i, path := range paths {
+		claim := fmt.Sprintf("Inspect result %d", i+1)
+		_, err := epicwork.Change(epicwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, EpicID: e.ID, Actor: "human:mark", IdempotencyKey: claim, Validation: epicplan.Validation{Claim: claim, Verifier: "human", Recipe: path}}, "add")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,8 +77,18 @@ func TestShowHumanRecipes(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := out.String()
-	if !strings.Contains(text, "              First line\n              \n              ") || !strings.Contains(text, strings.Repeat("long ", 20)) || !strings.Contains(text, `control\t\u001b\r`) || strings.Contains(text, "UNMERGED EDIT") || strings.Contains(text, "WORKTREE ONLY") {
-		t.Fatalf("recipe text: %s", text)
+	for _, body := range []string{"First line", "keep indentation", `control\t\u001b\r`, "UNMERGED EDIT", "WORKTREE ONLY"} {
+		if strings.Contains(text, body) {
+			t.Fatalf("show printed recipe content %q: %s", body, text)
+		}
+	}
+	for _, row := range []string{
+		"V1 Inspect result 1 · human · missing · recipe.md",
+		"V2 Inspect result 2 · human · missing · recipe.md",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), row) {
+			t.Fatalf("show omitted validation %q: %s", row, text)
+		}
 	}
 	if !strings.Contains(text, "missing.md: recipe unavailable") || !strings.Contains(text, "binary: recipe unavailable") {
 		t.Fatalf("missing recipe explanation: %s", text)
@@ -94,16 +106,27 @@ func TestShowHumanRecipes(t *testing.T) {
 	if err := json.Unmarshal(raw, &views); err != nil {
 		t.Fatal(err)
 	}
-	if views[0]["recipe_text"] != recipe || views[1]["recipe_text"] != nil || views[1]["recipe_error"] == nil || views[2]["recipe_error"] == nil {
-		t.Fatalf("recipe JSON: %s", raw)
+	if len(views) != len(paths)+1 {
+		t.Fatalf("validation count: %s", raw)
+	}
+	for _, view := range views[:2] {
+		if errValue, present := view["recipe_error"]; view["recipe_text"] != recipe || !present || errValue != nil {
+			t.Fatalf("shared recipe JSON: %s", raw)
+		}
 	}
 	for i, path := range paths[2:] {
 		view := views[i+2]
-		if value, present := view["recipe_text"]; !present || value != nil || view["recipe_error"] != "not readable as text" {
+		wantError := "not readable as text"
+		if path == "missing.md" {
+			wantError = "not a regular file in the default-branch commit"
+		}
+		if value, present := view["recipe_text"]; !present || value != nil || view["recipe_error"] != wantError {
 			t.Errorf("unreadable recipe %s JSON: %v", path, view)
 		}
 	}
-	if _, present := views[len(paths)]["recipe_text"]; present {
-		t.Fatalf("review validation gained recipe text: %s", raw)
+	for _, field := range []string{"recipe_text", "recipe_error"} {
+		if _, present := views[len(paths)][field]; present {
+			t.Fatalf("review validation gained %s: %s", field, raw)
+		}
 	}
 }

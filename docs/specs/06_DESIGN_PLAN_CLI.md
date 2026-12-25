@@ -1042,15 +1042,17 @@ without a known terminal size), its top border naming the issue's ID and kind:
   shows its state on the right or, while it is unstarted and has open
   blockers, `blocked by <ID>` and `+N` as `status` does. A subtask has
   no children.
-- **Validation recipes (RESET 3.1b).** In an epic's VALIDATIONS block, each
-  human validation's recipe text follows its row, indented to the value
-  column. It comes from the locally known default-branch commit that
-  `fid epic validation pass` uses, never the worktree or index, and never
-  fetches. Its lines, blank lines and indentation are preserved without
-  wrapping; controls within a line are escaped by the usual rules. A
-  missing recipe, non-regular file, missing local object, unavailable default
-  branch or unreadable text produces one line naming its path and reason,
-  and show still succeeds. Text must be valid UTF-8 without NUL bytes.
+- **Validation recipes (RESET 3.1b, amended by FID-17214e).** One blank line
+  precedes an epic's VALIDATIONS block and separates consecutive validations.
+  Each human validation's row names its recipe path, along with its claim,
+  verifier, state and evidence commit when present. Recipe contents appear
+  in JSON only, read exclusively from the locally known default-branch
+  commit that `fid epic validation pass` uses. Show stays offline.
+  A missing recipe, non-regular file, missing local object,
+  unavailable default branch or unreadable text produces one diagnostic
+  line beneath the row naming its path and reason, and show still succeeds.
+  Controls in that line are escaped by the usual rules. Recipe text must
+  be valid UTF-8 without NUL bytes.
   Human validation JSON adds optional `recipe_text` and `recipe_error`:
   the text as stored and null error on success, or null text and the reason
   on failure. `check:` and `review:` validations gain neither field.
@@ -2925,9 +2927,10 @@ optional `epic_approval`, `plan` and `validations`. Each task and subtask in
 field gives the effective lane used by `TASKS`, following the hand-off and
 waiver rules in section 3, or `null` when unset. Each validation
 shows its claim, verifier, recipe, state and evidence commit. Review ones
-include round IDs. Human ones also show the committed recipe's text and add `recipe_text`
-and `recipe_error` as described in section 3. NEEDS YOU adds `epic-approval` for an epic with unstarted tasks awaiting
-approval. With no open tasks it lists `epic-validation-verify` or
+include round IDs. Human ones add the committed recipe's text or error to
+JSON as `recipe_text` and `recipe_error` as described in section 3. NEEDS YOU
+adds `epic-approval` for an epic with unstarted tasks awaiting approval.
+With no open tasks it lists `epic-validation-verify` or
 `epic-validation-pass` before the existing close item, with commands. Read
 commands remain offline and append no Events. Validation revisions, results,
 approvals and acceptance membership survive replay, rebuild, export/import

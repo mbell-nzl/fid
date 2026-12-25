@@ -108,7 +108,7 @@ func TestV1StuckFixtureJourney(t *testing.T) {
 	if fixtureGit(t, start, "rev-parse", "HEAD") != commit || fixtureGit(t, start, "diff") != dirty || string(readP21File(t, filepath.Join(start, "greeting.txt"))) != string(file) {
 		t.Fatal("takeover changed the builder's work")
 	}
-	// Prove the actual recipe is displayed by the real binary from the default branch.
+	// Prove the real binary points to the recipe and supplies its committed text in JSON.
 	recipe := readV1Recipe(t)
 	repo := filepath.Join(root, "project")
 	path := filepath.Join(repo, "docs", "recipes", "v1-stuck-task.md")
@@ -123,10 +123,17 @@ func TestV1StuckFixtureJourney(t *testing.T) {
 	fixtureGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 	run("epic", "validation", "add", epic, "--claim", "Control the stuck task", "--verifier", "human", "--recipe", "docs/recipes/v1-stuck-task.md", "--actor", "human:mark", "--idempotency-key", "recipe")
 	epicText := run("show", epic)
+	if !strings.Contains(strings.Join(strings.Fields(epicText), " "), "V1 Control the stuck task · human · missing · docs/recipes/v1-stuck-task.md") {
+		t.Fatalf("show epic omitted the recipe reference:\n%s", epicText)
+	}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(recipe)), "\n") {
-		if line != "" && !strings.Contains(epicText, line) {
-			t.Errorf("show epic omitted recipe line %q:\n%s", line, epicText)
+		if line != "" && strings.Contains(epicText, line) {
+			t.Errorf("show epic printed recipe line %q:\n%s", line, epicText)
 		}
+	}
+	validations := fixtureResult(t, run("--json", "show", epic))["validations"].([]any)
+	if validations[0].(map[string]any)["recipe_text"] != string(recipe) {
+		t.Fatalf("show JSON omitted the committed recipe: %v", validations)
 	}
 	for _, dir := range []string{home, configHome} {
 		entries, err := os.ReadDir(dir)
