@@ -87,11 +87,6 @@ The task needs accepting again, or its epic's plan approving, before anyone can 
 or start it. A started task carries on. Of 97 tasks Mark had accepted singly by
 2026-12-25, 21 had criteria added later.
 
-### 7. FID-372321: a busy machine can make a backup or restore look unreachable
-
-Standard: `internal/backup/git.go`. It failed a real `test` check on 2026-12-25
-(CHK-94e87b). Its filed criteria say all it needs.
-
 ## How we'll know it worked
 
 Evidence is gathered from each feature's install onward, and kept in the

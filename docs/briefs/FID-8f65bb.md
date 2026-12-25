@@ -171,8 +171,8 @@ unmet starting condition is blocked, not a pass.
 - Stopping an agent that sets out to get round fid.
 - Editing or removing criteria (FID-3ebd97).
 - Rewriting any past record.
-- The gaps in FID-fe5f87: three loop faults, a backup fault, answers under the
-  orchestrator's own name, passes from a terminal only, and single acceptance.
+- The gaps in FID-fe5f87: three loop faults, answers under the orchestrator's own
+  name, passes from a terminal only, and single acceptance.
 
 ## Decision index
 
