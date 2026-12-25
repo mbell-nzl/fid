@@ -44,7 +44,7 @@ func TestIssueSummaryCompatibilityAcrossVersions(t *testing.T) {
 	}
 	oldIssue := requireObject(t, decodeReadEnvelope(t, historical, "issue.get").Result, "issue")
 	oldIssue["summary"] = nil
-	oldIssue["edited_at"] = criterionAt.UTC().Format(time.RFC3339)
+	oldIssue["edited_at"] = criterionAt.UTC().Format(time.RFC3339Nano)
 	upgraded, _ := runFIDCommand(t, current, append([]string{"--json"}, get...)...)
 	if got := requireObject(t, decodeReadEnvelope(t, upgraded, "issue.get").Result, "issue"); !reflect.DeepEqual(got, oldIssue) {
 		t.Fatalf("upgraded issue = %v, want %v", got, oldIssue)

@@ -1,7 +1,9 @@
 package issues
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -28,7 +30,8 @@ func TestIssueDetailTracksTextEditsThroughRebuild(t *testing.T) {
 	}
 	options := GetOptions{WorkspaceRoot: root, MigrationsFS: migrations, ID: created.ID}
 	assertEditedAt(t, options, nil)
-	at := createdAt
+	// Event times retain fractions of a second that activity times omit.
+	at := createdAt.Add(246913578 * time.Nanosecond)
 	var want any
 	for _, change := range []struct {
 		update UpdateOptions
@@ -48,11 +51,15 @@ func TestIssueDetailTracksTextEditsThroughRebuild(t *testing.T) {
 		update.WorkspaceRoot, update.MigrationsFS, update.ID = root, migrations, created.ID
 		update.Actor, update.IdempotencyKey = "human:mark", testIdempotencyKey()
 		update.now = func() time.Time { return at }
-		if _, err := Update(update); err != nil {
+		result, err := Update(update)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if change.edits {
-			want = at.Format(time.RFC3339)
+			want = at.Format(time.RFC3339Nano)
+			if result.OccurredAt != want {
+				t.Fatalf("update receipt time = %s, want %s", result.OccurredAt, want)
+			}
 		}
 		assertEditedAt(t, options, want)
 	}
@@ -65,7 +72,7 @@ func TestIssueDetailTracksTextEditsThroughRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = criterionAt.Format(time.RFC3339)
+	want = criterion.OccurredAt
 	assertEditedAt(t, options, want)
 	// Cancellation changes updated_at after the last edit.
 	cancelAt := criterionAt.Add(time.Minute).Truncate(time.Second)
@@ -132,4 +139,116 @@ func TestIssueDetailIgnoresUndatedAndUndetailedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertEditedAt(t, options, "2026-06-01T00:00:00Z")
+	if _, err := conn.Exec(`INSERT INTO activity_log(id, journal_event_id, ref_type, ref_id, event, occurred_at)
+		VALUES ('ACT-7', 'EVT-legacy', 'issue', 'T1', 'ac_added', '2026-06-06T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, "2026-06-06T00:00:00Z")
+}
+
+func TestIssueDetailReplaysDatedHistoricalCriterion(t *testing.T) {
+	t.Parallel()
+	root, path, fixture := historicalIssueFixture(t)
+	migrations := testIssueMigrationsFS(t)
+	lines := bytes.SplitAfter(fixture, []byte("\n"))
+	if err := os.WriteFile(path, bytes.Join(lines[:6], nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := journal.RebuildWorkspace(root, migrations); err != nil {
+		t.Fatal(err)
+	}
+	options := GetOptions{WorkspaceRoot: root, MigrationsFS: migrations, ID: "FID-p20-revision"}
+	// The earlier revision-only updates say nothing about a text edit.
+	assertEditedAt(t, options, nil)
+	if err := os.WriteFile(path, fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Catch-up and rebuild must both recover the criterion's Event time, even
+	// though this Event predates the criterion activity row.
+	assertEditedAt(t, options, "2026-08-11T00:06:00Z")
+	if _, err := journal.RebuildWorkspace(root, migrations); err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, "2026-08-11T00:06:00Z")
+
+	// A projection from before the edit index must be replaced on its first
+	// read so an already-applied criterion acquires its historical date.
+	conn := openIssueDB(t, filepath.Join(config.LedgerDir(root), config.DatabaseFileName))
+	_, err := conn.Exec(`DROP TABLE projection_issue_edits;
+		UPDATE schema_migrations SET version=50;
+		UPDATE projection_meta SET projection_schema_version=31`)
+	closeIssueTestDB(t, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, "2026-08-11T00:06:00Z")
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, fixture) {
+		t.Fatalf("the first read changed the historical journal: %v", err)
+	}
+}
+
+func TestIssueDetailReplaysLegacyFieldAndActivityEdits(t *testing.T) {
+	t.Parallel()
+	root, path, fixture := historicalIssueFixture(t)
+	const id = "FID-p20-revision"
+	options := GetOptions{WorkspaceRoot: root, MigrationsFS: testIssueMigrationsFS(t), ID: id}
+	journalBytes := bytes.SplitAfter(fixture, []byte("\n"))[0]
+	update := func(title string) journal.Effect {
+		return journal.Effect{Op: "update", Table: "issues", PK: map[string]any{"id": id}, Values: map[string]any{"title": title}}
+	}
+	activity := func(eventID, activityID, at string) journal.Effect {
+		return journal.Effect{Op: "activity", Table: "activity_log", PK: map[string]any{"id": activityID},
+			Values: map[string]any{"journal_event_id": eventID, "ref_type": "issue", "ref_id": id,
+				"event": "ac_added", "occurred_at": at}}
+	}
+	for _, step := range []struct {
+		id, family, at string
+		effect         journal.Effect
+		want           any
+	}{
+		{"EVT-same-title", "issue.updated", "2026-08-11T00:01:00Z", update("Revision golden"), nil},
+		{"EVT-legacy-title", "issue.updated", "2026-08-11T00:01:00.246913578Z", update("Renamed"), "2026-08-11T00:01:00.246913578Z"},
+		{"EVT-same-title-again", "issue.updated", "2026-08-11T00:01:00.5Z", update("Renamed"), "2026-08-11T00:01:00.246913578Z"},
+		{"EVT-legacy-activity", "issue.ac_added", "2026-08-11T00:01:00.876543219Z",
+			activity("EVT-legacy-activity", "ACT-historical-criterion", "2026-08-11T00:01:00Z"), "2026-08-11T00:01:00.876543219Z"},
+		// A generic imported activity row supplies its own date, which can
+		// predate the Event that imported it.
+		{"EVT-imported-activity", "activity.seeded", "2026-08-11T00:02:00Z",
+			activity("EVT-imported-activity", "ACT-imported-criterion", "2026-08-11T00:01:00.8Z"), "2026-08-11T00:01:00.876543219Z"},
+	} {
+		at, err := time.Parse(time.RFC3339Nano, step.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := journal.Event{EventID: step.id, EventSchema: journal.EventSchemaV1, EventType: step.family, OccurredAt: at,
+			Actor: journal.Actor{Role: "developer"}, Command: journal.Command{Argv: []string{"fid", "issue"}, CWD: ".", FIDVersion: "0.1.0"},
+			Effects: []journal.Effect{step.effect}}
+		line, err := journal.MarshalCanonicalJSON(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		journalBytes = append(append(journalBytes, line...), '\n')
+		if err := os.WriteFile(path, journalBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		assertEditedAt(t, options, step.want)
+	}
+	if _, err := journal.RebuildWorkspace(root, options.MigrationsFS); err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, "2026-08-11T00:01:00.876543219Z")
+}
+
+func historicalIssueFixture(t *testing.T) (root, path string, fixture []byte) {
+	t.Helper()
+	root = gittest.NewWorkspace(t)
+	dir := filepath.Join(config.LedgerDir(root), "journal")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "testdata", "journal", "p20-issue-revision-effects.golden.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, filepath.Join(dir, "2026-08-11.jsonl"), fixture
 }

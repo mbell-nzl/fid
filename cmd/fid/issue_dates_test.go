@@ -29,35 +29,22 @@ func TestIssueDatesSurviveRebuildAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	updated, err := issues.Create(issues.CreateOptions{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS,
+		Kind: "task", Title: "Historical title", Actor: "human:mark", IdempotencyKey: "dates-update-create",
+		Clock: func() time.Time { return createdAt }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, updateEvent := lifecycleResult(t, executeCommandForTest(root, "--json", "issue", "update", updated.ID,
+		"--title", "Edited title", "--actor", "human:mark"), "issue.update")
 
 	// This is a real criterion addition, later than the historical creation.
 	_, event := lifecycleResult(t, executeCommandForTest(root, "--json", "issue", "ac", "add", created.ID,
 		"--ordinal", "1", "--text", "Keep dates after restore", "--actor", "human:mark"), "issue.ac.add")
-	editedAt, err := time.Parse(time.RFC3339, requireObject(t, map[string]any{"event": event}, "event")["occurred_at"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	local := time.FixedZone("NZDT", 13*60*60)
-	wantRow := "  Dates       created 2026-06-02 · edited " + editedAt.In(local).Format(time.DateOnly) + "\n"
-	wantEdited := editedAt.UTC().Format(time.RFC3339)
-
 	assertDates := func(root string) {
 		t.Helper()
-		view := journalStatusFixtureAt(t, root)
-		view.clock = func() time.Time { return editedAt.In(local) }
-		shown := view.run("--json", "show", created.ID)
-		got := view.run("--json", "issue", "get", created.ID)
-		if shown.err != nil || got.err != nil {
-			t.Fatalf("show=%v, get=%v", shown, got)
-		}
-		showIssue := requireObject(t, decodeReadEnvelope(t, shown.stdout, "issue.show").Result, "issue")
-		getIssue := requireObject(t, decodeReadEnvelope(t, got.stdout, "issue.get").Result, "issue")
-		if !reflect.DeepEqual(showIssue, getIssue) || getIssue["created_at"] != createdAt.Format(time.RFC3339) || getIssue["edited_at"] != wantEdited {
-			t.Fatalf("show issue=%v, get issue=%v, want dates %s and %s", showIssue, getIssue, createdAt, wantEdited)
-		}
-		if text := view.run("show", created.ID); text.err != nil || !strings.Contains(text.stdout, wantRow) {
-			t.Fatalf("show missing %q: %v", wantRow, text)
-		}
+		assertIssueDates(t, root, updated.ID, createdAt, updateEvent)
+		assertIssueDates(t, root, created.ID, createdAt, event)
 	}
 
 	assertDates(root)
@@ -73,4 +60,30 @@ func TestIssueDatesSurviveRebuildAndRestore(t *testing.T) {
 	target := fixture.restoreWorkspace(projectID)
 	decodeRestoreSuccess(t, fixture.restore(target, "--json"))
 	assertDates(target)
+}
+
+func assertIssueDates(t *testing.T, root, id string, createdAt time.Time, event any) {
+	t.Helper()
+	wantEdited := requireObject(t, map[string]any{"event": event}, "event")["occurred_at"].(string)
+	editedAt, err := time.Parse(time.RFC3339Nano, wantEdited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := time.FixedZone("NZDT", 13*60*60)
+	wantRow := "  Dates       created 2026-06-02 · edited " + editedAt.In(local).Format(time.DateOnly) + "\n"
+	view := journalStatusFixtureAt(t, root)
+	view.clock = func() time.Time { return editedAt.In(local) }
+	shown := view.run("--json", "show", id)
+	got := view.run("--json", "issue", "get", id)
+	if shown.err != nil || got.err != nil {
+		t.Fatalf("show=%v, get=%v", shown, got)
+	}
+	showIssue := requireObject(t, decodeReadEnvelope(t, shown.stdout, "issue.show").Result, "issue")
+	getIssue := requireObject(t, decodeReadEnvelope(t, got.stdout, "issue.get").Result, "issue")
+	if !reflect.DeepEqual(showIssue, getIssue) || getIssue["created_at"] != createdAt.Format(time.RFC3339) || getIssue["edited_at"] != wantEdited {
+		t.Fatalf("show issue=%v, get issue=%v, want dates %s and %s", showIssue, getIssue, createdAt, wantEdited)
+	}
+	if text := view.run("show", id); text.err != nil || !strings.Contains(text.stdout, wantRow) {
+		t.Fatalf("show missing %q: %v", wantRow, text)
+	}
 }
