@@ -260,3 +260,36 @@ func TestFirstInstallCanAcceptBuildWithoutProtectedProjects(t *testing.T) {
 		t.Fatal("adding a project failed to protect its ledger")
 	}
 }
+
+func TestAcceptanceLockReleaseWithDuplicatedDescriptor(t *testing.T) {
+	t.Parallel()
+	getenv := acceptanceEnvironment(t)
+	path, err := acceptedBuildPath(getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		closeConfigFile(lock)
+		t.Fatal(err)
+	}
+	// Model a duplicate descriptor referring to the same open file
+	// description, inherited between fork and exec.
+	duplicate, err := unix.Dup(int(lock.Fd()))
+	if err != nil {
+		closeConfigFile(lock)
+		t.Fatal(err)
+	}
+	unix.CloseOnExec(duplicate)
+	defer func() { _ = unix.Close(duplicate) }()
+	releaseAcceptanceLock(lock)
+	if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false"}, nil); err != nil {
+		t.Fatalf("released installation lock still held by duplicated descriptor: %v", err)
+	}
+}

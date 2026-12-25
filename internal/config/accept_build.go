@@ -46,10 +46,11 @@ func acceptBuild(getenv func(string) string, stamp buildStamp, protected []Prote
 	if err != nil {
 		return AcceptedBuilds{}, fmt.Errorf("open acceptance lock: %w", err)
 	}
-	defer closeConfigFile(lock)
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		closeConfigFile(lock)
 		return AcceptedBuilds{}, fmt.Errorf("lock acceptance for installation: %w", err)
 	}
+	defer releaseAcceptanceLock(lock)
 	record, err := readAcceptedBuilds(path)
 	if err != nil {
 		return AcceptedBuilds{}, err
@@ -80,6 +81,13 @@ func acceptBuild(getenv func(string) string, stamp buildStamp, protected []Prote
 		return AcceptedBuilds{}, fmt.Errorf("sync acceptance directory: %w", err)
 	}
 	return record, nil
+}
+
+// Explicitly unlock before closing. A concurrently forked subprocess may
+// briefly share the open file description until it execs, even with CLOEXEC.
+func releaseAcceptanceLock(lock *os.File) {
+	_ = unix.Flock(int(lock.Fd()), unix.LOCK_UN)
+	closeConfigFile(lock)
 }
 
 func (record *AcceptedBuilds) addProtection(protected []ProtectedLedger) error {
