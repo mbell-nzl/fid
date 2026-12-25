@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -105,6 +106,9 @@ func (record *AcceptedBuilds) addProtection(protected []ProtectedLedger) error {
 		if !utf8.ValidString(canonical) {
 			return fmt.Errorf("resolved protected ledger path must be valid UTF-8: %q", canonical)
 		}
+		if err := verifyProtectedLedgerIdentity(canonical, ledger.BackupFolder); err != nil {
+			return err
+		}
 		record.Ledgers = append(record.Ledgers, canonical)
 		record.BackupFolders = append(record.BackupFolders, ledger.BackupFolder)
 	}
@@ -112,5 +116,25 @@ func (record *AcceptedBuilds) addProtection(protected []ProtectedLedger) error {
 	record.Ledgers = slices.Compact(record.Ledgers)
 	slices.Sort(record.BackupFolders)
 	record.BackupFolders = slices.Compact(record.BackupFolders)
+	return nil
+}
+
+// The worktree's identity names the backup folder, but a linked worktree
+// may carry stale settings. For an existing ledger, require its identity
+// to agree before publishing protection. An absent ledger can be registered
+// in advance of a restore.
+func verifyProtectedLedgerIdentity(ledger, id string) error {
+	if _, err := os.Stat(ledger); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("inspect protected ledger %q: %w", ledger, err)
+	}
+	cfg, err := ReadProjectConfig(filepath.Join(ledger, ConfigFileName))
+	if err != nil {
+		return fmt.Errorf("read protected ledger identity: %w", err)
+	}
+	if cfg.ProjectID != id {
+		return fmt.Errorf("worktree project ID %s does not match ledger project ID %s in %q", id, cfg.ProjectID, ledger)
+	}
 	return nil
 }

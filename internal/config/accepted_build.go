@@ -94,38 +94,54 @@ func CheckBuildAccess(getenv func(string) string, ledger, backupFolder string) e
 }
 
 func checkBuildAccess(getenv func(string) string, stamp buildStamp, ledger, backupFolder string) error {
-	path, err := acceptedBuildPath(getenv)
-	if err != nil {
-		return unavailableAcceptance(err)
+	record, err := unacceptedProtection(getenv, stamp)
+	if err != nil || len(record.Ledgers) == 0 {
+		return err
 	}
-	record, err := readAcceptedBuilds(path)
-	if err != nil {
-		return unavailableAcceptance(err)
-	}
-	if len(record.Ledgers) == 0 || stamp.clean() && (stamp.revision == record.Current || stamp.revision == record.Previous) {
-		return nil
-	}
-
 	if ledger != "" {
-		path, err := ledgerPathWithResolvedParent(ledger)
-		if err != nil {
-			return unavailableAcceptance(err)
-		}
-		if protected := record.ledgerContaining(path); protected != "" {
-			return record.refusal(stamp, "protected ledger "+protected)
-		}
-		canonical, err := canonicalLedgerPath(path)
-		if err != nil {
-			return unavailableAcceptance(err)
-		}
-		if protected := record.ledgerContaining(canonical); protected != "" {
-			return record.refusal(stamp, "protected ledger "+protected)
+		if _, err := record.checkPathAccess(stamp, ledger); err != nil {
+			return err
 		}
 	}
 	if backupFolder != "" && slices.Contains(record.BackupFolders, backupFolder) {
 		return record.refusal(stamp, "protected backup folder "+backupFolder)
 	}
 	return nil
+}
+
+// An accepted build, or a settings file with no protected projects, needs
+// no path inspection. Read the acceptance only once per guard.
+func unacceptedProtection(getenv func(string) string, stamp buildStamp) (AcceptedBuilds, error) {
+	path, err := acceptedBuildPath(getenv)
+	if err != nil {
+		return AcceptedBuilds{}, unavailableAcceptance(err)
+	}
+	record, err := readAcceptedBuilds(path)
+	if err != nil {
+		return AcceptedBuilds{}, unavailableAcceptance(err)
+	}
+	if stamp.clean() && (stamp.revision == record.Current || stamp.revision == record.Previous) {
+		return AcceptedBuilds{}, nil
+	}
+	return record, nil
+}
+
+func (record AcceptedBuilds) checkPathAccess(stamp buildStamp, path string) (string, error) {
+	parentResolved, err := ledgerPathWithResolvedParent(path)
+	if err != nil {
+		return "", unavailableAcceptance(err)
+	}
+	if protected := record.ledgerContaining(parentResolved); protected != "" {
+		return "", record.refusal(stamp, "protected ledger "+protected)
+	}
+	canonical, err := canonicalLedgerPath(parentResolved)
+	if err != nil {
+		return "", unavailableAcceptance(err)
+	}
+	if protected := record.ledgerContaining(canonical); protected != "" {
+		return "", record.refusal(stamp, "protected ledger "+protected)
+	}
+	return canonical, nil
 }
 
 // Explicit archive paths can name files inside a ledger even when the
@@ -213,28 +229,107 @@ func (record AcceptedBuilds) validate() error {
 // existing parent, and resolve a ledger symlink too if one is present, so
 // different spellings of a shared ledger cannot bypass the list.
 func canonicalLedgerPath(path string) (string, error) {
-	canonical, err := filepath.EvalSymlinks(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return ledgerPathWithResolvedParent(path)
-	}
+	return resolvePathAllowMissing(path, 0)
+}
+
+// EvalSymlinks requires every component to exist. A missing member can still
+// be the target of a symlink (for example the next dated journal file).
+// Resolve the existing prefix and any dangling links before comparing paths.
+func resolvePathAllowMissing(path string, depth int) (string, error) {
+	path, err := absoluteRawPath(path)
 	if err != nil {
+		return "", err
+	}
+	canonical, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return canonical, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) || depth >= 255 {
 		return "", fmt.Errorf("resolve ledger %q: %w", path, err)
 	}
-	return filepath.Abs(canonical)
+	parent, name := splitRawPath(path)
+	parent, err = resolvePathAllowMissing(parent, depth+1)
+	if err != nil {
+		return "", err
+	}
+	candidate := filepath.Join(parent, name)
+	info, err := os.Lstat(candidate)
+	if errors.Is(err, os.ErrNotExist) {
+		return candidate, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("inspect path %q: %w", candidate, err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return candidate, nil
+	}
+	target, err := os.Readlink(candidate)
+	if err != nil {
+		return "", fmt.Errorf("read symlink %q: %w", candidate, err)
+	}
+	if !filepath.IsAbs(target) {
+		target = parent + string(filepath.Separator) + target
+	}
+	return resolvePathAllowMissing(target, depth+1)
+}
+
+// Like filepath.Abs, but preserve parent traversal until symlinks have
+// been resolved. The current directory's spelling may itself be a link.
+func absoluteRawPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	directory, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve current directory: %w", err)
+	}
+	return directory + string(filepath.Separator) + path, nil
 }
 
 // Resolve the parent first so a recorded path remains protected even if the
 // ledger directory itself is absent or has been replaced with a symlink.
 func ledgerPathWithResolvedParent(path string) (string, error) {
-	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
-	if errors.Is(err, os.ErrNotExist) {
-		// A missing parent cannot expose an existing ledger through that
-		// path. Still compare the absolute spelling with registered paths,
-		// and let unlisted callers report their usual missing-path error.
-		return filepath.Abs(path)
-	}
+	parent, name := splitRawPath(path)
+	parent, err := resolvePathAllowMissing(parent, 0)
 	if err != nil {
 		return "", fmt.Errorf("resolve ledger parent %q: %w", path, err)
 	}
-	return filepath.Abs(filepath.Join(parent, filepath.Base(path)))
+	return filepath.Join(parent, name), nil
+}
+
+// Split without cleaning: symlink/.. refers to the parent of the symlink
+// target, which can differ from the lexical parent.
+func splitRawPath(path string) (parent, name string) {
+	trimmed := strings.TrimRight(path, string(filepath.Separator))
+	if trimmed == "" && filepath.IsAbs(path) {
+		return string(filepath.Separator), ""
+	}
+	parent, name = filepath.Split(trimmed)
+	if parent == "" {
+		parent = "."
+	}
+	return parent, name
+}
+
+// ResolveFileParent resolves a file's existing parent in filesystem order.
+// Keep the last component so a writer that replaces a symlink still replaces
+// the directory entry itself. Archive callers can use this path for both
+// temporary files and the final operation.
+func ResolveFileParent(path string) (string, error) {
+	parent, name := filepath.Split(path)
+	if name == "" {
+		return "", fmt.Errorf("file name is required")
+	}
+	if parent == "" {
+		parent = "."
+	}
+	parent, err := absoluteRawPath(parent)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", fmt.Errorf("resolve file parent %q: %w", path, err)
+	}
+	return filepath.Join(resolved, name), nil
 }

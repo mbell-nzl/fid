@@ -129,6 +129,42 @@ func TestUnstampedOrDirtyInstallationCannotReplaceAcceptance(t *testing.T) {
 	}
 }
 
+func TestAcceptBuildRefusesMismatchedExistingLedgerIdentity(t *testing.T) {
+	t.Parallel()
+	getenv := acceptanceEnvironment(t)
+	first := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	next := buildStamp{revision: nextAcceptedCommit, modified: "false"}
+	if _, err := acceptBuild(getenv, first, nil); err != nil {
+		t.Fatal(err)
+	}
+	path, err := acceptedBuildPath(getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := filepath.Join(t.TempDir(), "fid")
+	if _, err := WriteLedgerFiles(ledger, ProjectConfig{ProjectID: acceptedFolder, IssuePrefix: "FID", ArtifactRoot: "artifacts"}); err != nil {
+		t.Fatal(err)
+	}
+	stale := "project-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if _, err := acceptBuild(getenv, next, []ProtectedLedger{{Path: ledger, BackupFolder: stale}}); err == nil ||
+		!strings.Contains(err.Error(), acceptedFolder) || !strings.Contains(err.Error(), stale) {
+		t.Errorf("expected refusal naming both project IDs, got %v", err)
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+		t.Fatalf("mismatched registration changed acceptance: %q, %v", after, err)
+	}
+	if _, err := acceptBuild(getenv, next, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBuildAccess(getenv, buildStamp{}, "", acceptedFolder); err == nil {
+		t.Fatal("correctly registered backup folder was not protected")
+	}
+}
+
 func TestMalformedAcceptanceRefusesAccessAndCannotBeOverwritten(t *testing.T) {
 	t.Parallel()
 	getenv := acceptanceEnvironment(t)
@@ -200,6 +236,33 @@ func TestProtectedLedgerPathCannotBeBypassedThroughSymlink(t *testing.T) {
 	}
 	if err := checkBuildAccess(getenv, buildStamp{}, ledger, ""); err == nil {
 		t.Fatal("replacing the protected path with a symlink cleared protection")
+	}
+}
+
+func TestProtectedPathFromSymlinkedWorkingDirectory(t *testing.T) { //nolint:paralleltest // A relative path depends on the process's current directory and PWD.
+	getenv := acceptanceEnvironment(t)
+	ledger := filepath.Join(t.TempDir(), "fid")
+	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	if _, err := acceptBuild(getenv, stamp, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(ledger, JournalDirName)
+	if err := os.MkdirAll(journal, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "recent")
+	if err := os.Symlink(journal, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(alias)
+	t.Setenv("PWD", alias)
+	path := "../" + ConfigFileName
+	var refused *BuildAccessError
+	if err := checkBuildAccess(getenv, buildStamp{}, path, ""); !errors.As(err, &refused) || refused.Reason != "unaccepted-build" {
+		t.Errorf("relative path into protected ledger was not refused: %v", err)
+	}
+	if resolved, err := ResolveFileParent(path); err != nil || resolved != filepath.Join(ledger, ConfigFileName) {
+		t.Fatalf("resolved archive parent from linked cwd = %q, %v", resolved, err)
 	}
 }
 

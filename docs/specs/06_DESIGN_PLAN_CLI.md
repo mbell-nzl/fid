@@ -97,10 +97,12 @@ including explanations of descriptor input fields. Descriptor-backed
   `repository-unavailable` / 4 with `reason: unaccepted-build`, names both
   the running and accepted builds, and includes the protected location in
   `detail`. An unreadable or malformed acceptance gives the same code with
-  `reason: accepted-build-unavailable`. Export commands also check their
-  archive path against protected ledger directories, even when working
-  with an unlisted project. Help and version remain independent of the
-  ledger.
+  `reason: accepted-build-unavailable`. Links from ledger members to
+  protected ledgers also cause a refusal. Export commands check their
+  archive paths, and `artifact verify`, `review record` and `usage record`
+  check their explicit input file paths against protected ledger directories,
+  even when working with an unlisted project. Help and version remain
+  independent of the ledger.
 - Output names ledger files by absolute path, in Human text and in JSON, never
   relative to the project root, because a linked worktree's ledger is outside
   that worktree. That covers `init`'s `journal_path`
@@ -257,7 +259,8 @@ removes colour without changing the layout. These short diagnostics never page.
 `fid maintenance accept-build [--protect <repository> ...]` records this
 executable's acceptance in the user's settings. Run it as the last step of
 installation after rehearsing replay on a copy. Each repeatable `--protect`
-adds the repository's shared ledger and project backup folder ID. Existing
+adds the repository's shared ledger and project backup folder ID, requiring
+the worktree and ledger IDs to match when a ledger already exists. Existing
 protected projects and one previous accepted commit are retained. A first
 installation with no protected projects can use an empty list. The command
 works outside a Git repository and supports `--json` (`maintenance.accept-build`), with a result

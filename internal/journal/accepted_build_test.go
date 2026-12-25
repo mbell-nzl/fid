@@ -17,6 +17,20 @@ func TestUnacceptedBuildRefusesJournalEntryPoints(t *testing.T) { //nolint:paral
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	root, _ := journalEditsWorkspace(t, false)
 	ledger := config.LedgerDir(root)
+	journalCopy, _ := journalEditsWorkspace(t, false)
+	projectionCopy, _ := journalEditsWorkspace(t, false)
+	for _, row := range []struct{ root, member string }{
+		{journalCopy, config.JournalDirName},
+		{projectionCopy, config.DatabaseFileName},
+	} {
+		alias := filepath.Join(config.LedgerDir(row.root), row.member)
+		if err := os.RemoveAll(alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(ledger, row.member), alias); err != nil {
+			t.Fatal(err)
+		}
+	}
 	database := filepath.Join(ledger, config.DatabaseFileName)
 	if err := os.WriteFile(database, []byte("invalid SQLite"), 0o600); err != nil {
 		t.Fatal(err)
@@ -35,6 +49,20 @@ func TestUnacceptedBuildRefusesJournalEntryPoints(t *testing.T) { //nolint:paral
 	if err := os.WriteFile(filepath.Join(directory, "accepted-build.json"), record, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	for _, row := range []struct{ name, root string }{
+		{"protected root", root},
+		{"linked journal", journalCopy},
+		{"linked projection", projectionCopy},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			assertJournalEntryPointsRefused(t, row.root, database)
+		})
+	}
+}
+
+func assertJournalEntryPointsRefused(t *testing.T, root, database string) {
+	t.Helper()
+	ledger := config.LedgerDir(root)
 	migrations := testProjectMigrationsFS(t)
 	for _, row := range []struct {
 		name string

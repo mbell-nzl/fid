@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
@@ -39,7 +40,8 @@ func newExportImportCommand() *cobra.Command {
 				return err
 			}
 		}
-		if err := config.CheckBuildAccess(os.Getenv, args[0], ""); err != nil {
+		archive, err := checkedArchivePath(args[0])
+		if err != nil {
 			return renderExportError(cmd, "export.import", args[0], err)
 		}
 		target, err := project.Discover(repository)
@@ -48,7 +50,7 @@ func newExportImportCommand() *cobra.Command {
 		} else if err != nil {
 			target = repository // Import reports an unusable target itself.
 		}
-		result, err := export.Import(export.ImportOptions{ArchivePath: args[0], RepositoryRoot: target, MigrationsFS: fidmigrations.FS, IdempotencyKey: key})
+		result, err := export.Import(export.ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: fidmigrations.FS, IdempotencyKey: key})
 		if err != nil {
 			return renderExportError(cmd, "export.import", args[0], err)
 		}
@@ -68,7 +70,8 @@ func newExportImportCommand() *cobra.Command {
 func newExportCreateCommand() *cobra.Command {
 	var repository string
 	cmd := &cobra.Command{Use: "create <archive-path>", Short: "Create a deterministic export archive", Args: canonicalExactArgs("export.create", 1), RunE: func(cmd *cobra.Command, args []string) error {
-		if err := config.CheckBuildAccess(os.Getenv, args[0], ""); err != nil {
+		archive, err := checkedArchivePath(args[0])
+		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
 		workspace, err := issueMutationWorkspaceRoot(cmd)
@@ -79,10 +82,11 @@ func newExportCreateCommand() *cobra.Command {
 		if _, err := journal.EnsureProjectionFresh(workspace, fidmigrations.FS); err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
-		result, err := export.Create(export.CreateOptions{WorkspaceRoot: workspace, ArchivePath: args[0]})
+		result, err := export.Create(export.CreateOptions{WorkspaceRoot: workspace, ArchivePath: archive})
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
+		result.ArchivePath = args[0]
 		if jsonMode, err := readJSONMode(cmd); err != nil {
 			return err
 		} else if jsonMode {
@@ -97,13 +101,15 @@ func newExportCreateCommand() *cobra.Command {
 
 func newExportValidateCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "validate <archive-path>", Short: "Validate an export archive without mutation", Args: canonicalExactArgs("export.validate", 1), RunE: func(cmd *cobra.Command, args []string) error {
-		if err := config.CheckBuildAccess(os.Getenv, args[0], ""); err != nil {
-			return renderExportError(cmd, "export.validate", args[0], err)
-		}
-		result, err := export.Validate(export.ValidateOptions{ArchivePath: args[0], MigrationsFS: fidmigrations.FS})
+		archive, err := checkedArchivePath(args[0])
 		if err != nil {
 			return renderExportError(cmd, "export.validate", args[0], err)
 		}
+		result, err := export.Validate(export.ValidateOptions{ArchivePath: archive, MigrationsFS: fidmigrations.FS})
+		if err != nil {
+			return renderExportError(cmd, "export.validate", args[0], err)
+		}
+		result.ArchivePath = args[0]
 		if jsonMode, err := readJSONMode(cmd); err != nil {
 			return err
 		} else if jsonMode {
@@ -113,6 +119,27 @@ func newExportValidateCommand() *cobra.Command {
 	}}
 	cmd.SetFlagErrorFunc(canonicalFlagError("export.validate"))
 	return cmd
+}
+
+func checkedArchivePath(path string) (string, error) {
+	// Leave blank input for the archive operation's existing validation.
+	// Converting it to an absolute path could turn it into a valid name.
+	if strings.TrimSpace(path) == "" {
+		return path, config.CheckBuildAccess(os.Getenv, path, "")
+	}
+	archive, err := config.ResolveFileParent(path)
+	if err != nil {
+		// A missing parent in a registered ledger still needs the build
+		// refusal. Other paths keep their ordinary filesystem error.
+		if refused := config.CheckBuildAccess(os.Getenv, path, ""); refused != nil {
+			return "", refused
+		}
+		return "", err
+	}
+	if err := config.CheckBuildAccess(os.Getenv, archive, ""); err != nil {
+		return "", err
+	}
+	return archive, nil
 }
 
 func renderExportError(cmd *cobra.Command, operation, archivePath string, cause error) error {

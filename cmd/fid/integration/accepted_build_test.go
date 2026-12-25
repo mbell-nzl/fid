@@ -97,6 +97,8 @@ func TestAcceptedBuildInstallationAndRollback(t *testing.T) {
 	}
 
 	outside := t.TempDir()
+	installedFID(t, env, outside, first, "--json", "maintenance", "accept-build", "--protect", another).expectExit(t, 0)
+	assertStaleWorktreeRegistrationRefused(t, journey, first, outside, id)
 	installedFID(t, env, outside, first, "--json", "maintenance", "accept-build",
 		"--protect", workspace, "--protect", another, "--protect", empty).expectExit(t, 0)
 	recordPath := filepath.Join(filepath.Dir(journey.configPath), "accepted-build.json")
@@ -186,4 +188,25 @@ func TestAcceptedBuildInstallationAndRollback(t *testing.T) {
 	installedFID(t, env, workspace, first, "--json", "issue", "create", "--kind", "task", "--title", "Rolled back",
 		"--actor", "human:mark", "--idempotency-key", "rollback").expectExit(t, 0)
 	installedFID(t, env, workspace, first, "--json", "backup").expectExit(t, 0)
+}
+
+// Installation discovers a shared ledger from the chosen worktree, but
+// must never trust a stale worktree's backup folder ID over that ledger.
+func assertStaleWorktreeRegistrationRefused(t *testing.T, journey backupJourney, binary, outside, id string) {
+	t.Helper()
+	linked := gittest.AddWorktree(t, journey.workspace)
+	stale := "project-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	p22Write(t, linked, config.ProjectIdentityFileName, "[project]\nid = \""+stale+"\"\n")
+	recordPath := filepath.Join(filepath.Dir(journey.configPath), "accepted-build.json")
+	before, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := installedFID(t, journey.env, outside, binary, "--json", "maintenance", "accept-build", "--protect", linked)
+	if run.exit == 0 || run.stdout.Len() != 0 || !strings.Contains(run.stderr.String(), id) || !strings.Contains(run.stderr.String(), stale) {
+		t.Errorf("expected refusal naming both project IDs: %s %s", run.stdout.String(), run.stderr.String())
+	}
+	if after, err := os.ReadFile(recordPath); err != nil || string(after) != string(before) {
+		t.Fatalf("stale worktree changed acceptance: %q, %v", after, err)
+	}
 }

@@ -129,7 +129,7 @@ func Run(options Options) (Record, string, error) {
 	}
 	ledger := config.LedgerDir(options.WorkspaceRoot)
 	getenv := lookup(options.Environment)
-	if err := config.CheckBuildAccess(getenv, ledger, ""); err != nil {
+	if err := config.CheckLedgerAccess(getenv, ledger); err != nil {
 		return Record{}, "", err
 	}
 	recordPath := filepath.Join(ledger, RecordFileName)

@@ -400,10 +400,11 @@ fid maintenance accept-build --protect /path/to/fid --protect /path/to/kauri
 
 Each `--protect` names a Git repository with a valid project ID in
 `.fid.toml`. It registers the canonical absolute path of the shared ledger
-and that project's backup folder ID. The ledger directory may be absent,
-as it is before a restore. A later installation needs only
-`fid maintenance accept-build`. It retains all registered projects, and
-additional `--protect` flags add projects. Repeating acceptance of the same
+and that project's backup folder ID. For an existing ledger, the project ID
+in its config must match the worktree's ID before acceptance is published.
+The ledger directory may be absent, as it is before a restore. A later
+installation needs only `fid maintenance accept-build`. It retains all
+registered projects, and additional `--protect` flags add projects. Repeating acceptance of the same
 commit keeps the earlier rollback commit. The first acceptance has no prior
 recorded commit and may register an empty list on a new installation.
 
@@ -418,11 +419,16 @@ Project discovery checks the running build before opening the ledger.
 Projection access and write-lock acquisition also check it. Every linked
 worktree shares the registered location. Only a clean build matching
 `current` or `previous` can access a registered ledger. Other builds can
-still use unrelated ledgers and replay copies elsewhere. Explicit archive
-paths in `export create`, `export import` and `export validate` are checked
-too, so an archive operation on a copy cannot access files in a protected
-ledger. Backup checks the
-project ID before reading the ledger for export or acquiring the clone lock,
+still use unrelated ledgers and replay independent copies elsewhere. The
+guard also checks ledger members for links resolving inside a protected
+ledger before opening them or acquiring a write lock.
+Explicit archive paths in `export create`, `export import` and
+`export validate`, JSON input files for `artifact verify` and
+`review record`, and files supplied to `usage record --tool-output` are
+checked before use, even for an unlisted project. Path checks resolve
+symlinks and parent traversal in filesystem order. Archive operations use
+the checked parent for temporary files and the final archive. Backup checks
+the project ID before reading the ledger for export or acquiring the clone lock,
 including when the ledger is an unprotected copy. The folder ID is protected
 regardless of the spelling of the backup target. Restore checks the
 destination ledger, including when it does not exist yet. A rehearsal that

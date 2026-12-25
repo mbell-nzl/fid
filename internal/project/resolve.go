@@ -55,7 +55,7 @@ func Discover(start string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := config.CheckBuildAccess(os.Getenv, config.LedgerDir(root), ""); err != nil {
+	if err := config.CheckLedgerAccess(os.Getenv, config.LedgerDir(root)); err != nil {
 		return "", err
 	}
 	return root, nil

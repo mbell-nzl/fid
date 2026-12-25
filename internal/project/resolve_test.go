@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -143,6 +144,35 @@ func TestResolveRejectsSymlinkedFIDDirectory(t *testing.T) {
 
 	if _, err := Resolve(repository); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Resolve() error = %v, want symlink escape rejection", err)
+	}
+}
+
+func TestDiscoverRefusesProtectedLinkedLedgerMember(t *testing.T) { //nolint:paralleltest // Discovery reads the process's XDG config.
+	settings := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", settings)
+	original, copied := newDiscoveryRepository(t), newDiscoveryRepository(t)
+	ledger, copyLedger := config.LedgerDir(original), config.LedgerDir(copied)
+	for _, dir := range []string{ledger, copyLedger, filepath.Join(settings, "fid")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(ledger, config.ConfigFileName), filepath.Join(copyLedger, config.ConfigFileName)); err != nil {
+		t.Fatal(err)
+	}
+	record, err := json.Marshal(map[string]any{
+		"current": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "previous": "",
+		"ledgers": []string{ledger}, "backup_folders": []string{"project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settings, "fid", "accepted-build.json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var refused *config.BuildAccessError
+	if _, err := Discover(copied); !errors.As(err, &refused) || refused.Reason != "unaccepted-build" {
+		t.Fatalf("discovery did not refuse a linked protected member: %v", err)
 	}
 }
 
