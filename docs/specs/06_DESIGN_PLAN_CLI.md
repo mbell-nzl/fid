@@ -1145,8 +1145,10 @@ commands, so no declared loop-contract field changes.
   of the latest recorded edit as defined by the Dates row, with the full
   precision of its journal event, or null when no qualifying dated edit
   is recorded. Older history can supply a date from a criterion addition,
-  explicit field changes or dated activity that identifies an edit. History
-  without enough detail supplies no edit timestamp. `created_at`
+  explicit field changes or dated activity that identifies an edit. Current
+  Events supply their edit classification from their Effects, regardless of
+  what their activity details say. History without enough detail supplies no
+  edit timestamp. `created_at`
   and `updated_at` keep their existing meanings. `state` is null except on an epic,
   where it is `in-progress` or `to-do` as in `status`, or `completed` or
   `cancelled` by its own state's category.

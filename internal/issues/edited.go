@@ -8,11 +8,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
-// lastIssueEdit combines exact Event times with older activity that is the
-// only available record of an edit. Compare instants rather than timestamp
-// strings because RFC3339 permits offsets and optional fractional seconds.
-func lastIssueEdit(conn *sql.DB, id string) (*string, error) {
-	rows, err := conn.Query(`
+const issueEditQuery = `
 		SELECT a.occurred_at, a.event, a.details
 		FROM activity_log a
 		WHERE a.ref_type = 'issue' AND a.ref_id = ? AND a.occurred_at IS NOT NULL
@@ -20,8 +16,15 @@ func lastIssueEdit(conn *sql.DB, id string) (*string, error) {
 		  AND NOT EXISTS (SELECT 1 FROM projection_issue_edits e
 		                  WHERE e.issue_id = a.ref_id AND e.event_id = a.journal_event_id)
 		UNION ALL
-		SELECT occurred_at, NULL, NULL FROM projection_issue_edits WHERE issue_id = ?
-	`, id, id)
+		SELECT occurred_at, NULL, NULL FROM projection_issue_edits WHERE issue_id = ? AND occurred_at IS NOT NULL
+	`
+
+// lastIssueEdit combines exact Event times with older activity that is the
+// only available record of an edit. The projection includes null dates for
+// classified current activity so it cannot be mistaken for legacy evidence.
+// Compare instants because RFC3339 permits offsets and fractional seconds.
+func lastIssueEdit(conn *sql.DB, id string) (*string, error) {
+	rows, err := conn.Query(issueEditQuery, id, id)
 	if err != nil {
 		return nil, fmt.Errorf("query issue %q edits: %w", id, err)
 	}

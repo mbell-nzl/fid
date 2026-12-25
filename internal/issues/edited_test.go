@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +86,127 @@ func TestIssueDetailTracksTextEditsThroughRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertEditedAt(t, options, want)
+}
+
+func TestIssueDetailUsesCurrentEffectsOverActivity(t *testing.T) {
+	t.Parallel()
+	root := gittest.NewWorkspace(t)
+	migrations := testIssueMigrationsFS(t)
+	at := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return at }
+	if _, err := bootstrap.InitializeWorkspace(bootstrap.InitOptions{WorkspaceRoot: root, MigrationsFS: migrations, Clock: clock}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := Create(CreateOptions{WorkspaceRoot: root, MigrationsFS: migrations, Kind: "task",
+		Title: "Original title", Actor: "human:mark", IdempotencyKey: "create-dates", Clock: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := GetOptions{WorkspaceRoot: root, MigrationsFS: migrations, ID: created.ID}
+	path := journalPathForWorkspace(t, root)
+	at = at.Add(time.Hour)
+	if _, err := Update(UpdateOptions{WorkspaceRoot: root, MigrationsFS: migrations, ID: created.ID,
+		Actor: "human:mark", IdempotencyKey: "priority-dates", Priority: intPointer(2), now: clock}); err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, nil)
+	// Keep the real scalar effects and retry receipt. Only the activity's
+	// description of those effects is inconsistent with the Event.
+	rewriteLastIssueActivity(t, path, "issue-updated", `{"changes":[{"field":"title","from":"Original title","to":"Invented title"}]}`)
+	if _, err := journal.RebuildWorkspace(root, migrations); err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, nil)
+	detail, err := ReadIssueDetail(options)
+	if err != nil || detail.Title != "Original title" || detail.Priority == nil || *detail.Priority != 2 {
+		t.Fatalf("priority update = %+v, err = %v", detail, err)
+	}
+
+	at = at.Add(time.Hour + 246913578*time.Nanosecond)
+	if _, err := Update(UpdateOptions{WorkspaceRoot: root, MigrationsFS: migrations, ID: created.ID,
+		Actor: "human:mark", IdempotencyKey: "title-dates", Title: stringPointer("Real edit"), now: clock}); err != nil {
+		t.Fatal(err)
+	}
+	want := at.Format(time.RFC3339Nano)
+	assertEditedAt(t, options, want)
+	at = at.Add(time.Hour)
+	if _, err := Transition(TransitionOptions{WorkspaceRoot: root, MigrationsFS: migrations, ID: created.ID,
+		Actor: "human:mark", IdempotencyKey: "cancel-dates", ToState: "cancelled", Reason: "Test dates", now: clock}); err != nil {
+		t.Fatal(err)
+	}
+	rewriteLastIssueActivity(t, path, "ac_added", `null`)
+	if _, err := journal.RebuildWorkspace(root, migrations); err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, want)
+
+	// The previous edit projection recorded positive dates only. An already
+	// applied priority or status Event must be classified again on first read.
+	conn := openIssueDB(t, filepath.Join(config.LedgerDir(root), config.DatabaseFileName))
+	_, err = conn.Exec(`DELETE FROM projection_issue_edits WHERE occurred_at IS NULL;
+		DROP INDEX idx_issue_edit_activity;
+		UPDATE projection_meta SET projection_schema_version=32`)
+	closeIssueTestDB(t, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, want)
+}
+
+func rewriteLastIssueActivity(t *testing.T, path, name, details string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.SplitAfter(bytes.TrimSuffix(raw, []byte("\n")), []byte("\n"))
+	var event journal.Event
+	if err := json.Unmarshal(lines[len(lines)-1], &event); err != nil {
+		t.Fatal(err)
+	}
+	for _, effect := range event.Effects {
+		if effect.Op == "activity" && effect.Table == "activity_log" {
+			effect.Values["event"] = name
+			effect.Values["details"] = details
+			line, err := journal.MarshalCanonicalJSON(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines[len(lines)-1] = append(line, '\n')
+			if err := os.WriteFile(path, bytes.Join(lines, nil), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("last Event has no activity")
+}
+
+func TestIssueEditQueryUsesActivityIndex(t *testing.T) {
+	t.Parallel()
+	root := viewWork(t)
+	conn := openIssueDB(t, filepath.Join(config.LedgerDir(root), config.DatabaseFileName))
+	defer closeIssueTestDB(t, conn)
+	rows, err := conn.Query("EXPLAIN QUERY PLAN "+issueEditQuery, "T1", "T1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIssueRows(rows)
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(plan, "\n"), "SEARCH a USING INDEX idx_issue_edit_activity (ref_id=?)") {
+		t.Fatalf("historical edit lookup must search by issue ID: %v", plan)
+	}
 }
 
 func assertEditedAt(t *testing.T, options GetOptions, want any) {

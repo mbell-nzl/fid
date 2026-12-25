@@ -10,18 +10,10 @@ import (
 // projectIssueEdit records an edit's original Event time within the same
 // transaction as its Effects. It is called before each Effect so even older
 // field updates without a captured prior can be compared to the existing row.
+// For current activity, a null date records that the Event was classified
+// from its Effects and made no qualifying edit.
 func projectIssueEdit(tx *sql.Tx, event Event, effect Effect) error {
-	switch event.EventType {
-	case "issue.updated", "issue.ac-added", "issue.ac_added":
-	default:
-		// An Event importing historical activity can have a different date
-		// from the edit itself. The activity row supplies that date.
-		return nil
-	}
-	if event.OccurredAt.IsZero() {
-		return nil
-	}
-	id, err := issueEditSubject(tx, event, effect)
+	id, stamp, err := issueEditFact(tx, event, effect)
 	if err != nil || id == "" {
 		return err
 	}
@@ -32,11 +24,33 @@ func projectIssueEdit(tx *sql.Tx, event Event, effect Effect) error {
 	}
 	_, err = tx.Exec(`INSERT INTO projection_issue_edits(issue_id,event_id,occurred_at) VALUES(?,?,?)
 		ON CONFLICT(issue_id,event_id) DO NOTHING`,
-		id, event.EventID, event.OccurredAt.UTC().Format(time.RFC3339Nano))
+		id, event.EventID, stamp)
 	if err != nil {
 		return fmt.Errorf("project issue edit %q: %w", event.EventID, err)
 	}
 	return nil
+}
+
+func issueEditFact(tx *sql.Tx, event Event, effect Effect) (string, any, error) {
+	if event.IsV2() && effect.Table == "activity_log" && effect.Op == "activity" {
+		// Admission binds current activity to its Event and Issue. Its
+		// description cannot override the scalar or criterion Effects. Those
+		// precede activity in the current grammar, so a positive date wins.
+		id, _ := effect.Values["ref_id"].(string)
+		return id, nil, nil
+	}
+	switch event.EventType {
+	case "issue.updated", "issue.ac-added", "issue.ac_added":
+	default:
+		// An Event importing historical activity can have a different date
+		// from the edit itself. The activity row supplies that date.
+		return "", nil, nil
+	}
+	if event.OccurredAt.IsZero() {
+		return "", nil, nil
+	}
+	id, err := issueEditSubject(tx, event, effect)
+	return id, event.OccurredAt.UTC().Format(time.RFC3339Nano), err
 }
 
 func issueEditSubject(tx *sql.Tx, event Event, effect Effect) (string, error) {
