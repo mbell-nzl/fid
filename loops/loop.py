@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import contextlib, hashlib, json, os, re, shlex, signal, sys, threading, time, uuid
+import contextlib, hashlib, json, os, re, shlex, signal, sys, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
 from loop_merge import merge_if_ready
@@ -101,6 +101,23 @@ def leftover_fits_fid(text):
     # both reject embedded ASCII controls. Check both before any write.
     return all(value and not value.isspace() and len(value.encode()) <= limit and not re.search(r"[\x00-\x1f\x7f]", value)
                for value, limit in ((text.split("\n")[0], 512), (" ".join(text.split("\n")), 4096)))
+
+def normalize_issue_summary(value):
+    # Match validation.NormalizeIssueSummary, including Go's TrimSpace (Python
+    # also treats U+001C–U+001F as whitespace). Surrogates are invalid UTF-8.
+    if not isinstance(value, str): return None
+    value = value.strip(" \t\n\v\f\r\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004"
+                        "\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
+    if not 1 <= len(value) <= 500: return None
+    if any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in value): return None
+    return value
+
+def leftover_summary(text):
+    _, _, details = text.partition("\n")
+    paragraph = details.lstrip("\n").split("\n\n", 1)[0]
+    if not paragraph.startswith("Summary:"): return None
+    return normalize_issue_summary(paragraph.removeprefix("Summary:").replace("\n", " "))
+
 def report_lines(text):
     # Only LF ends a physical line. Keep CRLF and all other characters intact.
     lines = text.split("\n")
@@ -205,8 +222,12 @@ def file_leftovers(cwd, actor, task_id, report_path):
         # The journal owns retry state. Keys survive new sessions, report paths,
         # item reordering and changed heads; partial filing resumes each step.
         key = "loop-leftover-" + hashlib.sha256(json.dumps([task_id, text]).encode()).hexdigest()
+        summary = leftover_summary(text)
         discovered = fid(cwd, "issue", "create", "--kind", "task", "--lane", "standard", "--title", text.split("\n")[0],
+                         *(["--summary", summary] if summary is not None else []),
                          "--epic", epic, "--actor", actor, "--idempotency-key", key + "-create")["issue"]["id"]
+        if summary is None:
+            print(f"left over: {discovered} filed without summary (missing or invalid)", flush=True)
         fid(cwd, "issue", "ac", "add", discovered, "--ordinal", "1", "--text", " ".join(text.split("\n")), "--actor", actor, "--idempotency-key", key + "-criterion")
         fid(cwd, "link", "add", discovered, "discovered_from", task_id, "--from-type", "issue", "--to-type", "issue",
             "--actor", actor, "--idempotency-key", key + "-link")
@@ -230,8 +251,8 @@ def record_answers(cwd, actor, task_id, path):
         seen, pending = set(), []
         # Validate the entire file before recording any entry.
         for entry in entries:
-            if not isinstance(entry, dict) or set(entry) not in ({"finding_id", "answer"}, {"finding_id", "defer"}):
-                raise ValueError("each entry needs finding_id and exactly one of answer or defer")
+            if not isinstance(entry, dict) or set(entry) not in ({"finding_id", "answer"}, {"finding_id", "defer"}, {"finding_id", "defer", "summary"}):
+                raise ValueError("each entry needs finding_id and exactly one of answer or defer, with optional summary on a deferral")
             verb = "answer" if "answer" in entry else "defer"
             finding_id, text = entry["finding_id"], entry[verb]
             if not isinstance(finding_id, str) or finding_id not in findings or finding_id in seen:
@@ -243,11 +264,14 @@ def record_answers(cwd, actor, task_id, path):
             if not finding["open"]: raise ValueError(f"finding is closed: {finding_id}")
             if verb == "defer" and finding["severity"] not in ("minor", "nit"):
                 raise ValueError(f"only a minor or nit can be deferred: {finding_id}")
-            pending.append((verb, finding_id, text))
+            pending.append((verb, finding_id, text, normalize_issue_summary(entry.get("summary"))))
     except (OSError, ValueError) as error:
         raise RuntimeError(f"invalid answers file {path}: {error}") from error
-    for verb, finding_id, text in pending:
-        response = fid(cwd, "finding", verb, finding_id, "--actor", actor, "--text" if verb == "answer" else "--title", text)
+    for verb, finding_id, text, summary in pending:
+        if verb == "defer" and summary is None:
+            print(f"finding: {finding_id}: filing without summary (missing or invalid)", flush=True)
+        response = fid(cwd, "finding", verb, finding_id, "--actor", actor, "--text" if verb == "answer" else "--title", text,
+                       *(["--summary", summary] if summary is not None else []))
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)
 def record_review(cwd, actor, model, task_id, path, stream, key):

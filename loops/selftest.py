@@ -996,6 +996,89 @@ class Selftest(unittest.TestCase):
         self.assertFalse(any(c[0] == "agent" or c[0] == "git" and c[2][:1] == ["merge"] or
                              c[0] == "fid" and c[2][1] == "check" for c in calls))
 
+    def test_deferral_summaries_and_retries(self):
+        summary = "界" * 500
+        entries = [
+            {"finding_id": "F-good", "defer": "Good summary", "summary": "\u2003" + summary + "\n"},
+            {"finding_id": "F-missing", "defer": "Missing summary"},
+            {"finding_id": "F-invalid", "defer": "Long summary", "summary": "界" * 501},
+            {"finding_id": "F-answer", "answer": "Fixed in `abc123`."},
+        ]
+        for stop_after in (None, 1, 2, 3, 4):
+            with self.subTest(stop_after=stop_after), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "answers.json"
+                path.write_text(json.dumps(entries))
+                recorded, attempts = {}, []
+                def fid_reply(cwd, *args):
+                    if args[:2] == ("review", "list"):
+                        return {"rounds": [{"findings": [
+                            {"id": entry["finding_id"], "severity": "minor" if "summary" in entry else "nit",
+                             "open": "answer" in entry or entry["finding_id"] not in recorded,
+                             "responses": [recorded[entry["finding_id"]]] if entry["finding_id"] in recorded else []}
+                            for entry in entries]}]}
+                    if args == ("status",): return {"warnings": []}
+                    finding = args[2]
+                    self.assertNotIn(finding, recorded, "retry must skip a recorded response")
+                    attempts.append(args)
+                    recorded[finding] = {"actor": "agent:builder"}
+                    if len(recorded) == stop_after:
+                        raise RuntimeError("lost reply after durable write")
+                    return {"response": recorded[finding]}
+                with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print") as output:
+                    if stop_after:
+                        with self.assertRaisesRegex(RuntimeError, "lost reply"):
+                            loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                self.assertEqual(attempts, [
+                    ("finding", "defer", "F-good", "--actor", "agent:builder", "--title", "Good summary", "--summary", summary),
+                    ("finding", "defer", "F-missing", "--actor", "agent:builder", "--title", "Missing summary"),
+                    ("finding", "defer", "F-invalid", "--actor", "agent:builder", "--title", "Long summary"),
+                    ("finding", "answer", "F-answer", "--actor", "agent:builder", "--text", "Fixed in `abc123`."),
+                ])
+                warnings = [c.args[0] for c in output.call_args_list if "without summary" in c.args[0]]
+                self.assertEqual(len(warnings), 2)
+                for finding in ("F-missing", "F-invalid"):
+                    self.assertTrue(any(finding in warning for warning in warnings))
+
+    def test_deferral_summary_preflight(self):
+        for value, expected in (
+            (None, None), (42, None), (True, None), ([], None), ({}, None),
+            (" \t\n", None), ("\x00inside", None), ("tab\tinside", None),
+            ("\x1fleading", None), ("control\x85inside", None), ("line\nbreak", None),
+            ("line\u2028break", None), ("paragraph\u2029break", None), ("\ud800", None),
+            ("\t\u2028Valid text\u00a0\r\n", "Valid text"),
+        ):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "answers.json"
+                path.write_text(json.dumps([{"finding_id": "F-minor", "defer": "Task", "summary": value}]))
+                findings = {"rounds": [{"findings": [{"id": "F-minor", "open": True, "severity": "minor"}]}]}
+                with mock.patch.object(loop, "fid", side_effect=[findings, {}, {"warnings": []}]) as fid, \
+                     mock.patch("builtins.print") as output:
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                args = ("finding", "defer", "F-minor", "--actor", "agent:builder", "--title", "Task")
+                if expected is not None: args += ("--summary", expected)
+                self.assertEqual(fid.call_args_list[1].args[1:], args)
+                self.assertEqual(fid.call_count, 3)
+                warnings = [c.args[0] for c in output.call_args_list if "without summary" in c.args[0]]
+                self.assertEqual(len(warnings), int(expected is None))
+
+    def test_deferral_summary_only_allowed_on_deferrals(self):
+        for entry in (
+            {"finding_id": "F-second", "answer": "Fixed.", "summary": "Unexpected."},
+            {"finding_id": "F-second", "defer": "Task", "summary": "Text.", "extra": True},
+            {"finding_id": "F-second", "answer": "Fixed.", "defer": "Task", "summary": "Text."},
+        ):
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "answers.json"
+                path.write_text(json.dumps([{"finding_id": "F-first", "defer": "Task", "summary": "Text."}, entry]))
+                findings = {"rounds": [{"findings": [{"id": finding, "open": True, "severity": "minor"}
+                                                    for finding in ("F-first", "F-second")]}]}
+                with mock.patch.object(loop, "fid", return_value=findings) as fid:
+                    with self.assertRaisesRegex(RuntimeError, "invalid answers file"):
+                        loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                fid.assert_called_once_with(tmp, "review", "list", "FID-source")
+
     def test_finding_recording_guards(self):
         for scenario, diagnostic in (("answers-missing", "answers.json"), ("answers-invalid", "answers.json"),
                                      ("answer-refused", "invalid-argument"), ("answer-wrong-operation", "unexpected operation"),

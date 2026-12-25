@@ -25,7 +25,10 @@ off, record a review or complete the task: the loop owns those steps.
 For rework (also resume with open findings), write a JSON list to LOOP_ANSWERS,
 one entry per open finding you addressed: {"finding_id":"...","answer":"..."}
 explaining what changed with the commit, or why not; for a minor or nit left
-for later use {"finding_id":"...","defer":"<task title>"}. Write [] if none.
+for later use {"finding_id":"...","defer":"<task title>","summary":"<summary>"}.
+Write the summary as a single paragraph of at most 500 characters, in words
+a person can understand without knowing the code. Say what is wrong, why it
+matters and what would change. Write [] if none.
 fid posts these responses to the PR as GitHub Markdown for a person to read:
 in every text field, put commands, file paths, test names, flags, identifiers
 and literal output in `backticks`. The loop records the file through fid and
@@ -51,7 +54,10 @@ first:" line naming the files a reviewer should read first, with paths in
 evidence you observed.
 Use `## Left over` as the report's last section, with nothing following it.
 Use one top-level bullet per discovered task:
-the first line is its title; indent any further detail under that bullet.
+the first line is its title. Under it, indent a paragraph starting `Summary:`
+with at most 500 characters of summary text. In words a person can understand
+without knowing the code, say what is wrong, why it matters and what would
+change. End the summary with a blank line before any further indented detail.
 Use `None.` when there is no leftover work. The loop files each item in its
 configured backlog as an agent-created task awaiting a person's acceptance,
 with the full item as its criterion and a `discovered_from` link to this task,

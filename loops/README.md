@@ -127,6 +127,10 @@ A run proceeds as follows:
    responses already include this builder, even after a partial recording
    and restart. fid posts the comments; print pending delivery warnings and
    continue. Deferrals create tasks awaiting Mark's `fid accept`.
+   A deferral may include a `summary` string of at most 500 Unicode code
+   points after trimming, with no embedded controls or line breaks. Pass a
+   usable summary to `fid finding defer --summary`; a missing, non-text or
+   invalid summary is omitted, with a log line naming the finding.
    The builder uses targeted tests while working and runs the required checks
    once through `fid check` with its own hold after its last commit. Read
    `show` before the loop's check: if every check with `required: true` has
@@ -135,8 +139,15 @@ A run proceeds as follows:
    refuses without the required receipts on the current tree.
    File the report's `## Left over` items as discovered tasks in the configured
    backlog epic before publishing. Use one top-level bullet per task, with a
-   title on its first line and indented continuation lines for details; `None.`
-   means no work. Numbered top-level items are also accepted. An absent section
+   title on its first line and an indented paragraph starting `Summary:`
+   immediately below it. The summary explains what is wrong, why it matters
+   and what would change, in words a person can understand without knowing the
+   code. The paragraph ends at a blank line or the end of the item; join its
+   lines with spaces, trim and pass the text after `Summary:` to
+   `fid issue create --summary` if it obeys the same rules as deferral summaries.
+   Missing or invalid summaries are omitted, with a log line naming the created
+   task. Put further indented details after a blank line. `None.` means no work.
+   Numbered top-level items are also accepted. An absent section
    is treated as empty for older reports. Handle repeated sections in place.
    After a bullet, any indented line is detail, including a fence; only an
    unindented nonblank line ends the item. Outside that detail, a backtick or
@@ -160,8 +171,10 @@ A run proceeds as follows:
    character (bare CR, VT, FF, `\x1c`–`\x1e`, NEL, U+2028 or U+2029) are exempt
    from v0.1.0 compatibility: LF-only splitting can change their tasks,
    criteria and retry keys. Every other report v0.1.0 filed gives exactly
-   the same requests. This difference matters to a filing interrupted by the
-   upgrade itself. Log one line when text is kept;
+   the same requests when it has no usable summary paragraph. A usable summary
+   adds `--summary` to the create request; restart the loop with the new script
+   and prompts after all started tasks have finished, as described in the
+   [summary brief](../docs/briefs/FID-eb0af1.md). Log one line when text is kept;
    report wording never stops the loop. Each task is created as the agent
    builder, at Standard, with the complete item as criterion 1 (continuation
    lines folded to spaces for fid's single-line `--text`) and a `discovered_from` link to the
@@ -374,7 +387,7 @@ variables name the exact session and output files:
 | `LOOP_HOLD`, `LOOP_SESSION` | Opaque fid hold and fresh session UUID |
 | `LOOP_CONTEXT` | JSON containing `work`, `task`, `reviews`; judges also receive `receipts` and `pr` |
 | `LOOP_REPORT` | Builder/fixer's completion report path |
-| `LOOP_ANSWERS` | Fixer's JSON list: `{"finding_id":"...","answer":"..."}` or `{"finding_id":"...","defer":"<task title>"}` per addressed finding; `[]` when none |
+| `LOOP_ANSWERS` | Fixer's JSON list: `{"finding_id":"...","answer":"..."}` or `{"finding_id":"...","defer":"<task title>","summary":"<summary>"}` per addressed finding; `summary` is optional on a deferral; `[]` when none |
 | `LOOP_REVIEW` | Reviewer's or judge's original JSON path (`review.json`); the loop prepares `review-input.json` beside it for fid |
 
 Reports and prompts are retained for diagnosis, not used as a second task
