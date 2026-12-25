@@ -12,6 +12,50 @@ import (
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
+func TestIssueDatesReadHistoricalSingleFieldActivity(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	clonePristineWorkspaceInto(t, root)
+	id := createActivityCommandIssue(t, root, "Historical title")
+	var want any
+	for i, details := range []map[string]any{
+		{"field": "priority", "to": 2},
+		{"field": "title", "to": "Evidence review"},
+		{"field": "priority", "to": 1},
+	} {
+		entry := newActivityCommandSeedIdentity(t, root, 100+i, 24*time.Hour)
+		seedActivityCommandEntry(t, root, activityCommandSeed{
+			eventID: entry.eventID, activityID: entry.activityID, refID: id,
+			eventName: "issue_updated", actor: "developer", occurredAt: entry.occurredAt, details: details,
+		})
+		if i == 1 {
+			want = entry.occurredAt
+		}
+		assertDate := func() {
+			t.Helper()
+			for _, read := range []struct {
+				args []string
+				op   string
+			}{
+				{[]string{"--json", "show", id}, "issue.show"},
+				{[]string{"--json", "issue", "get", id}, "issue.get"},
+			} {
+				stdout, stderr := runFIDCommand(t, root, read.args...)
+				if stderr != "" {
+					t.Fatalf("%s stderr = %q", read.op, stderr)
+				}
+				issue := requireObject(t, decodeReadEnvelope(t, stdout, read.op).Result, "issue")
+				if got, ok := issue["edited_at"]; !ok || got != want {
+					t.Errorf("%s after %v: edited_at = %v (present %t), want %v", read.op, details, got, ok, want)
+				}
+			}
+		}
+		assertDate()
+		runFIDCommand(t, root, "rebuild")
+		assertDate()
+	}
+}
+
 //nolint:paralleltest // The backup transport stub changes PATH for Git lookup.
 func TestIssueDatesSurviveRebuildAndRestore(t *testing.T) {
 	stubBackupPushForJournalEdits(t)

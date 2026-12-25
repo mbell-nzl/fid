@@ -121,6 +121,11 @@ func TestIssueDetailUsesCurrentEffectsOverActivity(t *testing.T) {
 	if err != nil || detail.Title != "Original title" || detail.Priority == nil || *detail.Priority != 2 {
 		t.Fatalf("priority update = %+v, err = %v", detail, err)
 	}
+	rewriteLastIssueActivity(t, path, "issue_updated", `{"field":"title","to":"Invented title"}`)
+	if _, err := journal.RebuildWorkspace(root, migrations); err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, nil)
 
 	at = at.Add(time.Hour + 246913578*time.Nanosecond)
 	if _, err := Update(UpdateOptions{WorkspaceRoot: root, MigrationsFS: migrations, ID: created.ID,
@@ -323,6 +328,12 @@ func TestIssueDetailReplaysLegacyFieldAndActivityEdits(t *testing.T) {
 			Values: map[string]any{"journal_event_id": eventID, "ref_type": "issue", "ref_id": id,
 				"event": "ac_added", "occurred_at": at}}
 	}
+	singleFieldActivity := func(eventID, activityID, at, field string, value any) journal.Effect {
+		effect := activity(eventID, activityID, at)
+		effect.Values["event"] = "issue_updated"
+		effect.Values["details"] = map[string]any{"field": field, "to": value}
+		return effect
+	}
 	for _, step := range []struct {
 		id, family, at string
 		effect         journal.Effect
@@ -337,6 +348,10 @@ func TestIssueDetailReplaysLegacyFieldAndActivityEdits(t *testing.T) {
 		// predate the Event that imported it.
 		{"EVT-imported-activity", "activity.seeded", "2026-08-11T00:02:00Z",
 			activity("EVT-imported-activity", "ACT-imported-criterion", "2026-08-11T00:01:00.8Z"), "2026-08-11T00:01:00.876543219Z"},
+		{"EVT-single-field-title", "issue.updated", "2026-08-11T00:03:00.246913578Z",
+			singleFieldActivity("EVT-single-field-title", "ACT-legacy-single-title", "2026-08-11T00:03:00Z", "title", "Changed"), "2026-08-11T00:03:00.246913578Z"},
+		{"EVT-single-field-priority", "issue.updated", "2026-08-11T00:04:00Z",
+			singleFieldActivity("EVT-single-field-priority", "ACT-legacy-single-priority", "2026-08-11T00:04:00Z", "priority", 2), "2026-08-11T00:03:00.246913578Z"},
 	} {
 		at, err := time.Parse(time.RFC3339Nano, step.at)
 		if err != nil {
@@ -358,7 +373,18 @@ func TestIssueDetailReplaysLegacyFieldAndActivityEdits(t *testing.T) {
 	if _, err := journal.RebuildWorkspace(root, options.MigrationsFS); err != nil {
 		t.Fatal(err)
 	}
-	assertEditedAt(t, options, "2026-08-11T00:01:00.876543219Z")
+	assertEditedAt(t, options, "2026-08-11T00:03:00.246913578Z")
+
+	// Version 33 did not classify the historical single-field title Event.
+	// Its activity row alone lacks the Event's fractional seconds.
+	conn := openIssueDB(t, filepath.Join(config.LedgerDir(root), config.DatabaseFileName))
+	_, err := conn.Exec(`DELETE FROM projection_issue_edits WHERE event_id='EVT-single-field-title';
+		UPDATE projection_meta SET projection_schema_version=33`)
+	closeIssueTestDB(t, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEditedAt(t, options, "2026-08-11T00:03:00.246913578Z")
 }
 
 func historicalIssueFixture(t *testing.T) (root, path string, fixture []byte) {

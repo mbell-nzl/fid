@@ -54,8 +54,8 @@ func TestBaselineMatchesMigration45Golden(t *testing.T) {
 	if err := conn.QueryRow(`SELECT version,dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 46 || dirty || ActiveMigrationVersion != 51 || ProjectionSchemaVersion != 33 {
-		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want baseline 46, active/cache 51/33", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
+	if version != 46 || dirty || ActiveMigrationVersion != 51 || ProjectionSchemaVersion != 34 {
+		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want baseline 46, active/cache 51/34", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
 	}
 	assertForeignKeyCheckClean(t, conn)
 	assertIntegrityCheckClean(t, conn)

@@ -120,12 +120,16 @@ func IsIssueEditActivity(name, details string) bool {
 		return true
 	case "issue-updated", "issue_updated":
 		var update struct {
+			Field   string `json:"field"`
 			Changes []struct {
 				Field string `json:"field"`
 			} `json:"changes"`
 		}
 		if err := json.Unmarshal([]byte(details), &update); err != nil {
 			return false
+		}
+		if issueEditField(update.Field) {
+			return true
 		}
 		for _, change := range update.Changes {
 			if issueEditField(change.Field) {
