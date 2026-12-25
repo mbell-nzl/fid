@@ -270,8 +270,8 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 	revision := p22GitOutput(t, source, "rev-parse", "HEAD")
 	installed := buildAcceptanceFID(t, source)
 	env := journey.env
-	independent, linked, hardlinked := gittest.NewWorkspace(t), gittest.NewWorkspace(t), gittest.NewWorkspace(t)
-	for _, root := range []string{independent, linked, hardlinked} {
+	independent, linked, hardLinkCopy := gittest.NewWorkspace(t), gittest.NewWorkspace(t), gittest.NewWorkspace(t)
+	for _, root := range []string{independent, linked, hardLinkCopy} {
 		installedFID(t, env, root, installed, "--json", "init", "--prefix", "IND").expectExit(t, 0)
 	}
 	linkedJournal := filepath.Join(config.LedgerDir(linked), config.JournalDirName)
@@ -282,11 +282,11 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 		t.Fatal(err)
 	}
 	protectedProjection := filepath.Join(ledger, config.DatabaseFileName)
-	hardlinkedProjection := filepath.Join(config.LedgerDir(hardlinked), config.DatabaseFileName)
-	if err := os.Remove(hardlinkedProjection); err != nil {
+	hardLinkProjection := filepath.Join(config.LedgerDir(hardLinkCopy), config.DatabaseFileName)
+	if err := os.Remove(hardLinkProjection); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(protectedProjection, hardlinkedProjection); err != nil {
+	if err := os.Link(protectedProjection, hardLinkProjection); err != nil {
 		t.Fatal(err)
 	}
 	installedFID(t, env, t.TempDir(), installed, "--json", "maintenance", "accept-build", "--protect", journey.workspace).expectExit(t, 0)
@@ -297,7 +297,7 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 	installedFID(t, env, independent, second, "--json", "status").expectExit(t, 0)
 	installedFID(t, env, independent, second, "--json", "rebuild").expectExit(t, 0)
 	journalBefore := p21JournalBytes(t, linked)
-	projectionBefore := readP21File(t, hardlinkedProjection)
+	projectionBefore := readP21File(t, hardLinkProjection)
 
 	if err := os.Chmod(ledger, 0); err != nil {
 		t.Fatal(err)
@@ -320,12 +320,12 @@ func TestAcceptedBuildIndependentProjectWhenProtectedLedgerUnreadable(t *testing
 	expectBuildRefusal(t, installedFID(t, env, journey.workspace, second, "--json", "status"), revision, secondRevision)
 	expectBuildRefusal(t, installedFID(t, env, linked, second, "--json", "issue", "create", "--kind", "task", "--title", "Must not append",
 		"--actor", "human:mark", "--idempotency-key", "unavailable-root"), revision, secondRevision)
-	run := installedFID(t, env, hardlinked, second, "--json", "rebuild")
+	run := installedFID(t, env, hardLinkCopy, second, "--json", "rebuild")
 	run.expectExit(t, 4)
 	if !strings.Contains(run.stderr.String(), "accepted-build-unavailable") && !strings.Contains(run.stderr.String(), "unaccepted-build") {
 		t.Fatalf("uncertain hard link was not refused by the build guard: %s", run.stderr.String())
 	}
-	if !bytes.Equal(journalBefore, p21JournalBytes(t, linked)) || !bytes.Equal(projectionBefore, readP21File(t, hardlinkedProjection)) {
+	if !bytes.Equal(journalBefore, p21JournalBytes(t, linked)) || !bytes.Equal(projectionBefore, readP21File(t, hardLinkProjection)) {
 		t.Fatal("commands changed the protected journal or projection")
 	}
 }
