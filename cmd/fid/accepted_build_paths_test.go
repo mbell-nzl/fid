@@ -106,7 +106,7 @@ func TestUnacceptedBuildRefusesHardlinkedLedgerMembers(t *testing.T) { //nolint:
 			protectTestLedgers(t, configHome, []string{ledger}, []string{id})
 			before, copyBefore := grammarTree(t, ledger), grammarTree(t, copyLedger)
 			for _, args := range [][]string{
-				{"issue", "create", "--kind", "task", "--title", "Must not be written", "--actor", "human:mark", "--idempotency-key", "hardlinked-member"},
+				{"issue", "create", "--kind", "task", "--title", "Must not be written", "--actor", "human:mark", "--idempotency-key", "hard-link-member"},
 				{"status"},
 				{"rebuild"},
 			} {
