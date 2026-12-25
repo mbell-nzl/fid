@@ -32,18 +32,22 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 - It is a separate choice Mark makes for one epic, at a terminal. Without it, he
   approves and merges each Assured task as now **(Mark)**.
 - It covers the whole epic, with no limit on Assured tasks or hours **(Mark)**.
+- It allows merges of the epic's tasks, in any lane, into the epic's branch and nowhere
+  else. Holds and project-wide stops still apply. A waiver still needs him.
 - It freezes the plan he read: the tasks, their criteria, planned lanes, order and
   links, the validations, and the text of the brief and recipes. Any change pauses the
   run until he confirms the difference. That includes a new task that blocks an old one,
-  which an ordinary approval lets through. A lane raised by the files a task touched is
-  not a change.
-- He can withdraw it at any time with one command. That is recorded, survives restarts,
-  and stops anything not yet merged.
-- The epic needs at least one validation that can be checked before landing.
+  which an ordinary approval lets through. When he confirms, he also says whether work
+  already built must be looked at again. A lane raised by the files a task touched is not
+  a change.
+- He can withdraw it at any time with one command. That is recorded, survives restarts
+  and prevents any new merge. If one was already sent to GitHub, fid says so and reports
+  how it ended.
+- The epic needs at least one validation, and all of them can be checked before landing.
 - An epic may change fid's own rules **(Mark)**. A change to pre-approval itself is never
   covered: he approves and merges that task himself, on `main` **(Mark)**. The policy
-  lists the files that implement it, and fid refuses to merge a covered task that
-  touches one.
+  lists the files that implement it, that list included. fid refuses to merge anything
+  that touches one: a task, a fix or a conflict resolution.
 - One pre-approved run per project at a time.
 
 ### Where the work goes
@@ -53,13 +57,17 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 - Whether a task belongs to a run, and which branch it targets, are facts in the ledger.
   fid checks them at claim, start, hand-off, merge and done, in every worktree. A task in
   a run can't take the ordinary route to `main`, whichever loop picks it up.
-- Policy, the loop's code and prompts, and the instructions reviewers and judges follow
-  come from `main`, never from the epic. What a task changed, whether it conflicts and
-  whether it is up to date are measured against the epic branch.
+- Policy, the loop's code and prompts, and the instructions and settings that builders,
+  reviewers and judges follow come from `main`, never from the epic. What a task changed,
+  whether it conflicts and whether it is up to date are measured against the epic branch.
+- If the epic changes a file that defines a check or the CI gate, both versions must
+  pass: the one on `main` and the epic's own. If `main`'s version can no longer run, the
+  run stops for Mark.
 - The loop merges a task into the epic branch when its checks, CI and reviews have
   passed, the judge says MERGE, and the approval is still current. Assured tasks always
-  get both reviews. fid gives permission for one pull request, one target, one head and
-  one base, and afterwards confirms that the merge matches.
+  get two approving reviews and record how to undo them. fid gives permission for one
+  pull request, one target, one head and one base. Afterwards it confirms the merge's
+  parents and tree before counting it.
 - fid records that merge as made under the epic's approval, not individually approved.
 - The task is then **in the epic**, not done. Its worktree is released and the epic's
   next task may start. Work outside the epic that depends on it keeps waiting.
@@ -71,8 +79,8 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 - Every commit on the branch's first-parent line must be a task merge or an update from
   `main` that fid recorded. Otherwise the run stops.
 - Agents and Mark share one GitHub login **(Mark)**. So a session that ignored its
-  instructions could still merge a pull request by hand. fid would notice and stop the
-  run, but only afterwards. Agents get a login of their own if that ever happens.
+  instructions could still merge a pull request by hand, into the epic or into `main`.
+  fid checks both branches and would stop the run, but only afterwards.
 - `main` is brought in after the last task, and earlier only when a task needs it or a
   conflict is coming. It must be at a commit whose CI is green.
 - An update whose tree equals git's own clean merge needs no review. Any other tree,
@@ -83,7 +91,8 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 
 A changed plan, or a question the plan doesn't settle. A second judge HOLD on the same
 task. The rework cap. A commit or merge fid can't account for. A covered task that
-touches pre-approval itself. Red CI on `main`. Mark's withdrawal.
+touches pre-approval itself. Red CI on `main`. Mark's withdrawal. After red CI on `main`,
+a person clears the stop.
 
 Inside a run no decision of Mark's is pending on a task, so the judge's call is shown at
 once. A first HOLD sends the task back with its reason, once per task.
@@ -94,38 +103,49 @@ Landing is its own step, not a task in the plan. It reuses the checks, reviews, 
 and approval, but the ordinary merge path never touches it.
 
 - After `main` is brought in, the full checks run on that exact commit, and again after
-  every fix. The epic's check validations run there too.
+  every fix. Every validation due before landing must pass on that commit, whether a
+  check, a reviewer or Mark decides it. The page and those passes belong to that commit
+  only.
 - The pull request to `main` stays a draft until Mark accepts **(Mark)**. The loop never
   marks it ready. CI runs on these drafts **(Mark)**.
 - A session that built and reviewed nothing in the epic reviews it whole, accounts for
   every commit, and writes one page for Mark. A separate reviewer and the judge follow.
-  The judge's call stays sealed until Mark answers.
+  The judge's call stays sealed until Mark answers. A review or CI run that fails here is
+  fixed by the loop, as for a task.
 - fid prints the facts from its own records, apart from the reviewer's opinion: the rules
   the epic changes; plan changes he confirmed; questions, and who answered them; open
   findings; conflicts; which checks ran on which commit, and what is missing. The page
   opens with the rules **(Mark)**. A change to a file that defines a check counts as one,
   and the reviewer says whether the check got weaker.
-- Mark can record human validations on this commit before he answers.
 
 He decides on the whole epic, never on part of it **(Mark)**:
 
 - **Accept.** This covers the plan, both branch tips and the tested tree, and lapses if
-  any of them moves. If the judge also says MERGE, the same command merges with a merge
-  commit, reusing the CI result for that tree. Once `main` is green, one recorded event
-  completes every task together.
-- **Send back.** His words become the finding. The loop fixes it, or takes a task out by
-  reverting its merge, and that task goes back to not done. Then come full checks,
-  reviews and a new page. This doesn't count towards the rework cap.
+  any of them moves. It then shows the judge's call. On MERGE, the same command merges
+  with a merge commit. On HOLD, nothing merges; he reads why, then sends the epic back or
+  accepts again knowing it. GitHub refuses a pull request that is behind `main`, so
+  `main` can't slip in between, and fid checks the merge's parents and tree afterwards.
+  Once `main` is green, one recorded event completes every task in the plan he accepted,
+  carries the validations' passes over to `main`, and closes the epic.
+- **Send back.** His words become the finding. The loop fixes it, then come full checks,
+  reviews and a new page. This doesn't count towards the rework cap. Taking a task out is
+  a change of plan: he confirms the new plan and what depended on the task, its merge is
+  reverted, and it goes back to not done.
 - **Refuse.** Nothing reaches `main`. No task counts as done or cancelled, so work that
   depends on them keeps waiting. The branch stays until he says to delete it.
 
 fid records the acceptance, the merge attempt, the merge it saw and the completion
 separately. After a crash or a lost connection it looks at GitHub before trying again.
-Red CI on `main` after a landing stops every automatic merge until it is fixed.
+Red CI on `main` after a landing stops every automatic merge until a person clears it.
 
-**Proposed, for Mark to decide:** some validations need the installed product in real
-use. The plan marks them "after landing". They don't hold up acceptance, and the epic
-stays open until they pass, as today.
+**For Mark to decide.** Two points above change what his one answer means:
+
+1. *Validations that need real use after installing.* Proposed: to begin with, an epic
+   that has one can't be pre-approved. The alternative lets the plan name such
+   validations; the tasks would then be done, and others could build on them, before the
+   outcome is proved.
+2. *One command to accept.* Proposed: accepting also merges and closes the epic, as
+   written above. Today those are three separate acts of his.
 
 ## What has to exist first
 
