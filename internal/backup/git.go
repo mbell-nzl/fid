@@ -90,6 +90,17 @@ func (err *gitError) Error() string {
 
 func (err *gitError) Unwrap() error { return err.err }
 
+// gitCleanupError identifies a failed process-group cleanup even when git
+// itself also failed. Rejected pushes report their porcelain detail and this
+// additional failure.
+type gitCleanupError struct{ err error }
+
+func (err *gitCleanupError) Error() string {
+	return fmt.Sprintf("clean up git process group: %v", err.err)
+}
+
+func (err *gitCleanupError) Unwrap() error { return err.err }
+
 func (repository clone) run(stdin io.Reader, arguments ...string) (string, error) {
 	return runGit(repository.workingDir, repository.environment, stdin, append([]string{"--git-dir=" + repository.gitDir}, arguments...)...)
 }
@@ -102,8 +113,21 @@ func (repository clone) stream(stdout io.Writer, arguments ...string) error {
 
 // runGit runs git with the overrides every backup command needs.
 func runGit(directory string, environment []string, stdin io.Reader, arguments ...string) (string, error) {
+	return gitWithTimeout(networkTimeout).run(directory, environment, stdin, arguments...)
+}
+
+type gitRunner struct {
+	timeout      time.Duration
+	waitForGroup func(int) error
+}
+
+func gitWithTimeout(timeout time.Duration) gitRunner {
+	return gitRunner{timeout: timeout, waitForGroup: waitForGitGroup}
+}
+
+func (runner gitRunner) run(directory string, environment []string, stdin io.Reader, arguments ...string) (string, error) {
 	var stdout bytes.Buffer
-	err := streamGit(directory, environment, stdin, &stdout, arguments...)
+	err := runner.stream(directory, environment, stdin, &stdout, arguments...)
 	var failed *gitError
 	if errors.As(err, &failed) {
 		failed.stdout = stdout.String()
@@ -113,10 +137,10 @@ func runGit(directory string, environment []string, stdin io.Reader, arguments .
 
 // streamGit is runGit writing git's output to stdout.
 func streamGit(directory string, environment []string, stdin io.Reader, stdout io.Writer, arguments ...string) error {
-	return streamGitWithTimeout(directory, environment, stdin, stdout, networkTimeout, arguments...)
+	return gitWithTimeout(networkTimeout).stream(directory, environment, stdin, stdout, arguments...)
 }
 
-func streamGitWithTimeout(directory string, environment []string, stdin io.Reader, stdout io.Writer, timeout time.Duration, arguments ...string) error {
+func (runner gitRunner) stream(directory string, environment []string, stdin io.Reader, stdout io.Writer, arguments ...string) error {
 	if err := lockguard.Git(arguments); err != nil {
 		return err
 	}
@@ -124,7 +148,7 @@ func streamGitWithTimeout(directory string, environment []string, stdin io.Reade
 	for _, arg := range arguments {
 		if arg == "ls-remote" || arg == "fetch" || arg == "push" || arg == "clone" {
 			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, timeout)
+			ctx, cancel = context.WithTimeout(ctx, runner.timeout)
 			defer cancel()
 			break
 		}
@@ -137,24 +161,23 @@ func streamGitWithTimeout(directory string, environment []string, stdin io.Reade
 	var stderr bytes.Buffer
 	command.Stdout = stdout
 	command.Stderr = &stderr
-	var err error
+	var err, cleanupErr error
 	if deadline, network := ctx.Deadline(); network {
-		var cleanupErr error
-		err, cleanupErr = runNetworkGit(ctx, command, deadline)
+		err, cleanupErr = runner.runNetworkGit(ctx, command, deadline)
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
-			err = fmt.Errorf("git network command timed out after %s: %w", timeout, context.DeadlineExceeded)
-		}
-		if cleanupErr != nil {
-			// Report cleanup failures even when git also failed or timed out.
-			return errors.Join(fmt.Errorf("clean up git process group: %w", cleanupErr), err)
+			err = fmt.Errorf("git network command timed out after %s: %w", runner.timeout, context.DeadlineExceeded)
 		}
 	} else {
 		err = command.Run()
 	}
 	if err != nil {
-		return &gitError{arguments: arguments, stderr: stderr.String(), err: err}
+		err = &gitError{arguments: arguments, stderr: stderr.String(), err: err}
 	}
-	return nil
+	if cleanupErr != nil {
+		// Preserve stderr and porcelain stdout when reporting both failures.
+		err = errors.Join(err, &gitCleanupError{err: cleanupErr})
+	}
+	return err
 }
 
 // runNetworkGit waits for output through the same deadline as git itself.
@@ -162,7 +185,7 @@ func streamGitWithTimeout(directory string, environment []string, stdin io.Reade
 // successful one while helpers still hold descriptors open. Cmd.WaitDelay
 // starts at git's exit, regardless of how much network time remains.
 // Return the command and cleanup errors separately so that both can be reported.
-func runNetworkGit(ctx context.Context, command *exec.Cmd, deadline time.Time) (commandErr, cleanupErr error) {
+func (runner gitRunner) runNetworkGit(ctx context.Context, command *exec.Cmd, deadline time.Time) (commandErr, cleanupErr error) {
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Exec's context watcher can stop as soon as git exits. Keep our own
 	// cancellation armed until the output is drained and the group is stopped.
@@ -235,7 +258,7 @@ func runNetworkGit(ctx context.Context, command *exec.Cmd, deadline time.Time) (
 	if cleanupErr := stop(); cleanupErr != nil {
 		return err, cleanupErr
 	}
-	return err, waitForGitGroup(group)
+	return err, runner.waitForGroup(group)
 }
 
 // text runs git and returns its output less one trailing newline.
@@ -276,7 +299,12 @@ func rejectedPush(err error) string {
 					remote = append(remote, strings.TrimSpace(strings.TrimPrefix(message, "remote:")))
 				}
 			}
-			return bounded(strings.TrimSpace(strings.Join(append([]string{fields[2]}, remote...), "; ")))
+			detail := bounded(strings.TrimSpace(strings.Join(append([]string{fields[2]}, remote...), "; ")))
+			var cleanup *gitCleanupError
+			if errors.As(err, &cleanup) {
+				detail += "; " + bounded(cleanup.Error())
+			}
+			return detail
 		}
 	}
 	return ""

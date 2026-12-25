@@ -59,7 +59,7 @@ func TestGitNetworkCommandsTimeOutAndStopTheirHelpers(t *testing.T) {
 				args = append(args, commit+":refs/heads/main")
 			}
 			started := time.Now()
-			err = streamGitWithTimeout(repository.workingDir, environment, nil, io.Discard, time.Second, args...)
+			err = gitWithTimeout(time.Second).stream(repository.workingDir, environment, nil, io.Discard, args...)
 			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
 				t.Fatalf("%s = %v, want a deadline error naming the timeout", verb, err)
 			}
@@ -86,7 +86,7 @@ func TestGitLocalCommandsDoNotUseTheNetworkDeadline(t *testing.T) {
 	t.Parallel()
 	repository, tree := memberFolder(t, "project", map[string][]byte{"data": []byte("fixture")})
 	var output strings.Builder
-	err := streamGitWithTimeout(repository.workingDir, repository.environment, nil, &output, -time.Second,
+	err := gitWithTimeout(-time.Second).stream(repository.workingDir, repository.environment, nil, &output,
 		"--git-dir="+repository.gitDir, "cat-file", "-t", tree)
 	if err != nil || output.String() != "tree\n" {
 		t.Fatalf("local cat-file = %q, %v; want success despite expired network deadline", output.String(), err)
@@ -106,7 +106,7 @@ func TestGitNetworkExitStopsHelpersHoldingOutputPipes(t *testing.T) {
 	}
 	environment := append(repository.environment, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FID_TIMEOUT_MARKER="+marker, "GIT_ALLOW_PROTOCOL=fidtimeout")
-	err := streamGitWithTimeout(repository.workingDir, environment, nil, io.Discard, 500*time.Millisecond,
+	err := gitWithTimeout(500*time.Millisecond).stream(repository.workingDir, environment, nil, io.Discard,
 		"--git-dir="+repository.gitDir, "ls-remote", "fidtimeout::offline")
 	if err == nil {
 		t.Fatal("broken transport succeeded")
@@ -140,7 +140,7 @@ exit 0
 	environment := append(repository.environment, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FID_TIMEOUT_MARKER="+marker, "FID_TIMEOUT_OID="+oid, "GIT_ALLOW_PROTOCOL=fidtimeout")
 	var output strings.Builder
-	err := streamGitWithTimeout(repository.workingDir, environment, nil, &output, 4*time.Second,
+	err := gitWithTimeout(4*time.Second).stream(repository.workingDir, environment, nil, &output,
 		"--git-dir="+repository.gitDir, "ls-remote", "fidtimeout::offline")
 	if err != nil || output.String() != oid+"\trefs/heads/main\n" {
 		t.Fatalf("git = %q, %v; want the remote ref and success", output.String(), err)
@@ -171,7 +171,7 @@ exit 0
 	}
 	environment := append(repository.environment, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FID_TIMEOUT_MARKER="+marker, "GIT_ALLOW_PROTOCOL=fidtimeout")
-	err := streamGitWithTimeout(repository.workingDir, environment, nil, io.Discard, 4*time.Second,
+	err := gitWithTimeout(4*time.Second).stream(repository.workingDir, environment, nil, io.Discard,
 		"--git-dir="+repository.gitDir, "ls-remote", "fidtimeout::offline")
 	if err != nil {
 		t.Fatalf("git = %v, want success", err)
@@ -215,7 +215,7 @@ exit "$FID_TIMEOUT_HELPER_EXIT"
 			environment := append(repository.environment, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"FID_TIMEOUT_MARKER="+marker, "FID_TIMEOUT_HELPER_EXIT="+exitCode, "FID_TIMEOUT_DELAY="+strconv.Itoa(delay), "GIT_ALLOW_PROTOCOL=fidtimeout")
 			started := time.Now()
-			err := streamGitWithTimeout(repository.workingDir, environment, nil, io.Discard, 2*time.Second,
+			err := gitWithTimeout(2*time.Second).stream(repository.workingDir, environment, nil, io.Discard,
 				"--git-dir="+repository.gitDir, "ls-remote", "fidtimeout::offline")
 			assertTransportLockReleased(t, marker)
 			if exitCode == "0" {
