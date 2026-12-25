@@ -30,6 +30,17 @@ when a builder session exits with an error, so the builder first finds out how t
 2026-12-21 case got past that. The rest is as filed: no hand-off of an unchanged
 head on rework, and fid offers rework instead of a review nobody can take.
 
+There is one exception, seen on FID-703fd0 on 2026-12-25. The reviewer's only
+finding asked for evidence, so the builder rightly changed no code, and the task got
+stuck the same way.
+
+- An unchanged head may be handed off again when the rework session ended normally and
+  its hand-off gives new evidence for every open major finding, naming each one.
+- fid then offers one fresh review of that head. The reviewer decides whether the
+  evidence closes the finding; the hand-off itself closes nothing.
+- If that review still says CHANGES, the task goes back to rework and counts towards
+  the rework cap as usual.
+
 ### 2. FID-19e1f9: red CI on a handed-off PR has no route back to its builder
 
 Assured: `loops/loop.py`, `internal/next/`, `internal/holdwork/`,
