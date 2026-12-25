@@ -1,0 +1,22 @@
+╭ fid status ────────────────────────────────────────────── 2026-11-08 ╮
+
+  READY
+  ◆ ABCDEFGHIJKLMNOP-e00001  Read every issue title even when  3 tasks
+                             the terminal leaves little room
+      ○ ABCDEFGHIJKLMNOP-a00001  [standard]  Keep the complete    next
+                                             title readable across
+                                             several terminal lines
+      ○ ABCDEFGHIJKLMNOP-a00002  [standard]  Check abc\u001bdef
+                                             controls before
+                                             displaying the title
+                                    blocked by ABCDEFGHIJKLMNOP-a00001
+      ○ ABCDEFGHIJKLMNOP-a00003  [standard]  Read 你好世界🚀你好世界🚀你好世界 and
+                                             emoji 🎉 to the end
+  ○ ABCDEFGHIJKLMNOP-a00004  [standard]  abcdefghijabcdefghijabcdefghi
+                                         jabcdefghijabcdefghijabcdefgh
+                                         ijabcdefghijabcdefghijabcdefg
+                                         hijabcdefghijabcdefghij
+  ○ ABCDEFGHIJKLMNOP-a00005  [standard]  Short
+
+  ○ Not backed up yet
+╰──────────────────────────────────────────────────────────────────────╯

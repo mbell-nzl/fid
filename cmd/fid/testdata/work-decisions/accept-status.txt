@@ -15,16 +15,21 @@
   ◆ FID-e3a1c0  Operating experience              ░░░░░░░░░░  0/4 done
       ● FID-71a0c2  [no lane]   Export validation          in progress
   ◆ FID-8a1b2c  Loop contract                     ░░░░░░░░░░  0/3 done
-      ● FID-1f2e3d  [no lane]   Contract fields and exit…  in progress
+      ● FID-1f2e3d  [no lane]   Contract fields and exit   in progress
+                                codes
 
   READY
   ◆ FID-e3a1c0  Operating experience                           3 to do
-      ○ FID-c2d4e5  [no lane]   Retry a reject…  blocked by FID-71a0c2
-      ○ FID-9f13aa  [no lane]   Harden login rate limit…  not accepted
+      ○ FID-c2d4e5  [no lane]   Retry a          blocked by FID-71a0c2
+                                rejected backup push
+      ○ FID-9f13aa  [no lane]   Harden login rate         not accepted
+                                limiting
       ○ FID-0d4e8b  [no lane]   Document backup age               next
 
   ◆ FID-8a1b2c  Loop contract                                  2 to do
-      ○ FID-2f2e3d  [no lane]   Golden tests for th…  after FID-1f2e3d
-      ○ FID-3f2e3d  [no lane]   Scenario test for r…  after FID-1f2e3d
+      ○ FID-2f2e3d  [no lane]   Golden tests for the  after FID-1f2e3d
+                                contract
+      ○ FID-3f2e3d  [no lane]   Scenario test for     after FID-1f2e3d
+                                rework
   ○ FID-77aa01  [no lane]   Tidy help text
 ╰──────────────────────────────────────────────────────────────────────╯

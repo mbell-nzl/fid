@@ -9,8 +9,11 @@
   ○ FID-9f13aa  [no lane]   Harden login rate limiting            next
   ○ FID-0d4e8b  [no lane]   Document backup age                  ready
   ○ FID-77aa01  [no lane]   Tidy help text                       ready
-  ○ FID-c2d4e5  [no lane]   Retry a rejected b…  blocked by FID-71a0c2
-  ● FID-1f2e3d  [no lane]   Contract fields and e…  working in fid-wt2
-  ○ FID-2f2e3d  [no lane]   Golden tests for the co…  after FID-1f2e3d
+  ○ FID-c2d4e5  [no lane]   Retry a rejected     blocked by FID-71a0c2
+                            backup push
+  ● FID-1f2e3d  [no lane]   Contract fields and     working in fid-wt2
+                            exit codes
+  ○ FID-2f2e3d  [no lane]   Golden tests for the      after FID-1f2e3d
+                            contract
   ○ FID-3f2e3d  [no lane]   Scenario test for rework  after FID-1f2e3d
 ╰──────────────────────────────────────────────────────────────────────╯

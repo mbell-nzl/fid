@@ -157,6 +157,19 @@ func TestWriteTextWrapsTheHeadingsTitle(t *testing.T) {
 	}
 }
 
+func TestWriteTextWrapsAHeadingsLongWord(t *testing.T) {
+	t.Parallel()
+	result := textTask()
+	result.Issue.Title = strings.Repeat("a", 52) + "\x1b" + strings.Repeat("b", 36)
+	text := writeText(t, result, display.Renderer{})
+	assertRowsFitTheBox(t, text)
+	want := "  ● " + strings.Repeat("a", 52) + "   in progress\n" +
+		"    " + `\u001b` + strings.Repeat("b", 36) + "\n"
+	if !strings.Contains(text, want) {
+		t.Fatalf("heading lost its word or its state, want %q:\n%s", want, text)
+	}
+}
+
 // controls is text fid didn't write, carrying characters a terminal acts on.
 const controls = "\x1b[2J\nINJECTED\r\t\a"
 

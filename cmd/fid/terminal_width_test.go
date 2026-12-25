@@ -87,7 +87,7 @@ func TestTerminalWidthGolden(t *testing.T) {
 					t.Fatalf("%v = %#v", command.args, result)
 				}
 				assertTerminalBox(t, result.stdout, size.width, terminalSpec, filepath.Join(f.configHome, "fid", "config.toml"))
-				if command.name == "show" && size.width == terminalFloor && !strings.Contains(result.stdout, "  Epic        ◆ "+terminalEpic+"  Read long…\n") {
+				if command.name == "show" && size.width == terminalFloor && !strings.Contains(result.stdout, "  Epic        ◆ "+terminalEpic+"  Read\n"+strings.Repeat(" ", 41)+"longer\n") {
 					t.Fatalf("labelled reference lost its ten title columns:\n%s", result.stdout)
 				}
 				assertGolden(t, filepath.Join(command.name, "terminal-"+size.name+".txt"), f.placeholders(result.stdout))

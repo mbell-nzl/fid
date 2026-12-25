@@ -106,7 +106,8 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		{"live hold", Result{Kind: KindResume, Queue: resume(live), Served: 0, Epic: loop, Now: at("09:00:00"), Claimed: true}, false, `
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ● FID-1f2e3d  [no lane]   Contract fields and exit cod…  in progress
+  ● FID-1f2e3d  [no lane]   Contract fields and exit       in progress
+                            codes
 
   Epic        ◆ FID-8a1b2c  Loop contract                     0/3 done
   Working     here, since 08:40, until 09:40
@@ -118,7 +119,8 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
 		{"interrupted", Result{Kind: KindResume, Queue: resume(resumed), Served: 0, Epic: loop, Now: at("11:15:00"), Claimed: true, Interrupted: &holds.Kept{Since: interrupted.Since}}, false, `
 ╭ fid next ──────────────────────────────────────────────── 2026-11-10 ╮
 
-  ● FID-1f2e3d  [no lane]   Contract fields and exit cod…  in progress
+  ● FID-1f2e3d  [no lane]   Contract fields and exit       in progress
+                            codes
 
   Epic        ◆ FID-8a1b2c  Loop contract                     0/3 done
   Working     here, since 11:15, until 12:15
@@ -148,9 +150,12 @@ func TestWriteTextMatchesTheApprovedMockUps(t *testing.T) {
   ○ FID-9f13aa  [no lane]   Harden login rate limiting            next
   ○ FID-0d4e8b  [no lane]   Document backup age                  ready
   ○ FID-77aa01  [no lane]   Tidy help text                       ready
-  ○ FID-c2d4e5  [no lane]   Retry a rejected b…  blocked by FID-71a0c2
-  ● FID-1f2e3d  [no lane]   Contract fields and e…  working in fid-wt2
-  ○ FID-2f2e3d  [no lane]   Golden tests for the co…  after FID-1f2e3d
+  ○ FID-c2d4e5  [no lane]   Retry a rejected     blocked by FID-71a0c2
+                            backup push
+  ● FID-1f2e3d  [no lane]   Contract fields and     working in fid-wt2
+                            exit codes
+  ○ FID-2f2e3d  [no lane]   Golden tests for the      after FID-1f2e3d
+                            contract
   ○ FID-3f2e3d  [no lane]   Scenario test for rework  after FID-1f2e3d
 ╰──────────────────────────────────────────────────────────────────────╯
 `},

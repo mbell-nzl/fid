@@ -13,7 +13,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/display"
 )
 
-const readRowTitle = "Read long titles and escape controls before cutting the title at the available terminal width "
+const readRowTitle = "Read long titles and escape controls before wrapping the title at the available terminal width "
 const readRowCriterion = "Keep every word of a long acceptance criterion while wrapping its continuation under the criterion text"
 
 func readRowsFixture(t *testing.T) *statusFixture {
@@ -64,17 +64,17 @@ func TestIssueReadRowsHuman(t *testing.T) {
 	if got.err != nil || got.stderr != "" || strings.Contains(got.stdout, " | ") {
 		t.Fatalf("list = %#v", got)
 	}
-	for _, line := range strings.Split(strings.TrimSuffix(got.stdout, "\n"), "\n") {
-		if display.VisibleWidth(line) != 72 {
-			t.Fatalf("list row width = %d, want 72: %q", display.VisibleWidth(line), line)
-		}
-	}
+	assertIssueReadRowWidths(t, got.stdout, 72, 27)
 }
 
 func TestIssueReadRowsWidthAndEscaping(t *testing.T) {
 	t.Parallel()
 	f := readRowsFixture(t)
 	for _, args := range [][]string{{"issue", "get", "FID-cc01b2"}, {"issue", "list", "--status", "todo"}} {
+		titleIndent := 14
+		if args[1] == "list" {
+			titleIndent = 27
+		}
 		originalJSON := f.run(append([]string{"--json"}, args...)...)
 		for _, test := range []struct {
 			screen *display.Screen
@@ -82,19 +82,51 @@ func TestIssueReadRowsWidthAndEscaping(t *testing.T) {
 		}{{nil, 72}, {&display.Screen{Width: 20, Height: 200}, 53}, {&display.Screen{Width: 140, Height: 200}, 140}} {
 			f.screen = test.screen
 			got := f.run(args...)
-			if got.err != nil || got.stderr != "" || !strings.Contains(got.stdout, `\u001b[2J\n`) || !strings.Contains(got.stdout, "…") || strings.Contains(got.stdout, "\x1b") {
-				t.Fatalf("escaped, cut rows = %#v", got)
+			if got.err != nil || got.stderr != "" || strings.Contains(got.stdout, "…") || strings.Contains(got.stdout, "\x1b") {
+				t.Fatalf("escaped, wrapped rows = %#v", got)
 			}
-			for _, line := range strings.Split(strings.TrimSuffix(got.stdout, "\n"), "\n") {
-				if display.VisibleWidth(line) != test.width {
-					t.Fatalf("row width = %d, want %d: %q", display.VisibleWidth(line), test.width, line)
-				}
-			}
+			assertIssueReadRowWidths(t, got.stdout, test.width, titleIndent)
+			assertLongIssueReadTitle(t, got.stdout)
 			if got := f.run(append([]string{"--json"}, args...)...); got != originalJSON {
 				t.Fatalf("width changed JSON: %#v, want %#v", got, originalJSON)
 			}
 		}
 	}
+}
+
+func assertIssueReadRowWidths(t *testing.T, output string, width, titleIndent int) {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSuffix(output, "\n"), "\n") {
+		if strings.HasPrefix(line, " ") {
+			if !strings.HasPrefix(line, strings.Repeat(" ", titleIndent)) || display.VisibleWidth(line) > width || strings.HasSuffix(line, " ") {
+				t.Fatalf("continuation does not fit or align at width %d: %q", width, line)
+			}
+		} else if display.VisibleWidth(line) != width {
+			t.Fatalf("row width = %d, want %d: %q", display.VisibleWidth(line), width, line)
+		}
+	}
+}
+
+func assertLongIssueReadTitle(t *testing.T, output string) {
+	t.Helper()
+	lines := strings.Split(output, "\n")
+	for index, line := range lines {
+		if after, found := strings.CutPrefix(line, "○ FID-cc01b2 "); found {
+			title := strings.TrimSpace(strings.TrimSuffix(after, "to do"))
+			for _, continuation := range lines[index+1:] {
+				if !strings.HasPrefix(continuation, " ") {
+					break
+				}
+				title += " " + strings.TrimSpace(continuation)
+			}
+			want := strings.TrimSpace(`\u001b[2J\n` + strings.Repeat(readRowTitle, 3))
+			if title != want {
+				t.Fatalf("wrapped title = %q, want %q", title, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing long issue row:\n%s", output)
 }
 
 func TestIssueACReadRowsHuman(t *testing.T) {

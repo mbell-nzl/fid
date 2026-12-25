@@ -1,0 +1,62 @@
+╭ fid next ───────────────────────────── 2026-11-08 ╮
+
+  ○ ABCDEFGHIJKLMNOP-a00001  [standard]  Keep the
+                                         complete
+                                         title
+                                         readable
+                                         across
+                                         several
+                                         terminal
+                                         lines
+                                              to do
+
+  Epic        ◆ ABCDEFGHIJKLMNOP-e00001  Read every
+                                         issue
+                                         title even
+                                         when the
+                                         terminal
+                                         leaves
+                                         little
+                                         room
+                                           0/3 done
+  Priority    P1
+
+  IN ORDER
+  ○ ABCDEFGHIJKLMNOP-a00001  [standard]  Keep the
+                                         complete
+                                         title
+                                         readable
+                                         across
+                                         several
+                                         terminal
+                                         lines
+                                               next
+  ○ ABCDEFGHIJKLMNOP-a00003  [standard]  Read
+                                         你好世界🚀你好世界🚀
+                                         你好世界 and
+                                         emoji 🎉 to
+                                         the end
+                                              ready
+  ○ ABCDEFGHIJKLMNOP-a00004  [standard]  abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                         abcdefghij
+                                              ready
+  ○ ABCDEFGHIJKLMNOP-a00005  [standard]  Short
+                                              ready
+  ○ ABCDEFGHIJKLMNOP-a00002  [standard]  Check
+                                         abc\u001bd
+                                         ef
+                                         controls
+                                         before
+                                         displaying
+                                         the title
+                 blocked by ABCDEFGHIJKLMNOP-a00001
+╰───────────────────────────────────────────────────╯

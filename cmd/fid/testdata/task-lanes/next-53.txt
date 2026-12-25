@@ -1,17 +1,46 @@
 ╭ fid next ───────────────────────────── 2026-11-08 ╮
 
-  ○ A123456789012345-000001  [ASSURED]   Change th…
+  ○ A123456789012345-000001  [ASSURED]   Change the
+                                         configurat
+                                         ion that
+                                         controls
+                                         how the
+                                         project
+                                         applies
+                                         its
+                                         required
+                                         checks
                                               to do
 
   Priority    P1
 
   IN ORDER
-  ○ A123456789012345-000001  [ASSURED]   Change th…
+  ○ A123456789012345-000001  [ASSURED]   Change the
+                                         configurat
+                                         ion that
+                                         controls
+                                         how the
+                                         project
+                                         applies
+                                         its
+                                         required
+                                         checks
                                                next
-  ○ A123456789012345-000002  [routine]   Fix spell…
+  ○ A123456789012345-000002  [routine]   Fix
+                                         spelling
+                                         in the
+                                         contributo
+                                         r guide
                                               ready
-  ○ A123456789012345-000004  [no lane]   Decide wh…
+  ○ A123456789012345-000004  [no lane]   Decide
+                                         which work
+                                         comes
+                                         after the
+                                         export
                                               ready
-  ● A123456789012345-000003  [standard]  Build the…
+  ● A123456789012345-000003  [standard]  Build the
+                                         remaining
+                                         export
+                                         feature
                     interrupted in missing-worktree
 ╰───────────────────────────────────────────────────╯

@@ -56,6 +56,31 @@ func CutEscapedText(text string, width int) string {
 	return string(values[:escapedPrefix(values, width-1)]) + "…"
 }
 
+// EscapeAndWrapWord escapes and splits a single raw word at rune boundaries,
+// keeping generated and already-quoted escapes whole. An escape wider than
+// its column stands alone. Work from the raw word so a literal backslash
+// immediately before a control character cannot hide the generated escape.
+func EscapeAndWrapWord(word string, first, rest int) []string {
+	values := []rune(word)
+	lines := []string{}
+	var line strings.Builder
+	width, used := first, 0
+	for len(values) > 0 {
+		count := messageEscapeWidth(values)
+		unit := EscapeControlText(string(values[:count]))
+		size := len([]rune(unit))
+		if used > 0 && used+size > width {
+			lines = append(lines, line.String())
+			line.Reset()
+			width, used = rest, 0
+		}
+		line.WriteString(unit)
+		used += size
+		values = values[count:]
+	}
+	return append(lines, line.String())
+}
+
 // escapedPrefix is how many of values' leading runes fit in limit without
 // cutting an escape. values must be longer than limit.
 func escapedPrefix(values []rune, limit int) int {

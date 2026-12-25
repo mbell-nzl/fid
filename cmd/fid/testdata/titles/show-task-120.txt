@@ -1,0 +1,9 @@
+╭ ABCDEFGHIJKLMNOP-a00002 ─────────────────────────────────────────────────────────────────────────────────────── task ╮
+
+  ○ Check abc\u001bdef controls before displaying the title                                                      to do
+
+  Epic        ◆ ABCDEFGHIJKLMNOP-e00001  Read every issue title even when the terminal leaves little room     0/3 done
+  Priority    P2
+  Blocked by  ○ ABCDEFGHIJKLMNOP-a00001  Keep the complete title readable across several terminal lines          to do
+  Lane        Standard
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

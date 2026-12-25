@@ -13,7 +13,8 @@
 
   TASKS
   ● FID-71a0c2  [no lane]   Export validation              in progress
-  ○ FID-c2d4e5  [no lane]   Retry a rejected b…  blocked by FID-71a0c2
+  ○ FID-c2d4e5  [no lane]   Retry a rejected     blocked by FID-71a0c2
+                            backup push
   ○ FID-9f13aa  [no lane]   Harden login rate limiting           to do
   ○ FID-0d4e8b  [no lane]   Document backup age                  to do
 ╰──────────────────────────────────────────────────────────────────────╯
