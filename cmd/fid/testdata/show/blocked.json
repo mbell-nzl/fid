@@ -70,7 +70,8 @@
           "ordinal": 2,
           "text": "A second rejection is a warning in fid status, naming the failure kind"
         }
-      ]
+      ],
+      "edited_at": null
     },
     "kept": null,
     "no_other_model_review": null,

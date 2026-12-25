@@ -16,7 +16,7 @@ var issueSummaryKeys = []string{
 	"priority", "sequence", "spec_md_path", "revision", "labels", "lane", "created_at", "updated_at",
 }
 
-var issueDetailKeys = append(append([]string{}, issueSummaryKeys...), "acceptance_criteria")
+var issueDetailKeys = append(append([]string{}, issueSummaryKeys...), "acceptance_criteria", "edited_at")
 
 type readEnvelope struct {
 	ContractVersion string         `json:"contract_version"`
@@ -130,6 +130,7 @@ func TestIssueGetJSONMatchesClosedSchema(t *testing.T) {
 	assertNull(t, issue, "sequence")
 	assertNull(t, issue, "spec_md_path")
 	assertNull(t, issue, "summary")
+	assertNull(t, issue, "edited_at")
 	assertArray(t, issue, "labels", 0)
 	assertArray(t, issue, "acceptance_criteria", 0)
 }

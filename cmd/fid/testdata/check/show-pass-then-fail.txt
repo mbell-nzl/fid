@@ -2,6 +2,7 @@
 
   ● Harden login rate limiting                             in progress
 
+  Dates       created 2026-10-31
   Epic        ◆ FID-e3a1c0  Planned epic                      0/1 done
   Lane        Standard
   Checks      ✗ test failed at 22:00 · required · no counting pass on

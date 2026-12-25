@@ -2,6 +2,7 @@
 
   ○ Check abc\u001bdef controls before displaying the title      to do
 
+  Dates       created 2026-10-31
   Epic        ◆ ABCDEFGHIJKLMNOP-e00001  Read every issue     0/3 done
                                          title even when the terminal
                                          leaves little room

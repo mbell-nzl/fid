@@ -85,11 +85,11 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 		return IssueView{}, err
 	}
 	defer closeIssueDB(conn)
-	issue, err := readIssue(conn, registry, options.ID)
+	issue, err := readIssueDetail(conn, registry, options.ID)
 	if err != nil {
 		return IssueView{}, err
 	}
-	view := IssueView{Checks: []checkrecord.Record{}, Issue: issueDetailFromIssue(issue), Children: []ChildIssue{}}
+	view := IssueView{Checks: []checkrecord.Record{}, Issue: issue, Children: []ChildIssue{}}
 	if view.Epic, view.Task, err = issueParents(conn, registry, issue.ParentID); err != nil {
 		return IssueView{}, err
 	}

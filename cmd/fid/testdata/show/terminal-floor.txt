@@ -3,6 +3,7 @@
   ● Draw status, show and next at the   in progress
     terminal's width with the existing formatting
 
+  Dates       created 2026-10-31
   Epic        ◆ A123456789012345-abcdef  Read
                                          longer
                                          issue

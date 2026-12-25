@@ -1,6 +1,11 @@
 package issues
 
-import "fmt"
+import (
+	"database/sql"
+	"fmt"
+
+	"github.com/mbell-nzl/fid/internal/issuestate"
+)
 
 const ReadCollectionLimit = 10000
 
@@ -26,6 +31,7 @@ type IssueSummary struct {
 type IssueDetail struct {
 	IssueSummary
 	AcceptanceCriteria []ReadAcceptanceCriterion `json:"acceptance_criteria"`
+	EditedAt           *string                   `json:"edited_at"`
 }
 
 type ReadAcceptanceCriterion struct {
@@ -45,11 +51,25 @@ func (err *ResultLimitExceededError) Error() string {
 }
 
 func ReadIssueDetail(options GetOptions) (IssueDetail, error) {
-	issue, err := Get(options)
+	conn, registry, err := openIssueRead(options, "get issue")
 	if err != nil {
 		return IssueDetail{}, err
 	}
-	return issueDetailFromIssue(issue), nil
+	defer closeIssueDB(conn)
+	return readIssueDetail(conn, registry, options.ID)
+}
+
+func readIssueDetail(conn *sql.DB, registry *issuestate.Registry, id string) (IssueDetail, error) {
+	issue, err := readIssue(conn, registry, id)
+	if err != nil {
+		return IssueDetail{}, err
+	}
+	detail := issueDetailFromIssue(issue)
+	detail.EditedAt, err = lastIssueEdit(conn, id)
+	if err != nil {
+		return IssueDetail{}, err
+	}
+	return detail, nil
 }
 
 func ListIssueSummaries(options ListOptions) ([]IssueSummary, error) {

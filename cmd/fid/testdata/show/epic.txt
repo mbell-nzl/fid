@@ -2,6 +2,7 @@
 
   ◆ Operating experience                                   in progress
 
+  Dates       created 2026-10-31
   Progress    ██░░░░░░░░  2/7 tasks done
   Scheduling  one at a time, in sequence
   Priority    P1

@@ -58,7 +58,8 @@
       "labels": [],
       "created_at": "2026-10-31T02:00:00Z",
       "updated_at": "2026-10-31T02:00:00Z",
-      "acceptance_criteria": []
+      "acceptance_criteria": [],
+      "edited_at": null
     },
     "kept": null,
     "no_other_model_review": null,

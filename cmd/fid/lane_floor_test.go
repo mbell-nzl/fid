@@ -122,7 +122,8 @@ func TestLaneFloorChecksAndAtomicHandoff(t *testing.T) {
 			var result struct {
 				Result struct {
 					Issue struct {
-						Lane string `json:"lane"`
+						Lane     string  `json:"lane"`
+						EditedAt *string `json:"edited_at"`
 					} `json:"issue"`
 					Floor *policy.Floor `json:"floor"`
 				} `json:"result"`
@@ -132,6 +133,9 @@ func TestLaneFloorChecksAndAtomicHandoff(t *testing.T) {
 			}
 			if result.Result.Issue.Lane != tc.want || result.Result.Floor == nil {
 				t.Fatalf("show=%s", shown.stdout)
+			}
+			if result.Result.Issue.EditedAt != nil {
+				t.Fatalf("hand-off or checks counted as an edit: %s", shown.stdout)
 			}
 			if tc.want == "assured" && (!strings.Contains(shown.stdout, `"approval":{"state":"missing"}`) || !strings.Contains(shown.stdout, `"no_other_model_review":true`)) {
 				t.Fatalf("raised Assured lane needs approval: %s", shown.stdout)

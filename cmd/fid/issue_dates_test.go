@@ -1,0 +1,76 @@
+package main
+
+import (
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/issues"
+	fidmigrations "github.com/mbell-nzl/fid/migrations"
+)
+
+//nolint:paralleltest // The backup transport stub changes PATH for Git lookup.
+func TestIssueDatesSurviveRebuildAndRestore(t *testing.T) {
+	stubBackupPushForJournalEdits(t)
+	fixture := newBackupFixture(t)
+	root, projectID := fixture.project()
+	fixture.setTarget(fixture.target)
+	fixture.env = append(fixture.env,
+		"FID_TEST_PUSH_MARKER="+filepath.Join(fixture.base, "stubbed-push"),
+		"FID_TEST_JOURNAL_LOCK="+filepath.Join(config.LedgerDir(root), "write.lock"))
+	createdAt := time.Date(2026, 6, 1, 18, 0, 0, 0, time.UTC)
+	backdateGenesis(t, root, createdAt)
+	created, err := issues.Create(issues.CreateOptions{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS,
+		Kind: "task", Title: "Historical creation", Actor: "human:mark", IdempotencyKey: "dates-create",
+		Clock: func() time.Time { return createdAt }})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// This is a real criterion addition, later than the historical creation.
+	_, event := lifecycleResult(t, executeCommandForTest(root, "--json", "issue", "ac", "add", created.ID,
+		"--ordinal", "1", "--text", "Keep dates after restore", "--actor", "human:mark"), "issue.ac.add")
+	editedAt, err := time.Parse(time.RFC3339, requireObject(t, map[string]any{"event": event}, "event")["occurred_at"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := time.FixedZone("NZDT", 13*60*60)
+	wantRow := "  Dates       created 2026-06-02 · edited " + editedAt.In(local).Format(time.DateOnly) + "\n"
+	wantEdited := editedAt.UTC().Format(time.RFC3339)
+
+	assertDates := func(root string) {
+		t.Helper()
+		view := journalStatusFixtureAt(t, root)
+		view.clock = func() time.Time { return editedAt.In(local) }
+		shown := view.run("--json", "show", created.ID)
+		got := view.run("--json", "issue", "get", created.ID)
+		if shown.err != nil || got.err != nil {
+			t.Fatalf("show=%v, get=%v", shown, got)
+		}
+		showIssue := requireObject(t, decodeReadEnvelope(t, shown.stdout, "issue.show").Result, "issue")
+		getIssue := requireObject(t, decodeReadEnvelope(t, got.stdout, "issue.get").Result, "issue")
+		if !reflect.DeepEqual(showIssue, getIssue) || getIssue["created_at"] != createdAt.Format(time.RFC3339) || getIssue["edited_at"] != wantEdited {
+			t.Fatalf("show issue=%v, get issue=%v, want dates %s and %s", showIssue, getIssue, createdAt, wantEdited)
+		}
+		if text := view.run("show", created.ID); text.err != nil || !strings.Contains(text.stdout, wantRow) {
+			t.Fatalf("show missing %q: %v", wantRow, text)
+		}
+	}
+
+	assertDates(root)
+	runFIDCommand(t, root, "rebuild")
+	assertDates(root)
+
+	record, _ := decodeBackupSuccess(t, fixture.backup(root, "--json"))
+	if record.Commit == nil || fixture.targetMain() != "" {
+		t.Fatalf("expected a local backup commit and no push, got %+v", record)
+	}
+	// Fetch the local commit into the private restore fixture without pushing.
+	fixture.targetGit("fetch", "-q", fixture.clone(), *record.Commit+":refs/heads/main")
+	target := fixture.restoreWorkspace(projectID)
+	decodeRestoreSuccess(t, fixture.restore(target, "--json"))
+	assertDates(target)
+}

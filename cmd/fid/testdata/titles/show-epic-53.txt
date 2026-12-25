@@ -3,6 +3,7 @@
   ◆ Read every issue title even when the      to do
     terminal leaves little room
 
+  Dates       created 2026-10-31
   Progress    ░░░░░░░░░░  0/3 tasks done
   Scheduling  by priority
   Approval    current · human:planner ·

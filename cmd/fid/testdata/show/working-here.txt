@@ -2,6 +2,7 @@
 
   ○ Harden login rate limiting                                   to do
 
+  Dates       created 2026-10-31
   Epic        ◆ FID-e3a1c0  Operating experience              0/4 done
   Priority    P1
   Lane        not set
