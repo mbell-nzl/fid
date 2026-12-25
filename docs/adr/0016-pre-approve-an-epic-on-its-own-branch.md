@@ -33,13 +33,13 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
   approves and merges each Assured task as now **(Mark)**.
 - It covers the whole epic, with no limit on Assured tasks or hours **(Mark)**.
 - It allows merges of the epic's tasks, in any lane, into the epic's branch and nowhere
-  else. Holds and project-wide stops still apply. A waiver still needs him.
+  else. Holds and project-wide stops still apply. Any waiver still needs him.
 - It freezes the plan he read: the tasks, their criteria, planned lanes, order and
   links, the validations, and the text of the brief and recipes. Any change pauses the
   run until he confirms the difference. That includes a new task that blocks an old one,
-  which an ordinary approval lets through. When he confirms, he also says whether work
-  already built must be looked at again. A lane raised by the files a task touched is not
-  a change.
+  which an ordinary approval lets through. For work already started or built, he also
+  confirms what still counts and which text governs the rest. A lane raised by the files
+  a task touched is not a change.
 - He can withdraw it at any time with one command. That is recorded, survives restarts
   and prevents any new merge. If one was already sent to GitHub, fid says so and reports
   how it ended.
@@ -80,7 +80,8 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
   `main` that fid recorded. Otherwise the run stops.
 - Agents and Mark share one GitHub login **(Mark)**. So a session that ignored its
   instructions could still merge a pull request by hand, into the epic or into `main`.
-  fid checks both branches and would stop the run, but only afterwards.
+  fid checks both branches and would stop the run, but only afterwards. The same goes for
+  a pull request pointed at another branch just after fid's last check.
 - `main` is brought in after the last task, and earlier only when a task needs it or a
   conflict is coming. It must be at a commit whose CI is green.
 - An update whose tree equals git's own clean merge needs no review. Any other tree,
@@ -108,6 +109,8 @@ and approval, but the ordinary merge path never touches it.
   only.
 - The pull request to `main` stays a draft until Mark accepts **(Mark)**. The loop never
   marks it ready. CI runs on these drafts **(Mark)**.
+- Like every Assured task in the run, landing needs two approving reviews and a record of
+  how to undo it. A waiver can't replace either.
 - A session that built and reviewed nothing in the epic reviews it whole, accounts for
   every commit, and writes one page for Mark. A separate reviewer and the judge follow.
   The judge's call stays sealed until Mark answers. A review or CI run that fails here is
@@ -143,9 +146,10 @@ Red CI on `main` after a landing stops every automatic merge until a person clea
 1. *Validations that need real use after installing.* Proposed: to begin with, an epic
    that has one can't be pre-approved. The alternative lets the plan name such
    validations; the tasks would then be done, and others could build on them, before the
-   outcome is proved.
+   outcome is proved. The epic would stay open until they passed.
 2. *One command to accept.* Proposed: accepting also merges and closes the epic, as
-   written above. Today those are three separate acts of his.
+   written above. Today those are three separate acts of his, and would stay so if he
+   says no.
 
 ## What has to exist first
 
@@ -160,8 +164,9 @@ the failures above have been rehearsed.
 
 ## Consequences
 
-- ADR-0013's rule that a person merges Assured work now means `main`. Inside a
-  pre-approved epic the loop merges it to the epic branch.
+- This amends ADR-0013 for pre-approved epics only. The loop, not a person, merges
+  Assured work into the epic branch, and Mark's accept command merges the epic to `main`
+  for him, using GitHub.
 - "Done" keeps its meaning: on `main`, with CI green.
 - fid needs a second kind of merge permission, a new task state, evidence tied to a
   commit that isn't on `main`, and one event that completes many tasks. All must survive
