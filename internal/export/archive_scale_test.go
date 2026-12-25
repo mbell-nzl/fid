@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -68,21 +67,14 @@ func TestArchiveCumulativeBoundary(t *testing.T) {
 
 func TestArchiveEntryCountBoundaries(t *testing.T) {
 	t.Parallel()
-	if err := os.MkdirAll("../../.cache", 0o755); err != nil {
-		t.Fatal(err)
-	}
 	for _, count := range []int{999999, 1000000, 1000001} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
-			d, err := os.MkdirTemp("../../.cache", "archive-count-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.RemoveAll(d) })
-			p := filepath.Join(d, "count.zip")
+			p := archiveTempPath(t, "archive-count-", "count.zip")
 			f, err := os.Create(p)
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer func(file *os.File) { _ = file.Close() }(f)
 			z := zip.NewWriter(f)
 			for i := 0; i < count; i++ {
 				h := &zip.FileHeader{Name: fmt.Sprintf("journal/%08d.jsonl", i), Method: zip.Store}

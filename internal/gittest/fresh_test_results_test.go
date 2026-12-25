@@ -48,6 +48,9 @@ for path in inputs:
 	quotedMarker := strconv.Quote(freshnessMarker)
 	exit := "\nfunc init() { println(" + quotedMarker + "); os.Exit(86) }\n"
 	writeFreshnessEmbeds(t, root)
+	t.Run("unrelated-files", func(t *testing.T) { //nolint:paralleltest // The probes edit inputs in one shared scratch module.
+		probeUnrelatedTests(t, root)
+	})
 	for _, tc := range []struct {
 		test, pkg string
 		edits     []freshnessEdit
@@ -87,8 +90,16 @@ for path in inputs:
 		t.Run(tc.pkg, func(t *testing.T) { //nolint:paralleltest // The probes edit inputs in one shared scratch module.
 			probe := freshnessProbe(t, root, tc.pkg, tc.test)
 			cached := "ok  \tgithub.com/mbell-nzl/fid/" + tc.pkg + "\t(cached)\n"
-			if out, err := probe("first"); err != nil || strings.Contains(out, cached) || !strings.Contains(out, "--- PASS: "+tc.test+" (") {
+			start := time.Now()
+			out, err := probe("first")
+			if err != nil || strings.Contains(out, cached) || !strings.Contains(out, "--- PASS: "+tc.test+" (") {
 				t.Fatalf("prime passing result: %v\n%s", err, out)
+			}
+			if tc.pkg == "internal/export" {
+				t.Logf("primed %s in %s", tc.test, time.Since(start).Round(time.Millisecond))
+				t.Run("unrelated-files", func(t *testing.T) { //nolint:paralleltest // Restore unrelated files before testing real edits.
+					probeUnrelatedFiles(t, root, probe, cached)
+				})
 			}
 			for _, edit := range tc.edits {
 				t.Run(edit.path, func(t *testing.T) { //nolint:paralleltest // Restore each edit before probing the next input.
@@ -104,6 +115,103 @@ for path in inputs:
 				})
 			}
 		})
+	}
+	t.Run("optional-build-inputs", func(t *testing.T) { //nolint:paralleltest // The probe creates a nested scratch module.
+		probeOptionalBuildInputs(t, root)
+	})
+}
+
+func probeUnrelatedTests(t *testing.T, root string) {
+	t.Helper()
+	if err := os.Mkdir(filepath.Join(root, ".cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		pkg, test string
+	}{
+		{"cmd/fid", "TestAdoptedExampleProcessExclusivity"},
+		{"internal/export", "TestArchiveStopsAtFirstExpandedOverflow"},
+	} {
+		t.Run(tc.test, func(t *testing.T) { //nolint:paralleltest // Each probe changes the same directories.
+			probe := freshnessProbe(t, root, tc.pkg, tc.test)
+			cached := "ok  \tgithub.com/mbell-nzl/fid/" + tc.pkg + "\t(cached)\n"
+			start := time.Now()
+			if out, err := probe("first"); err != nil || strings.Contains(out, cached) || !strings.Contains(out, "--- PASS: "+tc.test+" (") {
+				t.Fatalf("prime passing result: %v\n%s", err, out)
+			}
+			t.Logf("primed %s in %s", tc.test, time.Since(start).Round(time.Millisecond))
+			probeUnrelatedFiles(t, root, probe, cached)
+		})
+	}
+}
+
+func probeUnrelatedFiles(t *testing.T, root string, probe func(string) (string, error), cached string) {
+	t.Helper()
+	assertCached := func(action string) {
+		t.Helper()
+		start := time.Now()
+		if out, err := probe("second"); err != nil || !strings.Contains(out, cached) {
+			t.Errorf("%s should reuse the passing result: %v\n%s", action, err, out)
+			return
+		}
+		t.Logf("%s after %s (wall time %s)", strings.TrimSpace(cached), action, time.Since(start).Round(time.Millisecond))
+	}
+	for _, dir := range []string{".", ".cache"} {
+		path := filepath.Join(root, dir, "fid_freshness_unrelated.txt")
+		writeFreshnessInput(t, path, []byte("unrelated\n"))
+		assertCached("creating an unrelated file in " + dir)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		assertCached("deleting an unrelated file in " + dir)
+	}
+}
+
+func probeOptionalBuildInputs(t *testing.T, root string) {
+	t.Helper()
+	// A dependency-free module can build successfully before either optional
+	// input exists. Use the actual helper, isolated from the real fid module.
+	module := filepath.Join(root, "optional")
+	for _, dir := range []string{"cmd/fid", "internal/gittest", "probe", "vendor"} {
+		if err := os.MkdirAll(filepath.Join(module, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	helper, err := os.ReadFile(filepath.Join(root, "internal/gittest/cache_inputs.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFreshnessInput(t, filepath.Join(module, "internal/gittest/cache_inputs.go"), helper)
+	writeFreshnessInput(t, filepath.Join(module, "go.mod"), []byte("module github.com/mbell-nzl/fid/optional\n\ngo 1.26.2\n"))
+	writeFreshnessInput(t, filepath.Join(module, "cmd/fid/main.go"), []byte("package main\nfunc main() {}\n"))
+	writeFreshnessInput(t, filepath.Join(module, "probe/build_test.go"), []byte(`package probe
+
+import (
+    "testing"
+    "github.com/mbell-nzl/fid/optional/internal/gittest"
+)
+
+func TestBuiltFID(t *testing.T) {
+    gittest.BuildFID(t, "..")
+}
+`))
+	probe := freshnessProbe(t, root, "optional/probe", "TestBuiltFID")
+	const cached = "ok  \tgithub.com/mbell-nzl/fid/optional/probe\t(cached)\n"
+	for _, name := range []string{"go.sum", "vendor/modules.txt"} {
+		if out, err := probe("first"); err != nil || !strings.Contains(out, "--- PASS: TestBuiltFID (") {
+			t.Fatalf("prime passing result without %s: %v\n%s", name, err, out)
+		}
+		if out, err := probe("second"); err != nil || !strings.Contains(out, cached) {
+			t.Fatalf("unchanged inputs should reuse the passing result before adding %s: %v\n%s", name, err, out)
+		}
+		path := filepath.Join(module, name)
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be absent before adding it: %v", name, err)
+		}
+		writeFreshnessInput(t, path, nil)
+		if out, err := probe("second"); err != nil || strings.Contains(out, cached) || !strings.Contains(out, "--- PASS: TestBuiltFID (") {
+			t.Errorf("adding %s should rerun the passing test: %v\n%s", name, err, out)
+		}
 	}
 }
 

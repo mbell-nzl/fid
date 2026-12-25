@@ -118,9 +118,11 @@ func trackFIDPackages(t *testing.T, root string) {
 }
 
 func fidBuildCommand(t *testing.T, root, operation string, flags ...string) *exec.Cmd {
-	args := append([]string{operation, "-buildvcs=false"}, flags...)
+	// Cmd.Dir makes os/exec stat the checkout, causing unrelated root
+	// directory changes to invalidate the result. Let go change directory
+	// in the child instead; the build inputs are tracked explicitly above.
+	args := append([]string{"-C", root, operation, "-buildvcs=false"}, flags...)
 	cmd := exec.CommandContext(t.Context(), "go", append(args, "./cmd/fid")...)
-	cmd.Dir = root
 	cmd.Env = append(cmd.Environ(), "GOWORK=off")
 	return cmd
 }
