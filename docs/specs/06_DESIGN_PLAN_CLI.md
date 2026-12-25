@@ -2373,7 +2373,7 @@ projection cache version 13 rebuilds older caught-up projections.
 
 ```text
 fid finding answer <finding> --actor <a> --text <why>
-fid finding defer <finding> --actor <a> --title <text> [--epic <epic>] [--lane <lane>]
+fid finding defer <finding> --actor <a> --title <text> [--summary <text>] [--epic <epic>] [--lane <lane>]
 fid review post <round>
 ```
 
@@ -2393,6 +2393,10 @@ path floor. Routine and unknown lanes refuse. The later check/hand-off computes
 its normal floor from actual changed paths. The acceptance criterion includes
 finding ID, summary, evidence and requested fix. One Event includes the task,
 criterion, `discovered_from` link and inverse, source revision bump and response.
+An optional `--summary` sets the discovered task's issue summary, subject
+to the issue summary rules above under Issue tracker. The Event includes the
+trimmed summary in both the new task's row and the response. Omitting the flag
+leaves the summary field absent in both stored records.
 In a sequential epic it appends after the highest existing task sequence;
 other scheduling leaves sequence unset. Admission checks that allocation too.
 The Event actor supplies the new task’s creator: an agent’s discovery waits for
@@ -2402,7 +2406,7 @@ later answers or closures. The reviewed task’s state is unchanged.
 
 Both mutations return `{response}` and the Event. A response has `id` (`FRS-`),
 `finding_id`, `task_id`, latest `handoff_id`, `actor`, `text`, `at`, and optional
-`deferred_task: {id, title, epic_id, lane}`. Answers retain supplied text;
+`deferred_task: {id, title, epic_id, lane, summary?}`. Answers retain supplied text;
 deferrals retain the generated criterion. Text success is `✓ Answered <finding>
 · <text>` or `✓ Deferred <finding> → <task> · "<title>"`. Both use the success
 role, with finding and discovered-task IDs in the ID role, on stdout without
@@ -2412,8 +2416,9 @@ nonempty `NO_COLOR` omit colour. These commands have no
 request retry key. Unknown/closed findings, invalid actors, blank text/titles,
 invalid parent/lane and major deferrals use `invalid-argument` (exit 2), changing
 nothing. Their error details name argument `finding`, with allowed input
-`an open finding and a builder or person`. Common repository, journal and
-lock refusals apply.
+`an open finding and a builder or person`. Invalid summaries also use
+`invalid-argument`, naming the violated summary rule and recording nothing.
+Common repository, journal and lock refusals apply.
 
 After recording, fid attempts a comment rendered from its immutable round or
 response. Round comments follow jig’s review layout: verdict, reviewer actor,

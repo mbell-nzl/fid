@@ -20,6 +20,7 @@ func init() {
 
 func newFindingResponseCommand(deferFinding bool) *cobra.Command {
 	o := reviewwork.ResponseOptions{Defer: deferFinding}
+	var summary issueSummaryFlag
 	verb, flag := "answer", "text"
 	if deferFinding {
 		verb, flag = "defer", "title"
@@ -36,6 +37,9 @@ func newFindingResponseCommand(deferFinding bool) *cobra.Command {
 			return reviewFailure(cmd, operation, err, "")
 		}
 		o.WorkspaceRoot, o.MigrationsFS, o.FindingID, o.Clock = root, fidmigrations.FS, args[0], commandDisplayEnvironment(cmd).now
+		if deferFinding {
+			o.Summary = issueCreateOptionalString(cmd, "summary", string(summary))
+		}
 		result, err := reviewwork.Respond(o)
 		if err != nil {
 			return reviewFailure(cmd, operation, err, "")
@@ -56,6 +60,7 @@ func newFindingResponseCommand(deferFinding bool) *cobra.Command {
 	cmd.Flags().StringVar(&o.Actor, "actor", "", "Attribute the response to this builder or person")
 	if deferFinding {
 		cmd.Flags().StringVar(&o.Title, "title", "", "Set the discovered task's title")
+		cmd.Flags().Var(&summary, "summary", "Set the discovered task's summary")
 		cmd.Flags().StringVar(&o.EpicID, "epic", "", "Set the discovered task's epic (defaults to the reviewed task's epic)")
 		cmd.Flags().StringVar(&o.Lane, "lane", "", "Set the discovered task's lane (at least Standard)")
 	} else {

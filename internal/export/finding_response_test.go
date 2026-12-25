@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/next"
 	"github.com/mbell-nzl/fid/internal/reviewpost"
@@ -198,6 +199,50 @@ func assertResponseAdmission(t *testing.T, v *semanticValidator, e journal.Event
 	}
 }
 
+func TestFindingDeferralSummaryAdmission(t *testing.T) {
+	t.Parallel()
+	const summary = "Explain why the follow-up matters."
+	for _, tc := range []struct {
+		name, record string
+		row          any
+		rowPresent   bool
+		valid        bool
+	}{
+		{"matching", `"` + summary + `"`, summary, true, true},
+		{"different", `"` + summary + `"`, "Different explanation.", true, false},
+		{"record only", `"` + summary + `"`, nil, false, false},
+		{"row only", "", summary, true, false},
+		{"null record", "null", nil, false, false},
+		{"null row", "", nil, true, false},
+		{"untrimmed", `" untrimmed "`, " untrimmed ", true, false},
+		{"multiline", `"first\nsecond"`, "first\nsecond", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v, e := responseArchiveFixture(t, true)
+			if err := migrateSemanticProjection(v.conn, testMigrationsFS(t), fiddb.ActiveMigrationVersion); err != nil {
+				t.Fatal(err)
+			}
+			// The retained record's deferred_task is the last object. Preserve the
+			// original record encoding when adding the new optional field.
+			last := &e.Effects[len(e.Effects)-1]
+			if tc.record != "" {
+				last.Values["record_json"] = strings.TrimSuffix(last.Values["record_json"].(string), "}}") + `,"summary":` + tc.record + "}}"
+			}
+			if tc.rowPresent {
+				e.Effects[0].Values["summary"] = tc.row
+			}
+			assertResponseAdmission(t, v, e, tc.valid)
+			if tc.valid {
+				var stored string
+				if err := v.conn.QueryRow(`SELECT summary FROM issues WHERE id='FID-discovered'`).Scan(&stored); err != nil || stored != summary {
+					t.Fatalf("replayed summary = %q / %v, want %q", stored, err, summary)
+				}
+			}
+		})
+	}
+}
+
 func addResponseExportFacts(t *testing.T, root string) string {
 	t.Helper()
 	task := addReviewExportFacts(t, root)
@@ -216,8 +261,17 @@ func addResponseExportFacts(t *testing.T, root string) string {
 	}
 	for i, verb := range []string{"answer", "defer"} {
 		o := reviewwork.ResponseOptions{WorkspaceRoot: root, MigrationsFS: testMigrationsFS(t), FindingID: rounds[0].Findings[i].ID, Actor: "agent:discovery-builder", Text: "Fixed in the next round", Title: "Follow up", Defer: verb == "defer"}
-		if _, err := reviewwork.Respond(o); err != nil {
+		const summary = "Explain why the deferred work matters."
+		if o.Defer {
+			raw := "  " + summary + "  "
+			o.Summary = &raw
+		}
+		got, err := reviewwork.Respond(o)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if o.Defer && (got.Response.DeferredTask.Summary == nil || *got.Response.DeferredTask.Summary != summary) {
+			t.Fatalf("deferral response did not retain the trimmed summary: %+v", got.Response.DeferredTask)
 		}
 	}
 	n := 0
@@ -295,7 +349,12 @@ func responseSnapshot(t *testing.T, root string) string {
 	}
 	defer func() { _ = conn.Close() }()
 	var result strings.Builder
-	for _, query := range []string{`SELECT id||url||digest FROM review_posts ORDER BY rowid`, `SELECT record_json FROM finding_responses ORDER BY rowid`, `SELECT issue_id||':'||actor FROM issue_creators ORDER BY issue_id`} {
+	for _, query := range []string{
+		`SELECT id||url||digest FROM review_posts ORDER BY rowid`,
+		`SELECT record_json FROM finding_responses ORDER BY rowid`,
+		`SELECT issue_id||':'||actor FROM issue_creators ORDER BY issue_id`,
+		`SELECT id||':'||summary FROM issues WHERE summary IS NOT NULL ORDER BY id`,
+	} {
 		rows, err := conn.Query(query)
 		if err != nil {
 			t.Fatal(err)

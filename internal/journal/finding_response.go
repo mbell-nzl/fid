@@ -27,6 +27,9 @@ func FindingResponseEffects(conn reviewrecord.Queryer, r reviewrecord.Response) 
 			Effect{Op: "insert", Table: "issues", PK: map[string]any{"id": d.ID}, Values: map[string]any{"kind": "task", "title": d.Title, "parent_id": parent, "workflow_id": "task-default", "status": "todo", "revision": 1, "owner_role": "developer", "lane": d.Lane, "created_at": r.At, "updated_at": r.At}},
 			Effect{Op: "insert", Table: "acceptance_criteria", PK: map[string]any{"id": r.ID + "-ac"}, Values: map[string]any{"issue_id": d.ID, "ordinal": 1, "text": r.Text}},
 		)
+		if d.Summary != nil {
+			effects[0].Values["summary"] = *d.Summary
+		}
 		if d.EpicID != nil {
 			var sequence sql.NullInt64
 			if err := conn.QueryRow(`SELECT CASE WHEN scheduling='sequential' THEN (SELECT COALESCE(MAX(sequence),0)+1 FROM issues WHERE parent_id=?) END FROM epic_metadata WHERE issue_id=?`, *d.EpicID, *d.EpicID).Scan(&sequence); err != nil {

@@ -9,6 +9,7 @@
     "response.deferred_task.epic_id": null,
     "response.deferred_task.id": "\u003cFID\u003e",
     "response.deferred_task.lane": "standard",
+    "response.deferred_task.summary?": null,
     "response.deferred_task.title": "Follow up the retry",
     "response.finding_id": "\u003cRND\u003e",
     "response.handoff_id": "\u003cHOF\u003e",

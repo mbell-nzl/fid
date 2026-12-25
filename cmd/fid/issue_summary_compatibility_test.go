@@ -11,10 +11,13 @@ import (
 	"regexp"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/projectioncmp"
+	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
 func TestIssueSummaryCompatibilityAcrossVersions(t *testing.T) {
@@ -56,6 +59,37 @@ func TestIssueSummaryCompatibilityAcrossVersions(t *testing.T) {
 		t.Fatalf("priority read by the pre-summary fid = %v, want 2", got)
 	}
 	assertSummaryRefusalAndRecovery(t, previousFID, current, id)
+	assertPreSummaryDeferralReplays(t, previousFID)
+}
+
+func assertPreSummaryDeferralReplays(t *testing.T, previousFID string) {
+	t.Helper()
+	now := time.Now()
+	f, task := canonicalReviewFixtureWithClock(t, "standard", false, func() time.Time { return now })
+	in := reviewInput()
+	in["findings"] = []any{reviewFinding("minor")}
+	recorded, _ := lifecycleResult(t, recordReviewTask(t, f, in, "historical-deferral", "human:courier", task), "review.record")
+	finding := requireObject(t, recorded, "round")["findings"].([]any)[0].(map[string]any)["id"].(string)
+	historical := runPreSummaryFID(t, previousFID, f.workspace, "finding", "defer", finding,
+		"--actor", "agent:builder", "--title", "Historical deferral")
+	response := requireObject(t, decodeCanonicalResult(t, historical), "response")
+	deferred := requireObject(t, response, "deferred_task")
+	assertDeferredTaskSummary(t, deferred, nil)
+	id := deferred["id"].(string)
+	before := readSummaryCompatibilityJournal(t, f.workspace)
+	if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
+		t.Fatal("replay deferral from pre-summary fid:", err)
+	}
+	assertIssueSummary(t, f.workspace, id, nil)
+	listed, _ := lifecycleResult(t, f.run("--json", "review", "list", task), "review.list")
+	round := listed["rounds"].([]any)[0].(map[string]any)
+	responses := round["findings"].([]any)[0].(map[string]any)["responses"].([]any)
+	if len(responses) != 1 || !reflect.DeepEqual(responses[0], response) {
+		t.Fatalf("replayed responses = %v, want %v", responses, response)
+	}
+	if !bytes.Equal(before, readSummaryCompatibilityJournal(t, f.workspace)) {
+		t.Fatal("replay rewrote the historical deferral")
+	}
 }
 
 func assertSummaryRefusalAndRecovery(t *testing.T, previousFID, workspace, id string) {
