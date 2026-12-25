@@ -1,0 +1,14 @@
+╭ FID-aa02b3 ────────────────────────────── subtask ╮
+
+  ● Validate member digests             in progress
+
+  Dates       created 2026-11-01
+  Task        ● FID-71a0c2  Export      in progress
+                            validation
+  Epic        ◆ FID-e3a1c0  Operating      2/7 done
+                            experience
+
+  ACCEPTANCE CRITERIA
+  1  Each member's SHA-256 is checked against the
+     manifest before import reads it
+╰───────────────────────────────────────────────────╯

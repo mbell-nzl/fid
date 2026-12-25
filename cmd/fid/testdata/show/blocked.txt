@@ -13,6 +13,7 @@
   1  A push the backup repo rejects is retried once, after fetching
      and rebasing fid's clone, and the retry is recorded as its own
      line
+
   2  A second rejection is a warning in fid status, naming the failure
      kind
 ╰──────────────────────────────────────────────────────────────────────╯

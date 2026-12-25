@@ -1,0 +1,18 @@
+╭ FID-aa01b2 ────────────────────────────── subtask ╮
+
+  ✓ Check the manifest schema                  done
+
+  Dates       created 2026-10-31
+  Task        ● FID-71a0c2  Export      in progress
+                            validation
+  Epic        ◆ FID-e3a1c0  Operating      2/7 done
+                            experience
+
+  ACCEPTANCE CRITERIA
+  1  The manifest schema is checked before any
+     archive member is read into the ledger
+
+  2  A missing field is named
+
+  3  An unknown field is refused
+╰───────────────────────────────────────────────────╯

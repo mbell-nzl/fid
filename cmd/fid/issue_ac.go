@@ -148,7 +148,12 @@ func writeAcceptanceCriterionRows(w io.Writer, criteria []issues.AcceptanceCrite
 		ordinalWidth = max(ordinalWidth, len(strconv.Itoa(criterion.Ordinal)))
 	}
 	indent := strings.Repeat(" ", ordinalWidth+2)
-	for _, criterion := range criteria {
+	for index, criterion := range criteria {
+		if index > 0 {
+			if _, err := fmt.Fprintln(w); err != nil {
+				return err
+			}
+		}
 		prefix := renderer.Colorize(display.RoleLabel, fmt.Sprintf("%*d. ", ordinalWidth, criterion.Ordinal))
 		for _, line := range display.Wrap(cli.EscapeControlText(criterion.Text), width-len(indent), width-len(indent)) {
 			if _, err := fmt.Fprintln(w, prefix+line); err != nil {

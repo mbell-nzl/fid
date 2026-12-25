@@ -240,7 +240,10 @@ func (text textWriter) criteria(criteria []issues.ReadAcceptanceCriterion) []str
 		width = max(width, len(strconv.Itoa(criterion.Ordinal)))
 	}
 	start := len(indent) + width + 2
-	for _, criterion := range criteria {
+	for criterionIndex, criterion := range criteria {
+		if criterionIndex > 0 {
+			lines = append(lines, "")
+		}
 		for index, line := range display.Wrap(cli.EscapeControlText(criterion.Text), text.rowWidth-start, text.rowWidth-start, text.paths...) {
 			prefix := strings.Repeat(" ", start)
 			if index == 0 {
