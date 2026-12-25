@@ -103,7 +103,7 @@ func writeIssueReadRows(cmd *cobra.Command, items []issues.IssueSummary) error {
 			idWidth = max(idWidth, display.VisibleWidth(cli.EscapeControlText(item.ID)))
 		}
 		for _, item := range items {
-			symbol, role := issueReadMark(item)
+			symbol, role := issueReadMark(item.Kind, item.Status)
 			// Lay out plain text first, then colour each span. This keeps the
 			// entire cancelled row muted while its ID retains the ID role.
 			lines := (display.Renderer{}).ReferenceRow(display.ReferenceRow{
@@ -126,8 +126,8 @@ func writeIssueReadRows(cmd *cobra.Command, items []issues.IssueSummary) error {
 	})
 }
 
-func issueReadMark(item issues.IssueSummary) (display.Symbol, display.Role) {
-	switch item.Status {
+func issueReadMark(kind, status string) (display.Symbol, display.Role) {
+	switch status {
 	case "done":
 		return display.SymbolSuccess, display.RoleSuccess
 	case "cancelled":
@@ -135,7 +135,7 @@ func issueReadMark(item issues.IssueSummary) (display.Symbol, display.Role) {
 	case "in_progress", "in_review":
 		return display.SymbolStarted, display.RoleNormal
 	}
-	if item.Kind == "epic" {
+	if kind == "epic" {
 		return display.SymbolEpic, display.RoleNormal
 	}
 	return display.SymbolUnstarted, display.RoleNormal

@@ -1,0 +1,20 @@
+╭ fid epic approve ────────────────────────────────────────────────────────────────────────────────────────────────────╮
+
+  Approve epic FID-123456
+
+  PLAN
+  ● FID-111111  [standard]  Long task title Long task title Long task title Long task title Long task      in progress
+                            title Long task title sentinel\n\u001b[2J
+                            will accept
+  ○ FID-222222  A subtask                                                                                        to do
+                will accept
+  ✗ FID-333333  [no lane]   Unset lane                                                                       cancelled
+  ✓ FID-444444  [routine]   Write the recipe                                                                      done
+  ● FID-555555  [ASSURED]   Review the plan                                                                  in review
+  ✗ FID-666666  [ASSURED]   Cancelled review                                                                 cancelled
+
+  VALIDATIONS:
+  V1 Every claim word Every claim word Every claim word Every claim word Every claim word Every claim word sentinel ·
+  human · docs/a long recipe directory/fixture with spaces.md
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Type FID-123456 to approve: 
