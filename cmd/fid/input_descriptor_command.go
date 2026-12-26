@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -77,6 +78,9 @@ func readDescriptorInput(stdin io.Reader, path string, descriptor cli.InputDescr
 	if path == "-" {
 		payload, err = io.ReadAll(io.LimitReader(stdin, 1_048_577))
 	} else {
+		if err := config.CheckBuildAccess(os.Getenv, path, ""); err != nil {
+			return err
+		}
 		payload, err = os.ReadFile(path)
 	}
 	if err != nil {

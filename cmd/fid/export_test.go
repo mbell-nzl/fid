@@ -17,20 +17,32 @@ import (
 
 func TestExportCreateWithoutALedgerReportsProjectNotFound(t *testing.T) {
 	t.Parallel()
-	for _, jsonMode := range []bool{false, true} {
-		t.Run(fmt.Sprint(jsonMode), func(t *testing.T) {
+	for _, row := range []struct {
+		name                    string
+		jsonMode, missingParent bool
+	}{
+		{"human", false, false},
+		{"json", true, false},
+		{"human-missing-parent", false, true},
+		{"json-missing-parent", true, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			workspace := gittest.NewWorkspace(t)
-			archive := filepath.Join(t.TempDir(), "missing-ledger.zip")
+			parent := t.TempDir()
+			if row.missingParent {
+				parent = filepath.Join(parent, "missing")
+			}
+			archive := filepath.Join(parent, "missing-ledger.zip")
 			args := []string{"export", "create", archive}
-			if jsonMode {
+			if row.jsonMode {
 				args = append(args, "--json")
 			}
 			result := executeCommandForTest(workspace, args...)
 			if cli.ExitCode(result.err) != 3 || result.stdout != "" {
 				t.Fatalf("export = %#v, want exit 3 without stdout", result)
 			}
-			if jsonMode {
+			if row.jsonMode {
 				var envelope struct {
 					Operation string      `json:"operation"`
 					Error     cli.Failure `json:"error"`
@@ -51,6 +63,65 @@ func TestExportCreateWithoutALedgerReportsProjectNotFound(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExportImportOutsideRepositoryRefusesBeforeArchivePath(t *testing.T) {
+	t.Parallel()
+	target := t.TempDir()
+	archive := filepath.Join(t.TempDir(), "missing", "recovery.zip")
+	result := grammarExecute(target, "--json", "export", "import", archive, "--repository", target, "--idempotency-key", "missing-parent")
+	if cli.ExitCode(result.err) != 4 || result.stdout != "" {
+		t.Fatalf("expected exit 4 without stdout, got %#v", result)
+	}
+	assertRepositoryRefusal(t, "export.import", repositoryRefusal{
+		message: "fid needs a git repository", reason: "not-a-repository", names: []string{target},
+	}, result.stderr)
+}
+
+func TestExportImportUnsafeTargetRefusesBeforeArchivePath(t *testing.T) {
+	t.Parallel()
+	root := gittest.NewWorkspace(t)
+	for _, name := range []string{"missing", "file"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			target := filepath.Join(t.TempDir(), name)
+			if name == "file" {
+				if err := os.WriteFile(target, []byte("ordinary file"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			archive := filepath.Join(t.TempDir(), "missing-parent", "recovery.zip")
+			result := grammarExecute(root, "--json", "export", "import", archive, "--repository", target, "--idempotency-key", "unsafe-target")
+			if cli.ExitCode(result.err) != 4 || result.stdout != "" {
+				t.Fatalf("expected unsafe target conflict, got %#v", result)
+			}
+			var envelope struct {
+				Error struct {
+					Code    string `json:"code"`
+					Details struct {
+						TargetRoot string `json:"target_root"`
+						Reason     string `json:"reason"`
+					} `json:"details"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(result.stderr), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if envelope.Error.Code != "import-target-conflict" || envelope.Error.Details.Reason != "unsafe-path" || envelope.Error.Details.TargetRoot != target {
+				t.Fatalf("unexpected import conflict: %s", result.stderr)
+			}
+		})
+	}
+}
+
+func TestExportImportBlankArchiveKeepsInputFailure(t *testing.T) {
+	t.Parallel()
+	root := gittest.NewWorkspace(t)
+	target := filepath.Join(t.TempDir(), "missing")
+	result := grammarExecute(root, "--json", "export", "import", "", "--repository", target, "--idempotency-key", "blank-archive")
+	if cli.ExitCode(result.err) != 7 || result.stdout != "" || !strings.Contains(result.stderr, `"code":"internal-error"`) {
+		t.Fatalf("expected existing import input failure, got %#v", result)
 	}
 }
 

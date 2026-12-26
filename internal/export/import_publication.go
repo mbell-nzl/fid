@@ -6,12 +6,19 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/config"
 	"golang.org/x/sys/unix"
 )
 
-func safeImportTarget(root string) (string, error) {
+// ResolveImportTarget validates the import's required inputs and target
+// directory without reading an archive.
+func ResolveImportTarget(options ImportOptions) (string, error) {
+	if strings.TrimSpace(options.ArchivePath) == "" || strings.TrimSpace(options.RepositoryRoot) == "" || options.MigrationsFS == nil || strings.TrimSpace(options.IdempotencyKey) == "" {
+		return "", fmt.Errorf("import: archive, repository, migrations and idempotency key are required")
+	}
+	root := options.RepositoryRoot
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return "", &ImportTargetConflictError{TargetRoot: root, Reason: "unsafe-path"}

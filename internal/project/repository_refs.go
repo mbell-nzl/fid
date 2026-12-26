@@ -15,7 +15,7 @@ func readRepositoryRefs(root string) (repositoryRefs, error) {
 	if err != nil {
 		return repositoryRefs{}, fmt.Errorf("resolve repository root: %w", err)
 	}
-	lines := revParseLines(directory, nil, 4, "--show-toplevel", "--git-dir", "HEAD", "HEAD^{tree}")
+	lines := discoveryGitReader(gitOutput).revParseLines(directory, nil, 4, "--show-toplevel", "--git-dir", "HEAD", "HEAD^{tree}")
 	// If Git locates another directory, ask the remaining questions from that
 	// directory. Relative Git environment paths can resolve differently there.
 	if lines != nil && lines[0] == directory && !strings.HasSuffix(directory, "\r") &&
