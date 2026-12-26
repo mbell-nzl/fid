@@ -51,7 +51,9 @@ func TestIssueMoveAuthority(t *testing.T) {
 			from := moveCreate(t, f, "epic", "", "prioritised", "human:mark", 0)
 			to := moveCreate(t, f, "epic", "", "prioritised", "human:mark", 0)
 			var target string
-			if tc.setup == "source" || tc.setup == "stale-source" {
+			// A discovered blocker can start with current epic approval while
+			// retaining the distinct hold/start authority check for moves.
+			if tc.setup == "source" || tc.setup == "stale-source" || tc.setup == "started" {
 				target = moveCreate(t, f, "task", from, "", "human:mark", 0)
 				moveApprove(t, f, from)
 			}
@@ -70,6 +72,9 @@ func TestIssueMoveAuthority(t *testing.T) {
 				lifecycleResult(t, f.run("--json", "issue", "move", task, "--epic", to, "--actor", "human:mark", "--reason", "Keep acceptance"), "issue.move")
 				from, to = to, from
 			case "hold", "started", "person", "ended-hold":
+				if tc.setup == "person" {
+					moveApprove(t, f, from)
+				}
 				r, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:mark", "--reason", "Start"), "task.takeover")
 				if tc.setup == "ended-hold" {
 					lifecycleResult(t, f.run("--json", "park", "--hold", r["hold_id"].(string), "--actor", "human:mark", "--interrupted", "--reason", "Interrupted fixture", "--idempotency-key", "park"), "hold.park")
@@ -78,7 +83,6 @@ func TestIssueMoveAuthority(t *testing.T) {
 					lifecycleResult(t, f.run("--json", "start", "--hold", r["hold_id"].(string), "--actor", "human:mark", "--idempotency-key", "start"), "task.start")
 				}
 				if tc.setup == "person" {
-					moveApprove(t, f, from)
 					moveApprove(t, f, to)
 				}
 			case "started-no-hold":

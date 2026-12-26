@@ -79,6 +79,7 @@ func TestEpicDoneRefusals(t *testing.T) {
 			} else if tc.state != "" {
 				task := epicDoneChild(t, f, epic, "child")
 				if tc.state != "todo" {
+					approveTestEpic(t, f, epic)
 					took, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:mark", "--reason", "Build"), "task.takeover")
 					hold := took["hold_id"].(string)
 					lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "start"), "task.start")

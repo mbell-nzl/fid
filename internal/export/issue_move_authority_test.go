@@ -14,6 +14,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/links"
 )
 
 func TestIssueMoveAuthorityAdmission(t *testing.T) {
@@ -122,7 +123,13 @@ func moveAuthorityExportFixture(t *testing.T, setup string) exportSourceFixture 
 				t.Fatal(err)
 			}
 		}
-		if setup == "source" || setup == "stale-source" {
+		// Start a discovered blocker under an approved plan so the move tests
+		// the started/held rule independently of explicit task acceptance.
+		var blocked string
+		if setup == "started" {
+			blocked = create("task", source, "human:mark", "blocked")
+		}
+		if setup == "source" || setup == "stale-source" || setup == "started" {
 			approve(source)
 		}
 		if setup == "target" || setup == "stale-target" {
@@ -133,6 +140,11 @@ func moveAuthorityExportFixture(t *testing.T, setup string) exportSourceFixture 
 			actor = "human:mark"
 		}
 		task := create("task", source, actor, "task")
+		if blocked != "" {
+			if _, err := links.Add(links.AddOptions{WorkspaceRoot: root, MigrationsFS: testMigrationsFS(t), FromID: task, ToID: blocked, Relation: "blocks", Actor: "agent:builder", IdempotencyKey: "blocker"}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		o := holdwork.Options{WorkspaceRoot: root, MigrationsFS: testMigrationsFS(t), TaskID: task, Actor: "human:mark", Reason: "Plan", IdempotencyKey: "setup"}
 		switch setup {
 		case "accept":

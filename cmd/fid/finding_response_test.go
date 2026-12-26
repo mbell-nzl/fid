@@ -56,6 +56,7 @@ func TestFindingDeferralEpicAndLane(t *testing.T) {
 	epic := create("epic", "Source epic", "--scheduling", "prioritised")
 	other := create("epic", "Other epic", "--scheduling", "prioritised")
 	task := create("task", "Reviewed task", "--epic", epic, "--lane", "standard")
+	approveTestEpic(t, f, epic)
 	taken, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:mark", "--reason", "Build"), "task.takeover")
 	hold := taken["hold_id"].(string)
 	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "start"), "task.start")
