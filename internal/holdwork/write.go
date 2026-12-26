@@ -49,7 +49,7 @@ type writeContext struct {
 
 func write(options Options, operation string, build func(writeContext) (journal.Event, map[string]any, error)) (Result, error) {
 	set := policy.WorkSet
-	if operation == "task.takeover" || operation == "task.answer" || operation == "finding.close" || operation == "task.accept" || operation == "task.rework-allow" {
+	if operation == "task.takeover" || operation == "finding.close" || operation == "task.accept" || operation == "task.rework-allow" {
 		set = policy.PersonDecisions
 	}
 	if !policy.Allows(options.Actor, set) {
