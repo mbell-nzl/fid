@@ -1,15 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/checkrun"
+	"github.com/mbell-nzl/fid/internal/cli"
 )
 
 var checkGoldenID = regexp.MustCompile(`\b(?:CHK|ART)-[0-9a-f]{6}\b`)
@@ -20,6 +24,39 @@ func checkGolden(t *testing.T, f *statusFixture, name, output string) {
 	output = checkGoldenID.ReplaceAllStringFunc(output, func(id string) string { return id[:3] + "-<new>" })
 	output = regexp.MustCompile(`pid\s+[0-9]+|pid=[0-9]+|"pid":[0-9]+`).ReplaceAllStringFunc(output, func(value string) string { return regexp.MustCompile(`[0-9]+`).ReplaceAllString(value, "10001") })
 	lifecycleGolden(t, f, filepath.Join("..", "check", name), output)
+}
+
+func checkRefusalGoldenName(name, ext string, pid int) string {
+	// With the 72-column pipe width, only a single-digit PID fits at the end
+	// of the check-still-running summary. Select the layout from the PID
+	// before masking it, so both wrap points are checked exactly.
+	if name == "check-still-running" && ext == ".txt" && pid < 10 {
+		name += "-short-pid"
+	}
+	return name + ext
+}
+
+func TestCheckStillRunningGoldenPIDWidths(t *testing.T) {
+	t.Parallel()
+	for _, pid := range []int{1, 9, 10, 10001, 4194303} {
+		t.Run(fmt.Sprint(pid), func(t *testing.T) {
+			t.Parallel()
+			cmd := newRootCommandAt(t.TempDir())
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+			refusal := &checkrecord.Refusal{
+				Code:    "check-still-running",
+				TaskID:  "FID-9f13aa",
+				Message: fmt.Sprintf("lean is still running from an earlier check (CHK-123abc, pid %d)", pid),
+				Details: map[string]any{"check_id": "CHK-123abc", "pid": pid},
+				Next:    fmt.Sprintf("wait for it to finish, or stop pid %d, then check again", pid),
+			}
+			if err := renderCheckFailure(cmd, refusal); cli.ExitCode(err) != 4 {
+				t.Fatalf("refusal = %v", err)
+			}
+			checkGolden(t, &statusFixture{t: t}, checkRefusalGoldenName("check-still-running", ".txt", pid), stderr.String())
+		})
+	}
 }
 
 func TestLeanShowGolden(t *testing.T) {
@@ -153,7 +190,7 @@ func TestLeanCheckRefusalGolden(t *testing.T) {
 				if got.err == nil || got.stdout != "" {
 					t.Fatalf("refusal=%#v", got)
 				}
-				checkGolden(t, f, name+ext, got.stderr)
+				checkGolden(t, f, checkRefusalGoldenName(name, ext, os.Getpid()), got.stderr)
 			}
 		})
 	}
