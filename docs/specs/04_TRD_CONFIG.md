@@ -25,6 +25,8 @@ F1). fid finds it from the project root, the worktree's top level, by reading
 the worktree's `.git` entry as git does, without running git: a `.git`
 directory is the common directory, and a `.git` file names the worktree's git
 directory, whose `commondir` file names the common directory.
+fid resolves symlinks in the common directory before forming the ledger
+path. The ledger directory itself and its members are checked separately.
 
 Discovery checks that git agrees: a second `git rev-parse` reports the common
 directory (git 2.31 or later). fid refuses, before it writes anything, where
@@ -213,7 +215,10 @@ person's decisions. This includes `AGENTS.md`, `CLAUDE.md`, `RESET.md`,
 effect once the policy change is merged and fetched. `docs/briefs/**` and
 `docs/recipes/**` retain their Routine floor. Ordinary Go paths in the
 reservation, repository and display packages and other command adapters
-retain their existing floor as listed in `.fid.toml`.
+retain their existing floor as listed in `.fid.toml`. FID-0bb80c adds the
+installation record and build access rules in `internal/config/accept_build*.go`,
+`internal/config/accepted_build*.go` and `internal/config/ledger_access*.go` to
+the Assured list.
 
 fid's RESET validations define eight checks that no lane lists:
 `two-worktree` (V3), `interrupt-scenario` (V4), `done-refusals` (V5),
@@ -387,6 +392,103 @@ single-line basic (double-quoted, with TOML escapes) or literal (single-quoted)
 string, and `[checks] max_parallel` takes an integer. Blank lines and comments
 are allowed; duplicate or unknown tables and keys are refused. Saving a backup
 target preserves the configured check limit.
+
+**Accepted builds (FID-0bb80c).** The installation record is a separate file,
+`$XDG_CONFIG_HOME/fid/accepted-build.json` (by default
+`~/.config/fid/accepted-build.json`). It is written by the new executable
+itself as the last step of an intentional installation. Acceptance requires
+Go's stamp to contain a valid VCS commit and `vcs.modified=false`. For a
+build from a loop worktree nested inside the main checkout, Go can stamp the
+enclosing checkout's commit and clean state, even when the worktree has
+uncommitted changes. `maintenance accept-build` cannot detect that incorrect
+stamp. Always build an installation from a fresh standalone copy of `main`.
+Whoever installs fid is responsible for following this rule.
+
+fid records the SHA-256 digest of the running executable file. Access is
+decided exclusively by the executable digest. The embedded commit IDs
+identify builds in messages. Stop running fid commands and loops before
+installing, and replay a copy of each live ledger with the new build first.
+The first installation can name the repositories to protect in one command.
+
+```sh
+fid maintenance accept-build --protect /path/to/fid --protect /path/to/kauri
+```
+
+Each `--protect` names a Git repository with a valid project ID in
+`.fid.toml`. Symlinks and parent traversal are resolved in filesystem order
+before Git discovers the repository. Installation discovery ignores inherited
+Git repository selectors and command-line configuration overrides, and
+requires the discovered worktree to contain the supplied path.
+It registers the canonical absolute path of the shared ledger and that
+project's backup folder ID. For an existing
+ledger, the project ID in its config must match the worktree's ID before
+acceptance is published.
+The ledger directory may be absent, as it is before a restore. A later
+installation needs only `fid maintenance accept-build`. It retains all
+registered projects, and additional `--protect` flags add projects. Repeating
+acceptance of the same executable keeps the earlier rollback build. A
+different executable becomes the current build and the formerly current
+executable becomes the rollback build, even when both have the same
+commit stamp. The first acceptance has no prior recorded build and may
+register an empty list on a new installation.
+
+The record has `current` and `previous` (full commit IDs),
+`current_digest` and `previous_digest` (SHA-256 executable digests with a
+`sha256:` prefix), `ledgers` (absolute paths), and `backup_folders` (project
+IDs). The previous commit and digest are both empty on the first acceptance.
+When a registered ledger has linked members outside its registered
+directory, `linked_locations` records their resolved absolute paths, including SQLite sidecar paths that do not yet exist.
+Registration requires access to inspect those locations. Later installations
+retain recorded locations and add newly discovered ones.
+The record is replaced atomically with mode `0600`.
+Concurrent installations are serialized. Missing acceptance means no
+protection is configured. A malformed or unreadable record refuses ledger
+and backup operations until the settings are repaired.
+
+Project discovery checks the running build before opening the ledger.
+Projection access and write-lock acquisition also check it. Every linked
+worktree shares the registered location. Only an executable whose digest
+matches `current_digest` or `previous_digest` can access a registered ledger.
+fid hashes the running image through the kernel's executable handle, including
+when its original pathname has been replaced. It computes the digest only
+when protection is configured or a build is explicitly accepted. If the
+running image cannot be read, access is refused with
+`accepted-build-unavailable`. Other builds can still use unrelated ledgers
+and replay independent copies elsewhere. The
+guard also checks resolved locations of linked members on both sides, including
+targets outside a protected ledger's registered directory, dangling targets
+and the SQLite rollback journal, WAL and shared memory files beside either
+side's linked projection, before SQLite opens the database. It checks regular files
+sharing a file identity with protected members before opening them or
+acquiring a write lock. Independently copied files, including hard links
+between unprotected locations, remain available when their independence can
+be established. The recorded paths remain protected when a registered ledger
+is unreadable or absent. An unreadable protected directory does not stop an
+independent project using ordinary files, including one with a symlinked
+Git common directory. The guard still discovers links in
+accessible protected directories and refuses uncertain aliases when it cannot
+complete the metadata check.
+Explicit archive paths in `export create`, `export import` and
+`export validate`, JSON input files for `artifact verify` and
+`review record`, and files supplied to `usage record --tool-output` are
+checked before use, even for an unlisted project. Path checks resolve
+symlinks and parent traversal in filesystem order and check hard-linked file
+identities. Archive operations use the checked parent for temporary files
+and the final archive. Backup checks the project ID before reading the ledger
+for export or acquiring the clone lock,
+including when the ledger is an unprotected copy. The folder ID is protected
+regardless of the spelling of the backup target. Restore checks the
+destination ledger, including when it does not exist yet. A rehearsal that
+needs to write a backup for the same project ID uses its own backup target
+and isolated fid settings.
+
+If a protected access is refused, fid reports the running and accepted
+builds, including their executable digests, and performs no ledger work or
+backup writes, including appending a failed backup record. The previously
+accepted executable can be used immediately for recovery without changing
+the record. The guard applies to
+builds containing this feature and covers accidental access. Deliberate
+evasion is outside its scope.
 
 Check slots are transient `flock` files in
 `<git-common-dir>/fid-operations/check-slots/`, one per slot, with holder
@@ -607,8 +709,8 @@ fid's writes. A write that lands while the export is read can make that
 export fail validation; the failure is recorded and the next backup retries.
 
 **The record.** `<ledger>/backups.jsonl` gets one line for every attempt that
-found the ledger, successful or not. fid appends and syncs each line while it
-holds an exclusive `flock` on the record, and, where the attempt reached
+found the ledger, successful or not, except a build-acceptance refusal. fid
+appends and syncs each line while it holds an exclusive `flock` on the record, and, where the attempt reached
 fid's clone, while the backup still holds the clone, so lines are in the
 order attempts finished. A write cut short, by a full disk or a killed
 process, can leave the record without its final newline; the attempt that
