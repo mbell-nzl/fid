@@ -12,7 +12,7 @@ import (
 )
 
 // BuiltInRulesVersion changes whenever built-in policy semantics change.
-const BuiltInRulesVersion = 4
+const BuiltInRulesVersion = 5
 
 type ActionSet string
 
@@ -76,6 +76,12 @@ func Resolve(file config.ProjectFile) Effective {
 		result.Lanes[name] = lane
 	}
 	return result
+}
+
+// AllowsDelegatedAnswer grants only task answers, from rules version 5 onward.
+func (effective Effective) AllowsDelegatedAnswer(actor string) bool {
+	return effective.RulesVersion >= 5 && actorPattern.MatchString(actor) &&
+		strings.HasPrefix(actor, "agent:") && slices.Contains(effective.Orchestrators, actor)
 }
 
 func canonicalSet(values []string) []string {

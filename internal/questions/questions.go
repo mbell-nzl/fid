@@ -13,6 +13,7 @@ type Answer struct {
 	Question   string `json:"question"`
 	Text       string `json:"text"`
 	DecisionID string `json:"decision_id"`
+	Actor      string `json:"actor"`
 }
 
 type Question struct {
@@ -30,7 +31,7 @@ type Question struct {
 // Read preserves journal insertion order, including questions asked in the
 // same second. Filtering in SQL keeps show bounded to its task's history.
 func Read(conn fiddb.Queryer, task string) ([]Question, error) {
-	rows, err := conn.Query(`SELECT q.id,q.task_id,q.hold_id,q.text,q.asker,q.asked_at,q.resolved_at,q.resolution,d.id,d.reason
+	rows, err := conn.Query(`SELECT q.id,q.task_id,q.hold_id,q.text,q.asker,q.asked_at,q.resolved_at,q.resolution,d.id,d.reason,d.actor
  FROM questions q LEFT JOIN person_decisions d ON d.id=q.decision_id
  WHERE (?='' OR q.task_id=?) ORDER BY q.rowid`, task, task)
 	if err != nil {
@@ -40,12 +41,12 @@ func Read(conn fiddb.Queryer, task string) ([]Question, error) {
 	result := []Question{}
 	for rows.Next() {
 		var q Question
-		var decision, answer *string
-		if err := rows.Scan(&q.ID, &q.TaskID, &q.HoldID, &q.Text, &q.Asker, &q.AskedAt, &q.ResolvedAt, &q.Resolution, &decision, &answer); err != nil {
+		var decision, answer, actor *string
+		if err := rows.Scan(&q.ID, &q.TaskID, &q.HoldID, &q.Text, &q.Asker, &q.AskedAt, &q.ResolvedAt, &q.Resolution, &decision, &answer, &actor); err != nil {
 			return nil, fmt.Errorf("scan question: %w", err)
 		}
 		if decision != nil {
-			q.Answer = &Answer{q.ID, q.Text, *answer, *decision}
+			q.Answer = &Answer{QuestionID: q.ID, Question: q.Text, Text: *answer, DecisionID: *decision, Actor: *actor}
 		}
 		result = append(result, q)
 	}

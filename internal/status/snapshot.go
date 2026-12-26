@@ -12,6 +12,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/next"
+	"github.com/mbell-nzl/fid/internal/questions"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -44,6 +45,10 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 		return issues.Overview{}, next.Result{}, nil, err
 	}
 	result := &Result{NeedsYou: []NeedsYouItem{}, Warnings: []Warning{}, merges: map[string]*mergerecord.ReviewState{}, approvals: map[string]decisionview.Approval{}, judges: map[string][]reviewrecord.RoundView{}}
+	result.answers = map[string]*questions.Answer{}
+	for task, question := range planned.LatestQuestions {
+		result.answers[task] = question.Answer
+	}
 	if err := result.addAutomaticStop(tx); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}

@@ -110,7 +110,7 @@ func validateApproval(tx *sql.Tx, event Event) error {
 func validateApprovalDecisionEffect(tx *sql.Tx, event Event, e Effect) error {
 	for _, row := range []map[string]any{e.PK, e.Values, e.Preconditions, e.Prior} {
 		for column, value := range row {
-			if strings.EqualFold(column, "binding_json") && value != nil && (!event.IsV2() || (event.EventType != "task.approved" && event.EventType != "rework.allowed" && event.EventType != "task.waived" && event.EventType != "epic.approve" && event.EventType != "epic.validation.pass" && event.EventType != "epic.validated-close") || e.Op != "insert") {
+			if strings.EqualFold(column, "binding_json") && value != nil && (!event.IsV2() || (event.EventType != "task.approved" && event.EventType != "rework.allowed" && event.EventType != "task.waived" && event.EventType != "epic.approve" && event.EventType != "epic.validation.pass" && event.EventType != "epic.validated-close" && event.EventType != "task.answered") || e.Op != "insert") {
 				return fmt.Errorf("approval bindings require their Event-v2 family")
 			}
 			if strings.EqualFold(column, "kind") && value == "waive" && (!event.IsV2() || event.EventType != "task.waived") {

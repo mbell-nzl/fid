@@ -693,6 +693,27 @@ class Selftest(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, missing):
                         loop.fid(".", "show", "FID-123abc")
 
+    def test_resume_answer_actor_is_optional(self):
+        fixture = SOURCE.parent / "cmd/fid/testdata/waiting/resume.json"
+        for claim in (False, True):
+            for actor in (None, "human:mark", "agent:orchestrator"):
+                with self.subTest(claim=claim, actor=actor):
+                    reply = json.loads(fixture.read_text())
+                    answer = reply["result"]["answer"]
+                    if actor is None:
+                        del answer["actor"]
+                    else:
+                        answer["actor"] = actor
+                    args = ("next",)
+                    if claim:
+                        reply["operation"] = "next.claim"
+                        reply["result"]["hold"] = {"id": "HLD-123abc", "model": "openai/test"}
+                        args += ("--claim", "--actor", "agent:builder", "--model", "openai/test")
+                    with mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(reply), "")):
+                        work = loop.fid(".", *args)
+                    self.assertEqual(work["kind"], "resume")
+                    self.assertEqual(work["answer"], answer)
+
     def test_codex_usage_requires_json_at_startup(self):
         for role in ("BUILDER", "REVIEWER", "JUDGE", "SEPARATE_REVIEWER"):
             for usage in ("codex", None):

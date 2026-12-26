@@ -5491,3 +5491,22 @@ a prompt-only change even when the prompt matches the Routine Markdown
 glob. With `auto_merge` enabled, changes to the loop, its merge gate or its
 agent prompts need Mark's approval so agents cannot change the rules for
 their own merges. The loop README and self-tests keep their existing lanes.
+
+## Implemented 2026-12-26 (delegated task answers, FID-468230)
+
+Mark’s approved design for FID-fe5f87 changes the 1.5a3 answer rule. Being named in trusted `[actors] orchestrators` on the
+default branch is delegation to answer an open builder question.
+An orchestrator answering on that delegation uses its own `agent:<name>`
+actor. A `human:<name>` answer is reserved for an answer the person gave.
+Existing answers, including those historically recorded as human with a
+delegation prefix, retain their original records.
+
+Policy rules version 5 adds only the delegated answer right to the
+existing orchestrator move authority. The person-only decisions remain
+person-only. A delegated answer records its question and the sequence of
+the authoritative policy snapshot, and replay validates the delegation
+against that snapshot at the point of the answer. A later policy change
+governs new answers. The original answer and its same-key receipt stay
+valid. Show, status and the loop's resume context carry the answering
+actor. The orchestrator's jig skill change and installation before V1
+remain the rollout steps specified in the brief.
