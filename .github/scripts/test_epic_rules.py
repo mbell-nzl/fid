@@ -177,6 +177,24 @@ class EpicRulesTests(unittest.TestCase):
         self.assertIn("42", result.stdout + result.stderr)
         self.assertEqual(json.loads((self.root / "rulesets.json").read_text()), [self.main_rule, self.epic_rule])
 
+    def test_install_refuses_active_ruleset_targeting_wrong_branches(self):
+        for name, ref in (
+                ("all branches", {"include": ["~ALL"], "exclude": []}),
+                ("practice exclusion", {"include": ["refs/heads/epic/**/*"],
+                                        "exclude": ["refs/heads/epic/practice"]})):
+            with self.subTest(name=name):
+                rule = {**self.epic_rule, "conditions": {"ref_name": ref}}
+                self.save(self.main_rule, rule)
+                request_log = self.root / "requests.jsonl"
+                request_log.unlink(missing_ok=True)
+                result = self.invoke("install")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("ruleset 42 does not have the expected active, epic-only, no-bypass policy",
+                              result.stderr)
+                self.assertEqual(json.loads((self.root / "rulesets.json").read_text()), [self.main_rule, rule])
+                requests = [json.loads(line) for line in request_log.read_text().splitlines()]
+                self.assertTrue(requests and all(method == "GET" for method, _ in requests), requests)
+
     def test_install_refuses_active_ruleset_missing_required_protections(self):
         for missing, diagnostic in (
                 ("pull_request", "changes only by pull request"),
