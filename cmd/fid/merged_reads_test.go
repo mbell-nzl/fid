@@ -16,10 +16,13 @@ import (
 //nolint:paralleltest // Proves offline reads with a process-wide PATH containing git and no gh.
 func TestMergedOfflineReadsGolden(t *testing.T) {
 	f, task, hold := doneBuildFixture(t, "standard", false)
-	now := f.clock()
-	f.clock = func() time.Time { return now }
 	lifecycleResult(t, f.run(append([]string{"--json"}, doneHandoffArgs(hold)...)...), "task.handoff")
 	facts := doneFacts(t, f, task)
+	// Freeze only the display clock for the backup-age golden. All journal
+	// writes continue to share the live clock.
+	view := *f
+	now := f.clock()
+	view.clock = func() time.Time { return now }
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -33,21 +36,21 @@ func TestMergedOfflineReadsGolden(t *testing.T) {
 		t.Fatal("gh is on PATH")
 	}
 	f.setTarget()
-	f.writeRecordAt(f.clock(), statusRecordLine{outcome: "pushed", ago: time.Minute})
-	readMergedState(t, f, task, "", false)
+	f.writeRecordAt(now, statusRecordLine{outcome: "pushed", ago: time.Minute})
+	readMergedState(t, &view, task, "", false)
 	facts.CI.Runs = []github.WorkflowRun{}
 	assertJSONFailureCode(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher").stderr, "task.done", "done-review-required")
-	readMergedState(t, f, task, "waiting", true)
+	readMergedState(t, &view, task, "waiting", true)
 	facts.CI = ptrV8CI(completedCI(*facts.PR)) // A completed failure.
 	assertJSONFailureCode(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher").stderr, "task.done", "done-review-required")
-	readMergedState(t, f, task, "not-green", true)
+	readMergedState(t, &view, task, "not-green", true)
 	facts.CI.Runs[0].Attempt++
 	facts.CI.Runs[0].Conclusion = "success"
 	assertJSONFailureCode(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher").stderr, "task.done", "done-review-required")
-	readMergedState(t, f, task, "green", false)
+	readMergedState(t, &view, task, "green", false)
 	lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "review", "human:courier", task), "review.record")
 	lifecycleResult(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher"), "task.done")
-	readMergedState(t, f, task, "", false)
+	readMergedState(t, &view, task, "", false)
 
 	const summary = "Why this merged task was needed."
 	runFIDCommand(t, f.workspace, "issue", "update", task, "--summary", summary, "--actor", "human:mark")

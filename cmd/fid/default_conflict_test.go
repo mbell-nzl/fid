@@ -278,11 +278,12 @@ func TestDefaultConflictAppendRefusalAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := defaultconflict.Record{Evidence: *evidence, Binding: snapshot.Fingerprint}
-	effects, err := journal.DefaultConflictEffects(conn, task, snapshot.Handoff.HoldID, "DFC-abcdef", record, f.clock())
+	now := f.clock()
+	effects, err := journal.DefaultConflictEffects(conn, task, snapshot.Handoff.HoldID, "DFC-abcdef", record, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	event := journal.Event{EventSchema: 2, EventType: "task.default-conflict", CommandName: "next.claim", OccurredAt: f.clock(), ActorV2: journal.EventActor{ActorType: "agent", ActorID: "builder", Producer: "fid-standalone", ProvenanceRef: "test"}, Aggregate: journal.Aggregate{ID: "DFC-abcdef", Type: "default-conflict", Sequence: 1}, Effects: effects}
+	event := journal.Event{EventSchema: 2, EventType: "task.default-conflict", CommandName: "next.claim", OccurredAt: now, ActorV2: journal.EventActor{ActorType: "agent", ActorID: "builder", Producer: "fid-standalone", ProvenanceRef: "test"}, Aggregate: journal.Aggregate{ID: "DFC-abcdef", Type: "default-conflict", Sequence: 1}, Effects: effects}
 	before := readAllPolicyJournal(t, f.workspace)
 	err = journal.WithLock(f.workspace, journal.LockOwner{Command: "test"}, func(lock *journal.WriteLock) error {
 		malformed := event
