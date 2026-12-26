@@ -213,19 +213,22 @@ func (fixture *statusFixture) seed(rows []readyCommandRow, links [][3]string) {
 // run runs fid with args in the fixture's environment.
 func (fixture *statusFixture) run(args ...string) commandExecutionResult {
 	root := newRootCommandAt(fixture.workspace)
-	now := fixture.clock
-	if now == nil {
-		now = func() time.Time { return statusNow }
-	}
-	environment := displayEnvironment{environ: append([]string{"HOME=" + fixture.home, "XDG_CONFIG_HOME=" + fixture.configHome}, fixture.environ...),
-		now: now, screen: func(io.Writer) *display.Screen { return fixture.screen }}
-	root.SetContext(context.WithValue(root.Context(), displayEnvironmentKey{}, environment))
+	root.SetContext(context.WithValue(root.Context(), displayEnvironmentKey{}, fixture.commandEnvironment()))
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	root.SetArgs(args)
 	err := root.Execute()
 	return commandExecutionResult{stdout: stdout.String(), stderr: stderr.String(), err: err}
+}
+
+func (fixture *statusFixture) commandEnvironment() displayEnvironment {
+	now := fixture.clock
+	if now == nil {
+		now = func() time.Time { return statusNow }
+	}
+	return displayEnvironment{environ: append([]string{"HOME=" + fixture.home, "XDG_CONFIG_HOME=" + fixture.configHome}, fixture.environ...),
+		now: now, screen: func(io.Writer) *display.Screen { return fixture.screen }}
 }
 
 // golden runs fid and compares its output, with the fixture's temp paths

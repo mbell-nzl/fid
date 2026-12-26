@@ -10,9 +10,8 @@ import (
 
 func mergePolicyFixture(t *testing.T, lane string, change ...func(string) string) (*statusFixture, string) {
 	t.Helper()
-	now := time.Now().Add(time.Minute)
 	f := newLifecycleFixture(t)
-	f.clock = func() time.Time { return now }
+	f.clock = time.Now
 	path := filepath.Join(f.workspace, ".fid.toml")
 	raw := string(readWorkspaceFixtureFile(t, path)) + "\n[merge]\nrequired_github_checks = ['quality']\n"
 	if lane != "assured" {
