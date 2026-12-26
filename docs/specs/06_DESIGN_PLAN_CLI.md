@@ -2958,6 +2958,62 @@ and restore. Migration `0045_epic_validations` has a down path.
 When this upgrade lands, every existing open epic starts unapproved. The loop
 serves no unstarted task in an epic until a person approves that epic.
 
+### Epic evidence report (FID-6b87d5)
+
+```text
+fid epic report <epic> [--json] [--project <path>]
+```
+
+The operation is `epic.report`. It reads any epic by exact ID, including
+completed epics, and emits a single facts page. Tasks and unknown IDs are
+refused. It requires no actor or hold and has no approval or merge effects.
+The sections appear in the following order.
+
+- RULES CHANGED opens the page with the locally known default-branch policy
+  and each task's recorded hand-off and head. It identifies Assured paths
+  under that policy and under the policy frozen at hand-off. Files defining
+  configured checks, the check policy and CI workflows are marked. The
+  caller's working tree is never used to attribute changes to another task.
+- WAIVERS lists decisions, their actors, reasons, target lanes and currency
+  against recorded hand-offs. OPEN FINDINGS lists every still-open finding,
+  including findings on earlier changes and those below major severity.
+- CHECKS BY COMMIT lists each recorded attempt, its starting commit, outcome
+  and whether the receipt counts, with missing hand-off evidence named
+  explicitly. CI BY COMMIT lists observed merges and completed CI attempts
+  with commit, run, attempt and conclusion. Earlier or ignored attempts
+  remain visible. PR-head CI is missing from the current ledger format.
+- REVIEWS lists builder and reviewer models, review streams, profiles and
+  their recorded commits. Reviews from a builder's model family are marked.
+  Missing model attribution stays unknown. Required review evidence gaps
+  are named. A task judge's verdict remains sealed under the existing
+  person-call rule.
+- CONFLICTS lists recorded default-branch conflict and update observations
+  with their commits and paths. QUESTIONS lists recorded questions and
+  answers, their recorded actors and missing answers. A legacy answer
+  under a person's name cannot establish who actually gave it.
+- PLAN CHANGES lists the epic approval's validation-list binding and any
+  later recorded validation revisions. Changes to the full earlier plan
+  are not known from these approvals. VALIDATIONS lists each active claim,
+  verifier, recipe if declared, state and evidence commit and actor if
+  recorded.
+
+A gap is shown as missing or not known, and an empty record list is
+identified as such. The report makes no judgment about accepting the epic.
+Human output uses one rounded box with escaped text, uppercase section
+headings and indented facts, without a pager. JSON uses the ordinary
+`fid-cli.v2` success envelope with `event: null`. Its result has
+`epic_id`, `title` and `sections` in display order. Each section contains
+`heading` and `facts`, and each fact contains `text` and, for task facts,
+`task_id`.
+
+The report consults the ledger and local Git only. It neither fetches nor
+runs checks, reviews, or GitHub queries. It reads one projection snapshot
+without updating the installed SQLite file or the journal. If the installed
+projection needs replay or validation, it uses a private in-memory replay
+with the ordinary admission rules. An applied journal edit retains the
+usual warning, saying a private projection is used. Missing Git objects
+and policy leave the corresponding evidence gaps visible.
+
 ### Completion and reconciliation (RESET 1.6i–1.6k)
 
 ```text
@@ -3558,7 +3614,7 @@ rules. Use the shared `internal/display` helpers and semantic roles.
 #### Boxes, receipts and headings
 
 - **Boxes.** Views combining several sections use a rounded box: `status`,
-  `show`, `next`, `review list`, and the decision previews of `approve`,
+  `show`, `next`, `review list`, `epic report`, and the decision previews of `approve`,
   `waive` and `epic approve`. Simple lists use aligned rows without a frame.
 - **Receipts.** A successful write has one summary line,
   `✓ <Verb> <ID> · <useful result>`, with a capitalised past-tense verb and
