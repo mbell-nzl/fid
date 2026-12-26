@@ -1,6 +1,6 @@
 name: ci
 
-# Pull requests run CI once they're ready for review; drafts skip every job.
+# Ready pull requests and epic landing drafts run CI; other drafts skip every job.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,10 +20,10 @@ concurrency:
 
 jobs:
   # Decision H (task 0.7): a push to main whose tree a passed pull_request run
-  # already tested reuses that run. Any doubt means a full run. Ready PRs
+  # already tested reuses that run. Any doubt means a full run. Eligible PRs
   # succeed without a lookup so every reported PR check can finish green.
   reuse:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || (startsWith(github.head_ref, 'epic/') && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.find.outputs.run }}
@@ -48,7 +48,7 @@ jobs:
     needs: reuse
     if: >-
       ${{ !cancelled() &&
-      ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || (startsWith(github.head_ref, 'epic/') && github.base_ref == 'main'))) ||
       (github.event_name == 'push' && needs.reuse.result == 'success' && needs.reuse.outputs.run == '')) }}
     runs-on: ubuntu-latest
     steps:
@@ -73,8 +73,8 @@ jobs:
       - name: Lint
         run: make lint
 
-      - name: Verify race packages, shard selection, coverage reconciliation and reuse
-        run: python3 -m unittest discover -s .github/scripts -p test_ci_tests.py -v
+      - name: Verify race packages, shard selection, coverage reconciliation, reuse and epic rules
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
       - name: Build
         run: make build
@@ -83,7 +83,7 @@ jobs:
     needs: reuse
     if: >-
       ${{ !cancelled() &&
-      ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || (startsWith(github.head_ref, 'epic/') && github.base_ref == 'main'))) ||
       (github.event_name == 'push' && needs.reuse.result == 'success' && needs.reuse.outputs.run == '')) }}
     runs-on: ubuntu-latest
     strategy:
@@ -122,9 +122,9 @@ jobs:
   # The required "quality" check. It passes only when checks and every test
   # shard succeeded, or when a push to main verified a reuse. A skipped or
   # cancelled job must never look like successful CI, so it runs always(),
-  # in superseded runs too, and fails there. Drafts skip it like every job.
+  # in superseded runs too, and fails there. Only ordinary drafts skip it.
   quality:
-    if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft || (startsWith(github.head_ref, 'epic/') && github.base_ref == 'main')) }}
     needs: [reuse, checks, tests]
     runs-on: ubuntu-latest
     steps:
