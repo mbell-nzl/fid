@@ -35,8 +35,10 @@ including explanations of descriptor input fields. Descriptor-backed
 
 - `--version` prints one line from the binary's embedded Go build information:
   `fid revision <12 hex characters>, commit <RFC3339 time>, modified=<true|false>`.
-  The time is the VCS commit time; `modified=true` means the build's source
-  had uncommitted changes. A build without complete VCS information, including
+  The time is the stamped VCS commit time, and `modified=true` reports
+  uncommitted changes in the checkout Go stamped. Go can stamp the enclosing
+  checkout's commit and modification state for a nested linked-worktree build.
+  A build without complete VCS information, including
   one built with `go build -buildvcs=false`, prints
   `fid VCS information unavailable`. The flag exits successfully without
   discovering a workspace, running git or writing files. `--json` does not
@@ -263,8 +265,9 @@ with exit 6. Success, warning and error roles apply on a terminal; `NO_COLOR`
 removes colour without changing the layout. These short diagnostics never page.
 
 `fid maintenance accept-build [--protect <repository> ...]` records this
-executable's acceptance in the user's settings. Run it as the last step of
-installation after rehearsing replay on a copy. Each repeatable `--protect`
+executable's acceptance in the user's settings. Always build an installation
+from a fresh standalone copy of `main` and run this command as the last step,
+after rehearsing replay on a copy. Each repeatable `--protect`
 adds the repository's shared ledger and project backup folder ID, requiring
 the worktree and ledger IDs to match when a ledger already exists. Existing
 protected projects and one previous accepted executable are retained. A first
@@ -273,7 +276,12 @@ works outside a Git repository and supports `--json`
 (`maintenance.accept-build`), with a result containing
 `acceptance: {current,previous,current_digest,previous_digest,ledgers,backup_folders}`
 with optional `linked_locations` (resolved protected locations outside the
-ledger folders) and a null Event. A dirty or unstamped build is refused.
+ledger folders) and a null Event. Acceptance requires a valid VCS commit
+stamp with `vcs.modified=false`. Go can give a build from a loop worktree
+nested inside the main checkout the enclosing checkout's commit and clean
+state, even with uncommitted changes in the worktree. The command checks
+Go's stamp and cannot detect this error. Whoever installs fid is responsible
+for building from the fresh copy of `main`.
 The current and previous commit stamps are for messages. Access is based on the digest of the
 running file. A different executable needs acceptance even if it carries
 the same commit. Repeating acceptance of the same executable preserves the

@@ -391,14 +391,19 @@ target preserves the configured check limit.
 **Accepted builds (FID-0bb80c).** The installation record is a separate file,
 `$XDG_CONFIG_HOME/fid/accepted-build.json` (by default
 `~/.config/fid/accepted-build.json`). It is written by the new executable
-itself as the last step of an intentional installation. A clean VCS commit
-stamp is required. fid records the SHA-256 digest of the running executable
-file. Go can stamp a linked-worktree build with the enclosing checkout's
-commit, so access is decided exclusively by the executable digest. The
-embedded commit IDs identify builds in messages. Stop running fid commands
-and loops before installing, and replay a copy of each live ledger with the
-new build first. The first installation can name the repositories to protect
-in one command.
+itself as the last step of an intentional installation. Acceptance requires
+Go's stamp to contain a valid VCS commit and `vcs.modified=false`. For a
+build from a loop worktree nested inside the main checkout, Go can stamp the
+enclosing checkout's commit and clean state, even when the worktree has
+uncommitted changes. `maintenance accept-build` cannot detect that incorrect
+stamp. Always build an installation from a fresh standalone copy of `main`.
+Whoever installs fid is responsible for following this rule.
+
+fid records the SHA-256 digest of the running executable file. Access is
+decided exclusively by the executable digest. The embedded commit IDs
+identify builds in messages. Stop running fid commands and loops before
+installing, and replay a copy of each live ledger with the new build first.
+The first installation can name the repositories to protect in one command.
 
 ```sh
 fid maintenance accept-build --protect /path/to/fid --protect /path/to/kauri

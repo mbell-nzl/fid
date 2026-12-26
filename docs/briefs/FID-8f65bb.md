@@ -72,9 +72,9 @@ worktrees carries the main checkout's commit, so the commit can't tell them apar
   stamp with a commit.
 - **That stamp can be wrong**, and fid can't tell. Go gives a fid built in one of the
   loop's worktrees the main checkout's commit and calls it clean, even with
-  uncommitted changes in the worktree. So an install is always built from a fresh copy
-  of `main`, never from a worktree. This rule is for whoever installs. The command
-  doesn't enforce it, and Mark chose on 2026-12-26 to keep it that way: accepting is a
+  uncommitted changes in the worktree. So an install is always built from a fresh
+  standalone copy of `main`. This rule is for whoever installs. The command doesn't
+  enforce it, and Mark chose on 2026-12-26 to keep it that way: accepting is a
   deliberate step, and this guards against accidents. The spec and the recipe say so.
 - **Only the digest decides.** The commits are there for messages. Building the same
   commit again can give a different program, which needs accepting again.
@@ -196,3 +196,5 @@ unmet starting condition is blocked, not a pass.
   Mark, 2026-12-25.
 - fid recognises it by the exact program file, not the stamped commit: Mark,
   2026-12-26.
+- Installation relies on Go's clean stamp and requires a fresh standalone copy of
+  `main`: Mark, 2026-12-26 (`PDN-0bc8e5`).
