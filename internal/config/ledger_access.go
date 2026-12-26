@@ -14,7 +14,7 @@ import (
 // root but still share files with a protected ledger through links.
 func CheckLedgerAccess(getenv func(string) string, ledger string) error {
 	stamp := currentBuildStamp()
-	record, err := unacceptedProtection(getenv, stamp)
+	record, err := unacceptedProtection(getenv, &stamp)
 	if err != nil || len(record.Ledgers) == 0 || ledger == "" {
 		return err
 	}

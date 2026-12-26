@@ -20,8 +20,8 @@ type ProtectedLedger struct {
 }
 
 // AcceptBuild records the running, clean, VCS-stamped build. Installing
-// another build keeps the previous accepted commit and all protected projects.
-// Repeating an install of the same commit preserves the rollback commit.
+// another executable keeps the previous accepted build and all protected projects.
+// Repeating an install of the same executable preserves the rollback build.
 func AcceptBuild(protected []ProtectedLedger) (AcceptedBuilds, error) {
 	return acceptBuild(os.Getenv, currentBuildStamp(), protected)
 }
@@ -33,6 +33,9 @@ func acceptBuild(getenv func(string) string, stamp buildStamp, protected []Prote
 			Message: fmt.Sprintf("fid build %s cannot be accepted", stamp.description()),
 			Detail:  "install a build with a clean VCS commit stamp",
 		}
+	}
+	if err := stamp.identify(); err != nil {
+		return AcceptedBuilds{}, err
 	}
 	path, err := acceptedBuildPath(getenv)
 	if err != nil {
@@ -59,9 +62,9 @@ func acceptBuild(getenv func(string) string, stamp buildStamp, protected []Prote
 	if err := record.addProtection(protected); err != nil {
 		return AcceptedBuilds{}, err
 	}
-	if stamp.revision != record.Current {
-		record.Previous = record.Current
-		record.Current = stamp.revision
+	if stamp.digest != record.CurrentDigest {
+		record.Previous, record.PreviousDigest = record.Current, record.CurrentDigest
+		record.Current, record.CurrentDigest = stamp.revision, stamp.digest
 	}
 	if err := record.validate(); err != nil {
 		return AcceptedBuilds{}, err

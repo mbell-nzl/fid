@@ -14,6 +14,9 @@ import (
 const firstAcceptedCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const nextAcceptedCommit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 const thirdAcceptedCommit = "cccccccccccccccccccccccccccccccccccccccc"
+const firstAcceptedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const nextAcceptedDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const thirdAcceptedDigest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 const acceptedFolder = "project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func acceptanceEnvironment(t *testing.T) func(string) string {
@@ -33,9 +36,9 @@ func TestAcceptBuildKeepsOnePreviousCommitAndProtectedProjects(t *testing.T) {
 	ledger := filepath.Join(t.TempDir(), "fid") // The ledger need not exist yet.
 	copyLedger := filepath.Join(t.TempDir(), "fid")
 	protection := []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}
-	first := buildStamp{revision: firstAcceptedCommit, modified: "false"}
-	next := buildStamp{revision: nextAcceptedCommit, modified: "false"}
-	third := buildStamp{revision: thirdAcceptedCommit, modified: "false"}
+	first := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
+	next := buildStamp{revision: nextAcceptedCommit, modified: "false", digest: nextAcceptedDigest}
+	third := buildStamp{revision: thirdAcceptedCommit, modified: "false", digest: thirdAcceptedDigest}
 
 	assertInstalled := func(build buildStamp, additions []ProtectedLedger, want AcceptedBuilds) {
 		t.Helper()
@@ -52,8 +55,8 @@ func TestAcceptBuildKeepsOnePreviousCommitAndProtectedProjects(t *testing.T) {
 			t.Fatalf("stored acceptance = %+v, %v; want %+v", stored, err, want)
 		}
 	}
-	assertInstalled(first, protection, AcceptedBuilds{Current: firstAcceptedCommit, Ledgers: []string{ledger}, BackupFolders: []string{acceptedFolder}})
-	want := AcceptedBuilds{Current: nextAcceptedCommit, Previous: firstAcceptedCommit, Ledgers: []string{ledger}, BackupFolders: []string{acceptedFolder}}
+	assertInstalled(first, protection, AcceptedBuilds{Current: firstAcceptedCommit, CurrentDigest: firstAcceptedDigest, Ledgers: []string{ledger}, BackupFolders: []string{acceptedFolder}})
+	want := AcceptedBuilds{Current: nextAcceptedCommit, Previous: firstAcceptedCommit, CurrentDigest: nextAcceptedDigest, PreviousDigest: firstAcceptedDigest, Ledgers: []string{ledger}, BackupFolders: []string{acceptedFolder}}
 	assertInstalled(next, nil, want)
 	assertInstalled(next, protection, want) // A repeated installation must leave rollback available.
 	for _, row := range []struct {
@@ -63,7 +66,10 @@ func TestAcceptBuildKeepsOnePreviousCommitAndProtectedProjects(t *testing.T) {
 	}{
 		{"installed", next, true},
 		{"rollback", first, true},
+		{"accepted digest without a stamp", buildStamp{digest: nextAcceptedDigest}, true},
+		{"accepted digest with a mismatched stamp", buildStamp{revision: thirdAcceptedCommit, modified: "true", digest: nextAcceptedDigest}, true},
 		{"unaccepted", third, false},
+		{"same stamp different executable", buildStamp{revision: nextAcceptedCommit, modified: "false", digest: thirdAcceptedDigest}, false},
 		{"dirty installed", buildStamp{revision: nextAcceptedCommit, modified: "true"}, false},
 		{"unknown modification status", buildStamp{revision: nextAcceptedCommit}, false},
 		{"unstamped", buildStamp{}, false},
@@ -97,6 +103,7 @@ func TestAcceptBuildKeepsOnePreviousCommitAndProtectedProjects(t *testing.T) {
 		})
 	}
 	want.Previous, want.Current = nextAcceptedCommit, thirdAcceptedCommit
+	want.PreviousDigest, want.CurrentDigest = nextAcceptedDigest, thirdAcceptedDigest
 	assertInstalled(third, nil, want)
 	if err := checkBuildAccess(getenv, first, ledger, ""); err == nil {
 		t.Fatal("a third install still allows the build before its predecessor")
@@ -111,7 +118,7 @@ func TestUnstampedOrDirtyInstallationCannotReplaceAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	protection := []ProtectedLedger{{Path: filepath.Join(t.TempDir(), "fid"), BackupFolder: acceptedFolder}}
-	if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false"}, protection); err != nil {
+	if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}, protection); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(path)
@@ -132,8 +139,8 @@ func TestUnstampedOrDirtyInstallationCannotReplaceAcceptance(t *testing.T) {
 func TestAcceptBuildRefusesMismatchedExistingLedgerIdentity(t *testing.T) {
 	t.Parallel()
 	getenv := acceptanceEnvironment(t)
-	first := buildStamp{revision: firstAcceptedCommit, modified: "false"}
-	next := buildStamp{revision: nextAcceptedCommit, modified: "false"}
+	first := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
+	next := buildStamp{revision: nextAcceptedCommit, modified: "false", digest: nextAcceptedDigest}
 	if _, err := acceptBuild(getenv, first, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -180,9 +187,14 @@ func TestMalformedAcceptanceRefusesAccessAndCannotBeOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, contents := range []string{
-		"{}", "broken JSON", `{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":[]}`,
-		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":["/protected"],"backup_folders":["project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"linked_locations":["relative"]}`,
-		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":[],"backup_folders":[],"linked_locations":["/unowned"]}`,
+		"{}", "broken JSON",
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ledgers":[],"backup_folders":[]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","current_digest":"invalid","ledgers":[],"backup_folders":[]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","current_digest":"` + firstAcceptedDigest + `","previous":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","ledgers":[],"backup_folders":[]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","current_digest":"` + firstAcceptedDigest + `","previous_digest":"` + nextAcceptedDigest + `","ledgers":[],"backup_folders":[]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","current_digest":"` + firstAcceptedDigest + `","ledgers":[]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","current_digest":"` + firstAcceptedDigest + `","ledgers":["/protected"],"backup_folders":["project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"linked_locations":["relative"]}`,
+		`{"current":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","current_digest":"` + firstAcceptedDigest + `","ledgers":[],"backup_folders":[],"linked_locations":["/unowned"]}`,
 	} {
 		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
@@ -191,7 +203,7 @@ func TestMalformedAcceptanceRefusesAccessAndCannotBeOverwritten(t *testing.T) {
 		if err := checkBuildAccess(getenv, buildStamp{}, ledger, ""); !errors.As(err, &refused) || refused.Reason != "accepted-build-unavailable" {
 			t.Fatalf("malformed record %q did not refuse access: %v", contents, err)
 		}
-		if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false"}, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err == nil {
+		if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err == nil {
 			t.Fatalf("installer silently replaced malformed acceptance %q", contents)
 		}
 		if after, err := os.ReadFile(path); err != nil || string(after) != contents {
@@ -209,7 +221,7 @@ func TestProtectedLedgerPathCannotBeBypassedThroughSymlink(t *testing.T) {
 	if err := os.Symlink(root, alias); err != nil {
 		t.Fatal(err)
 	}
-	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, stamp, []ProtectedLedger{{Path: filepath.Join(alias, "fid"), BackupFolder: acceptedFolder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +258,7 @@ func TestProtectedLedgerPathCannotBeBypassedThroughSymlink(t *testing.T) {
 func TestProtectedPathFromSymlinkedWorkingDirectory(t *testing.T) { //nolint:paralleltest // A relative path depends on the process's current directory and PWD.
 	getenv := acceptanceEnvironment(t)
 	ledger := filepath.Join(t.TempDir(), "fid")
-	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, stamp, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +286,7 @@ func TestConcurrentInstallCannotReplaceLockedAcceptance(t *testing.T) {
 	t.Parallel()
 	getenv := acceptanceEnvironment(t)
 	protection := []ProtectedLedger{{Path: filepath.Join(t.TempDir(), "fid"), BackupFolder: acceptedFolder}}
-	if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false"}, protection); err != nil {
+	if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}, protection); err != nil {
 		t.Fatal(err)
 	}
 	path, err := acceptedBuildPath(getenv)
@@ -297,7 +309,7 @@ func TestConcurrentInstallCannotReplaceLockedAcceptance(t *testing.T) {
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acceptBuild(getenv, buildStamp{revision: nextAcceptedCommit, modified: "false"}, nil); err == nil {
+	if _, err := acceptBuild(getenv, buildStamp{revision: nextAcceptedCommit, modified: "false", digest: nextAcceptedDigest}, nil); err == nil {
 		t.Fatal("concurrent install replaced a locked acceptance")
 	}
 	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
@@ -308,10 +320,10 @@ func TestConcurrentInstallCannotReplaceLockedAcceptance(t *testing.T) {
 func TestFirstInstallCanAcceptBuildWithoutProtectedProjects(t *testing.T) {
 	t.Parallel()
 	getenv := acceptanceEnvironment(t)
-	first := buildStamp{revision: firstAcceptedCommit, modified: "false"}
-	next := buildStamp{revision: nextAcceptedCommit, modified: "false"}
+	first := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
+	next := buildStamp{revision: nextAcceptedCommit, modified: "false", digest: nextAcceptedDigest}
 	record, err := acceptBuild(getenv, first, nil)
-	if err != nil || record.Current != firstAcceptedCommit || record.Previous != "" ||
+	if err != nil || record.Current != firstAcceptedCommit || record.CurrentDigest != firstAcceptedDigest || record.Previous != "" || record.PreviousDigest != "" ||
 		len(record.Ledgers) != 0 || len(record.BackupFolders) != 0 {
 		t.Fatalf("first installation without projects: %+v, %v", record, err)
 	}
@@ -320,7 +332,7 @@ func TestFirstInstallCanAcceptBuildWithoutProtectedProjects(t *testing.T) {
 		t.Fatalf("empty protection list refused unrelated ledger and backup: %v", err)
 	}
 	record, err = acceptBuild(getenv, next, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}})
-	if err != nil || record.Previous != firstAcceptedCommit || !reflect.DeepEqual(record.Ledgers, []string{ledger}) {
+	if err != nil || record.Previous != firstAcceptedCommit || record.PreviousDigest != firstAcceptedDigest || !reflect.DeepEqual(record.Ledgers, []string{ledger}) {
 		t.Fatalf("later installation adding protection: %+v, %v", record, err)
 	}
 	if err := checkBuildAccess(getenv, buildStamp{}, ledger, ""); err == nil {
@@ -356,7 +368,7 @@ func TestAcceptanceLockReleaseWithDuplicatedDescriptor(t *testing.T) {
 	unix.CloseOnExec(duplicate)
 	defer func() { _ = unix.Close(duplicate) }()
 	releaseAcceptanceLock(lock)
-	if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false"}, nil); err != nil {
+	if _, err := acceptBuild(getenv, buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}, nil); err != nil {
 		t.Fatalf("released installation lock still held by duplicated descriptor: %v", err)
 	}
 }

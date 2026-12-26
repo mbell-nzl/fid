@@ -391,11 +391,14 @@ target preserves the configured check limit.
 **Accepted builds (FID-0bb80c).** The installation record is a separate file,
 `$XDG_CONFIG_HOME/fid/accepted-build.json` (by default
 `~/.config/fid/accepted-build.json`). It is written by the new executable
-itself, using its embedded Git commit and modification status, as the last
-step of an intentional installation. A clean build with a VCS commit stamp
-is required. Stop running fid commands and loops before installing, and
-replay a copy of each live ledger with the new build first. The first
-installation can name the repositories to protect in one command.
+itself as the last step of an intentional installation. A clean VCS commit
+stamp is required. fid records the SHA-256 digest of the running executable
+file. Go can stamp a linked-worktree build with the enclosing checkout's
+commit, so access is decided exclusively by the executable digest. The
+embedded commit IDs identify builds in messages. Stop running fid commands
+and loops before installing, and replay a copy of each live ledger with the
+new build first. The first installation can name the repositories to protect
+in one command.
 
 ```sh
 fid maintenance accept-build --protect /path/to/fid --protect /path/to/kauri
@@ -412,15 +415,19 @@ ledger, the project ID in its config must match the worktree's ID before
 acceptance is published.
 The ledger directory may be absent, as it is before a restore. A later
 installation needs only `fid maintenance accept-build`. It retains all
-registered projects, and additional `--protect` flags add projects. Repeating acceptance of the same
-commit keeps the earlier rollback commit. The first acceptance has no prior
-recorded commit and may register an empty list on a new installation.
+registered projects, and additional `--protect` flags add projects. Repeating
+acceptance of the same executable keeps the earlier rollback build. A
+different executable becomes the current build and the formerly current
+executable becomes the rollback build, even when both have the same
+commit stamp. The first acceptance has no prior recorded build and may
+register an empty list on a new installation.
 
-The record has `current` and `previous` (full commit IDs, with an empty
-`previous` on the first acceptance), `ledgers` (absolute paths), and
-`backup_folders` (project IDs). When a registered ledger has linked members
-outside its registered directory, `linked_locations` records their resolved
-absolute paths, including SQLite sidecar paths that do not yet exist.
+The record has `current` and `previous` (full commit IDs),
+`current_digest` and `previous_digest` (SHA-256 executable digests with a
+`sha256:` prefix), `ledgers` (absolute paths), and `backup_folders` (project
+IDs). The previous commit and digest are both empty on the first acceptance.
+When a registered ledger has linked members outside its registered
+directory, `linked_locations` records their resolved absolute paths, including SQLite sidecar paths that do not yet exist.
 Registration requires access to inspect those locations. Later installations
 retain recorded locations and add newly discovered ones.
 The record is replaced atomically with mode `0600`.
@@ -430,9 +437,14 @@ and backup operations until the settings are repaired.
 
 Project discovery checks the running build before opening the ledger.
 Projection access and write-lock acquisition also check it. Every linked
-worktree shares the registered location. Only a clean build matching
-`current` or `previous` can access a registered ledger. Other builds can
-still use unrelated ledgers and replay independent copies elsewhere. The
+worktree shares the registered location. Only an executable whose digest
+matches `current_digest` or `previous_digest` can access a registered ledger.
+fid hashes the running image through the kernel's executable handle, including
+when its original pathname has been replaced. It computes the digest only
+when protection is configured or a build is explicitly accepted. If the
+running image cannot be read, access is refused with
+`accepted-build-unavailable`. Other builds can still use unrelated ledgers
+and replay independent copies elsewhere. The
 guard also checks resolved locations of linked members on both sides, including
 targets outside a protected ledger's registered directory, dangling targets
 and the SQLite rollback journal, WAL and shared memory files beside either
@@ -461,9 +473,10 @@ needs to write a backup for the same project ID uses its own backup target
 and isolated fid settings.
 
 If a protected access is refused, fid reports the running and accepted
-builds and performs no ledger work or backup writes, including appending a
-failed backup record. The previously accepted executable can be used
-immediately for recovery without changing the record. The guard applies to
+builds, including their executable digests, and performs no ledger work or
+backup writes, including appending a failed backup record. The previously
+accepted executable can be used immediately for recovery without changing
+the record. The guard applies to
 builds containing this feature and covers accidental access. Deliberate
 evasion is outside its scope.
 

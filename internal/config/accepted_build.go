@@ -31,6 +31,8 @@ func (err *BuildAccessError) Error() string {
 type AcceptedBuilds struct {
 	Current         string   `json:"current"`
 	Previous        string   `json:"previous"`
+	CurrentDigest   string   `json:"current_digest"`
+	PreviousDigest  string   `json:"previous_digest"`
 	Ledgers         []string `json:"ledgers"`
 	BackupFolders   []string `json:"backup_folders"`
 	LinkedLocations []string `json:"linked_locations,omitempty"`
@@ -43,6 +45,7 @@ type AcceptedBuilds struct {
 type buildStamp struct {
 	revision string
 	modified string
+	digest   string
 }
 
 func currentBuildStamp() buildStamp {
@@ -70,6 +73,14 @@ func (stamp buildStamp) clean() bool {
 }
 
 func (stamp buildStamp) description() string {
+	description := stamp.commitDescription()
+	if stamp.digest != "" {
+		description += " (" + stamp.digest + ")"
+	}
+	return description
+}
+
+func (stamp buildStamp) commitDescription() string {
 	if !validCommit(stamp.revision) {
 		return "unstamped"
 	}
@@ -99,7 +110,7 @@ func CheckBuildAccess(getenv func(string) string, ledger, backupFolder string) e
 }
 
 func checkBuildAccess(getenv func(string) string, stamp buildStamp, ledger, backupFolder string) error {
-	record, err := unacceptedProtection(getenv, stamp)
+	record, err := unacceptedProtection(getenv, &stamp)
 	if err != nil || len(record.Ledgers) == 0 {
 		return err
 	}
@@ -116,7 +127,7 @@ func checkBuildAccess(getenv func(string) string, stamp buildStamp, ledger, back
 
 // An accepted build, or a settings file with no protected projects, needs
 // no path inspection. Read the acceptance only once per guard.
-func unacceptedProtection(getenv func(string) string, stamp buildStamp) (AcceptedBuilds, error) {
+func unacceptedProtection(getenv func(string) string, stamp *buildStamp) (AcceptedBuilds, error) {
 	path, err := acceptedBuildPath(getenv)
 	if err != nil {
 		return AcceptedBuilds{}, unavailableAcceptance(err)
@@ -125,7 +136,13 @@ func unacceptedProtection(getenv func(string) string, stamp buildStamp) (Accepte
 	if err != nil {
 		return AcceptedBuilds{}, unavailableAcceptance(err)
 	}
-	if stamp.clean() && (stamp.revision == record.Current || stamp.revision == record.Previous) {
+	if len(record.Ledgers) == 0 {
+		return record, nil
+	}
+	if err := stamp.identify(); err != nil {
+		return AcceptedBuilds{}, err
+	}
+	if stamp.digest == record.CurrentDigest || stamp.digest == record.PreviousDigest {
 		return AcceptedBuilds{}, nil
 	}
 	return record, nil
@@ -189,9 +206,9 @@ func unavailableAcceptance(cause error) error {
 }
 
 func (record AcceptedBuilds) refusal(stamp buildStamp, resource string) error {
-	accepted := record.Current
+	accepted := record.Current + " (" + record.CurrentDigest + ")"
 	if record.Previous != "" {
-		accepted += " or previous build " + record.Previous
+		accepted += " or previous build " + record.Previous + " (" + record.PreviousDigest + ")"
 	}
 	return &BuildAccessError{
 		Reason:  "unaccepted-build",
@@ -233,6 +250,10 @@ func readAcceptedBuilds(path string) (AcceptedBuilds, error) {
 func (record AcceptedBuilds) validate() error {
 	if !validCommit(record.Current) || record.Previous != "" && !validCommit(record.Previous) {
 		return fmt.Errorf("invalid accepted commit")
+	}
+	if !validBuildDigest(record.CurrentDigest) || (record.Previous == "" && record.PreviousDigest != "") ||
+		(record.Previous != "" && !validBuildDigest(record.PreviousDigest)) {
+		return fmt.Errorf("invalid accepted executable digest")
 	}
 	if record.Ledgers == nil || record.BackupFolders == nil {
 		return fmt.Errorf("protected ledger and backup folder lists are required")

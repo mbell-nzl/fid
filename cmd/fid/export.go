@@ -40,17 +40,25 @@ func newExportImportCommand() *cobra.Command {
 				return err
 			}
 		}
+		options := export.ImportOptions{ArchivePath: args[0], RepositoryRoot: repository, MigrationsFS: fidmigrations.FS, IdempotencyKey: key}
 		target, err := project.Discover(repository)
 		if repositoryRefusalMessage(err) != "" {
 			return renderExportError(cmd, "export.import", args[0], err)
 		} else if err != nil {
-			target = repository // Import reports an unusable target itself.
+			// Preserve Import's typed conflict for an unusable directory,
+			// before resolving the archive path. Otherwise carry the discovery
+			// error forward rather than importing into an unverified target.
+			if _, targetErr := export.ResolveImportTarget(options); targetErr != nil {
+				err = targetErr
+			}
+			return renderExportError(cmd, "export.import", args[0], err)
 		}
 		archive, err := checkedArchivePath(args[0])
 		if err != nil {
 			return renderExportError(cmd, "export.import", args[0], err)
 		}
-		result, err := export.Import(export.ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: fidmigrations.FS, IdempotencyKey: key})
+		options.ArchivePath, options.RepositoryRoot = archive, target
+		result, err := export.Import(options)
 		if err != nil {
 			return renderExportError(cmd, "export.import", args[0], err)
 		}

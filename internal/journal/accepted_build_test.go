@@ -54,7 +54,8 @@ func TestUnacceptedBuildRefusesJournalEntryPoints(t *testing.T) { //nolint:paral
 	}
 	record, err := json.Marshal(map[string]any{
 		"current": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "previous": "",
-		"ledgers": []string{ledger}, "backup_folders": []string{"project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		"current_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"ledgers":        []string{ledger}, "backup_folders": []string{"project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	})
 	if err != nil {
 		t.Fatal(err)

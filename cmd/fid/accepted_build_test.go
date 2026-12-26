@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +17,8 @@ import (
 
 const protectedRevision = "1111111111111111111111111111111111111111"
 const previousRevision = "2222222222222222222222222222222222222222"
+const protectedDigest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+const previousDigest = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
 // Write the on-disk installation record independently of the code that reads
 // it; test binaries have no VCS stamp and cannot create an acceptance.
@@ -22,6 +26,7 @@ func protectTestLedgers(t *testing.T, configHome string, ledgers, folders []stri
 	t.Helper()
 	record, err := json.Marshal(map[string]any{
 		"current": protectedRevision, "previous": previousRevision,
+		"current_digest": protectedDigest, "previous_digest": previousDigest,
 		"ledgers": ledgers, "backup_folders": folders,
 	})
 	if err != nil {
@@ -34,6 +39,20 @@ func protectTestLedgers(t *testing.T, configHome string, ledgers, folders []stri
 	if err := os.WriteFile(filepath.Join(directory, "accepted-build.json"), record, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func testBuildRefusalMessage(t *testing.T) string {
+	t.Helper()
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("fid build unstamped (sha256:%x) is refused. Use accepted build %s (%s) or previous build %s (%s)",
+		sha256.Sum256(data), protectedRevision, protectedDigest, previousRevision, previousDigest)
 }
 
 func TestUnacceptedBuildRefusesProtectedLedger(t *testing.T) { //nolint:paralleltest // The project commands read the process's XDG config.
@@ -149,7 +168,7 @@ func TestUnacceptedBuildRefusesAllProjectCommands(t *testing.T) { //nolint:paral
 	}
 	protectTestLedgers(t, configHome, []string{ledger}, []string{id})
 	assertEveryProjectCommandRefuses(t, workspace, repositoryRefusal{
-		message: "fid build unstamped is refused. Use accepted build " + protectedRevision + " or previous build " + previousRevision,
+		message: testBuildRefusalMessage(t),
 		reason:  "unaccepted-build",
 		names:   []string{ledger},
 	}, workspace)
@@ -214,7 +233,7 @@ func TestUnacceptedExportRefusesProtectedProjectBeforeArchivePath(t *testing.T) 
 	archive := filepath.Join(t.TempDir(), "missing", "recovery.zip")
 	before := grammarTree(t, ledger)
 	want := repositoryRefusal{
-		message: "fid build unstamped is refused. Use accepted build " + protectedRevision + " or previous build " + previousRevision,
+		message: testBuildRefusalMessage(t),
 		reason:  "unaccepted-build",
 		names:   []string{ledger},
 	}

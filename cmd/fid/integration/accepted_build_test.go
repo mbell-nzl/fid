@@ -178,13 +178,10 @@ func TestAcceptedBuildInstallationAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var accepted struct {
-		Current, Previous string
-		Ledgers           []string
-		BackupFolders     []string `json:"backup_folders"`
-	}
+	var accepted config.AcceptedBuilds
 	if err := json.Unmarshal(after, &accepted); err != nil || accepted.Current != secondRevision ||
-		accepted.Previous != firstRevision || len(accepted.Ledgers) != 3 || len(accepted.BackupFolders) != 2 {
+		accepted.Previous != firstRevision || accepted.CurrentDigest != acceptanceFileDigest(t, second) ||
+		accepted.PreviousDigest != acceptanceFileDigest(t, first) || len(accepted.Ledgers) != 3 || len(accepted.BackupFolders) != 2 {
 		t.Fatalf("installation record = %s, %v", after, err)
 	}
 	installedFID(t, env, another, second, "--json", "status").expectExit(t, 0)

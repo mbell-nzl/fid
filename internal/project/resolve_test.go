@@ -161,7 +161,7 @@ func TestDiscoveryTestsIsolateInheritedInstallationSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, err := json.Marshal(config.AcceptedBuilds{
-		Current: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Current: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CurrentDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Ledgers: []string{ledger}, BackupFolders: []string{"project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	})
 	if err != nil {
@@ -207,7 +207,8 @@ func TestDiscoverRefusesProtectedLinkedLedgerMember(t *testing.T) { //nolint:par
 	}
 	record, err := json.Marshal(map[string]any{
 		"current": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "previous": "",
-		"ledgers": []string{ledger}, "backup_folders": []string{"project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		"current_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"ledgers":        []string{ledger}, "backup_folders": []string{"project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	})
 	if err != nil {
 		t.Fatal(err)

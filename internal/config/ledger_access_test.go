@@ -11,7 +11,7 @@ func TestUnacceptedBuildChecksMembersBehindDirectoryLink(t *testing.T) {
 	t.Parallel()
 	getenv := acceptanceEnvironment(t)
 	ledger := filepath.Join(t.TempDir(), "fid")
-	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, stamp, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestUnacceptedBuildChecksResolvedProtectedMembers(t *testing.T) {
 	t.Parallel()
 	getenv := acceptanceEnvironment(t)
 	ledger := filepath.Join(t.TempDir(), "fid")
-	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, stamp, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestAcceptBuildRetainsLinkedLocationsWhenLedgerIsAbsent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	first := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, first, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestAcceptBuildRetainsLinkedLocationsWhenLedgerIsAbsent(t *testing.T) {
 	if err := os.Rename(ledger, ledger+"-offline"); err != nil {
 		t.Fatal(err)
 	}
-	next := buildStamp{revision: nextAcceptedCommit, modified: "false"}
+	next := buildStamp{revision: nextAcceptedCommit, modified: "false", digest: nextAcceptedDigest}
 	if _, err := acceptBuild(getenv, next, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestAcceptBuildRetainsLinkedLocationsWhenLedgerIsAbsent(t *testing.T) {
 func TestAcceptBuildRefusesIncompleteLinkedLocationRegistration(t *testing.T) {
 	t.Parallel()
 	getenv := acceptanceEnvironment(t)
-	first := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	first := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, first, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestAcceptBuildRefusesIncompleteLinkedLocationRegistration(t *testing.T) {
 	if err := os.Symlink(loop, loop); err != nil {
 		t.Fatal(err)
 	}
-	next := buildStamp{revision: nextAcceptedCommit, modified: "false"}
+	next := buildStamp{revision: nextAcceptedCommit, modified: "false", digest: nextAcceptedDigest}
 	if _, err := acceptBuild(getenv, next, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err == nil {
 		t.Fatal("accepted a new protected ledger without resolving its linked locations")
 	}
@@ -200,7 +200,7 @@ func TestUnacceptedBuildRefusesUncertainLinkedMembersWhenLedgerUnreadable(t *tes
 	if _, err := WriteLedgerFiles(ledger, ProjectConfig{ProjectID: acceptedFolder, IssuePrefix: "FID", ArtifactRoot: "artifacts"}); err != nil {
 		t.Fatal(err)
 	}
-	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, stamp, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestUnacceptedBuildAllowsIndependentFilesWhenProtectedLinkCannotResolve(t *
 	if _, err := WriteLedgerFiles(ledger, ProjectConfig{ProjectID: acceptedFolder, IssuePrefix: "FID", ArtifactRoot: "artifacts"}); err != nil {
 		t.Fatal(err)
 	}
-	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false"}
+	stamp := buildStamp{revision: firstAcceptedCommit, modified: "false", digest: firstAcceptedDigest}
 	if _, err := acceptBuild(getenv, stamp, []ProtectedLedger{{Path: ledger, BackupFolder: acceptedFolder}}); err != nil {
 		t.Fatal(err)
 	}

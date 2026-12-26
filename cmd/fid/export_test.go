@@ -79,6 +79,52 @@ func TestExportImportOutsideRepositoryRefusesBeforeArchivePath(t *testing.T) {
 	}, result.stderr)
 }
 
+func TestExportImportUnsafeTargetRefusesBeforeArchivePath(t *testing.T) {
+	t.Parallel()
+	root := gittest.NewWorkspace(t)
+	for _, name := range []string{"missing", "file"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			target := filepath.Join(t.TempDir(), name)
+			if name == "file" {
+				if err := os.WriteFile(target, []byte("ordinary file"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			archive := filepath.Join(t.TempDir(), "missing-parent", "recovery.zip")
+			result := grammarExecute(root, "--json", "export", "import", archive, "--repository", target, "--idempotency-key", "unsafe-target")
+			if cli.ExitCode(result.err) != 4 || result.stdout != "" {
+				t.Fatalf("expected unsafe target conflict, got %#v", result)
+			}
+			var envelope struct {
+				Error struct {
+					Code    string `json:"code"`
+					Details struct {
+						TargetRoot string `json:"target_root"`
+						Reason     string `json:"reason"`
+					} `json:"details"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(result.stderr), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if envelope.Error.Code != "import-target-conflict" || envelope.Error.Details.Reason != "unsafe-path" || envelope.Error.Details.TargetRoot != target {
+				t.Fatalf("unexpected import conflict: %s", result.stderr)
+			}
+		})
+	}
+}
+
+func TestExportImportBlankArchiveKeepsInputFailure(t *testing.T) {
+	t.Parallel()
+	root := gittest.NewWorkspace(t)
+	target := filepath.Join(t.TempDir(), "missing")
+	result := grammarExecute(root, "--json", "export", "import", "", "--repository", target, "--idempotency-key", "blank-archive")
+	if cli.ExitCode(result.err) != 7 || result.stdout != "" || !strings.Contains(result.stderr, `"code":"internal-error"`) {
+		t.Fatalf("expected existing import input failure, got %#v", result)
+	}
+}
+
 func TestExportCreateValidateAndImportUsesClosedTargetConflict(t *testing.T) {
 	t.Parallel()
 	workspace := clonePristineWorkspace(t)

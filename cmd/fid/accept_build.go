@@ -21,7 +21,7 @@ func newAcceptBuildCommand() *cobra.Command {
 		Short: "Accept this installed fid build for protected ledgers and backups",
 		Long: "Accept this running fid as the last step of an intentional installation, after replaying a copy of the ledger.\n\n" +
 			"Use --protect once per project to add its shared ledger and backup folder to the protected list. " +
-			"Later installs keep the list and the previously accepted commit. A clean VCS stamp is required.",
+			"Later installs keep the list and the previously accepted executable. A clean VCS stamp is required.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			protected, err := installationProjects(cmd, repositories)
 			if err != nil {
@@ -37,7 +37,7 @@ func newAcceptBuildCommand() *cobra.Command {
 				return cli.WriteSuccess(cmd.OutOrStdout(), "maintenance.accept-build", map[string]any{"acceptance": record}, nil)
 			}
 			return writePersonReceipt(cmd, "Accepted fid build", record.Current,
-				fmt.Sprintf("%d protected ledgers, %d protected backup folders", len(record.Ledgers), len(record.BackupFolders)), []string{record.Current})
+				fmt.Sprintf("digest %s · %d protected ledgers, %d protected backup folders", record.CurrentDigest, len(record.Ledgers), len(record.BackupFolders)), []string{record.CurrentDigest})
 		},
 	}
 	cmd.Flags().StringArrayVar(&repositories, "protect", nil, "Add a project repository to the protected list (repeatable)")

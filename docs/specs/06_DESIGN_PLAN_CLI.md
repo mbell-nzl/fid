@@ -91,12 +91,13 @@ including explanations of descriptor input fields. Descriptor-backed
   in its report, so fid refuses with `unsafe-path`; the detail names the
   installed Git version and the required Git 2.31 or later.
 - A project whose ledger directory is registered in the user's
-  `accepted-build.json` requires a clean build matching the currently or
-  previously accepted commit (FID-0bb80c). All project commands check before
-  reading, locking or creating the ledger. A mismatch gives
-  `repository-unavailable` / 4 with `reason: unaccepted-build`, names both
-  the running and accepted builds, and includes the protected location in
-  `detail`. An unreadable or malformed acceptance gives the same code with
+  `accepted-build.json` requires an executable matching the currently or
+  previously accepted program file by SHA-256 digest (FID-0bb80c). All
+  project commands check before reading, locking or creating the ledger. A
+  mismatch gives `repository-unavailable` / 4 with `reason: unaccepted-build`, names both
+  the running and accepted builds by commit stamp and executable digest, and
+  includes the protected location in `detail`. An unreadable or malformed
+  acceptance or an unreadable running executable gives the same code with
   `reason: accepted-build-unavailable`. Linked ledger members sharing a
   protected location or file identity also cause a refusal, including links
   to a journal stored outside the registered ledger and sidecars beside a
@@ -266,12 +267,17 @@ executable's acceptance in the user's settings. Run it as the last step of
 installation after rehearsing replay on a copy. Each repeatable `--protect`
 adds the repository's shared ledger and project backup folder ID, requiring
 the worktree and ledger IDs to match when a ledger already exists. Existing
-protected projects and one previous accepted commit are retained. A first
+protected projects and one previous accepted executable are retained. A first
 installation with no protected projects can use an empty list. The command
-works outside a Git repository and supports `--json` (`maintenance.accept-build`), with a result
-containing `acceptance: {current,previous,ledgers,backup_folders}` with optional
-`linked_locations` (resolved protected locations outside the ledger folders)
-and a null Event. A dirty or unstamped build is refused. See
+works outside a Git repository and supports `--json`
+(`maintenance.accept-build`), with a result containing
+`acceptance: {current,previous,current_digest,previous_digest,ledgers,backup_folders}`
+with optional `linked_locations` (resolved protected locations outside the
+ledger folders) and a null Event. A dirty or unstamped build is refused.
+The current and previous commit stamps are for messages. Access is based on the digest of the
+running file. A different executable needs acceptance even if it carries
+the same commit. Repeating acceptance of the same executable preserves the
+rollback build. See
 `04_TRD_CONFIG.md` section 2.2 for recovery and storage details.
 
 `fid maintenance vacuum` remains unavailable. Its Human refusal explains
