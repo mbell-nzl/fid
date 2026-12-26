@@ -14,6 +14,7 @@ from unittest import mock
 import contextlib
 import io
 import loop
+from loop_merge import github_checks
 from selftest_leftovers import LeftoversTest
 from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
@@ -23,14 +24,24 @@ SOURCE = Path(__file__).resolve().parent
 STUB_SOURCE = SOURCE / "selftest_stubs.py"
 
 
-def workflow_runs(condition, event, draft=False):
+def workflow_runs(condition, event, draft=False, *, head="task/example", base="main",
+                  reused_run="", reuse_result="success", cancelled=False, success=True):
     """Evaluate the workflow's boolean guards for a fixture event."""
-    expression = condition.removeprefix("${{").removesuffix("}}").strip()
-    expression = expression.replace("github.event_name", repr(event))
-    expression = expression.replace("github.event.pull_request.draft", repr(draft))
+    expression = condition.strip().removeprefix("${{").removesuffix("}}").strip()
+    if not success and not any(status in expression for status in ("always()", "cancelled()", "success()", "failure()")):
+        return False  # GitHub applies an implicit success() to other conditions.
+    contexts = {"github.event_name": event, "github.event.pull_request.draft": draft,
+                "github.head_ref": head, "github.base_ref": base,
+                "needs.reuse.result": reuse_result, "needs.reuse.outputs.run": reused_run,
+                "always()": True, "cancelled()": cancelled, "success()": success}
+    for key, value in contexts.items():
+        if isinstance(value, str):
+            value = value.casefold()  # GitHub's expression string comparisons ignore case.
+        expression = expression.replace(key, repr(value))
     expression = expression.replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression)
-    return eval(expression.strip(), {"__builtins__": {}})
+    return eval(expression.strip(), {"__builtins__": {},
+                                     "startsWith": lambda value, prefix: value.casefold().startswith(prefix.casefold())})
 
 
 def isolated_env(root):
@@ -865,6 +876,72 @@ class Selftest(unittest.TestCase):
         self.assertIsNotNone(condition, "reuse lookup needs its own push guard")
         self.assertTrue(workflow_runs(condition[1], "push"))
         self.assertFalse(workflow_runs(condition[1], "pull_request"))
+        self.assertFalse(workflow_runs(condition[1], "pull_request", draft=True, head="epic/FID-123abc"))
+
+    def test_epic_draft_runs_every_ci_job_on_each_push(self):
+        workflow = (SOURCE.parent / ".github/workflows/ci.yml").read_text()
+        events = re.search(r"(?m)^    types: (\[.*\])$", workflow)[1]
+        self.assertIn("synchronize", events, "pushes to open pull requests must trigger CI")
+        jobs = dict(re.findall(r"^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)", workflow.split("\njobs:\n", 1)[1], re.M | re.S))
+        self.assertEqual(set(jobs), {"reuse", "checks", "tests", "quality"})
+        self.assertEqual(json.loads(re.search(r"^        shard: (\[.*\])$", jobs["tests"], re.M)[1]), [0, 1, 2, 3])
+        all_jobs = set(jobs)
+        guards = {}
+        for job, body in jobs.items():
+            guard = re.search(r"(?m)^    if: (.+)((?:\n      .+)*)", body)
+            guards[job] = " ".join((guard[2] if guard[1] == ">-" else guard[1]).split())
+        cases = [
+            ("epic draft", "pull_request", True, "epic/FID-123abc", "main", "", all_jobs),
+            ("nested epic draft", "pull_request", True, "epic/team/FID-123abc", "main", "", all_jobs),
+            ("ordinary draft", "pull_request", True, "task/FID-123abc", "main", "", set()),
+            ("similar branch", "pull_request", True, "epic-work/FID-123abc", "main", "", set()),
+            ("wrong base", "pull_request", True, "epic/FID-123abc", "epic/other", "", set()),
+            ("task draft into epic", "pull_request", True, "task/FID-123abc", "epic/other", "", set()),
+            ("ready task into epic", "pull_request", False, "task/FID-123abc", "epic/other", "", all_jobs),
+            ("ready task", "pull_request", False, "task/FID-123abc", "main", "", all_jobs),
+            ("main full run", "push", False, "", "", "", all_jobs),
+            ("main reuse", "push", False, "", "", "https://example.test/run/1", {"reuse", "quality"}),
+        ]
+        for name, event, draft, head, base, reused_run, expected in cases:
+            with self.subTest(name=name):
+                actual = set()
+                for job, condition in guards.items():
+                    if workflow_runs(condition, event, draft, head=head, base=base, reused_run=reused_run,
+                                     reuse_result="success" if "reuse" in actual else "skipped"):
+                        actual.add(job)
+                self.assertEqual(actual, expected)
+        for job in ("checks", "tests", "quality"):
+            with self.subTest(cancelled=job):
+                self.assertEqual(workflow_runs(guards[job], "pull_request", True, head="epic/FID-123abc",
+                                               cancelled=True, success=False), job == "quality")
+
+    def test_epic_required_checks_must_all_succeed(self):
+        # The same GitHub check reader can require all six check names for an
+        # epic. GitHub counts skipped jobs as passing a branch rule, fid cannot.
+        required = ["checks", "tests (0)", "tests (1)", "tests (2)", "tests (3)", "quality"]
+        head = "a" * 40
+        with tempfile.TemporaryDirectory(prefix="fid-epic-ci-") as root:
+            for omitted in (None, *required):
+                for conclusion in ("skipped", "missing") if omitted else ("success",):
+                    with self.subTest(check=omitted, conclusion=conclusion):
+                        checks = [{"name": name, "id": index, "head_sha": head, "status": "completed",
+                                   "completed_at": "2026-12-26T12:00:00Z",
+                                   "conclusion": conclusion if name == omitted else "success"}
+                                  for index, name in enumerate(required) if name != omitted or conclusion != "missing"]
+
+                        def run(cwd, *args):
+                            self.assertEqual(cwd, root)
+                            self.assertEqual(args[:2], ("gh", "api"))
+                            if args[2].startswith(f"repos/practice/project/commits/{head}/check-runs?"):
+                                return json.dumps([{"check_runs": checks}])
+                            self.assertTrue(args[2].startswith(f"repos/practice/project/commits/{head}/status?"))
+                            return json.dumps([{"sha": head, "statuses": []}])
+
+                        if omitted:
+                            with self.assertRaisesRegex(RuntimeError, re.escape(omitted)):
+                                github_checks(root, head, required, run, "practice/project")
+                        else:
+                            github_checks(root, head, required, run, "practice/project")
 
     def test_draft_and_ready_checks_on_same_head(self):
         # PR #257, draft run 50914326722 and ready run 50917099276

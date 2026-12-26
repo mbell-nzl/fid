@@ -3,6 +3,12 @@
 The orchestrator rehearses each failure below on a practice repository, one at a time,
 and saves what fid and the loop said. fid's own ledger and `main` aren't touched.
 
+First follow the [epic branch protection runbook](epic-branch-protection.md) and
+retain its creation, direct-push refusal and draft CI evidence. For the injected
+unaccounted-commit failure below, temporarily disable the epic ruleset on the
+practice repository only, create the unaccounted commit, then restore and audit
+the rule before the next rehearsal.
+
 | What goes wrong | What should happen |
 | --- | --- |
 | You withdraw while a merge is on its way | No new merge, and fid says how that one ended |

@@ -111,8 +111,9 @@ criteria below.
   `merge.required_github_checks` stays `["quality"]`: on a pull request,
   `quality` requires `checks` and every test shard to succeed and verifies
   complete execution of all four shards. The list stays valid when the shard
-  count changes. Ready PRs finish `reuse` successfully without a lookup; only
-  pushes to `main` look for a reusable run. Drafts still skip every job. The
+  count changes. Eligible PRs finish `reuse` successfully without a lookup; only
+  pushes to `main` look for a reusable run. Drafts skip every job except
+  landing drafts from `epic/**` to `main` (ADR-0016). The
   `main` ruleset retains its six checks as the recommended extra layer; it is
   not a precondition for automatic merges (D5 amendment,
   2026-12-21). To revoke delegation, set both lanes' `auto_merge` keys to false
