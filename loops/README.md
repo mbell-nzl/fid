@@ -404,12 +404,14 @@ park and `fid check` with its own hold, as the builder prompt describes.
 `selftest.sh` and the integration journeys create their
 own repositories; no real agent, gh or network service is invoked.
 
-To use Claude Opus as the judge, save `judge-claude.sh` and `judge-settings.json`
-from the approved brief. Make `judge-claude.sh` executable and install `jq`.
-Replace the `/path/to/...` placeholders below with absolute paths, and replace
-`/path/to/fid` in `judge-settings.json` with the path to the main checkout.
-On Linux and WSL2 the sandbox requires `bubblewrap` and `socat`.
-[Trial settings and results](../docs/briefs/FID-044b2a.md#the-claude-judges-command-proven-2026-12-22)
+### Running the judge with Claude
+
+To use Claude Opus as the judge, save the `judge-claude.sh` and
+`judge-settings.json` examples below. Make the wrapper executable and install
+`jq`. Replace `/path/to/...` with absolute paths, including `/path/to/fid`
+in the settings (the main checkout). On Linux and WSL2 the sandbox requires
+`bubblewrap` and `socat`. The wrapper and settings were proven with linked
+worktrees on 2026-12-23 under FID-044b2a.
 
 The wrapper copies the review from a temporary folder because Claude's sandbox
 keeps the loop's output folder under `.git/worktrees` read-only.
@@ -421,6 +423,113 @@ export LOOP_JUDGE_USAGE='claude'
 export JUDGE_SETTINGS='/path/to/judge-settings.json'
 export LOOP_JUDGE_COMMAND='/path/to/judge-claude.sh {model} {output_dir}'
 ```
+
+`judge-claude.sh` (executable; needs `jq`) gives the judge a temporary output
+folder and copies its finished review to the loop's:
+
+```bash
+#!/usr/bin/env bash
+# fid's loop runs this as the Claude judge: judge-claude.sh <model> <output_dir>
+# Claude's sandbox keeps .git/worktrees read-only, and the loop's output folder is in there when the builder uses a
+# linked worktree. So the judge writes its review to a temporary folder, and this script copies it to LOOP_REVIEW.
+set -euo pipefail
+[ "${1:-}" = --version ] && exec claude --version
+model=$1 output=$2
+settings=${JUDGE_SETTINGS:?set JUDGE_SETTINGS to the absolute path of judge-settings.json}
+deliver=${LOOP_REVIEW:?}
+[ "$(dirname "$deliver")" = "$output" ] || { echo "LOOP_REVIEW is not in the output folder" >&2; exit 1; }
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/fid-judge.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+export LOOP_REVIEW=$tmp/review.json
+claude -p --model "$model" --effort high --output-format stream-json --verbose --restricted --strict-mcp-config \
+  --disable-slash-commands --no-session-persistence --permission-mode dontAsk --tools Bash,Read,Grep,Glob \
+  --settings "$settings" --add-dir "$tmp"
+# Copy only a regular JSON file: a link could point at something the judge isn't allowed to read.
+[ -f "$LOOP_REVIEW" ] && [ ! -L "$LOOP_REVIEW" ] || { echo "the judge wrote no review file" >&2; exit 1; }
+jq -e 'type == "object"' "$LOOP_REVIEW" >/dev/null || { echo "the judge's review is not a JSON object" >&2; exit 1; }
+cp "$LOOP_REVIEW" "$deliver"
+```
+
+`judge-settings.json`, with `/path/to/fid` standing for the main checkout:
+
+```json
+{
+  "autoMemoryEnabled": false,
+  "env": {
+    "GH_TOKEN": "denied-in-judge",
+    "GOFLAGS": "-mod=readonly",
+    "GOPROXY": "off",
+    "GOCACHE": "/path/to/fid/.gocache",
+    "GOMODCACHE": "/path/to/fid/.gomodcache",
+    "GOPATH": "/path/to/fid/.gopath",
+    "PYTHONDONTWRITEBYTECODE": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Bash"
+    ],
+    "deny": [
+      "WebFetch",
+      "WebSearch",
+      "Bash(gh *)",
+      "Bash(git push *)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": [],
+    "filesystem": {
+      "allowWrite": [
+        "/path/to/fid/.gocache"
+      ],
+      "denyRead": [
+        "~/.ssh",
+        "~/.config/gh",
+        "~/.codex",
+        "~/.claude"
+      ],
+      "denyWrite": [
+        "/path/to/fid/.git/fid",
+        "/path/to/fid/.git/refs",
+        "/path/to/fid/.git/objects",
+        "/path/to/fid/.git/hooks",
+        "/path/to/fid/.git/logs",
+        "/path/to/fid/.git/config",
+        "/path/to/fid/.git/packed-refs",
+        "/path/to/fid/.git/HEAD",
+        "/path/to/fid/.git/index"
+      ]
+    },
+    "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+    }
+  }
+}
+```
+
+What the trial showed:
+
+- Command deny rules are only a first layer: `git -C . push` got past
+  `Bash(git push *)`. The sandbox's network block is what stopped a push and
+  `gh` from reaching GitHub.
+- On Linux and WSL2 the sandbox needs `bubblewrap` and `socat`.
+  `failIfUnavailable` stops the judge if either is missing, so it never runs
+  unsandboxed.
+- In a linked worktree, Claude's sandbox makes the shared `.git` directory
+  writable, including fid's ledger. `denyWrite` closes that.
+- `--restricted` ignores user and project settings and refuses the Write tool
+  inside `.git`, where the loop keeps `LOOP_REVIEW`. The judge writes that file
+  from the shell instead, so Write is left out of `--tools`.
+- With the wrapper, a small model in a throwaway repo with linked worktrees
+  could write its temporary folder, but not the loop's output folder, the
+  ledger, refs, objects, hooks, config or the home folder. It couldn't read the
+  GitHub token or reach the network.
 
 The judge context adds `receipts` (the full `fid show` result) and `pr` (the
 loop's `gh pr view` snapshot) to `work`, `task` and `reviews`. `pr` contains
