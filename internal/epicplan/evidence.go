@@ -76,15 +76,20 @@ func Views(q Queryer, epic string, roots ...string) ([]View, error) {
 	return views, nil
 }
 
-// BlockerExceptions affects acceptance only; subtasks never enter scheduling.
-// Validation edits gate unstarted work, but do not strand a started blocker.
+// BlockerExceptions gates acceptance using the link's recorded exception.
+// Started work carries on even when the approval has since lapsed.
 func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
-	rows, err := q.Query(`SELECT DISTINCT b.id,CASE WHEN b.kind='subtask' THEN p.parent_id ELSE b.parent_id END,
- b.kind='task' AND b.status IN ('in_progress','in_review')
- FROM issues b LEFT JOIN issues p ON p.id=b.parent_id
+	rows, err := q.Query(`SELECT e.issue_id,d.subject_id,i.status IN ('in_progress','in_review')
+ FROM epic_blocker_exceptions e JOIN person_decisions d ON d.id=e.decision_id
+ JOIN issues i ON i.id=e.issue_id
+ WHERE e.target_id IS NOT NULL AND d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=d.subject_id ORDER BY rowid DESC LIMIT 1)
+ UNION
+ SELECT b.id,d.subject_id,1 FROM person_decisions d
+ JOIN issues b ON b.parent_id=d.subject_id AND b.kind='task' AND b.status IN ('in_progress','in_review')
  JOIN links l ON ((l.from_id=b.id AND l.relation='blocks') OR (l.to_id=b.id AND l.relation='blocked_by')) AND l.from_type='issue' AND l.to_type='issue'
- JOIN issues t ON t.id=CASE WHEN l.relation='blocks' THEN l.to_id ELSE l.from_id END AND t.kind='task' AND t.status NOT IN ('done','cancelled')
- WHERE b.kind IN ('task','subtask') AND t.parent_id=CASE WHEN b.kind='subtask' THEN p.parent_id ELSE b.parent_id END`)
+ JOIN issues t ON t.id=CASE WHEN l.relation='blocks' THEN l.to_id ELSE l.from_id END AND t.kind='task' AND t.parent_id=d.subject_id
+ WHERE d.kind='approve-epic' AND json_extract(d.binding_json,'$.snapshot') IS NULL
+ AND d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=d.subject_id ORDER BY rowid DESC LIMIT 1)`)
 	if err != nil {
 		return nil, err
 	}
@@ -107,12 +112,22 @@ func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
 		return nil, err
 	}
 	result := map[string]bool{}
+	current := map[string]bool{}
 	for _, c := range candidates {
-		a, err := Current(q, c.epic)
-		if err != nil {
-			return nil, err
+		if c.started {
+			result[c.id] = true
+			continue
 		}
-		result[c.id] = a.State == "current" || a.State == "stale" && c.started
+		allowed, found := current[c.epic]
+		if !found {
+			a, err := Current(q, c.epic)
+			if err != nil {
+				return nil, err
+			}
+			allowed = a.State == "current"
+			current[c.epic] = allowed
+		}
+		result[c.id] = allowed
 	}
 	return result, nil
 }

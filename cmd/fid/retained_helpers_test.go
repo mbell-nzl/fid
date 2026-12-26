@@ -91,17 +91,45 @@ func seedReadyCommandRows(t *testing.T, conn *sql.DB, rows []readyCommandRow) {
 			}
 		}
 	}
-	// These overview fixtures describe established plans. New unapproved plans
-	// are exercised through public commands in the epic approval tests.
-	binding, _ := json.Marshal(epicplan.ListBinding([]epicplan.Validation{}, 0))
-	for _, row := range rows {
-		if row.kind == "epic" {
-			if _, err := conn.Exec(`INSERT INTO person_decisions(id,kind,actor,subject_type,subject_id,reason,binding_id,decided_at,binding_json) VALUES(?,'approve-epic','human:planner','epic',?,'Approved fixture plan',?,?,?)`, "PDN-fixture-"+row.id, row.id, epicplan.ListBinding([]epicplan.Validation{}, 0).Digest, row.createdAt, string(binding)); err != nil {
-				t.Fatal(err)
-			}
+}
+
+// approveReadyCommandRows binds the entire seeded plan after fixture setup.
+// These approvals exist only in the synthetic SQL projections used by the
+// display and scheduling tests.
+func approveReadyCommandRows(t *testing.T, conn *sql.DB) {
+	t.Helper()
+	rows, err := conn.Query(`SELECT id,created_at FROM issues WHERE kind='epic' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type epic struct{ id, createdAt string }
+	var epics []epic
+	for rows.Next() {
+		var e epic
+		if err := rows.Scan(&e.id, &e.createdAt); err != nil {
+			_ = rows.Close()
+			t.Fatal(err)
+		}
+		epics = append(epics, e)
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range epics {
+		plan, err := epicplan.FullBinding(conn, e.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, _ := json.Marshal(plan)
+		if _, err := conn.Exec(`INSERT INTO person_decisions(id,kind,actor,subject_type,subject_id,reason,binding_id,decided_at,binding_json)
+ VALUES(?,'approve-epic','human:planner','epic',?,'Approved fixture plan',?,?,?)
+ ON CONFLICT(id) DO UPDATE SET binding_id=excluded.binding_id,binding_json=excluded.binding_json`,
+			"PDN-fixture-"+e.id, e.id, plan.Digest, e.createdAt, string(binding)); err != nil {
+			t.Fatal(err)
 		}
 	}
-
 }
 
 func mustReadLastJournalEvent(t *testing.T, workspace string) journal.Event {

@@ -247,7 +247,7 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 		if err != nil {
 			return nil, Result{}, err
 		}
-		if !eligible.CanClose() || current.Binding != p.Binding || !slices.Equal(merges, nowMerges) {
+		if !eligible.CanClose() || current.Binding.Generation != p.Binding.Generation || !slices.Equal(current.Validations, p.Validations) || !slices.Equal(merges, nowMerges) {
 			return nil, Result{}, fmt.Errorf("epic changed during verification; retry")
 		}
 		effects := append([]journal.Effect{}, artifactEffects...)

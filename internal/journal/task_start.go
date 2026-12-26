@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/epicplan"
 )
 
 // ValidateTaskStartResult checks every field consumed by the start renderer,
@@ -77,6 +79,19 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	}
 	ids := []string{event.Aggregate.ID}
 	if parent.Valid {
+		a, err := epicplan.LatestApproval(tx, parent.String)
+		if err != nil {
+			return err
+		}
+		if a.Binding.Snapshot != nil {
+			current, err := epicplan.Current(tx, parent.String)
+			if err != nil {
+				return err
+			}
+			if current.State != "current" {
+				return fmt.Errorf("task start requires current epic plan approval")
+			}
+		}
 		var parentState string
 		if err := tx.QueryRow(`SELECT status FROM issues WHERE id=? AND kind='epic'`, parent.String).Scan(&parentState); err != nil {
 			return err

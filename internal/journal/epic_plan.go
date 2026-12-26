@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ func validateEpicPlan(tx *sql.Tx, event Event) error {
 	if event.CommandName != event.EventType || event.Repository != nil {
 		return fmt.Errorf("epic plan Event requires its command")
 	}
-	p, err := epicplan.Preview(tx, event.Aggregate.ID)
+	p, err := epicplan.LegacyPreview(tx, event.Aggregate.ID)
 	if err != nil {
 		return err
 	}
@@ -51,8 +52,14 @@ func validateEpicPlan(tx *sql.Tx, event Event) error {
 	if err := decodeCheckJSON(d["binding_json"], &binding); err != nil {
 		return err
 	}
-	if !currentKeys(d, "kind actor subject_type subject_id reason binding_id decided_at binding_json") || d["kind"] != "approve-epic" || d["actor"] != "human:"+event.ActorV2.ActorID || d["subject_type"] != "epic" || d["subject_id"] != p.EpicID || d["binding_id"] != binding.Digest || d["decided_at"] != event.OccurredAt.UTC().Format(time.RFC3339) || binding != p.Binding {
-		return fmt.Errorf("epic approval must sign the current validation list")
+	if binding.Snapshot != nil {
+		p.Binding, err = epicplan.FullBinding(tx, event.Aggregate.ID)
+		if err != nil {
+			return err
+		}
+	}
+	if !currentKeys(d, "kind actor subject_type subject_id reason binding_id decided_at binding_json") || d["kind"] != "approve-epic" || d["actor"] != "human:"+event.ActorV2.ActorID || d["subject_type"] != "epic" || d["subject_id"] != p.EpicID || d["binding_id"] != binding.Digest || d["decided_at"] != event.OccurredAt.UTC().Format(time.RFC3339) || !reflect.DeepEqual(binding, p.Binding) {
+		return fmt.Errorf("epic approval must sign the current plan")
 	}
 	if reason, ok := d["reason"].(string); !ok || strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("epic approval requires a reason")

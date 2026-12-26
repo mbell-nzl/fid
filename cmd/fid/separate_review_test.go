@@ -14,7 +14,7 @@ func separateReviewFixture(t *testing.T, off bool) *statusFixture {
 	t.Helper()
 	return reviewFixtureWith(t, func(f *statusFixture) {
 		f.clock = func() time.Time { return statusNow }
-		startSQL(t, f, `UPDATE issues SET lane='assured' WHERE id='FID-9f13aa'`)
+		seedPlanSQL(t, f, `UPDATE issues SET lane='assured' WHERE id='FID-9f13aa'`)
 		if off {
 			setSeparateReviewPolicy(t, f, true)
 		}

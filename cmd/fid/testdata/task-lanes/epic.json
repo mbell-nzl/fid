@@ -82,8 +82,68 @@
       "at": "2026-10-31T01:00:00Z",
       "reason": "Approved fixture plan",
       "binding": {
-        "digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "generation": 0
+        "digest": "sha256:55035235ce3c3af06de46a36e98c8be8beaf431c12e2083fb1025bad9606da55",
+        "generation": 0,
+        "snapshot": {
+          "scheduling": "sequential",
+          "blocked_by": [],
+          "tasks": [
+            {
+              "id": "A123456789012345-000001",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "lane": "assured",
+              "sequence": 1,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": [
+                "A123456789012345-000002"
+              ]
+            },
+            {
+              "id": "A123456789012345-000002",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "lane": "standard",
+              "sequence": 2,
+              "criteria": [],
+              "blocked_by": [
+                "A123456789012345-000001"
+              ],
+              "blocks": []
+            },
+            {
+              "id": "A123456789012345-000003",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "lane": "routine",
+              "sequence": 3,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "A123456789012345-000004",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 4,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "A123456789012345-000005",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "lane": "assured",
+              "sequence": 5,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            }
+          ],
+          "validations": []
+        }
       }
     },
     "floor": null,

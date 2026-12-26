@@ -22,12 +22,18 @@ func applyEventEffects(tx *sql.Tx, input ProjectionInput, executor fiddb.Project
 		if err := projectIssueEdit(tx, input.Event, effect); err != nil {
 			return err
 		}
+		if err := projectPlannedLane(tx, input.Event, effect); err != nil {
+			return err
+		}
 		if err := applyEffect(tx, input, effect, executor); err != nil {
 			return err
 		}
 	}
 
 	if err := projectIssueCreator(tx, input.Event); err != nil {
+		return err
+	}
+	if err := projectEpicBlockerExceptions(tx, input.Event); err != nil {
 		return err
 	}
 	if err := projectAutomaticMergeStop(tx, input.Event); err != nil {

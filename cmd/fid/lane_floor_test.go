@@ -16,7 +16,7 @@ import (
 func laneFloorFixture(t *testing.T, lane string) *statusFixture {
 	t.Helper()
 	f := requiredCheckFixture(t, "['always']")
-	startSQL(t, f, `UPDATE issues SET lane='`+lane+`' WHERE id='FID-9f13aa'`)
+	seedPlanSQL(t, f, `UPDATE issues SET lane='`+lane+`' WHERE id='FID-9f13aa'`)
 	path := filepath.Join(f.workspace, ".fid.toml")
 	raw := string(mustReadCommandFile(t, path))
 	raw = strings.Replace(raw, "[lanes.routine]\nchecks = []", "[lanes.routine]\npaths=['**/*.md']\nchecks = []", 1)

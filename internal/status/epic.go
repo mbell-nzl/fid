@@ -9,40 +9,41 @@ import (
 )
 
 func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
-	rows, err := q.Query(`SELECT id FROM issues WHERE kind='epic' AND status NOT IN ('done','cancelled') ORDER BY id`)
+	rows, err := q.Query(`SELECT e.id,EXISTS(SELECT 1 FROM issues t WHERE t.parent_id=e.id AND t.kind='task' AND t.status='todo') FROM issues e WHERE e.kind='epic' AND e.status NOT IN ('done','cancelled') ORDER BY e.id`)
 	if err != nil {
 		return err
 	}
-	ids := []string{}
+	type pendingEpic struct {
+		id        string
+		unstarted bool
+	}
+	epics := []pendingEpic{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var epic pendingEpic
+		if err := rows.Scan(&epic.id, &epic.unstarted); err != nil {
 			_ = rows.Close()
 			return err
 		}
-		ids = append(ids, id)
+		epics = append(epics, epic)
 	}
 	err = rows.Err()
 	_ = rows.Close()
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		p, err := epicplan.Preview(q, id)
-		if err != nil {
-			return err
-		}
+	for _, epic := range epics {
+		id := epic.id
 		a, err := epicplan.Current(q, id)
 		if err != nil {
 			return err
 		}
-		unstarted := false
-		for _, t := range p.Tasks {
-			unstarted = unstarted || t.Kind == "task" && t.State == "todo"
-		}
-		if unstarted && a.State != "current" {
+		if a.State == "stale" || epic.unstarted && a.State == "missing" {
 			action := fmt.Sprintf(`fid epic approve %s --actor human:<name> --reason "<why>"`, id)
-			r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-approval", Subject: &Subject{Type: "epic", ID: id}, Summary: id + " plan approval is " + a.State, NextAction: &action})
+			summary := id + " plan approval is " + a.State
+			if len(a.Changes) != 0 {
+				summary += ". " + strings.Join(a.Changes, ". ")
+			}
+			r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-approval", Subject: &Subject{Type: "epic", ID: id}, Summary: summary, NextAction: &action})
 		}
 		eligible, err := epicrecord.ReadEligibility(q, id)
 		if err != nil {

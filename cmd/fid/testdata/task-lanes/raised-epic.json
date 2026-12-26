@@ -32,8 +32,24 @@
       "at": "2026-10-31T01:00:00Z",
       "reason": "Approved fixture plan",
       "binding": {
-        "digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "generation": 0
+        "digest": "sha256:964821ffa2b9d1b308734cd12f6395925e2a0267eff238f413cf20a3030c0aa8",
+        "generation": 0,
+        "snapshot": {
+          "scheduling": "prioritised",
+          "blocked_by": [],
+          "tasks": [
+            {
+              "id": "FID-9f13aa",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "lane": "routine",
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            }
+          ],
+          "validations": []
+        }
       }
     },
     "floor": null,

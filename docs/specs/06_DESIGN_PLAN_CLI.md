@@ -1458,10 +1458,10 @@ the task moves again; changing the keyed request gives `idempotency-conflict`.
 Without a key, each call is a new request. A move records the trusted policy
 snapshot when the effective digest has changed.
 
-Moving does not accept work or stale epic approvals, which bind the
-validation list. An unaccepted moved-in task still needs `accept` or the
-next epic approval. `show` includes move history with both epics, actor,
-reason and timestamp; JSON adds `moves` when there are recorded moves.
+Moving does not accept work. A person's move changes the source
+and destination plans and stales their existing approvals. An unaccepted
+moved-in task still needs `accept` or the next epic approval. `show`
+includes move history with both epics, actor, reason and timestamp; JSON adds `moves` when there are recorded moves.
 
 **`fid next`** (task 1.4a; decisions record, D8's 1.4 details) hands a
 worktree its next task. It walks one order and serves the first task
@@ -2845,15 +2845,18 @@ validation adds a warning recommending an epic split and still succeeds.
 Agents and people may maintain the list; services cannot.
 
 Epic approval is person-only. Both input and error streams must be terminals,
-including keyed retries. The preview lists tasks and subtasks, states, task
-lanes, validations and verifiers, recipes, and every agent-created issue
-that approval will accept. Human output puts the preview in a rounded
+including keyed retries. The preview lists tasks and subtasks, states, their planned lanes, criteria,
+sequence, scheduling priorities, declared blocking links, the epic scheduling
+and blockers, validations and verifiers, recipes, and every agent-created issue
+that approval will accept. It names changed fields by issue and validation
+ID since the last approval. Human output puts the preview in a rounded
 `fid epic approve` box on stderr, with PLAN and VALIDATIONS sections. The
 PLAN lists every task and subtask, including cancelled ones. Task rows use
 the same layout as an epic's `TASKS` in `fid show`: a state mark, the full
 ID, the lane as `[routine]`, `[standard]`, `[ASSURED]` or `[no lane]`,
 the whole title wrapped under itself, and the human-readable state flush
-right. The preview shows the recorded lane covered by approval. Subtasks
+right. The preview shows the planned lane covered by approval, before any automatic
+raise at hand-off. Subtasks
 use reference rows without a lane. As in `show`, the state moves beneath
 the title if fewer than ten title columns would remain. Each issue that
 approval will accept has a `will accept` line beneath its title. Validation
@@ -2884,24 +2887,51 @@ and wrap long claims without cutting them. Soft-cap warnings follow in the
 warning role. Generic human refusal advice names epic approval or validation
 requirements; canonical JSON details, exit codes and streams are unchanged.
 
-One immutable `approve-epic` person decision binds to the validation list's
-digest (IDs, claims, verifiers and recipe paths) and revision. The same Event
-accepts all then-unaccepted agent-created tasks and subtasks in that epic,
-using the parent task's epic for subtasks. The empty list may be approved.
-Any later add, update or removal makes approval stale, including edits later
-reversed. Task, brief and spec edits do not stale it. Approving again makes
-it current. A later human-created task needs no acceptance; a later agent task
-still waits unless the discovered-blocker exception applies.
+One immutable `approve-epic` person decision binds to the plan snapshot and
+its digest. It includes the epic's scheduling and declared blockers, every
+task and subtask (including closed ones), their placement, planned lanes,
+sequence, priority where sequence does not determine order, acceptance
+criteria (IDs, ordinals and text), declared blocking links, and the validation
+list's IDs, claims, verifiers, recipe paths and generation. Approval accepts
+all then-unaccepted agent-created tasks and subtasks in the same Event.
+The empty plan may be approved.
+
+An addition, removal or edit to bound plan fields makes approval stale.
+Any later validation change also increases its generation, including a
+change later reversed. Status reports the changed fields by task or subtask,
+even when no task remains to start. The next approval preview shows that
+list and the current plan. Status withholds the close action while a plan
+needs re-approval. Progress (including closing a task or blocker,
+holds, reviews, usage and automatic raises of lane at hand-off), titles,
+summaries and labels do not affect the plan binding. Open epics approved
+under the older validation-only rule require a new approval before another
+task starts or the epic closes. Their earlier decisions remain in history.
+Historical closes replay using the approval rule they relied on.
+Mark also decided that criteria changes should stale individual task
+acceptance, tracked separately as FID-11da41. The committed contents of
+linked briefs and recipes are tracked in FID-8b0954.
 
 `next` skips an epic's unstarted tasks with `epic-not-approved` while approval
 is missing or stale. No served task means `kind: none` and `waiting: null`.
-A kept hold or review reservation still occupies its worktree. Started resume,
-rework, review and judge work continues. Tasks without epics are unaffected.
-An agent-created task or subtask needs no acceptance while its own epic has
-current approval and it blocks an open task in that same epic (`blocks` or
-its inverse). Once the task has started, validation edits making approval
-stale do not revoke that exception. Its lane and `discovered_from` link remain
-unchanged. The exception affects subtasks' acceptance only: `next`, `start` and `check`
+A kept hold or review reservation still occupies its worktree. Under the
+write lock, `start` rechecks existing plan approval before moving a todo
+task and refuses a stale approval with `transition-not-permitted`,
+unsatisfied `epic-plan-current`. Started resume, rework, review and judge
+work continues. Tasks without epics are unaffected.
+
+An agent-created task or subtask filed in the epic under its current plan
+approval receives a discovered-blocker exception when it first blocks
+an open task in the same epic under that approval. The filing Event
+records which approval the new issue follows. The link Event records the
+exception in the derived projection with the blocker plan and exact target.
+An older task moved into the epic does not qualify. The recorded addition and
+link do not lapse the approval. Closing either task leaves the exception
+intact. Later changes to the blocker's criteria or other bound fields lapse
+the approval, as do changes to tasks already in the approved plan.
+Re-linking the blocker cannot replace the exception's recorded plan.
+An unstarted blocker can use the acceptance exception only while the epic's
+approval is current. Started work continues after approval lapses.
+The exception affects subtasks' acceptance only: `next`, `start` and `check`
 remain task-only, subtasks get no lane and are never served (Mark's answer
 `PDN-8fdd14`).
 

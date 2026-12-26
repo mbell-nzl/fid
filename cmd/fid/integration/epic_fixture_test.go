@@ -10,7 +10,7 @@ import (
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
-// Existing completion journeys start from an already approved empty plan.
+// Completion journeys approve the fixture plan before building or closing it.
 // The new epic journey separately exercises the real terminal boundary.
 func approveJourneyEpic(t *testing.T, root, epic string) {
 	t.Helper()

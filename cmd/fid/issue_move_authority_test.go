@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -49,10 +50,18 @@ func TestIssueMoveAuthority(t *testing.T) {
 			f := newMoveFixture(t, tc.policy)
 			from := moveCreate(t, f, "epic", "", "prioritised", "human:mark", 0)
 			to := moveCreate(t, f, "epic", "", "prioritised", "human:mark", 0)
+			var target string
 			if tc.setup == "source" || tc.setup == "stale-source" {
+				target = moveCreate(t, f, "task", from, "", "human:mark", 0)
 				moveApprove(t, f, from)
 			}
 			task := moveCreate(t, f, "task", from, "", tc.creator, 0)
+			if target != "" {
+				linkPlanBlocker(t, f, task, target)
+				if a := readPlanApproval(t, f, from); a.State != "current" {
+					t.Fatalf("source fixture lacks current approval: %+v", a)
+				}
+			}
 			switch tc.setup {
 			case "accept":
 				lifecycleResult(t, f.run("--json", "accept", task, "--actor", "human:mark"), "task.accept")
@@ -127,9 +136,12 @@ func TestIssueMoveAuthority(t *testing.T) {
 					t.Fatal("move accepted the task")
 				}
 				if tc.setup == "person" {
-					shown, _ := lifecycleResult(t, f.run("--json", "show", to), "issue.show")
-					if shown["epic_approval"].(map[string]any)["state"] != "current" {
-						t.Fatal("move staled approval")
+					for _, epic := range []string{from, to} {
+						shown, _ := lifecycleResult(t, f.run("--json", "show", epic), "issue.show")
+						a := shown["epic_approval"].(map[string]any)
+						if a["state"] != "stale" || !strings.Contains(fmt.Sprint(a["changes"]), task) {
+							t.Fatalf("move did not stale %s and name %s: %v", epic, task, a)
+						}
 					}
 				}
 			}
