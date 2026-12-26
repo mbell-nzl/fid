@@ -129,14 +129,18 @@ def verify(repo):
         main_missing.insert(0, "active ruleset with visible empty bypass list")
     if not epic_rules:
         epic_missing.insert(0, "active ruleset covering the entire namespace, with no exclusions or bypass actors")
-    reports = [("main", main_missing), ("epic/**", epic_missing)]
-    for label, missing in reports:
+    reports = [
+        ("main", main_missing, "active rulesets, no bypass, all required protections"),
+        ("epic/**", epic_missing, "namespace-wide active rulesets only, no bypass, all required protections; "
+         "check effective rules for the specific branch before creation"),
+    ]
+    for label, missing, scope in reports:
         if missing:
             for requirement in missing:
                 print(f"{label}: missing {requirement}")
         else:
-            print(f"{label}: OK (active rulesets, no bypass, all required protections)")
-    return int(any(missing for _, missing in reports))
+            print(f"{label}: OK ({scope})")
+    return int(any(missing for _, missing, _ in reports))
 
 
 def main():

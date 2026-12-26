@@ -86,6 +86,24 @@ GitHub's [ruleset pattern syntax](https://docs.github.com/en/repositories/config
 and [ruleset REST API](https://docs.github.com/en/rest/repos/rules) describe
 the settings and readback used here.
 
+The `epic/**: OK` result covers only rulesets that target the entire
+namespace. Other rulesets can apply additional restrictions to a particular
+branch. Before creating any epic branch, read its effective rules from GitHub
+using the exact branch name in `epic`. The API supports branches that have
+yet to be created.
+
+```sh
+branch=$(jq -rn --arg branch "$epic" '$branch | @uri')
+gh api "repos/$repo/rules/branches/$branch?per_page=100" --paginate --slurp
+```
+
+Review all returned rules, including those from inherited rulesets. Confirm
+the six required checks and other protections apply, and check for `creation`,
+`update` or `required_status_checks` rules that would prevent the shared login
+from creating the branch or updating it by pull request. Read the source
+rulesets' bypass settings if necessary. Resolve any blocking rule or API
+failure before proceeding with branch creation.
+
 ## Rehearse branch creation, push refusal and draft CI
 
 1. Set `task_pr` to the PR for FID-463e42. Fetch `main` and confirm its exact tip

@@ -156,6 +156,17 @@ class EpicRulesTests(unittest.TestCase):
                               result.stdout)
                 self.assertNotIn("epic/**: OK", result.stdout)
 
+    def test_verify_bounds_success_to_namespace_wide_rules(self):
+        narrow_rule = ruleset(43, "refs/heads/epic/practice", epic=True)
+        narrow_rule["name"] = "practice branch restrictions"
+        narrow_rule["rules"] = [{"type": "creation"}, {"type": "update"}]
+        self.save(self.main_rule, self.epic_rule, narrow_rule)
+        result = self.invoke("verify")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("main: OK", result.stdout)
+        self.assertIn("epic/**: OK (namespace-wide active rulesets only", result.stdout)
+        self.assertIn("check effective rules for the specific branch before creation", result.stdout)
+
     def test_verify_rejects_inactive_partial_and_bypassable_epic_rules(self):
         cases = {
             "disabled": {"enforcement": "disabled"},
@@ -197,6 +208,21 @@ class EpicRulesTests(unittest.TestCase):
                                         "exclude": ["refs/heads/epic/practice"]})):
             with self.subTest(name=name):
                 rule = {**self.epic_rule, "conditions": {"ref_name": ref}}
+                self.save(self.main_rule, rule)
+                request_log = self.root / "requests.jsonl"
+                request_log.unlink(missing_ok=True)
+                result = self.invoke("install")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("ruleset 42 does not have the expected active, epic-only, no-bypass policy",
+                              result.stderr)
+                self.assertEqual(json.loads((self.root / "rulesets.json").read_text()), [self.main_rule, rule])
+                requests = [json.loads(line) for line in request_log.read_text().splitlines()]
+                self.assertTrue(requests and all(method == "GET" for method, _ in requests), requests)
+
+    def test_install_refuses_active_ruleset_owned_by_another_source(self):
+        for source_type, source in (("Organization", "practice"), ("Repository", "practice/other")):
+            with self.subTest(source_type=source_type, source=source):
+                rule = {**self.epic_rule, "source_type": source_type, "source": source}
                 self.save(self.main_rule, rule)
                 request_log = self.root / "requests.jsonl"
                 request_log.unlink(missing_ok=True)
