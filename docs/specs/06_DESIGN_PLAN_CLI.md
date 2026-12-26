@@ -1981,9 +1981,9 @@ While waiting, status adds a `waiting-for-you` NEEDS YOU item, subject
 `{type: "task", id: <task>}`, with summary `<task> is waiting for you: <question>` and
 next action `fid answer <task> "<answer>" --actor human:<name>`. It shows
 `waiting for you` in the task's row. After an answer, a started task kept
-waiting shows `ready to resume`, and status adds
-`answered by <actor>` to the open task's board row and an `answer` object
-to its JSON row, with the shape above. Show adds a `Question` row for an
+waiting shows `ready to resume · answered by <actor>` until it resumes or
+leaves that state. Status includes an `answer` object in the open task's
+JSON row, with the shape above. Show adds a `Question` row for an
 open question, or the latest answer with its actor, and a `questions` JSON
 array (`[]` with none), in journal order:
 `{id, task_id, hold_id, question, asker, asked_at, resolved_at, resolution, answer}`.

@@ -202,12 +202,6 @@ func (text textWriter) row(indent string, symbol display.Symbol, id, title, righ
 }
 
 func (text textWriter) taskRow(result Result, indent string, symbol display.Symbol, task issues.OverviewTask, right string, role display.Role) []string {
-	if answer := result.answers[task.ID]; answer != nil {
-		if right != "" {
-			right += " · "
-		}
-		right += "answered by " + answer.Actor
-	}
 	return text.renderer.TaskReferenceRow(display.ReferenceRow{
 		Prefix: indent, Symbol: symbol, ID: task.ID, Title: task.Title, Right: right,
 		IDWidth: text.idWidth, Width: text.rowWidth, RightRole: role,

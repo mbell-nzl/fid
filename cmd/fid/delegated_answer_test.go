@@ -139,6 +139,49 @@ func assertWaitingStatus(t *testing.T, f *statusFixture, task string) {
 	}
 }
 
+func TestDelegatedAnswerStatusAttributionUntilResume(t *testing.T) {
+	t.Parallel()
+	f := newMoveFixture(t, true)
+	task := createAcceptanceTask(t, f, "human:mark", "task", "")
+	claim, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:claude-builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	hold := claim["hold"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:claude-builder", "--idempotency-key", "start"), "task.start")
+	parked := parkWaiting(t, f, hold, waitingQuestion, "waiting")
+	answer, _ := lifecycleResult(t, f.run("--json", "answer", task, "Yes", "--actor", "agent:orchestrator"), "task.answer")
+	want := map[string]any{"question_id": parked["question_id"], "question": waitingQuestion, "text": "Yes", "decision_id": answer["decision_id"], "actor": "agent:orchestrator"}
+	assertAnswerViews(t, f, task, want)
+
+	resumed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:claude-builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	if resumed["kind"] != "resume" || !reflect.DeepEqual(resumed["answer"], want) {
+		t.Fatalf("resume = %v", resumed)
+	}
+	assertStatusWithoutAnswerLabel(t, f, task, "in progress", want)
+
+	writeBackupTestFile(t, filepath.Join(f.workspace, "notes.md"), "Implement the answer\n")
+	runGitForTest(t, f.workspace, "add", "notes.md")
+	runGitForTest(t, f.workspace, "commit", "-m", "Implement the answer")
+	reviewHandoffTask(t, f, "handoff", task)
+	assertStatusWithoutAnswerLabel(t, f, task, "in review", want)
+}
+
+func assertStatusWithoutAnswerLabel(t *testing.T, f *statusFixture, task, verdict string, want map[string]any) {
+	t.Helper()
+	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+	row := status["in_progress"].(map[string]any)["tasks"].([]any)[0].(map[string]any)
+	if row["id"] != task || !reflect.DeepEqual(row["answer"], want) {
+		t.Errorf("%s status task = %v, want answer %v", verdict, row, want)
+	}
+	got := f.run("status")
+	if got.err != nil || !strings.Contains(got.stdout, verdict) || strings.Contains(got.stdout, "answered by") || strings.Contains(got.stdout, "ready to resume") {
+		t.Errorf("%s status should show the usual verdict without the answer label: %#v", verdict, got)
+	}
+	shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	history := shown["questions"].([]any)
+	if got := history[len(history)-1].(map[string]any)["answer"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("%s show answer = %v, want %v", verdict, got, want)
+	}
+}
+
 // The delegated right to answer is independent of the person's decision set.
 func TestNamedOrchestratorCannotMakePersonDecisions(t *testing.T) {
 	t.Parallel()
@@ -203,7 +246,7 @@ func TestDelegatedAnswerWithoutKeyOnUnstartedTask(t *testing.T) {
 	if row["id"] != task || row["kept"] != nil || !reflect.DeepEqual(row["answer"], want) {
 		t.Fatalf("ready row = %v, want answer %v", row, want)
 	}
-	if got := f.run("status"); got.err != nil || !strings.Contains(got.stdout, "agent:orchestrator") {
-		t.Fatalf("status lacks answer actor: %#v", got)
+	if got := f.run("status"); got.err != nil || strings.Contains(got.stdout, "answered by") {
+		t.Fatalf("released task shows the answer label: %#v", got)
 	}
 }

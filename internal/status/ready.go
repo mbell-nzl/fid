@@ -124,8 +124,8 @@ func (result Result) baseStartedVerdict(task issues.OverviewTask) string {
 			return "in review"
 		}
 		if kept.Mode == "waiting" {
-			if result.answers[task.ID] != nil {
-				return "ready to resume"
+			if answer := result.answers[task.ID]; answer != nil {
+				return "ready to resume · answered by " + answer.Actor
 			}
 			return "waiting for you"
 		}
