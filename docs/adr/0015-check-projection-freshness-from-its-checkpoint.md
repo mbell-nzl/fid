@@ -82,7 +82,11 @@ command.
 ## Consequences
 
 - Every command's fixed cost drops from about 1.5 s to a few file stats and
-  one line's hash, and stays there as the journal grows.
+  one line's hash, and stays there as the journal grows. The fast-reads
+  epic's human validation used a 100 ms reference on the warmed live ledger:
+  the fastest of three runs each of `fid status`, `fid show <epic>` and
+  `fid issue list`, with output redirected to `/dev/null` and other fid
+  processes stopped. The measurement avoids terminal output and paging.
 - An edit to applied history is caught on the next command when it changes
   its file's size or modification time. A well-formed edit, which goes
   unnoticed today, now triggers a rebuild, and a malformed one makes the

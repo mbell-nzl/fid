@@ -116,9 +116,9 @@ criteria below.
   `main` ruleset retains its six checks as the recommended extra layer; it is
   not a precondition for automatic merges (D5 amendment,
   2026-12-21). To revoke delegation, set both lanes' `auto_merge` keys to false
-  and merge and fetch that policy change. The orchestrator reviews the first
-  ten automatic merges after they land, following the
-  [automatic merge review recipe](docs/recipes/automatic-merge-review.md).
+  and merge and fetch that policy change. The initial ten-merge review
+  was validation V2 of epic FID-044b2a, closed 2026-12-23. Its method and
+  stop conditions are in the [decisions record](docs/reset/2026-10-31-reset-decisions.md#decided-2026-12-22-work-rules-and-loop-models).
 - **Refuse only on missing evidence.** Numbers are signals, not gates.
 - **History stays out of context.** Agents don't read the V1 phase archives.
 
