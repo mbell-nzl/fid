@@ -3,12 +3,9 @@
 The orchestrator rehearses each failure below on a practice repository, one at a time,
 and saves what fid and the loop said. fid's own ledger and `main` aren't touched.
 
-First follow the isolated failure rehearsal setup in the
-[epic branch protection runbook](epic-branch-protection.md). Keep the creation,
-direct-push refusal and draft CI evidence from FID-463e42 separately. For the injected
-unaccounted-commit failure below, temporarily disable the epic ruleset on the
-practice repository only, create the unaccounted commit, then restore and audit
-the rule before the next rehearsal.
+The practice repository is a local Git repository with its own copy of fid's ledger
+and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
+failure below, push the commit straight to the local repository's epic branch.
 
 | What goes wrong | What should happen |
 | --- | --- |

@@ -241,13 +241,3 @@ The audit should still show `main: OK` and report missing `epic/**`
 protections, unless another active ruleset covers that namespace. Revert this
 task's change through a reviewed PR if the draft CI behaviour also needs to
 be undone.
-
-## Setup for the later isolated failure rehearsals
-
-For the final pre-approval failure rehearsals, use a disposable repository
-with fid's history and CI workflow. Confirm both the Git remote and the API
-target refer to it. In its GitHub settings create an active `main` ruleset
-with the six required checks, all the protections named above, zero required
-GitHub approving reviews and an empty bypass list. Let CI finish on its
-`main`, then run `install` and `verify` with `--repo` pointing to that practice
-repository. Keep the live fid rehearsal evidence separately.

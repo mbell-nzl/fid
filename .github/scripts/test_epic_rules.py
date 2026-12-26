@@ -143,6 +143,19 @@ class EpicRulesTests(unittest.TestCase):
                 self.assertIn(protection, report)
         self.assertIn("branch creation", result.stdout)
 
+    def test_verify_rejects_epic_branch_creation_and_update_restrictions(self):
+        for restriction in ("creation", "update"):
+            with self.subTest(restriction=restriction):
+                rule = copy.deepcopy(self.epic_rule)
+                rule["rules"].append({"type": restriction})
+                self.save(self.main_rule, rule)
+                result = self.invoke("verify")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("main: OK", result.stdout)
+                self.assertIn("epic/**: missing branch creation allowed and updates via pull request",
+                              result.stdout)
+                self.assertNotIn("epic/**: OK", result.stdout)
+
     def test_verify_rejects_inactive_partial_and_bypassable_epic_rules(self):
         cases = {
             "disabled": {"enforcement": "disabled"},
