@@ -1,4 +1,4 @@
-// Package persondecision records decisions made by a person (ADR-0014).
+// Package persondecision records decisions made by a person and delegated task answers.
 package persondecision
 
 import (
@@ -26,6 +26,10 @@ func Effect(conn *sql.DB, kind, actor, subjectType, subjectID, reason string, at
 	if !policy.Allows(actor, policy.PersonDecisions) {
 		return "", journal.Effect{}, &DeniedError{Actor: actor}
 	}
+	return decisionEffect(conn, kind, actor, subjectType, subjectID, reason, at)
+}
+
+func decisionEffect(conn *sql.DB, kind, actor, subjectType, subjectID, reason string, at time.Time) (string, journal.Effect, error) {
 	if strings.TrimSpace(reason) == "" {
 		return "", journal.Effect{}, &ReasonRequiredError{}
 	}

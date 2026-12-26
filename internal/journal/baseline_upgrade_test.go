@@ -71,9 +71,9 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 					// Added in migration 45: expect the current schema and no rows.
 					before[table] = []string{after[table][0]}
 				}
-				// Migration 45 expanded these CHECK constraints; retain every row.
-				before["person_decisions"][0] = after["person_decisions"][0]
 			}
+			// Migration 52 expands the answer CHECK constraints; retain every row.
+			before["person_decisions"][0] = after["person_decisions"][0]
 			// Migration 49 adds schema only for historical journals. Assert that
 			// every new table is empty while retaining the complete schema comparison.
 			for _, table := range []string{"automatic_merge_intents", "automatic_merge_clears", "automatic_merge_stops"} {

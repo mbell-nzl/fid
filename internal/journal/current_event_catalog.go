@@ -78,7 +78,7 @@ var retainedCurrentRules = map[string]currentEventRule{
 	"policy.snapshotted":             currentRule("policy", fidActors, currentStage(1, currentEffectKey("policy_snapshots", "insert"))),
 	"hold.heartbeat":                 currentRule("hold", workActors, currentStage(1, currentEffectKey("holds", "update"))),
 	"hold.waiting":                   currentRule("hold", workActors, currentStage(1, currentEffectKey("holds", "update")), currentStage(1, currentEffectKey("questions", "insert")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
-	"task.answered":                  currentRule("task", personActors, currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(1, currentEffectKey("questions", "update")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
+	"task.answered":                  currentRule("task", workActors, currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(1, currentEffectKey("questions", "update")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
 	"hold.parked":                    currentRule("hold", workActors, currentStage(1, currentEffectKey("holds", "update")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
 	"task.taken-over":                currentRule("task", personActors, currentStage(0, currentEffectKey("holds", "update")), currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(1, currentEffectKey("holds", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
 	"hold.taken":                     currentRule("hold", workActors, currentStage(0, currentEffectKey("holds", "update")), currentStage(1, currentEffectKey("holds", "insert"))),

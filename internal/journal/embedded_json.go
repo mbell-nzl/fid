@@ -76,6 +76,9 @@ var embeddedJSONTypes = map[string]reflect.Type{
 }
 
 func embeddedJSONType(event Event, table, column string) reflect.Type {
+	if table == "person_decisions" && column == "binding_json" && event.EventType == "task.answered" {
+		return reflect.TypeFor[AnswerBinding]()
+	}
 	if table == "person_decisions" && column == "binding_json" && event.EventType == "epic.validated-close" {
 		return reflect.TypeFor[epicplan.CloseBinding]()
 	}

@@ -193,6 +193,11 @@ func (text textWriter) rows(result Result) []string {
 			return lines
 		}
 	}
+	if history := result.Questions; len(history) != 0 {
+		if answer := history[len(history)-1].Answer; answer != nil {
+			lines = append(lines, text.value("Answer", answer.Actor+": "+answer.Text)...)
+		}
+	}
 	if kept := result.Kept; kept != nil && kept.Mode == "rework" {
 		lines = append(lines, text.value("Working", fmt.Sprintf("rework in %s by %s, since %s", kept.Worktree, kept.Actor, display.Clock(kept.Since, result.Now)))...)
 	}

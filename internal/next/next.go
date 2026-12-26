@@ -52,7 +52,10 @@ type Result struct {
 	Lanes map[string]*string
 	// Observations belong to this read's projection snapshot. Status reuses
 	// them for its approval display and actions; they are never persisted.
-	Observations    map[string]ReviewObservation
+	Observations map[string]ReviewObservation
+	// LatestQuestions includes tasks without a current or kept hold.
+	// Status reuses the planner's read of this history.
+	LatestQuestions map[string]questions.Question
 	Rework          *defaultconflict.Evidence
 	ReworkUnchanged *bool
 	Unavailable     string
@@ -194,7 +197,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	if err != nil {
 		return Result{}, order{}, fmt.Errorf("read next: %w", err)
 	}
-	open, err := holds.Open(conn)
+	open, latest, err := holds.Open(conn)
 	if err != nil {
 		return Result{}, order{}, fmt.Errorf("read next: %w", err)
 	}
@@ -204,7 +207,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	}
 	planned := planInScope(work, open, project.WorktreeID(options.WorkspaceRoot), now, reviews, options.Epic)
 	result := Result{Kind: planned.kind, Worktree: options.WorkspaceRoot, Queue: planned.queue, Now: now,
-		Served: planned.served, Observations: map[string]ReviewObservation{}}
+		Served: planned.served, Observations: map[string]ReviewObservation{}, LatestQuestions: latest}
 	result.Lanes, err = readLanes(options.WorkspaceRoot, conn, work.Tasks, reviews)
 	if err != nil {
 		return Result{}, order{}, fmt.Errorf("read task lanes: %w", err)
@@ -244,17 +247,11 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 		if planned.kind == KindReview || planned.kind == KindJudge {
 			result.Review = reviews[task.ID].work
 		}
-		history, err := questions.Read(conn, task.ID)
-		if err != nil {
-			return Result{}, order{}, fmt.Errorf("read next: %w", err)
-		}
 		_, result.ReworkAllowance, err = workrecord.Allowances(conn, task.ID, 0)
 		if err != nil {
 			return Result{}, order{}, err
 		}
-		if len(history) > 0 {
-			result.Answer = history[len(history)-1].Answer
-		}
+		result.Answer = latest[task.ID].Answer
 		if epic, found := work.Epics[epicOf(task)]; found {
 			result.Epic = &epic
 		}

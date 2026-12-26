@@ -14,7 +14,7 @@ func init() { rootFlagCapabilities["answer"] = rootFlagCapability{Project: true,
 
 func newAnswerCommand() *cobra.Command {
 	var actor, key string
-	cmd := &cobra.Command{Use: "answer <task> <text>", Short: "Answer a task's open question as a person", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "answer <task> <text>", Short: "Answer a task's open question as a person or named orchestrator", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		const operation = "task.answer"
 		if err := requireCanonicalFlag(cmd, operation, "actor"); err != nil {
 			return err

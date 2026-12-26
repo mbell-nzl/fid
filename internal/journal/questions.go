@@ -98,7 +98,8 @@ func validateQuestionResolution(tx *sql.Tx, event Event, effect Effect) error {
 	if err := tx.QueryRow(`SELECT task_id,resolved_at FROM questions WHERE id=?`, effect.PK["id"]).Scan(&task, &resolved); err != nil {
 		return err
 	}
-	if resolved != nil || task != event.Aggregate.ID || (event.ActorV2.ActorType != "human" && event.EventType != "task.finished") || effect.Values["resolved_at"] != event.OccurredAt.UTC().Format(time.RFC3339) {
+	delegated := event.EventType == "task.answered" && event.ActorV2.ActorType == "agent"
+	if resolved != nil || task != event.Aggregate.ID || (event.ActorV2.ActorType != "human" && event.EventType != "task.finished" && !delegated) || effect.Values["resolved_at"] != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("question resolution differs from Event or already resolved")
 	}
 	if event.EventType == "task.finished" {

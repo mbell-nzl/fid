@@ -1,2 +1,3 @@
-✗ error: only a person can make this decision
+✗ error: only a person or an orchestrator listed in actors.orchestrators
+         can answer
   reason: authority-denied; actor_id=agent:builder

@@ -13,7 +13,7 @@
         "task.answer"
       ]
     },
-    "message": "only a person can make this decision",
+    "message": "only a person or an orchestrator listed in actors.orchestrators can answer",
     "retryable": false,
     "subject": null
   },

@@ -8,7 +8,8 @@
       "question_id": "QST-<new>",
       "question": "Should retries include authentication failures?",
       "text": "Exclude authentication failures.",
-      "decision_id": "PDN-<new>"
+      "decision_id": "PDN-<new>",
+      "actor": "human:mark"
     },
     "epic": {
       "id": "FID-e3a1c0",

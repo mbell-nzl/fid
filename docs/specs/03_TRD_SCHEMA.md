@@ -1246,6 +1246,26 @@ Policy rules version 4 adds this authority; the configured list is sorted
 and deduplicated in effective policy. Moving neither accepts work nor
 stales approval of the validation list.
 
+### FID-468230 — delegated answers
+
+Policy rules version 5 grants a named `[actors] orchestrators` agent the
+authority to answer an open task question. Migration 0052 and projection
+cache version 35 extend the existing `person_decisions` projection to
+admit an `agent:` actor for kind `answer`, with a required
+`binding_json` object `{"policy_snapshot": <sequence>}`. The existing
+`binding_id` remains the question ID. Human decisions retain their
+existing form, including historical human answers.
+
+The `task.answered` Event keeps its existing ordered Effects. For a
+delegated answer, the writer first ensures a canonical policy snapshot
+under the same write lock, and both Event actor and decision actor name
+the same agent. Replay and archive admission require the answer's policy
+sequence to name the latest snapshot at the point of the Event, from
+`origin/<default>`, with rules version at least 5 and the agent listed
+in its orchestrators. Question identity, resolution, attribution and
+immutability checks still apply. Historical snapshots and decisions keep
+their original values. The new answer form first fits export profile 52.
+
 ### Automatic merge attribution and project stop (FID-a3634b)
 
 Migration 0049 adds the immutable `automatic_merge_intents` and
