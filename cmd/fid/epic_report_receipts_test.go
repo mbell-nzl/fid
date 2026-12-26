@@ -171,3 +171,89 @@ func TestEpicReportDelegatedAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestEpicReportWaivedChecks(t *testing.T) {
+	t.Parallel()
+	for _, complete := range []bool{false, true} {
+		t.Run(map[bool]string{false: "missing", true: "completed"}[complete], func(t *testing.T) {
+			t.Parallel()
+			f, epic := epicReportFixture(t)
+			path := filepath.Join(f.workspace, ".fid.toml")
+			raw := string(mustReadCommandFile(t, path))
+			raw = strings.Replace(raw, "[lanes.standard]\nchecks = ['unit']", "[lanes.standard]\nchecks = ['smoke', 'conditional']", 1)
+			raw += "\n[checks.smoke]\nrun=['true']\ntimeout='1m'\n[checks.conditional]\nrun=['true']\ntimeout='1m'\nwhen_changed=['**/*.go']\n"
+			writeBackupTestFile(t, path, raw)
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", policyCommit(t, f.workspace))
+			task := epicReportTask(t, f, epic, "Waived work")
+			approveTestEpic(t, f, epic)
+			hold := reportStart(t, f, epic, task)
+			head := reportCommit(t, f, "AGENTS.md")
+			var smoke string
+			if complete {
+				checked, _ := lifecycleResult(t, f.run("--json", "check", "smoke", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "smoke"), "check.execute")
+				smoke = checked["checks"].([]any)[0].(map[string]any)["id"].(string)
+			}
+			unit := reportCheckAndHandoff(t, f, task, hold)
+			waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", "standard"))
+			if complete {
+				lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
+				facts := doneFacts(t, f, task)
+				lifecycleResult(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher"), "task.done")
+			} else {
+				// A later default-branch policy cannot erase a required check
+				// from the frozen hand-off policy used by the waiver.
+				other := gittest.AddWorktree(t, f.workspace)
+				identityGit(t, other, "checkout", "-q", "--detach", "origin/trunk")
+				writeBackupTestFile(t, filepath.Join(other, ".fid.toml"), strings.Replace(raw, "checks = ['smoke', 'conditional']", "checks = ['unit']", 1))
+				identityGit(t, other, "update-ref", "refs/remotes/origin/trunk", policyCommit(t, other))
+			}
+			report := readEpicReport(t, f, epic)
+			reportFact(t, report, "CHECKS BY COMMIT", task, unit, head, "unit", "passed")
+			if complete {
+				reportFact(t, report, "CHECKS BY COMMIT", task, smoke, head, "smoke", "passed")
+				if raw := mustJSON(t, report); strings.Contains(raw, "counting pass missing") {
+					t.Fatalf("completed waiver has a false check gap: %s", raw)
+				}
+			} else {
+				reportFact(t, report, "CHECKS BY COMMIT", task, "smoke", "counting pass missing", "standard", head)
+			}
+			if raw := mustJSON(t, report); strings.Contains(raw, "conditional") {
+				t.Fatalf("non-matching conditional check reported: %s", raw)
+			}
+		})
+	}
+}
+
+func TestEpicReportValidationHistory(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	report := readEpicReport(t, f, epic)
+	reportFact(t, report, "VALIDATIONS", "", "No validations recorded")
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Original claim", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "add"), "epic.validation.add")
+	pendingFirst := readEpicReport(t, f, epic)
+	approveTestEpic(t, f, epic)
+	shown, _ := lifecycleResult(t, f.run("--json", "show", epic), "issue.show")
+	firstApproval := shown["epic_approval"].(map[string]any)["decision_id"].(string)
+	lifecycleResult(t, f.run("--json", "epic", "validation", "update", epic, "V1", "--claim", "Intermediate claim", "--verifier", "review:code", "--actor", "agent:builder", "--idempotency-key", "update"), "epic.validation.update")
+	lifecycleResult(t, f.run("--json", "epic", "validation", "remove", epic, "V1", "--actor", "agent:builder", "--idempotency-key", "remove"), "epic.validation.remove")
+	pendingRemoval := readEpicReport(t, f, epic)
+	approveTestEpic(t, f, epic)
+	shown, _ = lifecycleResult(t, f.run("--json", "show", epic), "issue.show")
+	secondApproval := shown["epic_approval"].(map[string]any)["decision_id"].(string)
+	report = readEpicReport(t, f, epic)
+	reportFact(t, report, "PLAN CHANGES", "", "V1", "revision 3", "removed", "confirmed by approval "+secondApproval, "human:mark")
+	reportFact(t, pendingFirst, "PLAN CHANGES", "", "V1", "revision 1", "Original claim", "awaiting first approval")
+	reportFact(t, pendingRemoval, "PLAN CHANGES", "", "V1", "revision 3", "removed since approval", "awaiting approval")
+	reportFact(t, pendingRemoval, "VALIDATIONS", "", "No active validations", "history recorded")
+	reportFact(t, report, "PLAN CHANGES", "", "V1", "revision 1", "Original claim", "confirmed by approval "+firstApproval, "human:mark")
+	reportFact(t, report, "PLAN CHANGES", "", "V1", "revision 2", "Intermediate claim", "superseded before approval")
+	reportFact(t, report, "VALIDATIONS", "", "No active validations", "history recorded")
+	if raw := mustJSON(t, report); strings.Contains(raw, "awaiting approval") || strings.Contains(raw, "No validations recorded") {
+		t.Fatalf("reapproved history mislabeled: %s", raw)
+	}
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Later claim", "--verifier", "review:code", "--actor", "agent:builder", "--idempotency-key", "later"), "epic.validation.add")
+	report = readEpicReport(t, f, epic)
+	reportFact(t, report, "PLAN CHANGES", "", "V1", "revision 3", "removed", "confirmed by approval "+secondApproval)
+	reportFact(t, report, "PLAN CHANGES", "", "V2", "revision 4", "Later claim", "awaiting approval")
+	reportFact(t, report, "VALIDATIONS", "", "V2", "Later claim", "missing")
+}

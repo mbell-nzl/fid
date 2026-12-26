@@ -16,15 +16,15 @@ import (
 
 type taskReport struct {
 	epicplan.Task
-	handoff    *handoffrecord.Record
-	completion *completionrecord.Record
-	frozen     *policy.Effective
-	binding    fingerprint.Result
-	reviewLane string
+	handoff       *handoffrecord.Record
+	completion    *completionrecord.Record
+	frozen        *policy.Effective
+	binding       fingerprint.Result
+	effectiveLane string
 }
 
 func (r *reportReader) readTask(task epicplan.Task) error {
-	t := taskReport{Task: task, reviewLane: task.Lane}
+	t := taskReport{Task: task, effectiveLane: task.Lane}
 	if err := r.readCompletion(&t); err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func (r *reportReader) readHandoff(t *taskReport) error {
 	if err != nil {
 		return err
 	}
-	t.handoff, t.reviewLane = &h, h.Lane
+	t.handoff, t.effectiveLane = &h, h.Lane
 	var raw string
 	err = r.conn.QueryRow(`SELECT effective_json FROM policy_snapshots WHERE sequence=?`, h.PolicySnapshot).Scan(&raw)
 	if err == nil {
@@ -126,7 +126,7 @@ func (r *reportReader) readWaivers(t *taskReport) error {
 			state = "stale"
 			if w.Matches(t.binding) {
 				state = "current for recorded hand-off"
-				t.reviewLane = w.Binding.Lane
+				t.effectiveLane = w.Binding.Lane
 			}
 		}
 		r.add(reportWaivers, t.ID, "%s · %s · %s · %s · lane %s · %s · %s", w.ID, state, w.Actor, w.At, w.Binding.Lane, w.Binding.Head, w.Reason)

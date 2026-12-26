@@ -169,7 +169,7 @@ func (r *reportReader) missingReviews(t taskReport, rounds []reviewrecord.Round)
 		return nil
 	}
 	h := *t.handoff
-	h.Lane = t.reviewLane
+	h.Lane = t.effectiveLane
 	profiles, err := reviewrecord.RequiredProfiles(h, *t.frozen)
 	if err != nil {
 		r.add(reportReviews, t.ID, "review requirements missing: %s", err)

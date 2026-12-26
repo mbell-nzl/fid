@@ -128,7 +128,7 @@ func readEpicReport(t *testing.T, f *statusFixture, epic string) map[string]any 
 	return result
 }
 
-func reportFact(t *testing.T, report map[string]any, section, task string, parts ...string) {
+func reportFact(t *testing.T, report map[string]any, section, task string, parts ...string) string {
 	t.Helper()
 	for _, raw := range report["sections"].([]any) {
 		s := raw.(map[string]any)
@@ -146,12 +146,13 @@ func reportFact(t *testing.T, report map[string]any, section, task string, parts
 				match = match && strings.Contains(text, part)
 			}
 			if match {
-				return
+				return text
 			}
 		}
 		t.Fatalf("%s missing fact for %s containing %v: %v", section, task, parts, s)
 	}
 	t.Fatalf("section %s missing", section)
+	return ""
 }
 
 func claimReportTask(t *testing.T, f *statusFixture, epic, task string) string {
@@ -195,7 +196,13 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	approveTestEpic(t, f, epic)
 	hold := reportStart(t, f, epic, task)
 	parked, _ := lifecycleResult(t, f.run("--json", "park", "--hold", hold, "--actor", "agent:builder", "--waiting", "Which rule applies?", "--idempotency-key", "question"), "hold.park")
+	pending := readEpicReport(t, f, epic)
+	reportFact(t, pending, "QUESTIONS", task, parked["question_id"].(string), "Which rule applies?")
+	reportFact(t, pending, "QUESTIONS", task, parked["question_id"].(string), "answer missing")
 	answered, _ := lifecycleResult(t, f.run("--json", "answer", task, "Keep the old rule.", "--actor", "human:mark", "--idempotency-key", "answer"), "task.answer")
+	if raw := mustJSON(t, readEpicReport(t, f, epic)); strings.Contains(raw, "answer missing") {
+		t.Fatalf("answered question still has a missing answer: %s", raw)
+	}
 	hold = claimReportTask(t, f, epic, task)
 	head := reportCommit(t, f, "AGENTS.md", "checks/unit.sh", "ordinary.txt")
 	check := reportCheckAndHandoff(t, f, task, hold)
@@ -310,8 +317,13 @@ func TestEpicReportConflictsAndBoundaries(t *testing.T) {
 	hold := reportStart(t, f, epic, task)
 	head := reportCommit(t, f, "notes.md", ".github/workflows/ci.yml")
 	reportCheckAndHandoff(t, f, task, hold)
-	lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
+	review, _ := lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
 	report := readEpicReport(t, f, epic)
+	roundID := review["round"].(map[string]any)["id"].(string)
+	modelFact := reportFact(t, report, "REVIEWS", task, roundID, "claude/opus-5.5", "different from recorded builder model families")
+	if strings.Contains(modelFact, "same model family as builder") {
+		t.Fatalf("other-family review mislabeled: %s", modelFact)
+	}
 	reportFact(t, report, "RULES CHANGED", task, ".github/workflows/ci.yml", "CI definition")
 	reportFact(t, report, "REVIEWS", task, "separate review evidence missing", head)
 	reportFact(t, report, "CI BY COMMIT", task, "PR-head CI evidence missing", head)

@@ -10,6 +10,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
+	"github.com/mbell-nzl/fid/internal/policy"
 )
 
 func (r *reportReader) readChecks(t taskReport) error {
@@ -48,6 +49,9 @@ func (r *reportReader) readChecks(t taskReport) error {
 			r.add(reportChecks, t.ID, "%s · hand-off check receipt %s missing for %s", name, id, h.Head)
 		}
 	}
+	if t.effectiveLane != h.Lane {
+		r.readWaivedChecks(t, records)
+	}
 	if t.frozen == nil || !t.frozen.Lanes[h.Lane].ChecksSet || h.RequiredChecks == nil {
 		r.add(reportChecks, t.ID, "required check evidence missing for %s (hand-off requirements unavailable)", h.Head)
 		return nil
@@ -72,6 +76,25 @@ func (r *reportReader) readChecks(t taskReport) error {
 		r.add(reportChecks, t.ID, "%s · counting pass missing for hand-off at %s", name, h.Head)
 	}
 	return nil
+}
+
+func (r *reportReader) readWaivedChecks(t taskReport, records []checkrecord.Record) {
+	h := t.handoff
+	if t.frozen == nil || h.ChangedPaths == nil {
+		r.add(reportChecks, t.ID, "effective lane %s check requirements missing for %s (hand-off policy or paths missing)", t.effectiveLane, h.Head)
+		return
+	}
+	required, err := policy.Required(*t.frozen, t.effectiveLane, t.ID, h.Paths())
+	if err != nil {
+		r.add(reportChecks, t.ID, "effective lane %s check requirements missing for %s: %s", t.effectiveLane, h.Head, err)
+		return
+	}
+	// A waiver can require checks outside the historical hand-off's list.
+	// Evaluate all receipts on its tree, as done does, even after completion.
+	evaluation := checkread.Evaluate(t.ID, h.Tree, required, t.frozen.Checks, records)
+	for _, name := range evaluation.Missing {
+		r.add(reportChecks, t.ID, "%s · counting pass missing for effective lane %s at hand-off %s", name, t.effectiveLane, h.Head)
+	}
 }
 
 func (r *reportReader) readCI(t taskReport) error {

@@ -142,17 +142,22 @@ func (r *reportReader) readPlan() error {
 		r.add(reportPlanChanges, "", "epic approval missing")
 	} else {
 		r.add(reportPlanChanges, "", "epic approval %s (validation list %s) · %s · %s", approval.ID, approval.State, approval.Actor, approval.At)
-		if err := r.readValidationChanges(approval.Binding.Generation); err != nil {
-			return err
-		}
 	}
-	r.add(reportPlanChanges, "", "plan changes not known: older approvals bind only the validation list")
+	history, err := r.readValidationChanges(approval)
+	if err != nil {
+		return err
+	}
+	r.add(reportPlanChanges, "", "full plan changes not known: older approvals bind only the validation list")
 	views, err := epicplan.Views(r.conn, r.EpicID, r.root)
 	if err != nil {
 		return err
 	}
 	if len(views) == 0 {
-		r.add(reportValidations, "", "No validations recorded")
+		if history {
+			r.add(reportValidations, "", "No active validations (validation history recorded under PLAN CHANGES)")
+		} else {
+			r.add(reportValidations, "", "No validations recorded")
+		}
 	}
 	for _, v := range views {
 		text := fmt.Sprintf("%s · %s · %s · %s", v.ID, v.State, v.Claim, v.Verifier)
@@ -167,30 +172,58 @@ func (r *reportReader) readPlan() error {
 	return nil
 }
 
-// Validation revisions are the portion of the old plan an approval actually
-// bound. Other edits cannot be reconstructed from that approval.
-func (r *reportReader) readValidationChanges(generation int) error {
-	rows, err := r.conn.Query(`SELECT ordinal,generation,claim,verifier,recipe,removed FROM epic_validation_changes WHERE epic_id=? AND generation>? ORDER BY generation`, r.EpicID, generation)
+// Find the first approval whose validation-list generation includes each
+// revision, within that revision's lifetime. An edit superseded before an
+// approval was never itself part of an approved list.
+func (r *reportReader) readValidationChanges(approval epicplan.Approval) (bool, error) {
+	rows, err := r.conn.Query(`WITH revisions AS (
+ SELECT ordinal,generation,claim,verifier,recipe,removed,
+ lead(generation) OVER (PARTITION BY ordinal ORDER BY generation) AS next_generation
+ FROM epic_validation_changes WHERE epic_id=?
+), approvals AS (
+ SELECT id,actor,rowid,json_extract(binding_json,'$.generation') AS generation
+ FROM person_decisions WHERE kind='approve-epic' AND subject_id=?
+)
+SELECT r.ordinal,r.generation,r.claim,r.verifier,r.recipe,r.removed,r.next_generation IS NOT NULL,
+ (SELECT a.id || ' · ' || a.actor FROM approvals a WHERE a.generation>=r.generation
+ AND (r.next_generation IS NULL OR a.generation<r.next_generation) ORDER BY a.rowid LIMIT 1)
+FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = rows.Close() }()
+	seen := map[int]bool{}
 	for rows.Next() {
 		var ordinal, revision int
 		var claim, verifier, recipe string
-		var removed bool
-		if err := rows.Scan(&ordinal, &revision, &claim, &verifier, &recipe, &removed); err != nil {
-			return err
+		var removed, superseded bool
+		var confirmedBy sql.NullString
+		if err := rows.Scan(&ordinal, &revision, &claim, &verifier, &recipe, &removed, &superseded, &confirmedBy); err != nil {
+			return false, err
 		}
-		action := "changed since approval"
-		if removed {
-			action = "removed since approval"
+		action := "added"
+		switch {
+		case removed:
+			action = "removed"
+		case seen[ordinal]:
+			action = "changed"
+		}
+		seen[ordinal] = true
+		state := "awaiting first approval"
+		switch {
+		case confirmedBy.Valid:
+			state = "confirmed by approval " + confirmedBy.String
+		case superseded:
+			state = "superseded before approval"
+		case approval.ID != "":
+			action += " since approval"
+			state = "awaiting approval"
 		}
 		text := fmt.Sprintf("V%d · %s · revision %d · %s · %s", ordinal, action, revision, claim, verifier)
 		if recipe != "" {
 			text += " · " + recipe
 		}
-		r.add(reportPlanChanges, "", "%s", text)
+		r.add(reportPlanChanges, "", "%s · %s", text, state)
 	}
-	return rows.Err()
+	return len(seen) > 0, rows.Err()
 }
