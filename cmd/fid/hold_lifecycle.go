@@ -118,7 +118,11 @@ func newHoldCommand(name string) *cobra.Command {
 func personDecisionFailure(operation string, cause error) (cli.Failure, bool, error) {
 	var denied *persondecision.DeniedError
 	if errors.As(cause, &denied) {
-		f, e := cli.NewFailure(cli.CodeAuthorityDenied, denied.Error(), nil, map[string]any{"actor_id": denied.Actor, "operation": operation, "required_actions": []string{operation}, "required_capabilities": []string{operation}})
+		message := denied.Error()
+		if operation == "task.answer" {
+			message = "only a person or an orchestrator listed in actors.orchestrators can answer"
+		}
+		f, e := cli.NewFailure(cli.CodeAuthorityDenied, message, nil, map[string]any{"actor_id": denied.Actor, "operation": operation, "required_actions": []string{operation}, "required_capabilities": []string{operation}})
 		return f, true, e
 	}
 	var required *persondecision.ReasonRequiredError

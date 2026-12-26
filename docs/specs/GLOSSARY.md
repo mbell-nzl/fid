@@ -76,7 +76,8 @@ Avoid: presenting reasoning alone as a passing check.
 Definition: A caller labelled `agent:<id>`, `human:<id>` or `service:<id>`.
 Authority comes from actor type: agents and people may work; only people
 make a person's decisions; services have no user work rights. Configured
-orchestrator actors additionally have the narrowly scoped issue-move right.
+orchestrator actors additionally have the narrowly scoped issue-move and
+task-answer rights.
 Use when: attributing an action or checking who may perform it.
 Avoid: treating a role name or model name as authority or authentication.
 
@@ -212,8 +213,9 @@ Avoid: assuming that ending a live hold always frees the worktree.
 **Park, question and answer**
 Definition: Parking ends the current hold explicitly, either as interrupted
 with a reason or waiting for a person with a question. A waiting task stays
-kept for its worktree; the person's answer is a decision bound to that task
-and question and travels with resumed work.
+kept for its worktree. The answer is a decision bound to that task and
+question and travels with resumed work, including its actor. A named
+orchestrator may answer under its own name on delegated authority.
 Use when: leaving enough state for another session to continue.
 Avoid: turning an unanswered question into a guessed decision.
 

@@ -4,6 +4,7 @@
   "ok": true,
   "operation": "next.claim",
   "result": {
+    "answer.actor": null,
     "answer.decision_id": null,
     "answer.question": null,
     "answer.question_id": null,

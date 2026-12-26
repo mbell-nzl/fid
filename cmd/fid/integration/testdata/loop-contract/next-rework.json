@@ -4,6 +4,7 @@
   "ok": true,
   "operation": "next.claim",
   "result": {
+    "answer.actor": "human:mark",
     "answer.decision_id": "\u003cPDN\u003e",
     "answer.question": "Include retries?",
     "answer.question_id": "\u003cQST\u003e",

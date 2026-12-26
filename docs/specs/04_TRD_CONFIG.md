@@ -168,7 +168,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 
 | Table/key | Meaning and validation |
 |---|---|
-| `actors.orchestrators` | Optional list of well-formed `agent:` actors; default `[]`. Grants only the limited `issue move` authority described in the CLI spec, never person decisions. Canonically sorted and deduplicated in effective policy and snapshots; changing membership changes the digest. Read only from `origin/<default>` |
+| `actors.orchestrators` | Optional list of well-formed `agent:` actors; default `[]`. Grants the limited `issue move` and `answer` authority described in the CLI spec. Other person decisions remain person-only. Canonically sorted and deduplicated in effective policy and snapshots; changing membership changes the digest. Read only from `origin/<default>` |
 | `merge.max_behind_updates` | Positive signed 64-bit integer; default `3`. Bounds consecutive completed clean default-behind updates per task. Read only from `origin/<default>` and recorded in effective policy; `3` and unset have the same digest. Historical snapshots omit the field and retain the default. Person rework allowances add more updates. Leave unset in fid's own policy until the installed fid is re-pinned after this schema change merges |
 | `merge.required_github_checks` | Project-level list of exact, case-sensitive GitHub check names, independent of local `checks`. Default `[]`; empty or unset prevents automatic merges. Names must be nonblank and contain no control characters; spaces and punctuation are allowed. Sorted and deduplicated in effective policy and snapshots; membership changes the digest. Read only from `origin/<default>` |
 | `checks.<name>.run` | Required non-empty string argv list with a non-empty executable; no shell |
@@ -311,19 +311,24 @@ policy digest and recorded snapshots; it does not use the glob grammar above.
 Each check's own definition digest includes argv, timeout, inherited names and
 Artifacts, excluding `defined_by`, `when_changed` and unrelated policy.
 
-Actor trust is built into the policy package, with no actor list in the
-file. A well-formed `agent:*` gets the named `work` action set (take,
-start, check, park, finish, review). `human:*` gets work plus
+Actor trust by type is built into the policy package. A well-formed
+`agent:*` gets the named `work` action set (take, start, check, park,
+finish, review). `human:*` gets work plus
 `person-decisions`; `service:*` gets no user actions. The latter set names
 approval, waiver, takeover, more rework rounds, closing a finding,
 accepting discovered work, epic approval, answering and epic close.
-The kernel's envelope authority remains until 1.5c/1.5d.
+The trusted `[actors] orchestrators` list gives named agents the limited task
+move authority (rules version 4) and the right to answer a task's open
+question as themselves (rules version 5). It grants no other decision
+authority. An answer made by a named agent binds to the policy snapshot
+that authorized it.
 
 `next --claim` loads policy and compares its digest with the latest
 snapshot under the ledger write lock. A change writes a
 `policy.snapshotted` Event first, then takes the hold with the same lock.
-It also checks when returning a live hold or no task. Read-only next,
-status and show never write a snapshot. The Event records the source ref
+It also checks when returning a live hold or no task. A delegated answer
+loads and records policy under the same lock before resolving the question.
+Read-only next, status and show never write a snapshot. The Event records the source ref
 and commit, or built-in defaults, the SHA-256 digest and the full effective
 policy, including actor rules, action sets and check definitions.
 

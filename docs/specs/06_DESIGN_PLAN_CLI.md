@@ -1860,7 +1860,7 @@ fid issue transition <task|epic> --to cancelled --actor human:<name> --reason "<
 
 ```text
 fid park --hold <id> --actor <actor> --waiting "<question>" --idempotency-key <k>
-fid answer <task> "<text>" --actor human:<name> [--idempotency-key <k>]
+fid answer <task> "<text>" --actor <actor> [--idempotency-key <k>]
 ```
 
 Park requires exactly one of `--interrupted --reason <text>` or
@@ -1876,7 +1876,12 @@ key is required and a same-key repeat returns its original result.
 Answer binds to the task's one open question; there is no `--question`
 flag. It takes no hold and changes no workflow state. It records an
 `answer` decision (`PDN-` ID) whose subject is the task and whose binding
-is the question. Text: `✓ Answered FID-9f13aa · it resumes in /w/fid-wt2`.
+is the question. A person gives their own answer as `human:<name>`. Since
+FID-468230 a listed orchestrator may give a delegated answer as
+`agent:<name>`, using the trusted `[actors] orchestrators` on
+`origin/<default>`. The decision records the actual actor and, for a
+delegated answer, the policy snapshot authorizing that actor. Text:
+`✓ Answered FID-9f13aa · it resumes in /w/fid-wt2`.
 The receipt goes directly to stdout in the success role, with the task ID
 in the ID role. It wraps at stdout's resolved width with two-space
 continuations, keeping the full escaped resume worktree path together even
@@ -1887,7 +1892,10 @@ The `task.answer` JSON result has exactly
 text are nonempty, at most 4096 bytes, like the existing free-text reasons.
 A retry key is optional; with one, a repeat replays its original answer
 and Event, even after resume or cancellation. Without one, a second answer
-is refused as `not-waiting`. Agents and services get `authority-denied`.
+is refused as `not-waiting`. An unlisted agent or service gets
+`authority-denied`. A same-key retry of a recorded delegated answer
+returns its original receipt even if the current policy has revoked the
+actor's delegation.
 
 While the question is open, this worktree's next result is kind `none`,
 with null `task`, `hold` and `epic`, and a new `waiting` field:
@@ -1911,7 +1919,7 @@ under a new hold linked to the parked one. Next's new `answer` field is:
 
 ```json
 {"question_id": "QST-100001", "question": "Should retries include authentication failures?",
- "text": "Exclude authentication failures.", "decision_id": "PDN-100001"}
+ "text": "Exclude authentication failures.", "decision_id": "PDN-100001", "actor": "human:mark"}
 ```
 
 It stays on repeated next results, including the live hold returned after
@@ -1919,19 +1927,22 @@ resume, until the next question replaces it. `waiting` and `answer` are
 always present and null otherwise. `kept.mode` is `waiting` for a waiting
 reservation, with its `question` text; it remains kept after answering
 until resumed. The extra `kept.question` is omitted for interruptions.
-Text's resume message is `Answer: <text>`, then `fid show <task>`.
+Text's resume message is `Answer by <actor>: <text>`, then `fid show <task>`.
 
-Status adds a `waiting-for-you` NEEDS YOU item, subject `{type: "task",
-id: <task>}`, with summary `<task> is waiting for you: <question>` and
+While waiting, status adds a `waiting-for-you` NEEDS YOU item, subject
+`{type: "task", id: <task>}`, with summary `<task> is waiting for you: <question>` and
 next action `fid answer <task> "<answer>" --actor human:<name>`. It shows
-`waiting for you` in the task's row. Show adds a `Question` row for an open
-question and a `questions` JSON array (`[]` with none), in journal order:
+`waiting for you` in the task's row. After an answer, status adds
+`answered by <actor>` to the open task's board row and an `answer` object
+to its JSON row, with the shape above. Show adds a `Question` row for an
+open question, or the latest answer with its actor, and a `questions` JSON
+array (`[]` with none), in journal order:
 `{id, task_id, hold_id, question, asker, asked_at, resolved_at, resolution, answer}`.
 Unresolved times, resolution and answer are null. Resolution is `answered`
 or `cancelled`; an answer has the shape above. Questions and answers stay
 in history. Takeover retains the open question and gives the person a
-hold; the person may answer. Cancellation resolves the question in the
-same Event and releases its hold or kept reservation.
+hold; an authorized actor may answer. Cancellation resolves the question in
+the same Event and releases its hold or kept reservation.
 
 For every kept task, including a started task whose hold lapsed, status
 checks git's local worktree registration and the worktree's common

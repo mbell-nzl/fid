@@ -44,7 +44,7 @@ is exit 0. A nonzero exit never means that there is no work.
 | `start` | `task.start` | 0, 2, 3, 4, 5, 6, 7 |
 | `heartbeat` | `hold.heartbeat` | 0, 2, 3, 4, 5, 6, 7 |
 | `park --interrupted` / `park --waiting` | `hold.park` | 0, 2, 3, 4, 5, 6, 7 |
-| `answer` (person only) | `task.answer` | 0, 2, 3, 4, 5, 6, 7 |
+| `answer` (person or policy-listed orchestrator) | `task.answer` | 0, 2, 3, 4, 5, 6, 7 |
 | `check [name]...` | `check.execute` | 0, 2, 3, 4, 5, 6, 7, 8 |
 | `handoff` | `task.handoff` | 0, 2, 3, 4, 5, 6, 7 |
 | `usage record` | `usage.record` | 0, 2, 3, 4, 5, 6, 7 |
@@ -134,9 +134,9 @@ other unservable work.
 `waiting` is null or an object whose `kind` is one of `waiting-for-you`,
 `review`, `rework-cap`, `default-behind-cap`. It explains why a worktree remains occupied even
 when `kind` is `none`. An answer is null or
-`{question_id, question, text, decision_id}`; pass the person's question
-and answer text to the resumed agent. It remains on subsequent selections
-until a newer question replaces it.
+`{question_id, question, text, decision_id, actor}`; pass the question,
+answer text and actual answering actor to the resumed agent. It remains on
+subsequent selections until a newer question replaces it.
 
 Approved work whose latest hand-off no longer merges into the locally known
 `origin/<default>` returns only to its kept builder worktree as `rework`.
@@ -609,6 +609,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.question",
       "answer.text",
       "answer.decision_id",
+      "answer.actor",
       "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",
@@ -638,6 +639,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.question",
       "answer.text",
       "answer.decision_id",
+      "answer.actor",
       "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",
