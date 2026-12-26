@@ -19,3 +19,15 @@ func approveJourneyEpic(t *testing.T, root, epic string) {
 		t.Fatal(err)
 	}
 }
+
+func passJourneyValidation(t *testing.T, root, binary, epic, id, reason string, extra ...string) {
+	t.Helper()
+	args := append([]string{"--json", "epic", "validation", "pass", epic, id, "--actor", "human:mark", "--reason", reason}, extra...)
+	stdout, stderr, err := approvalCorpusCommand(t, root, binary, args...)
+	if err != nil || stderr != "" {
+		t.Fatalf("validation pass: %v stdout=%q stderr=%q", err, stdout, stderr)
+	}
+	if envelope := p23Envelope(t, stdout); envelope["ok"] != true || envelope["operation"] != "epic.validation.pass" {
+		t.Fatalf("validation pass = %v", envelope)
+	}
+}

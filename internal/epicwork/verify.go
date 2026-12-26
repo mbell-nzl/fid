@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -65,6 +66,10 @@ func passEffect(o Options, q *sql.DB, v epicplan.Validation, p epicplan.Pass) (j
 	return journal.Effect{Op: "insert", Table: "epic_validation_results", PK: map[string]any{"id": id}, Values: map[string]any{"epic_id": o.EpicID, "ordinal": v.Ordinal, "generation": v.Generation, "record_json": encode(p)}}, nil
 }
 
+// Placeholder validation belongs to command admission. Historical decisions
+// retain their recorded reasons on journal replay.
+var passPlaceholder = regexp.MustCompile(`<\p{L}[^<>]*>`)
+
 func Pass(o Options) (Result, error) {
 	o = o.frozen()
 	if !policy.Allows(o.Actor, policy.PersonDecisions) {
@@ -72,6 +77,9 @@ func Pass(o Options) (Result, error) {
 	}
 	if strings.TrimSpace(o.Reason) == "" {
 		return Result{}, &persondecision.ReasonRequiredError{}
+	}
+	if placeholder := passPlaceholder.FindString(o.Reason); placeholder != "" {
+		return Result{}, fmt.Errorf("reason contains an unfilled placeholder %q", placeholder)
 	}
 	return o.write("epic.validation.pass", func(q *sql.DB) ([]journal.Effect, Result, error) {
 		p, err := epicplan.Preview(q, o.EpicID)

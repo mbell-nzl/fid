@@ -207,7 +207,11 @@ func TestNamedOrchestratorCannotMakePersonDecisions(t *testing.T) {
 		t.Run(test.operation, func(t *testing.T) {
 			args := append([]string{"--json"}, test.args...)
 			args = append(args, "--actor", "agent:orchestrator", "--reason", "A reason")
-			assertJSONFailureCode(t, f.run(args...).stderr, test.operation, "authority-denied")
+			run := f.run
+			if test.operation == "epic.validation.pass" {
+				run = f.runWithEpicTerminals
+			}
+			assertJSONFailureCode(t, run(args...).stderr, test.operation, "authority-denied")
 		})
 	}
 	if after := startEventCount(t, f.workspace); after != before {
