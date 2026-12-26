@@ -99,6 +99,14 @@ func validateEpicClose(tx *sql.Tx, event Event) error {
 		if err := epicplan.ValidateCloseEvidence(tx, event.Aggregate.ID, binding); err != nil {
 			return err
 		}
+	} else {
+		latest, err := epicplan.LatestApproval(tx, event.Aggregate.ID)
+		if err != nil {
+			return err
+		}
+		if latest.Binding.Snapshot != nil {
+			return fmt.Errorf("epic close requires plan evidence after its first full approval")
+		}
 	}
 	if !eligible.CanClose() {
 		return fmt.Errorf("epic close requires an open epic with no open task")

@@ -314,3 +314,76 @@ func TestEpicPlanSubtaskCriterionChange(t *testing.T) {
 		t.Fatalf("subtask edit did not lapse plan: %+v", a)
 	}
 }
+
+func TestEpicPlanMovedClaimRequiresDestinationApproval(t *testing.T) {
+	t.Parallel()
+	f, source := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	task := epicDoneChild(t, f, source, "planned")
+	approveTestEpic(t, f, source)
+	taken := selectionNext(t, f, "agent:builder")
+	hold := taken["hold"].(map[string]any)["id"].(string)
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--title", "Destination", "--scheduling", "prioritised", "--actor", "human:mark", "--idempotency-key", "destination"), "issue.create")
+	destination := created["issue"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "issue", "move", task, "--epic", destination, "--actor", "human:mark", "--reason", "Move claimed work", "--idempotency-key", "move"), "issue.move")
+	start := []string{"--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"}
+	before := startEventCount(t, f.workspace)
+	refused := f.run(start...)
+	if refused.err == nil {
+		t.Fatalf("started task in unapproved destination: %s", refused.stdout)
+	}
+	assertJSONFailureCode(t, refused.stderr, "task.start", "transition-not-permitted")
+	if !strings.Contains(refused.stderr, destination) || !strings.Contains(refused.stderr, "epic-plan-current") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("missing plan refusal = %#v", refused)
+	}
+	approveTestEpic(t, f, destination)
+	started, _ := lifecycleResult(t, f.run(start...), "task.start")
+	if started["status"] != "in_progress" || started["task_id"] != task {
+		t.Fatalf("start after destination approval = %v", started)
+	}
+	addPlanCriterion(t, f, task, "Changed after starting", 1)
+	start[len(start)-1] = "resume"
+	before = startEventCount(t, f.workspace)
+	resumed, event := lifecycleResult(t, f.run(start...), "task.start")
+	if resumed["status"] != "in_progress" || event != nil || startEventCount(t, f.workspace) != before {
+		t.Fatalf("started work did not resume under stale approval: %v, %v", resumed, event)
+	}
+}
+
+func TestEpicPlanExternalBlockerChange(t *testing.T) {
+	t.Parallel()
+	f, epic := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	epicDoneChild(t, f, epic, "planned")
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "External blocker", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "external"), "issue.create")
+	blocker := created["issue"].(map[string]any)["id"].(string)
+	approveTestEpic(t, f, epic)
+	linkPlanBlocker(t, f, blocker, epic)
+	if a := readPlanApproval(t, f, epic); a.State != "stale" {
+		t.Fatalf("external blocker did not lapse approval: %+v", a)
+	}
+	status := f.run("status")
+	if status.err != nil || !strings.Contains(status.stdout, "plan approval is stale") || !strings.Contains(status.stdout, "epic blockers changed") {
+		t.Fatalf("status did not name the epic blocker change: %#v", status)
+	}
+	_, err := epicwork.Approve(epicwork.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, EpicID: epic, Actor: "human:mark", Reason: "Reviewed external blocker", Confirm: func(p epicplan.Plan) (bool, error) {
+		cmd := newRootCommandAt(f.workspace)
+		var out strings.Builder
+		cmd.SetErr(&out)
+		if err := writeEpicPreview(cmd, p); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"epic blockers changed", "Epic blocked by " + blocker} {
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("preview missing %q: %s", want, out.String())
+			}
+		}
+		return true, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := readPlanApproval(t, f, epic); a.State != "current" {
+		t.Fatalf("blocker plan after reapproval = %+v", a)
+	}
+}

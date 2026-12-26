@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
@@ -31,7 +33,12 @@ func archiveStartEvent(t *testing.T) journal.Event {
 
 func startArchiveValidator(t *testing.T) *semanticValidator {
 	t.Helper()
-	validator, err := newSemanticValidator(testMigrationsFS(t), 24)
+	return startArchiveValidatorAt(t, 24)
+}
+
+func startArchiveValidatorAt(t *testing.T, schema int) *semanticValidator {
+	t.Helper()
+	validator, err := newSemanticValidator(testMigrationsFS(t), schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +60,57 @@ func startArchiveValidator(t *testing.T) *semanticValidator {
 		t.Fatal(err)
 	}
 	return validator
+}
+
+func TestArchiveStartRequiresCurrentFullEpicPlan(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		stale bool
+	}{
+		{"current", false},
+		{"stale", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			validator := startArchiveValidatorAt(t, fiddb.ActiveMigrationVersion)
+			binding, err := epicplan.FullBinding(validator.conn, "FID-epic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := time.Date(2026, 11, 10, 9, 1, 0, 0, time.UTC)
+			approval := journal.Event{EventSchema: journal.EventSchemaV2, EventID: "EVT-20261110-000003", EventType: "epic.approve", CommandName: "epic.approve", OccurredAt: at, ActorV2: journal.EventActor{ActorID: "mark", ActorType: "human", Producer: "fid-standalone", ProvenanceRef: "project-local-attribution"}, Aggregate: journal.Aggregate{ID: "FID-epic", Type: "epic", Sequence: 1}, Effects: []journal.Effect{
+				{Op: "insert", Table: "person_decisions", PK: map[string]any{"id": "PDN-plan"}, Values: map[string]any{"kind": "approve-epic", "actor": "human:mark", "subject_type": "epic", "subject_id": "FID-epic", "binding_id": binding.Digest, "binding_json": encodedLean(binding), "reason": "Reviewed plan", "decided_at": at.Format(time.RFC3339)}},
+			}}
+			acceptMergeArchiveEvent(t, validator, approval)
+			if tc.stale {
+				if _, err := validator.conn.Exec(`UPDATE issues SET priority=1 WHERE id='FID-a'`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := handoffProjectionSnapshot(t, validator)
+			start := archiveStartEvent(t)
+			start.EventID = "EVT-20261110-000004"
+			start.Effects[len(start.Effects)-1].Values["result_event_id"] = start.EventID
+			err = applyLeanEmptyEvent(validator, "import", start)
+			if tc.stale {
+				if err == nil || !strings.Contains(err.Error(), "task start requires current epic plan approval") {
+					t.Fatalf("stale start = %v", err)
+				}
+				if before != handoffProjectionSnapshot(t, validator) {
+					t.Fatal("stale start changed projection")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("current start = %v", err)
+			}
+			var started int
+			if err := validator.conn.QueryRow(`SELECT count(*) FROM issues WHERE id IN ('FID-a','FID-epic') AND status='in_progress'`).Scan(&started); err != nil || started != 2 {
+				t.Fatalf("started issues = %d, %v", started, err)
+			}
+		})
+	}
 }
 
 func TestArchiveStartBindsHoldLaneTaskAndEpicAtomically(t *testing.T) {

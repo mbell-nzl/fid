@@ -2914,10 +2914,10 @@ linked briefs and recipes are tracked in FID-8b0954.
 `next` skips an epic's unstarted tasks with `epic-not-approved` while approval
 is missing or stale. No served task means `kind: none` and `waiting: null`.
 A kept hold or review reservation still occupies its worktree. Under the
-write lock, `start` rechecks existing plan approval before moving a todo
-task and refuses a stale approval with `transition-not-permitted`,
-unsatisfied `epic-plan-current`. Started resume, rework, review and judge
-work continues. Tasks without epics are unaffected.
+write lock, `start` requires current approval of the task's parent epic
+before moving a todo task and refuses missing or stale approval with
+`transition-not-permitted`, unsatisfied `epic-plan-current`. Started resume,
+rework, review and judge work continues. Tasks without epics are unaffected.
 
 An agent-created task or subtask filed in the epic under its current plan
 approval receives a discovered-blocker exception when it first blocks

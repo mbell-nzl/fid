@@ -42,8 +42,8 @@ func Start(options Options) (Result, error) {
 			if err != nil {
 				return journal.Event{}, nil, err
 			}
-			if a.State == "stale" {
-				return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: hold.TaskID, Message: parent.String + " plan approval is stale. Approve the epic before starting", Details: map[string]any{"from_state": status, "to_state": "in_progress", "unsatisfied": []string{"epic-plan-current"}}}
+			if a.State != "current" {
+				return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: hold.TaskID, Message: parent.String + " plan approval is " + a.State + ". Approve the epic before starting", Details: map[string]any{"from_state": status, "to_state": "in_progress", "unsatisfied": []string{"epic-plan-current"}}}
 			}
 		}
 		if err := policysnapshot.Ensure(ctx.lock, ctx.conn, loaded, ctx.now); err != nil {

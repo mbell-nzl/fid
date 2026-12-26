@@ -1372,4 +1372,6 @@ The exception grants the single recorded addition and link for that plan.
 The tables are rebuilt from the journal. Caller-supplied Effects cannot write them. Prior closed epics and
 their historic validation-only close bindings retain their original
 admission rules. New snapshot approvals, starts and closures are evaluated
-from the replayed plan and recorded exceptions without Git.
+from the replayed plan and recorded exceptions without Git. After an epic's
+first full snapshot approval, admission refuses validation-only approvals
+and `epic.closed` Events, requiring `epic.validated-close` with current evidence.

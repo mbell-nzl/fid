@@ -57,6 +57,14 @@ func validateEpicPlan(tx *sql.Tx, event Event) error {
 		if err != nil {
 			return err
 		}
+	} else {
+		latest, err := epicplan.LatestApproval(tx, event.Aggregate.ID)
+		if err != nil {
+			return err
+		}
+		if latest.Binding.Snapshot != nil {
+			return fmt.Errorf("epic approval requires a full plan after its first full approval")
+		}
 	}
 	if !currentKeys(d, "kind actor subject_type subject_id reason binding_id decided_at binding_json") || d["kind"] != "approve-epic" || d["actor"] != "human:"+event.ActorV2.ActorID || d["subject_type"] != "epic" || d["subject_id"] != p.EpicID || d["binding_id"] != binding.Digest || d["decided_at"] != event.OccurredAt.UTC().Format(time.RFC3339) || !reflect.DeepEqual(binding, p.Binding) {
 		return fmt.Errorf("epic approval must sign the current plan")
