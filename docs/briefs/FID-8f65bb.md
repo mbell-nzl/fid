@@ -16,8 +16,9 @@ Mark wants to approve larger pieces of work up front and let agents build them
 alone. Reviews of that idea on 2026-12-24 found places where fid's own records
 would overstate what he agreed to, or where an agent could change its own rules in
 a pull request that merges by itself. Pre-approval relies on these six, so they come
-first. They are worth having even if it is never built. The other gaps can follow
-it, in [FID-fe5f87](FID-fe5f87.md).
+first. They are worth having even if it is never built. The other gaps are in
+[FID-fe5f87](FID-fe5f87.md). Two of its tasks, FID-468230 and FID-0146b6, must also be
+done before pre-approval is built.
 
 ## Slices, in order
 
