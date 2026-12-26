@@ -74,7 +74,7 @@ rules. See the [merge rule], [.fid.toml] and [work selection].
 | GitHub PR CI and merge readiness | PR CI in all lanes. Automatic merges in Routine and Standard. | The loop stops an automatic merge without fid's permission, green checks on the exact PR head and a current default base. fid requires `quality`, which checks that the PR's checks and test shards succeeded. | Regressions exercised in CI, incomplete CI, a moved PR head, a stale base or a ledger hold. | Behaviour outside the checks and interactions only exercised on `main`. | [Merge rule], [.fid.toml], [CI workflow], [merge readiness] |
 | Orchestrator's read and Mark's approval | Assured | The orchestrator can send work back. Mark's approval is required, and Mark merges. | Product, policy, usage and risk concerns surfaced in the report or the lines Mark reads. | Defects the report and selected lines leave out. | [Merge rule] |
 | Main CI and `fid done` | All | Stops completion until the merge and green CI on that commit are observed and the lane's evidence is present. Red CI after an automatic merge also pauses automatic merges across the project. | Missing or stale evidence and regressions exercised on the merged tree. | Defects outside the checks, or harm from a change that has already landed. | [Session commands], [merge readiness] |
-| Post-merge review | Routine and Standard automatic merges in the trial sample | The orchestrator reviews after merge. A serious defect fails the trial validation and prompts the orchestrator to stop the loops. | A missed acceptance criterion, material regression or bypassed merge condition. | Defects beyond the sampled merges or their review evidence. | [Trial review recipe] |
+| Post-merge review (completed trial) | First ten automatic merges in Routine and Standard | The orchestrator reviewed after merge. A serious defect would fail the trial validation and stop the loops. | A missed acceptance criterion, material regression or bypassed merge condition. | Defects beyond the sampled merges or their review evidence. | [Trial review decision] |
 | Epic validation and retro | All, across the epic | Missing, failed or stale declared validations block epic closure. The retro informs future work. | An epic outcome that fails even though its individual tasks passed. | Outcomes the plan never validated. | [Working rules], [epic approval], [loop validation], [retro] |
 
 ## Mark's check-ins
@@ -88,7 +88,7 @@ rules. See the [merge rule], [.fid.toml] and [work selection].
 | Assured approval and merge | Required for Assured work. | Whether to accept the reported change and its risk. Mark reads the specific lines the orchestrator points to. | A trust-boundary or product decision requiring human judgement. | [Merge rule] |
 | Routine or Standard merge exception | As needed when the delegated route cannot proceed. | Whether to hold, request a fix or merge manually. A normal automatic merge requires no Mark check-in. | A concern flagged by the judge, a failing check or a mismatch in the proposed merge. | [Merge rule], [merge readiness] |
 | Clear an automatic-merge stop | A person must clear it before automatic merges can resume. | Whether the cause of red main CI has been understood and it is safe to resume. | A recurring failure that could affect the next merge. | [Merge readiness] |
-| Review the automatic merge trial log | Required for this epic's human validation. | Whether the orchestrator's post-merge review supports a pass. | A serious defect or bypassed merge condition in the changes read after landing. | [Trial review recipe] |
+| Review the automatic merge trial log | Completed with FID-044b2a. | Whether the orchestrator's post-merge review supports a pass. | A serious defect or bypassed merge condition in the changes read after landing. | [Trial review decision] |
 | Close the epic | Person closure required. Human or review passes are required where declared. | Whether each declared outcome has current passing evidence. The loop can run named check validations. | A gap between individually completed tasks and the promised overall outcome. | [Epic approval], [loop validation] |
 
 [AGENTS.md]: ../AGENTS.md#how-we-work
@@ -108,4 +108,4 @@ rules. See the [merge rule], [.fid.toml] and [work selection].
 [reviewer brief]: ../loops/prompts/reviewer.md
 [judge brief]: ../loops/prompts/judge.md
 [CI workflow]: ../.github/workflows/ci.yml
-[trial review recipe]: recipes/automatic-merge-review.md
+[trial review decision]: reset/2026-10-31-reset-decisions.md#decided-2026-12-22-work-rules-and-loop-models

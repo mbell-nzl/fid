@@ -8,7 +8,8 @@ plain text with uncoloured `✓` lines; refusals use a separate plain format.
 The proposal below extends the existing vocabulary without boxing every
 confirmation or changing JSON.
 
-Authority: [the approved brief](../briefs/FID-b37c12.md),
+Authority at the time of the 2026-12-18 audit: the approved brief
+(`git show db79923a:docs/briefs/FID-b37c12.md`),
 [ADR-0013](../adr/0013-reset-fid-to-a-ledger-with-receipts.md),
 [RESET](../../RESET.md), the display decisions under 1.3a/1.3b in
 [`2026-10-31-reset-decisions.md`](../reset/2026-10-31-reset-decisions.md),
@@ -17,8 +18,9 @@ sections 3, 7 and 8. The live help tree defines inventory coverage.
 
 FID-194a01's five root help groups are merged and settled. FID-cb1a65 is
 not in this source snapshot: the three renderers still use 72 columns.
-Its [approved brief](../briefs/FID-cb1a65.md) settles terminal width, a
-tested minimum width, no upper cap, and a 72-column fallback. That change
+Its approved brief (`git show 152c8484:docs/briefs/FID-cb1a65.md`) settles
+terminal width, a tested minimum width, no upper cap, and a 72-column
+fallback. That change
 is the baseline for this proposal, not another follow-up. Its chosen floor
 must be reused when it lands; this audit does not choose a competing one.
 `review list` remains fixed at 72 and needs separate Assured work.

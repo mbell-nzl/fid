@@ -9,7 +9,8 @@ date: 2026-11-10
 > may list orchestrator actors (`[actors] orchestrators`), the actor list
 > "Trust by actor type" anticipated. Among agents, only those actors may
 > move a task between epics, and only an unaccepted, unstarted task between
-> epics without a plan approval (`docs/briefs/FID-195870.md`). Every other
+> epics without a plan approval (see `fid issue move` in the
+> [CLI spec](../specs/06_DESIGN_PLAN_CLI.md#issue-tracker)). Every other
 > right is still granted by actor type.
 
 The reset's golden path (`next --claim`, `start`, `check`, `park`, `done`,
