@@ -3,6 +3,10 @@
 The orchestrator rehearses each failure below on a practice repository, one at a time,
 and saves what fid and the loop said. fid's own ledger and `main` aren't touched.
 
+The practice repository is a local Git repository with its own copy of fid's ledger
+and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
+failure below, push the commit straight to the local repository's epic branch.
+
 | What goes wrong | What should happen |
 | --- | --- |
 | You withdraw while a merge is on its way | No new merge, and fid says how that one ended |
