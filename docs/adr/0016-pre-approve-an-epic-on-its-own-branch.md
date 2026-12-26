@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-26
 ---
 
@@ -43,7 +43,10 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 - He can withdraw it at any time with one command. That is recorded, survives restarts
   and prevents any new merge. If one was already sent to GitHub, fid says so and reports
   how it ended.
-- The epic needs at least one validation, and all of them can be checked before landing.
+- The epic needs at least one validation that can be checked before landing. One that
+  needs the change merged, installed or in real use may be in the plan if it says so when
+  Mark approves it **(Mark)**. An epic with a task that can't be built until an earlier
+  one is installed can't be pre-approved.
 - An epic may change fid's own rules **(Mark)**. A change to pre-approval itself is never
   covered: he approves and merges that task himself, on `main` **(Mark)**. The policy
   lists the files that implement it, that list included. fid refuses to merge anything
@@ -117,7 +120,8 @@ and approval, but the ordinary merge path never touches it.
   fixed by the loop, as for a task.
 - fid prints the facts from its own records, apart from the reviewer's opinion: the rules
   the epic changes; plan changes he confirmed; questions, and who answered them; open
-  findings; conflicts; which checks ran on which commit, and what is missing. The page
+  findings; conflicts; which checks ran on which commit, and what is missing; and which
+  validations are due only after landing, with what each waits for. The page
   opens with the rules **(Mark)**. A change to a file that defines a check counts as one,
   and the reviewer says whether the check got weaker.
 
@@ -129,7 +133,12 @@ He decides on the whole epic, never on part of it **(Mark)**:
   accepts again knowing it. GitHub refuses a pull request that is behind `main`, so
   `main` can't slip in between, and fid checks the merge's parents and tree afterwards.
   Once `main` is green, one recorded event completes every task in the plan he accepted,
-  carries the validations' passes over to `main`, and closes the epic.
+  carries the validations' passes over to `main`, and closes the epic. Accepting,
+  merging and closing are one command **(Mark)**.
+
+  If validations due after landing remain, the epic stays open until they pass, and Mark
+  closes it as he does today. The pre-approval itself ends at landing: when one of them
+  fails, a fix or a revert is new work that he approves in the usual way.
 - **Send back.** His words become the finding. The loop fixes it, then come full checks,
   reviews and a new page. This doesn't count towards the rework cap. Taking a task out is
   a change of plan: he confirms the new plan and what depended on the task, its merge is
@@ -141,19 +150,9 @@ fid records the acceptance, the merge attempt, the merge it saw and the completi
 separately. After a crash or a lost connection it looks at GitHub before trying again.
 Red CI on `main` after a landing stops every automatic merge until a person clears it.
 
-**For Mark to decide.** Two points above change what his one answer means:
-
-1. *Validations that need real use after installing.* Proposed: to begin with, an epic
-   that has one can't be pre-approved. The alternative lets the plan name such
-   validations; the tasks would then be done, and others could build on them, before the
-   outcome is proved. The epic would stay open until they passed.
-2. *One command to accept.* Proposed: accepting also merges and closes the epic, as
-   written above. Today those are three separate acts of his, and would stay so if he
-   says no.
-
 ## What has to exist first
 
-All of FID-8f65bb, and two tasks now planned for later: answers given for Mark are
+All of FID-8f65bb, and two tasks from FID-fe5f87: answers given for Mark are
 recorded under the name of whoever gave them (FID-468230), and only a person at a
 terminal can pass a human validation (FID-0146b6). Without those two, the page could show
 as Mark's what an agent decided.
@@ -168,9 +167,11 @@ the failures above have been rehearsed.
   Assured work into the epic branch, and Mark's accept command merges the epic to `main`
   for him, using GitHub.
 - "Done" keeps its meaning: on `main`, with CI green.
-- fid needs a second kind of merge permission, a new task state, evidence tied to a
-  commit that isn't on `main`, and one event that completes many tasks. All must survive
-  rebuild, backup and restore.
+- fid needs a second kind of merge permission, a new task state, validations that say
+  when they are due, evidence tied to a commit that isn't on `main`, and one event that
+  completes many tasks. All must survive rebuild, backup and restore.
+- When a validation is due after landing, the tasks count as done, and later work may
+  build on them, before that outcome is proved. That is how epics work today.
 - A fault in one task can hold up the whole epic. Small epics limit that.
 - Nothing is installed from an epic branch.
 
@@ -178,6 +179,11 @@ the failures above have been rehearsed.
 
 - **Merging pre-approved Assured work straight to `main`.** Refusing would mean
   reverting it, perhaps under later work, and unfinished work could be installed.
+- **Leaving out epics with a validation that needs real use.** Five of the nine epics
+  filed with validations since 8 December have one.
+- **Accepting, merging and closing the finished epic separately.** One command already
+  approves and merges an Assured task, and closing adds no judgement once the validations
+  have passed.
 - **Accepting some tasks and leaving others.** The rest is a combination nobody built,
   tested or reviewed.
 - **Stopping at each task that changes a rule.** 25 of the 37 Assured tasks merged since
