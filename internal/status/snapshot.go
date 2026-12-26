@@ -45,13 +45,9 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 		return issues.Overview{}, next.Result{}, nil, err
 	}
 	result := &Result{NeedsYou: []NeedsYouItem{}, Warnings: []Warning{}, merges: map[string]*mergerecord.ReviewState{}, approvals: map[string]decisionview.Approval{}, judges: map[string][]reviewrecord.RoundView{}}
-	history, err := questions.Read(tx, "")
-	if err != nil {
-		return issues.Overview{}, next.Result{}, nil, err
-	}
 	result.answers = map[string]*questions.Answer{}
-	for _, question := range history {
-		result.answers[question.TaskID] = question.Answer
+	for task, question := range planned.LatestQuestions {
+		result.answers[task] = question.Answer
 	}
 	if err := result.addAutomaticStop(tx); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err

@@ -71,6 +71,7 @@ func TestDelegatedAnswerAuthorityAndReplay(t *testing.T) {
 	}
 	hold = resumed["hold"].(map[string]any)["id"].(string)
 	second := parkWaiting(t, f, hold, "Include timeouts?", "waiting-2")
+	assertWaitingStatus(t, f, task)
 	assertJSONFailureCode(t, f.run("--json", "answer", task, "Yes", "--actor", "agent:orchestrator").stderr, "task.answer", "authority-denied")
 	human, _ := lifecycleResult(t, f.run("--json", "answer", task, "Yes", "--actor", "human:mark"), "task.answer")
 	assertAnswerViews(t, f, task, map[string]any{"question_id": second["question_id"], "question": "Include timeouts?", "text": "Yes", "decision_id": human["decision_id"], "actor": "human:mark"})
@@ -104,6 +105,11 @@ func assertAnswerViews(t *testing.T, f *statusFixture, task string, want map[str
 	if row["id"] != task || !reflect.DeepEqual(row["answer"], want) {
 		t.Fatalf("status task = %v, want answer %v", row, want)
 	}
+	for _, item := range status["needs_you"].([]any) {
+		if item.(map[string]any)["kind"] == "waiting-for-you" {
+			t.Fatalf("status still asks for an answer: %v", item)
+		}
+	}
 	next, _ := lifecycleResult(t, f.run("--json", "next"), "next.get")
 	if next["kind"] != "resume" || !reflect.DeepEqual(next["answer"], want) {
 		t.Fatalf("next = %v, want answer %v", next, want)
@@ -113,6 +119,23 @@ func assertAnswerViews(t *testing.T, f *statusFixture, task string, want map[str
 		if got.err != nil || !strings.Contains(got.stdout, want["actor"].(string)) {
 			t.Fatalf("%v lacks attributed answer: %#v", args, got)
 		}
+		verdict := "ready to resume · answered by " + want["actor"].(string)
+		if args[0] == "status" && (!strings.Contains(strings.Join(strings.Fields(got.stdout), " "), verdict) || strings.Contains(got.stdout, "waiting for you")) {
+			t.Fatalf("answered task is not shown as ready to resume: %#v", got)
+		}
+	}
+}
+
+func assertWaitingStatus(t *testing.T, f *statusFixture, task string) {
+	t.Helper()
+	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+	row := status["in_progress"].(map[string]any)["tasks"].([]any)[0].(map[string]any)
+	if row["id"] != task || row["answer"] != nil {
+		t.Fatalf("new question retains earlier answer: %v", row)
+	}
+	got := f.run("status")
+	if got.err != nil || !strings.Contains(got.stdout, "waiting for you") || strings.Contains(got.stdout, "answered by") || strings.Contains(got.stdout, "ready to resume") {
+		t.Fatalf("new question lacks waiting status or retains earlier attribution: %#v", got)
 	}
 }
 
@@ -165,10 +188,18 @@ func TestDelegatedAnswerWithoutKeyOnUnstartedTask(t *testing.T) {
 	}
 
 	// An interruption before start releases the reservation; the answer
-	// still belongs to the task and appears on the ready board.
+	// still belongs to the task and appears on the ready board, even when
+	// another task goes next.
 	lifecycleResult(t, f.run("--json", "park", "--hold", resumed["hold"].(map[string]any)["id"].(string), "--actor", "agent:claude-builder", "--interrupted", "--reason", "Usage limit", "--idempotency-key", "interrupt"), "hold.park")
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Urgent work", "--priority", "0", "--lane", "standard", "--actor", "human:mark", "--idempotency-key", "urgent"), "issue.create")
+	urgent := created["issue"].(map[string]any)["id"]
 	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
-	row := status["ready"].(map[string]any)["tasks"].([]any)[0].(map[string]any)
+	ready := status["ready"].(map[string]any)
+	rows := ready["tasks"].([]any)
+	if ready["next"] != urgent || len(rows) != 2 || rows[0].(map[string]any)["id"] != urgent || rows[0].(map[string]any)["answer"] != nil {
+		t.Fatalf("unexpected ready queue: %v", ready)
+	}
+	row := rows[1].(map[string]any)
 	if row["id"] != task || row["kept"] != nil || !reflect.DeepEqual(row["answer"], want) {
 		t.Fatalf("ready row = %v, want answer %v", row, want)
 	}

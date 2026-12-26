@@ -135,8 +135,9 @@ other unservable work.
 `review`, `rework-cap`, `default-behind-cap`. It explains why a worktree remains occupied even
 when `kind` is `none`. An answer is null or
 `{question_id, question, text, decision_id, actor}`; pass the question,
-answer text and actual answering actor to the resumed agent. It remains on
-subsequent selections until a newer question replaces it.
+answer text and actual answering actor, when present, to the resumed agent.
+Earlier `fid-cli.v2` binaries omit `actor`; the answering actor is then unknown.
+The answer remains on subsequent selections until a newer question replaces it.
 
 Approved work whose latest hand-off no longer merges into the locally known
 `origin/<default>` returns only to its kept builder worktree as `rework`.
@@ -609,7 +610,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.question",
       "answer.text",
       "answer.decision_id",
-      "answer.actor",
+      "answer.actor?",
       "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",
@@ -639,7 +640,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.question",
       "answer.text",
       "answer.decision_id",
-      "answer.actor",
+      "answer.actor?",
       "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",

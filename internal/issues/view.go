@@ -135,7 +135,7 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 			return IssueView{}, err
 		}
 		view.Checks = checks
-		open, err := holds.Open(conn)
+		open, _, err := holds.Open(conn)
 		if err != nil {
 			return IssueView{}, err
 		}
