@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/mergework"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
@@ -143,4 +144,30 @@ func TestEpicReportRulesUseCurrentAndFrozenPolicy(t *testing.T) {
 	reportFact(t, report, "RULES CHANGED", task, "AGENTS.md", "Assured under hand-off policy")
 	reportFact(t, report, "RULES CHANGED", task, "checks/unit.sh", "Assured under hand-off policy", "check definition: unit")
 	reportFact(t, report, "RULES CHANGED", task, "ordinary.txt", "Assured", "check definition: unit")
+}
+
+func TestEpicReportDelegatedAnswer(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	appendPolicy(t, f.workspace, "\n[actors]\norchestrators=['agent:orchestrator']\n")
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", policyCommit(t, f.workspace))
+	task := epicReportTask(t, f, epic, "Work with an attributed answer")
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	parked, _ := lifecycleResult(t, f.run("--json", "park", "--hold", hold, "--actor", "agent:builder", "--waiting", "Which rule applies?", "--idempotency-key", "question"), "hold.park")
+	answered, _ := lifecycleResult(t, f.run("--json", "answer", task, "Use the agreed rule.", "--actor", "agent:orchestrator", "--idempotency-key", "answer"), "task.answer")
+	// Both the installed projection and private replay must attribute the
+	// delegated answer to its recorded actor, without legacy uncertainty.
+	for _, replay := range []bool{false, true} {
+		if replay {
+			if err := os.Remove(filepath.Join(config.LedgerDir(f.workspace), config.DatabaseFileName)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		report := readEpicReport(t, f, epic)
+		reportFact(t, report, "QUESTIONS", task, parked["question_id"].(string), answered["decision_id"].(string), "recorded answerer agent:orchestrator", "Use the agreed rule.")
+		if raw := mustJSON(t, report); strings.Contains(raw, "actual answerer not known") {
+			t.Fatalf("delegated actor attributed as legacy: %s", raw)
+		}
+	}
 }

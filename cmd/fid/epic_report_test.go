@@ -228,7 +228,7 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 
 	// The real recording path accepts stub GitHub results in this fixture.
 	_, remote := doneRemoteFixture(t, f, task)
-	lifecycleResult(t, f.run("--json", "epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Read the result", "--idempotency-key", "validate"), "epic.validation.pass")
+	lifecycleResult(t, f.runWithEpicTerminals("--json", "epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Read the result", "--idempotency-key", "validate"), "epic.validation.pass")
 	base := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "origin/trunk"))
 	// The report is independent of the calling worktree and dirty policy.
 	original := f.workspace

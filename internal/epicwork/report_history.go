@@ -1,9 +1,7 @@
 package epicwork
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"strings"
 
@@ -63,10 +61,7 @@ func (r *reportReader) readQuestions(task string) error {
 			r.add(reportQuestions, task, "%s · %s", q.ID, resolution)
 			continue
 		}
-		actor, err := r.answerActor(q.Answer.DecisionID)
-		if err != nil {
-			return err
-		}
+		actor := unknown(q.Answer.Actor)
 		// Older human-attributed answers may have been entered by the
 		// orchestrator. The recorded actor is a fact; the actual speaker
 		// cannot be established from that decision alone.
@@ -77,13 +72,4 @@ func (r *reportReader) readQuestions(task string) error {
 		r.add(reportQuestions, task, "%s · %s · %s · %s", q.ID, q.Answer.DecisionID, attribution, q.Answer.Text)
 	}
 	return nil
-}
-
-func (r *reportReader) answerActor(id string) (string, error) {
-	var actor string
-	err := r.conn.QueryRow(`SELECT actor FROM person_decisions WHERE id=?`, id).Scan(&actor)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "not known", nil
-	}
-	return unknown(actor), err
 }

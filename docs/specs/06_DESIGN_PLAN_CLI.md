@@ -3007,8 +3007,9 @@ The sections appear in the following order.
   person-call rule.
 - CONFLICTS lists recorded default-branch conflict and update observations
   with their commits and paths. QUESTIONS lists recorded questions and
-  answers, their recorded actors and missing answers. A legacy answer
-  under a person's name cannot establish who actually gave it.
+  answers, their recorded actors and missing answers. Delegated answers
+  identify the orchestrator. A legacy answer under a person's name cannot
+  establish who actually gave it.
 - PLAN CHANGES lists the epic approval's validation-list binding and any
   later recorded validation revisions. Changes to the full earlier plan
   are not known from these approvals. VALIDATIONS lists each active claim,
