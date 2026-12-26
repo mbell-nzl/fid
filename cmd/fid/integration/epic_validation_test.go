@@ -64,7 +64,7 @@ func TestEpicValidationLoopCompletionJourney(t *testing.T) {
 	if out, stderr, err := j.run(t, "--json", "done", j.epic, "--actor", "human:mark", "--reason", "Finished"); err == nil || !strings.Contains(stderr, "V2 human: missing") {
 		t.Fatalf("human pass gate=%v %s %s", err, out, stderr)
 	}
-	p21Run(t, j.binary, j.root, "--json", "epic", "validation", "pass", j.epic, "V2", "--actor", "human:mark", "--reason", "Followed recipe", "--idempotency-key", "human-pass")
+	passJourneyValidation(t, j.root, j.binary, j.epic, "V2", "Followed recipe", "--idempotency-key", "human-pass")
 	p21Run(t, j.binary, j.root, "--json", "done", j.epic, "--actor", "human:mark", "--reason", "All validations passed")
 }
 
@@ -157,7 +157,7 @@ func TestEpicValidationPassStalesOnCompletedMerge(t *testing.T) {
 	j := newDoneJourney(t, "standard", true)
 	p21Run(t, j.binary, j.root, "--json", "epic", "validation", "add", j.epic, "--claim", "Review complete", "--verifier", "review:code", "--actor", "agent:builder", "--idempotency-key", "claim")
 	approveJourneyEpic(t, j.root, j.epic)
-	p21Run(t, j.binary, j.root, "--json", "epic", "validation", "pass", j.epic, "V1", "--actor", "human:mark", "--reason", "Reviewed current main")
+	passJourneyValidation(t, j.root, j.binary, j.epic, "V1", "Reviewed current main")
 	if out, stderr, err := j.run(t, "--json", "epic", "validation", "verify", j.epic, "--actor", "agent:builder", "--idempotency-key", "open"); err == nil || !strings.Contains(stderr, "no open tasks") {
 		t.Fatalf("open epic=%v %s %s", err, out, stderr)
 	}
@@ -173,7 +173,7 @@ func TestEpicValidationPassStalesOnCompletedMerge(t *testing.T) {
 	if out, stderr, err := j.run(t, "--json", "done", j.epic, "--actor", "human:mark", "--reason", "Finished"); err == nil || !strings.Contains(stderr, "V1 review:code: stale") {
 		t.Fatalf("old pass=%v %s %s", err, out, stderr)
 	}
-	p21Run(t, j.binary, j.root, "--json", "epic", "validation", "pass", j.epic, "V1", "--actor", "human:mark", "--reason", "Reviewed merged change")
+	passJourneyValidation(t, j.root, j.binary, j.epic, "V1", "Reviewed merged change")
 	p21Run(t, j.binary, j.root, "--json", "done", j.epic, "--actor", "human:mark", "--reason", "Finished")
 }
 
@@ -186,7 +186,7 @@ func TestEpicPassCoversMergeRecordedAfterPass(t *testing.T) {
 	merge := strings.TrimSpace(closureRunOutput(t, j.root, "git", "rev-parse", "HEAD"))
 	closureRun(t, j.root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "commit", "--allow-empty", "-qm", "Later unrelated main commit")
 	closureRun(t, j.root, "git", "update-ref", "refs/remotes/origin/trunk", "HEAD")
-	p21Run(t, j.binary, j.root, "--json", "epic", "validation", "pass", j.epic, "V1", "--actor", "human:mark", "--reason", "Reviewed main including merge")
+	passJourneyValidation(t, j.root, j.binary, j.epic, "V1", "Reviewed main including merge")
 	j.pr["mergeCommit"] = map[string]any{"oid": merge}
 	j.ci[0].(map[string]any)["head_sha"] = merge
 	j.requests[strings.Replace(doneCIRequest, strings.Repeat("a", 40), merge, 1)] = map[string]any{"body": map[string]any{"total_count": len(j.ci), "runs": j.ci}}

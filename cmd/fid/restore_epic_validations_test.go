@@ -20,10 +20,10 @@ func addV8EpicValidations(t *testing.T, f *statusFixture, epic, child string) {
 	lifecycleResult(t, f.run("--json", "epic", "validation", "verify", epic, "--actor", "agent:builder", "--idempotency-key", "v8-verify"), "epic.validation.verify")
 	lifecycleResult(t, f.run("--json", "epic", "validation", "remove", epic, "V3", "--actor", "agent:builder", "--idempotency-key", "v8-remove-validation"), "epic.validation.remove")
 	for _, id := range []string{"V1", "V4"} {
-		lifecycleResult(t, f.run("--json", "epic", "validation", "pass", epic, id, "--actor", "human:mark", "--reason", "Inspected evidence", "--idempotency-key", "v8-pass-"+id), "epic.validation.pass")
+		lifecycleResult(t, f.runWithEpicTerminals("--json", "epic", "validation", "pass", epic, id, "--actor", "human:mark", "--reason", "Inspected evidence", "--idempotency-key", "v8-pass-"+id), "epic.validation.pass")
 	}
 	lifecycleResult(t, f.run("--json", "epic", "validation", "update", epic, "V4", "--claim", "Updated review claim", "--verifier", "review:code", "--actor", "agent:builder", "--idempotency-key", "v8-update-validation"), "epic.validation.update")
-	lifecycleResult(t, f.run("--json", "epic", "validation", "pass", epic, "V4", "--actor", "human:mark", "--reason", "Inspected updated evidence", "--idempotency-key", "v8-pass-updated"), "epic.validation.pass")
+	lifecycleResult(t, f.runWithEpicTerminals("--json", "epic", "validation", "pass", epic, "V4", "--actor", "human:mark", "--reason", "Inspected updated evidence", "--idempotency-key", "v8-pass-updated"), "epic.validation.pass")
 	lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "subtask", "--parent", child, "--title", "Accepted by epic plan", "--actor", "agent:builder", "--idempotency-key", "v8-plan-task"), "issue.create")
 	approveTestEpic(t, f, epic)
 }
