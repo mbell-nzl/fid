@@ -24,7 +24,7 @@ func TestEpicDoneEvidenceRefusals(t *testing.T) {
 				lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Claim", "--verifier", verifier, "--actor", "agent:builder", "--idempotency-key", "claim"), "epic.validation.add")
 				approveTestEpic(t, f, epic)
 				if state == "stale pass" {
-					lifecycleResult(t, f.run("--json", "epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Reviewed"), "epic.validation.pass")
+					lifecycleResult(t, f.runWithEpicTerminals("--json", "epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Reviewed"), "epic.validation.pass")
 				}
 				if state == "stale approval" || state == "stale pass" {
 					lifecycleResult(t, f.run("--json", "epic", "validation", "update", epic, "V1", "--claim", "Edited claim", "--verifier", verifier, "--actor", "agent:builder", "--idempotency-key", "edit"), "epic.validation.update")
