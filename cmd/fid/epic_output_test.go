@@ -35,18 +35,18 @@ func TestEpicHumanValidationReceipts(t *testing.T) {
 		}
 		verb := map[string]string{"add": "Added validation", "update": "Updated validation", "remove": "Removed validation", "pass": "Passed validation"}[action]
 		want := "✓ " + verb + " " + epic + " · V1 · " + cli.EscapeControlText(claim)
-		got := f.run(args...)
+		got := f.runWithEpicTerminals(args...)
 		if got.err != nil || got.stderr != "" || strings.Join(strings.Fields(got.stdout), " ") != want {
 			t.Fatalf("%s receipt = %#v; want %q", action, got, want)
 		}
 		assertEpicOutputWidth(t, got.stdout, 72)
 		after := startEventCount(t, f.workspace)
-		if again := f.run(args...); again != got || startEventCount(t, f.workspace) != after {
+		if again := f.runWithEpicTerminals(args...); again != got || startEventCount(t, f.workspace) != after {
 			t.Fatalf("%s retry = %#v; original %#v", action, again, got)
 		}
 	}
 	// A pass retry describes the recorded revision, even after removal.
-	got := f.run("epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Reviewed", "--idempotency-key", "pass")
+	got := f.runWithEpicTerminals("epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Reviewed", "--idempotency-key", "pass")
 	if got.err != nil || !strings.Contains(strings.Join(strings.Fields(got.stdout), " "), cli.EscapeControlText(claim)) {
 		t.Fatalf("pass retry after removal = %#v", got)
 	}

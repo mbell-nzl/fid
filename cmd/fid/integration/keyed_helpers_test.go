@@ -377,7 +377,7 @@ func p24ReverseJSON(request map[string]any) []byte {
 
 func p24RunCaptured(t *testing.T, workspace, binary, operation string, args ...string) (string, string, error) {
 	t.Helper()
-	if operation == "task.approve" || operation == "task.waive" || operation == "epic.approve" {
+	if operation == "task.approve" || operation == "task.waive" || operation == "epic.approve" || operation == "epic.validation.pass" {
 		return approvalCorpusCommand(t, workspace, binary, args...)
 	}
 	return closureRunCommand(workspace, binary, args...)

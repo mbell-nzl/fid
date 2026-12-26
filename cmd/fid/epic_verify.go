@@ -24,7 +24,7 @@ func init() {
 	}
 }
 
-func newEpicEvidenceCommand(action string) *cobra.Command {
+func newEpicEvidenceCommand(action string, terminal func(any) bool) *cobra.Command {
 	var o epicwork.Options
 	op := "epic.validation." + action
 	use, n := action+" <epic>", 1
@@ -59,6 +59,9 @@ func newEpicEvidenceCommand(action string) *cobra.Command {
 		o.WorkspaceRoot, o.MigrationsFS, o.EpicID, o.Clock = root, fidmigrations.FS, args[0], commandDisplayEnvironment(cmd).now
 		var r epicwork.Result
 		if action == "pass" {
+			if !terminal(cmd.InOrStdin()) || !terminal(cmd.ErrOrStderr()) {
+				return epicFailure(cmd, op, o.Actor, fmt.Errorf("standard input and standard error must be terminals"))
+			}
 			o.ValidationID = args[1]
 			r, err = epicwork.Pass(o)
 		} else {

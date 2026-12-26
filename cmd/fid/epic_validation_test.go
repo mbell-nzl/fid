@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,23 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicwork"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
+
+// Tests of pass receipts and validation state supply the terminal predicate;
+// TestEpicValidationPassTerminalBoundary exercises the actual stream types.
+func (f *statusFixture) runWithEpicTerminals(args ...string) commandExecutionResult {
+	cmd := newRootCommandAt(f.workspace)
+	old, _, _ := cmd.Find([]string{"epic"})
+	cmd.RemoveCommand(old)
+	cmd.AddCommand(newEpicCommandWithTerminal(func(any) bool { return true }))
+	cmd.SetContext(context.WithValue(cmd.Context(), displayEnvironmentKey{}, f.commandEnvironment()))
+	var out, errout bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errout)
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetArgs(args)
+	err := cmd.Execute()
+	return commandExecutionResult{stdout: out.String(), stderr: errout.String(), err: err}
+}
 
 func TestEpicValidationLifecycle(t *testing.T) {
 	t.Parallel()
@@ -90,6 +109,6 @@ func TestEpicValidationPersonPassAndClose(t *testing.T) {
 	if before.err == nil {
 		t.Fatal("closed without validation pass")
 	}
-	lifecycleResult(t, f.run("--json", "epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Reviewed the evidence", "--idempotency-key", "pass"), "epic.validation.pass")
+	lifecycleResult(t, f.runWithEpicTerminals("--json", "epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Reviewed the evidence", "--idempotency-key", "pass"), "epic.validation.pass")
 	lifecycleResult(t, f.run("--json", "done", epic, "--actor", "human:mark", "--reason", "Finished"), "task.done")
 }
