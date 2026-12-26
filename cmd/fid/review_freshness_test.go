@@ -83,10 +83,14 @@ func canonicalReviewFixtureWithLane(t *testing.T, lane string) (*statusFixture, 
 	return canonicalReviewFixtureAt(t, lane, false)
 }
 
+// The midnight regressions replace the wall clock in serial tests so they
+// exercise the same default clock selection as ordinary review fixtures.
+var reviewFixtureWallClock = time.Now
+
 func canonicalReviewFixtureAt(t *testing.T, lane string, linked bool) (*statusFixture, string) {
 	t.Helper()
 	// The callers also write through commands and subprocesses using real time.
-	return canonicalReviewFixtureWithClock(t, lane, linked, time.Now)
+	return canonicalReviewFixtureWithClock(t, lane, linked, reviewFixtureWallClock)
 }
 
 func canonicalReviewFixtureWithClock(t *testing.T, lane string, linked bool, clock func() time.Time, prepare ...func(*statusFixture)) (*statusFixture, string) {

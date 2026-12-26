@@ -9,10 +9,11 @@ import (
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
+//nolint:paralleltest // Controls the default review fixture's wall clock.
 func TestReviewFixtureAcrossUTCMidnight(t *testing.T) {
-	t.Parallel()
 	now := time.Date(2026, 11, 8, 23, 59, 59, 0, time.UTC)
-	f, task := canonicalReviewFixtureWithClock(t, "assured", false, func() time.Time { return now })
+	controlReviewFixtureWallClock(t, func() time.Time { return now })
+	f, task := canonicalReviewFixtureWithLane(t, "assured")
 	lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
 	f.workspace = gittest.AddWorktree(t, f.workspace)
 	claimed := selectionNext(t, f, "agent:reviewer")
@@ -38,10 +39,11 @@ func TestReviewFixtureAcrossUTCMidnight(t *testing.T) {
 	assertUnavailableReviewKeepsWorktree(t, f, task)
 }
 
+//nolint:paralleltest // Controls the default review fixture's wall clock.
 func TestDoneFixtureAcrossUTCMidnight(t *testing.T) {
-	t.Parallel()
 	now := time.Date(2026, 11, 8, 23, 59, 59, 0, time.UTC)
-	f, task := canonicalReviewFixtureWithClock(t, "assured", false, func() time.Time { return now })
+	controlReviewFixtureWallClock(t, func() time.Time { return now })
+	f, task := canonicalReviewFixtureWithLane(t, "assured")
 	lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
 	facts := doneFacts(t, f, task)
 	facts.PR.Body = "No rollback section"
@@ -60,4 +62,11 @@ func TestDoneFixtureAcrossUTCMidnight(t *testing.T) {
 	if shown["issue"].(map[string]any)["status"] != "done" {
 		t.Fatalf("completion not replayed: %v", shown)
 	}
+}
+
+func controlReviewFixtureWallClock(t *testing.T, clock func() time.Time) {
+	t.Helper()
+	previous := reviewFixtureWallClock
+	reviewFixtureWallClock = clock
+	t.Cleanup(func() { reviewFixtureWallClock = previous })
 }
