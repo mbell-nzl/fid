@@ -16,6 +16,7 @@ func TestMergedDigestAndRecipesOfflineJourney(t *testing.T) {
 	j := newDoneJourney(t, "standard", true)
 	w := loopWorker{t, j.binary, j.root, "agent:builder"}
 	w.call("epic", "validation", "add", j.epic, "--claim", "Inspect the fixture", "--verifier", "human", "--recipe", "recipe.md", "--actor", "human:mark", "--idempotency-key", "recipe")
+	w.call("epic", "validation", "add", j.epic, "--claim", "Confirm the result", "--verifier", "human", "--recipe", "recipe.md", "--actor", "human:mark", "--idempotency-key", "recipe-again")
 	approveJourneyEpic(t, j.root, j.epic)
 	j.review(t, "primary", "APPROVE", "first-review")
 	held := w.call("hold", j.task, "--actor", "human:mark", "--reason", "Inspect before merge", "--idempotency-key", "first-hold")
@@ -86,12 +87,27 @@ func TestMergedDigestAndRecipesOfflineJourney(t *testing.T) {
 	if later := read("status", "--since", future); strings.Contains(later, "MERGED") || !strings.Contains(later, "IN PROGRESS") || !strings.Contains(later, second) {
 		t.Fatalf("later window: %s", later)
 	}
-	if shown := read("show", j.epic); !strings.Contains(shown, "Inspect the completed fixture.") {
-		t.Fatalf("recipe: %s", shown)
+	shownText := read("show", j.epic)
+	if strings.Contains(shownText, "Inspect the completed fixture.") {
+		t.Fatalf("show printed the recipe: %s", shownText)
+	}
+	for _, row := range []string{
+		"V1 Inspect the fixture · human · missing · recipe.md",
+		"V2 Confirm the result · human · missing · recipe.md",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(shownText), " "), row) {
+			t.Fatalf("show omitted %q: %s", row, shownText)
+		}
 	}
 	shown := p23Envelope(t, read("--json", "show", j.epic))
 	validations := p21Path(t, shown, "result", "validations").([]any)
-	if validations[0].(map[string]any)["recipe_text"] != "Inspect the completed fixture.\n" {
-		t.Fatalf("recipe JSON: %v", validations)
+	if len(validations) != 2 {
+		t.Fatalf("validation count: %v", validations)
+	}
+	for _, validation := range validations {
+		v := validation.(map[string]any)
+		if recipeError, present := v["recipe_error"]; v["recipe_text"] != "Inspect the completed fixture.\n" || !present || recipeError != nil {
+			t.Fatalf("recipe JSON: %v", v)
+		}
 	}
 }
