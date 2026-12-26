@@ -1,31 +1,62 @@
 # Protect and rehearse epic branches
 
-Run this with the loop's GitHub login, which is also Mark's login. The login
-needs repository ruleset administration access. Use a disposable GitHub
-repository with rulesets and Actions available, carrying fid's full Git history
-and the CI workflow from this change. The first push to its `main` needs to
-finish CI so the six check names are registered. Clone that practice repository
-into a separate directory and confirm both the Git remote and the API target
-refer to it before running anything below. Retain the command results and
-GitHub run URLs with the rehearsal evidence.
+The orchestrator runs the rehearsal for FID-463e42 on fid's own GitHub
+repository, from this task's branch before Mark approves it (Mark, 2026-12-27).
+Use the loop's GitHub login and Git push credentials. The login needs ruleset
+administration access. Run these commands from a clean checkout of the task
+branch in fid, with `gh`, `git`, `python3` and `jq` available. Retain the command
+results and Actions run URLs for the report on the task's PR. Run commands in
+order, checking their outcomes before continuing. The branch absence queries
+and the direct push refusal below are expected to exit nonzero.
 
 ## Install and read back
 
-Set `repo` to the practice repository's full GitHub name, then check the login
-and target.
+Confirm that both Git and the API target fid on GitHub, and that its default
+branch is `main`. Stop if `epic/practice` already exists, if there is an open PR
+from it or if a pre-approved epic is running.
 
 ```sh
-repo=OWNER/PRACTICE_REPO
+repo=mbell-nzl/fid
+epic=epic/practice
+evidence=$(mktemp -d)
 gh auth status --hostname github.com
 gh repo view "$repo" --json nameWithOwner,defaultBranchRef,url
 git remote get-url origin
+git remote get-url --push origin
+git ls-remote --exit-code origin "refs/heads/$epic"
+gh pr list --repo "$repo" --state open --head "$epic"
 ```
 
-In **Settings → Rules → Rulesets** on the practice repository, set up `main`
-with an active branch ruleset. Require a pull request, block force-pushes and
-deletion, require the six checks below from GitHub Actions, require branches to
-be up to date and leave the bypass list empty. Zero GitHub approving reviews
-are needed for this rehearsal. fid's reviews are recorded separately.
+Branch absence requires `git ls-remote` to exit 2. Any other error must be
+resolved before proceeding.
+
+Save `main`'s effective rules and their full ruleset settings before installation.
+Use the same snapshot command after the rehearsal, including cleanup. For each
+ruleset returned, the snapshot includes the targets, rules, enforcement and
+bypass actors.
+
+```sh
+snapshot_main() {
+    gh api "repos/$repo/rules/branches/main?per_page=100" --paginate --slurp \
+        > "$evidence/main-$1-pages.json" || return
+    jq -S 'flatten | sort_by(.ruleset_id, .type)' "$evidence/main-$1-pages.json" \
+        > "$evidence/main-$1-rules.json" || return
+    ids=$(jq -r 'map(.ruleset_id) | unique | .[]' "$evidence/main-$1-rules.json") || return
+    for id in $ids; do
+        gh api "repos/$repo/rulesets/$id?includes_parents=true" \
+            > "$evidence/main-$1-$id-full.json" || return
+        jq -S '{name,target,enforcement,bypass_actors,conditions,rules}' \
+            "$evidence/main-$1-$id-full.json" > "$evidence/main-$1-$id-settings.json" || return
+    done
+}
+snapshot_main before
+```
+
+Read the saved rules and confirm that the existing `main` protection is active,
+requires a pull request, blocks force-pushes and deletion, has no bypass actors,
+and requires up-to-date branches and these six checks from GitHub Actions.
+Resolve any discrepancy with Mark before proceeding. Leave `main`'s settings
+alone throughout the rehearsal.
 
 - `checks`
 - `tests (0)`, `tests (1)`, `tests (2)`, `tests (3)`
@@ -55,82 +86,168 @@ GitHub's [ruleset pattern syntax](https://docs.github.com/en/repositories/config
 and [ruleset REST API](https://docs.github.com/en/rest/repos/rules) describe
 the settings and readback used here.
 
-## Rehearse branch creation and draft CI
+## Rehearse branch creation, push refusal and draft CI
 
-1. Fetch the practice `main` and confirm CI on its exact tip succeeded.
-   Create an epic branch from that tip using the same credentials the loop
-   uses for Git pushes.
+1. Set `task_pr` to the PR for FID-463e42. Fetch `main` and confirm its exact tip
+   has green CI. Confirm the current checkout is the task PR's pushed head,
+   includes this task's CI workflow and is ahead of `main`. Create the practice
+   branch from that already-pushed head so the first draft PR will use the
+   changed workflow.
 
    ```sh
+   task_pr=309
    git fetch origin main
    base=$(git rev-parse origin/main)
    gh run list --repo "$repo" --commit "$base" --branch main
-   epic=epic/FID-practice
-   git push origin "$base:refs/heads/$epic"
+   head=$(git rev-parse HEAD)
+   gh pr view "$task_pr" --repo "$repo" --json headRefName,headRefOid,baseRefName
+   git merge-base --is-ancestor "$base" "$head"
+   git diff --stat "$base...$head"
+   git push origin "$head:refs/heads/$epic"
    git ls-remote origin "refs/heads/$epic"
    ```
 
-   Pass if creation succeeds and the remote ref has exactly `$base`.
+   Before the push, require the ancestry check to succeed, the PR head to
+   equal `$head`, and the diff to include this task's workflow. Pass branch
+   creation if the push succeeds and the remote ref is exactly
+   `$head`.
 
-2. From `$base`, create an ordinary task branch with a harmless documentation
-   change. Push that task branch and open a draft PR into the practice epic.
-   After the draft run settles, inspect the individual jobs in its Actions
-   run. `reuse`, `checks`, `tests` and `quality` must all be skipped. Push
-   another harmless change to the task branch and confirm that the new draft
-   run also skips every job.
-
-3. Mark the task PR ready and wait for `reuse`, `checks`, all four `tests`
-   shards and `quality` to explicitly conclude `success`. From the task
-   branch, try updating the epic branch directly, even though the task PR's
-   checks have passed.
+2. Build an empty, fast-forward child commit locally and try updating the epic
+   branch directly. `git commit-tree` leaves the checkout and its branch tip
+   alone. Use the same Git credentials as the loop.
 
    ```sh
-   git push origin "HEAD:refs/heads/$epic"
+   attempt=$(git commit-tree "$head^{tree}" -p "$head" -m "Practice direct push refusal")
+   git push origin "$attempt:refs/heads/$epic"
    git ls-remote origin "refs/heads/$epic"
    ```
 
-   Pass if the push is refused with GitHub's pull-request rule violation and
-   the remote epic tip is still `$base`. A failed authentication or an
-   unrelated push error is insufficient. Record the rejection text and both
-   tips.
+   Record the push exit status, GitHub's rejection text and the two tips.
+   Pass if GitHub refuses the push for violating the pull-request rule and the
+   remote epic tip is still `$head`. A failed authentication or another
+   unrelated error is insufficient. Stop the rehearsal and clean up if the
+   push unexpectedly succeeds.
 
-4. Merge that ready task PR into the practice epic through GitHub with a merge
-   commit. The protected ref must now move. Open a draft PR from the epic
-   branch to `main` and leave it draft. Inspect its Actions run. `reuse`,
-   `checks`, all four shards and `quality` must each run to completion and
-   conclude `success`.
+3. Open a draft PR from `epic/practice` to `main`. This PR contains this task's
+   changes, needs no additional commit and must stay a draft until it is closed
+   unmerged. Do not merge it or mark it ready.
 
-5. Create and merge a second ready task PR into the epic the same way. Its
-   merge updates the epic landing draft's head. Confirm a new CI run was
-   triggered on that exact head and each of the same seven job results is
-   `success`, while the landing PR is still a draft. The practice `main` tip
-   must still equal `$base`.
+   ```sh
+   gh pr create --repo "$repo" --base main --head "$epic" --draft \
+       --title "Practice epic landing CI (close unmerged)" \
+       --body "FID-463e42 rehearsal: verify draft CI, then close without merging."
+   gh pr view "$epic" --repo "$repo" --json number,url,headRefOid,baseRefName,isDraft
+   gh run list --repo "$repo" --workflow ci.yml --event pull_request \
+       --branch "$epic" --commit "$head"
+   ```
 
-   For each run, save its ID, head and individual job results. For example,
-   `gh run view RUN_ID --repo "$repo" --json headSha,event,jobs,conclusion`.
-   GitHub may show a skipped job as satisfying branch protection. fid's
-   check reader requires an explicit `success` for every required check.
+   Wait for the CI run created by opening that draft. Set `run_id` to its ID
+   and inspect each job after completion.
 
-Pass the rehearsal when the login can create the branch, cannot push a change
-directly to it, can advance it through a green PR, ordinary drafts skip all
-jobs, and both versions of the epic landing draft run all seven jobs green.
+   ```sh
+   run_id=RUN_ID_FROM_LIST
+   gh run watch "$run_id" --repo "$repo" --exit-status
+   gh run view "$run_id" --repo "$repo" --json url,headSha,event,jobs,conclusion
+   gh pr view "$epic" --repo "$repo" --json headRefOid,isDraft,state
+   ```
 
-## Undo
+   Pass if the run is for this draft's `$head`, concludes `success`, and all
+   seven jobs have individually concluded `success`: `reuse`, `checks`,
+   `tests (0)`, `tests (1)`, `tests (2)`, `tests (3)` and `quality`. Confirm
+   the PR is still open and draft with the same head. GitHub may count a
+   skipped job as satisfying branch protection. fid's check reader requires
+   explicit success for each required check.
 
-Close the practice landing draft without merging it and close any remaining
-practice PRs. In the practice repository, confirm the ID saved during setup
-still belongs to the dedicated epic rule, then delete that rule.
+## Clean up the rehearsal and leave the epic rule active
+
+Close the practice PR without merging. Use its PR number from step 3.
+
+```sh
+practice_pr=PRACTICE_PR_NUMBER
+gh pr close "$practice_pr" --repo "$repo"
+gh pr view "$practice_pr" --repo "$repo" --json state,mergedAt,headRefName
+```
+
+Confirm `CLOSED`, no `mergedAt` and the expected practice head. Save the
+installed epic rule's settings, using the ID printed by `install`.
 
 ```sh
 ruleset_id=ID_FROM_INSTALL
+gh api "repos/$repo/rulesets/$ruleset_id" > "$evidence/epic-before-cleanup.json"
+jq -S '{name,target,enforcement,bypass_actors,conditions,rules}' \
+    "$evidence/epic-before-cleanup.json" > "$evidence/epic-before-settings.json"
+```
+
+The rule blocks deletion even for the shared admin login. In **Settings →
+Rules → Rulesets**, edit the dedicated `fid epic branches` rule with this ID.
+Under target branches, add one exclusion matching exactly `epic/practice`
+(the REST representation is `refs/heads/epic/practice`). Keep the rule active,
+its inclusion pattern, all its protections and its empty bypass list. This
+allows removal of only the rehearsal branch while other epic branches stay
+protected. Save, then read back the rule before deleting the branch.
+
+```sh
+gh api "repos/$repo/rulesets/$ruleset_id" > "$evidence/epic-with-exclusion.json"
+jq -S '{name,target,enforcement,bypass_actors,conditions,rules}' \
+    "$evidence/epic-with-exclusion.json" > "$evidence/epic-excluded-settings.json"
+diff -u "$evidence/epic-before-settings.json" "$evidence/epic-excluded-settings.json"
+```
+
+Proceed only if that diff adds exactly the exclusion `refs/heads/epic/practice`.
+
+```sh
+git push origin --delete "$epic"
+git ls-remote --exit-code origin "refs/heads/$epic"
+```
+
+After the deletion attempt, immediately remove the exclusion in GitHub's
+ruleset editor and save, even if the branch deletion failed. If the branch
+was not deleted, investigate before repeating the scoped cleanup. Read back
+and compare the restored settings, then audit the entire namespace again.
+
+```sh
+gh api "repos/$repo/rulesets/$ruleset_id" > "$evidence/epic-after-cleanup.json"
+jq -S '{name,target,enforcement,bypass_actors,conditions,rules}' \
+    "$evidence/epic-after-cleanup.json" > "$evidence/epic-after-settings.json"
+diff -u "$evidence/epic-before-settings.json" "$evidence/epic-after-settings.json"
+python3 .github/scripts/epic_rules.py verify --repo "$repo"
+snapshot_main after
+diff -u "$evidence/main-before-rules.json" "$evidence/main-after-rules.json"
+for id in $(jq -r 'map(.ruleset_id) | unique | .[]' "$evidence/main-before-rules.json"); do
+    diff -u "$evidence/main-before-$id-settings.json" "$evidence/main-after-$id-settings.json"
+done
+```
+
+The practice ref must be absent (`git ls-remote` exit 2), the practice PR must
+be closed unmerged, both ruleset targets must print `OK` and all final settings
+comparisons must be equal. Post the creation and refusal results, draft PR and
+run URLs, all seven job results, branch deletion, final rule audit and `main`
+comparison on the task's PR before Mark approves. Leave the installed epic
+ruleset active with no exclusions.
+
+## Rollback of the installation
+
+Removing the epic rule is separate from rehearsal cleanup. Before removing it
+from fid, stop any pre-approved run and withdraw its pre-approval. Confirm the
+saved ID still belongs to the dedicated epic rule. Delete only that ruleset.
+
+```sh
 gh api "repos/$repo/rulesets/$ruleset_id"
 gh api --method DELETE "repos/$repo/rulesets/$ruleset_id"
 python3 .github/scripts/epic_rules.py verify --repo "$repo"
 ```
 
-The readback should still show `main: OK` and report missing `epic/**`
-protections, unless another active ruleset protects the entire namespace.
-The practice epic branch can now be deleted. Keep the saved run results and
-push rejection. Install the rule on fid's real repository only after this task
-is accepted and the practice rehearsal has passed. For a real rollback,
-withdraw any running epic's pre-approval before removing its protection.
+The audit should still show `main: OK` and report missing `epic/**`
+protections, unless another active ruleset covers that namespace. Revert this
+task's change through a reviewed PR if the draft CI behaviour also needs to
+be undone.
+
+## Setup for the later isolated failure rehearsals
+
+For the final pre-approval failure rehearsals, use a disposable repository
+with fid's history and CI workflow. Confirm both the Git remote and the API
+target refer to it. In its GitHub settings create an active `main` ruleset
+with the six required checks, all the protections named above, zero required
+GitHub approving reviews and an empty bypass list. Let CI finish on its
+`main`, then run `install` and `verify` with `--repo` pointing to that practice
+repository. Keep the live fid rehearsal evidence separately.

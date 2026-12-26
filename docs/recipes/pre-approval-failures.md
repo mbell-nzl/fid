@@ -3,8 +3,9 @@
 The orchestrator rehearses each failure below on a practice repository, one at a time,
 and saves what fid and the loop said. fid's own ledger and `main` aren't touched.
 
-First follow the [epic branch protection runbook](epic-branch-protection.md) and
-retain its creation, direct-push refusal and draft CI evidence. For the injected
+First follow the isolated failure rehearsal setup in the
+[epic branch protection runbook](epic-branch-protection.md). Keep the creation,
+direct-push refusal and draft CI evidence from FID-463e42 separately. For the injected
 unaccounted-commit failure below, temporarily disable the epic ruleset on the
 practice repository only, create the unaccounted commit, then restore and audit
 the rule before the next rehearsal.

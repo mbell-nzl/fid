@@ -262,8 +262,11 @@ failed, cancelled or inconsistent shard fails the retained required `quality`
 job. Format, lint, build and controller regressions remain required.
 
 CI runs on pull requests that are ready for review and on epic landing drafts
-from `epic/**` to `main` (ADR-0016). Other drafts skip every job. A new push
-cancels a pull request's superseded run. A push to `main` reuses a passed
+from `epic/**` to `main` (ADR-0016). The current
+GitHub Actions expression treats branch-name comparisons as case-insensitive,
+so variants such as `EPIC/example` or a base named `Main` can also run CI.
+Drafts outside that expression skip every job. A new push cancels a pull
+request's superseded run. A push to `main` reuses a passed
 pull request run whose merge commit had an identical tree, and `quality` names
 that run; without one, `main` runs everything. Package timeouts, product
 thresholds and assertions are unchanged. Setup reuse requires distinct writable
