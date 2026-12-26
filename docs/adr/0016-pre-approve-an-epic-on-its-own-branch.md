@@ -46,7 +46,9 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 - Every validation is due before landing, unless the plan Mark approves names what makes
   an earlier check impossible, such as needing the change installed or in real use
   **(Mark)**. At least one must be due before landing. He sees which are due later, and
-  why, when he approves the plan and again when he accepts the result.
+  why, when he approves the plan and again when he accepts the result. The session that
+  reviews the whole epic must confirm each reason: a validation that can be checked
+  before landing must pass before he accepts.
 - An epic with a task that can't be built until an earlier one is installed can't be
   pre-approved.
 - An epic may change fid's own rules **(Mark)**. A change to pre-approval itself is never
@@ -134,10 +136,11 @@ He decides on the whole epic, never on part of it **(Mark)**:
   with a merge commit. On HOLD, nothing merges; he reads why, then sends the epic back or
   accepts again knowing it. GitHub refuses a pull request that is behind `main`, so
   `main` can't slip in between, and fid checks the merge's parents and tree afterwards.
-  Once CI is green on the merge commit, one recorded event completes every task in the
-  plan he accepted, carries over the passes recorded before landing, and closes the epic only
-  if no validation is due afterwards. Accepting, merging and, when nothing is left,
-  closing are one command **(Mark)**.
+  Once CI is green on the merge commit, fid finishes what he accepted without asking him
+  again. One recorded event completes every task in the plan, carries over the passes of
+  validations due before landing, and only those, and closes the epic if none is due
+  afterwards. Accepting, merging and, when nothing is left, closing are one command
+  **(Mark)**.
 
   Otherwise the epic stays open until the rest pass, on evidence gathered after landing,
   and Mark closes it as he does today. Landing ends the permission to merge under the
