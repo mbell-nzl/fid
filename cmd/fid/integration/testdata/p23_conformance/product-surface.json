@@ -39,6 +39,7 @@
     "projection_event_ids",
     "projection_files",
     "projection_issue_edits",
+    "projection_legacy_blocker_starts",
     "projection_meta",
     "projection_planned_lanes",
     "projection_validation",
