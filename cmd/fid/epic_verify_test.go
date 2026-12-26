@@ -102,7 +102,7 @@ func TestEpicValidationPersonPassGuards(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := snapshotWorkspacePersistence(t, f.workspace)
-			r := f.run("--json", "epic", "validation", "pass", epic, "V1", "--actor", tc.actor, "--reason", "Verified")
+			r := f.runWithEpicTerminals("--json", "epic", "validation", "pass", epic, "V1", "--actor", tc.actor, "--reason", "Verified")
 			if r.err == nil {
 				t.Fatalf("invalid pass succeeded: %#v", r)
 			}

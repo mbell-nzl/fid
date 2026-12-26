@@ -32,7 +32,7 @@ func approvalCorpusCommandWithPrompt(t *testing.T, workspace, binary string, bef
 		epic = epic || arg == "epic"
 	}
 	for i, arg := range args {
-		if (arg == "approve" || arg == "waive") && i+1 < len(args) {
+		if (arg == "approve" || arg == "waive" || arg == "pass") && i+1 < len(args) {
 			action = arg
 			task = args[i+1]
 			break
@@ -76,7 +76,7 @@ func approvalCorpusCommandWithPrompt(t *testing.T, workspace, binary string, bef
 			n, err := leader.Read(chunk)
 			if n > 0 {
 				read.Write(chunk[:n])
-				if !sent && strings.Contains(read.String(), "Type "+task+" to "+action+": ") {
+				if action != "pass" && !sent && strings.Contains(read.String(), "Type "+task+" to "+action+": ") {
 					sent = true
 					if beforeConfirm != nil {
 						promptErr = beforeConfirm()
@@ -105,6 +105,9 @@ func approvalCorpusCommandWithPrompt(t *testing.T, workspace, binary string, bef
 	}
 	stderr := prompt
 	if err == nil {
+		if action == "pass" && prompt != "" {
+			t.Fatalf("unexpected validation pass prompt: %q", prompt)
+		}
 		if prompt != "" && ((action == "approve" && !epic && !strings.Contains(prompt, "DIFFSTAT")) || !strings.Contains(prompt, "Type "+task+" to "+action+": ")) {
 			t.Fatalf("unexpected approval prompt: %q", prompt)
 		}

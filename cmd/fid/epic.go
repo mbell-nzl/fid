@@ -39,7 +39,7 @@ func newEpicCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 	for _, action := range []string{"add", "update", "remove"} {
 		validation.AddCommand(newEpicValidationChange(action))
 	}
-	validation.AddCommand(newEpicEvidenceCommand("pass"), newEpicEvidenceCommand("verify"))
+	validation.AddCommand(newEpicEvidenceCommand("pass", terminal), newEpicEvidenceCommand("verify", terminal))
 	cmd.AddCommand(validation, newEpicApproveCommand(terminal), newEpicReportCommand())
 	return cmd
 }
@@ -238,7 +238,7 @@ func epicFailure(cmd *cobra.Command, op, actor string, cause error) error {
 	case "epic.validation.remove":
 		allowed = "an open epic and an existing validation ID"
 	case "epic.validation.pass":
-		allowed = "an open epic and a review or human validation passed by a person on the default-branch commit"
+		allowed = "an open epic and a review or human validation on the default-branch commit, passed by a person with terminal input and error streams"
 	case "epic.validation.verify":
 		allowed = "an open epic with no open tasks and check validations from the default-branch policy"
 	}

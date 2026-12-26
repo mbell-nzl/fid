@@ -2931,8 +2931,14 @@ Pass and verification receipts use the recorded validation revision's claim,
 including on keyed retries after an edit or removal. Admission/execution
 errors use failure envelopes.
 
-A person's pass is only for `review:` and `human` validations. It records
-one person decision and validation result, with the local default-branch
+A person's pass is only for `review:` and `human` validations. Both standard
+input and standard error must be terminals, including keyed retries. The
+reason must be nonblank and contain no unfilled placeholder. A placeholder is
+text enclosed in angle brackets with a letter immediately after `<`, such as
+`<seconds>`. Ordinary text such as `5 < 10 seconds` and `<5 s` is accepted.
+The refusal names the placeholder and records nothing. Existing records
+replay unchanged. `verify` still runs named checks without a terminal. A pass
+records one person decision and validation result, with the local default-branch
 commit and completed-task merges. A human recipe must be a regular file in
 that commit. Review evidence lists the epic's recorded rounds containing
 that profile. A pass is current only for the same validation revision while

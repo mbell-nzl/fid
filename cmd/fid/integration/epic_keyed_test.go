@@ -34,7 +34,7 @@ func p24EpicCommands(t *testing.T, root, binary, check string) map[string]any {
 	}
 	call("epic", "validation", "add", epic, "--claim", "Review claim", "--verifier", "review:code", "--actor", "agent:builder", "--idempotency-key", "add-review")
 	call("epic", "validation", "update", epic, "V1", "--claim", "Updated review claim", "--verifier", "review:code", "--actor", "agent:builder", "--idempotency-key", "update")
-	call("epic", "validation", "pass", epic, "V1", "--actor", "human:mark", "--reason", "Reviewed", "--idempotency-key", "pass")
+	passJourneyValidation(t, root, binary, epic, "V1", "Reviewed", "--idempotency-key", "pass")
 	call("epic", "validation", "remove", epic, "V1", "--actor", "agent:builder", "--idempotency-key", "remove")
 	call("epic", "validation", "add", epic, "--claim", "Check claim", "--verifier", "check:"+check, "--actor", "agent:builder", "--idempotency-key", "add-check")
 	verified := call("epic", "validation", "verify", epic, "--actor", "agent:builder", "--idempotency-key", "verify")

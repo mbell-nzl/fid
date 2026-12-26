@@ -209,7 +209,7 @@ func TestEpicHumanValidationTransports(t *testing.T) {
 		if action == "pass" {
 			args = append(args, "--reason", "Reviewed")
 		}
-		fields, _ := lifecycleResult(t, f.run(append([]string{"--json"}, args...)...), "epic.validation."+action)
+		fields, _ := lifecycleResult(t, f.runWithEpicTerminals(append([]string{"--json"}, args...)...), "epic.validation."+action)
 		if action == "pass" && fields["validation"] != nil {
 			t.Fatal("human receipt data leaked into the JSON pass result")
 		}
