@@ -43,10 +43,12 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 - He can withdraw it at any time with one command. That is recorded, survives restarts
   and prevents any new merge. If one was already sent to GitHub, fid says so and reports
   how it ended.
-- The epic needs at least one validation that can be checked before landing. One that
-  needs the change merged, installed or in real use may be in the plan if it says so when
-  Mark approves it **(Mark)**. An epic with a task that can't be built until an earlier
-  one is installed can't be pre-approved.
+- Every validation is due before landing, unless the plan Mark approves names what makes
+  an earlier check impossible, such as needing the change installed or in real use
+  **(Mark)**. At least one must be due before landing. He sees which are due later, and
+  why, when he approves the plan and again when he accepts the result.
+- An epic with a task that can't be built until an earlier one is installed can't be
+  pre-approved.
 - An epic may change fid's own rules **(Mark)**. A change to pre-approval itself is never
   covered: he approves and merges that task himself, on `main` **(Mark)**. The policy
   lists the files that implement it, that list included. fid refuses to merge anything
@@ -120,10 +122,10 @@ and approval, but the ordinary merge path never touches it.
   fixed by the loop, as for a task.
 - fid prints the facts from its own records, apart from the reviewer's opinion: the rules
   the epic changes; plan changes he confirmed; questions, and who answered them; open
-  findings; conflicts; which checks ran on which commit, and what is missing; and which
-  validations are due only after landing, with what each waits for. The page
-  opens with the rules **(Mark)**. A change to a file that defines a check counts as one,
-  and the reviewer says whether the check got weaker.
+  findings; conflicts; which checks ran on which commit, and what is missing; and the
+  validations due after landing. The page opens with the rules **(Mark)**. A change to a
+  file that defines a check counts as one, and the reviewer says whether the check got
+  weaker.
 
 He decides on the whole epic, never on part of it **(Mark)**:
 
@@ -132,13 +134,16 @@ He decides on the whole epic, never on part of it **(Mark)**:
   with a merge commit. On HOLD, nothing merges; he reads why, then sends the epic back or
   accepts again knowing it. GitHub refuses a pull request that is behind `main`, so
   `main` can't slip in between, and fid checks the merge's parents and tree afterwards.
-  Once `main` is green, one recorded event completes every task in the plan he accepted,
-  carries the validations' passes over to `main`, and closes the epic. Accepting,
-  merging and closing are one command **(Mark)**.
+  Once CI is green on the merge commit, one recorded event completes every task in the
+  plan he accepted, carries over the passes recorded before landing, and closes the epic only
+  if no validation is due afterwards. Accepting, merging and, when nothing is left,
+  closing are one command **(Mark)**.
 
-  If validations due after landing remain, the epic stays open until they pass, and Mark
-  closes it as he does today. The pre-approval itself ends at landing: when one of them
-  fails, a fix or a revert is new work that he approves in the usual way.
+  Otherwise the epic stays open until the rest pass, on evidence gathered after landing,
+  and Mark closes it as he does today. Landing ends the permission to merge under the
+  pre-approval. The accepted plan stays approved for closing the epic, under the usual
+  rules for changes. When a later validation fails, a fix or a revert is new work that he
+  approves in the usual way.
 - **Send back.** His words become the finding. The loop fixes it, then come full checks,
   reviews and a new page. This doesn't count towards the rework cap. Taking a task out is
   a change of plan: he confirms the new plan and what depended on the task, its merge is
