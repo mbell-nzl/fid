@@ -2073,7 +2073,8 @@ This Standard task has no RESET row; leave `RESET.md` unchanged and use
 
 ### Merge judge in shadow (RESET 2.5b)
 
-Mark approved RESET 2.5b's Assured brief (`docs/briefs/2.5b.md`):
+Mark approved RESET 2.5b's Assured brief
+(`git show 3096c1b5:docs/briefs/2.5b.md`):
 
 1. **His existing actions are his call.** `fid approve` records MERGE for
    Assured work; a confirmed merge observed by fid records MERGE for other
@@ -4573,8 +4574,9 @@ import them. Dates are merge or decision dates, in New Zealand time.
 
 ## Decided 2026-11-28 (3.1)
 
-Approved by Mark in `docs/briefs/3.1a.md`. Build all of 3.1 before the trial,
-split as 3.1a (epic validations and approval, Assured), 3.1b (`fid brief`,
+Approved by Mark in the 3.1a brief (`git show 3096c1b5:docs/briefs/3.1a.md`).
+Build all of 3.1 before the trial, split as 3.1a (epic validations and
+approval, Assured), 3.1b (`fid brief`,
 merged digest and validation recipes, Standard), and 3.1c (V1's fixture
 recipe, Standard).
 
@@ -4700,9 +4702,10 @@ hand-off status and merge inspection under the journal lock.
 
 ## Decided 2026-11-29 (3.1b)
 
-Approved by Mark in `docs/briefs/3.1b.md`. The merged digest lives in
-`fid status`, so the same command answers what happened while Mark was away
-and what needs him. There is no `fid brief` command.
+Approved by Mark in the 3.1b brief (`git show 3096c1b5:docs/briefs/3.1b.md`).
+The merged digest lives in `fid status`, so the same command answers what
+happened while Mark was away and what needs him. There is no `fid brief`
+command.
 
 1. MERGED covers the last 24 hours by default. `--since` takes a local
    `YYYY-MM-DD` date at midnight or a duration in whole hours or days, such
@@ -4865,8 +4868,9 @@ Mark's approved brief, implemented 2026-12-01, settles D11's migration squash:
 
 ## Decided 2026-12-02 (3.2c)
 
-Mark's approved brief (`docs/briefs/3.2c.md`) and its runbook, carried out
-2026-12-02, release v0.2.0 and make fid's ledger permanent:
+Mark's approved brief (`git show 3096c1b5:docs/briefs/3.2c.md`) and its
+runbook, carried out 2026-12-02, release v0.2.0 and make fid's ledger
+permanent:
 
 1. **v0.2.0.** `CHANGELOG.md` covers v0.2.0 (PR #141). Mark tagged `v0.2.0`,
    annotated like `v0.1.0`, on its merge commit `d524fb7b`, and published a
@@ -5416,8 +5420,8 @@ is added; historical policy snapshots keep their canonical bytes.
 
 ## Decided 2026-12-22 (work rules and loop models)
 
-Mark approved these changes with the
-[quality layers epic](../briefs/FID-044b2a.md).
+Mark approved these changes with quality layers epic FID-044b2a
+(`git show 7eec3e93:docs/briefs/FID-044b2a.md`).
 
 - Mark approves and merges every Assured PR. In practice, he seldom reads
   the whole diff. The orchestrator reads the change and gives him a short
@@ -5433,10 +5437,19 @@ Mark approved these changes with the
   is needed, its brief gives the reason in one line. Only three of 23 closed
   epics had a validation. This rule applies at planning, and fid accepts an
   empty validation list.
-- The orchestrator reads each of fid's first ten automatic merges after it
-  lands and logs the task, PR and result for Mark to read. The
-  [automatic merge review recipe](../recipes/automatic-merge-review.md)
-  defines a serious defect and how to stop automatic merges if one is found.
+- For the initial automatic-merge trial (FID-044b2a, V2), the orchestrator
+  reviewed the first ten landed PRs marked as automatic after FID-e3a6c9,
+  in merge order, against each task's criteria, checks and review evidence.
+  The log records the task, PR and result for Mark. A serious defect is a
+  material failure of a criterion, a material regression such as data loss
+  or a broken workflow, or a merge with a missing or failed required merge
+  condition. One serious defect fails the validation: log it, tell Mark,
+  stop the loops immediately, and disable automatic merges for Routine and
+  Standard in an Assured PR Mark approves and merges. Keep the loops stopped
+  until that change reaches their local `origin/main`. Mark recorded V2
+  passed on 2026-12-23 (`EVR-762b71`, `PDN-13fce7`), and the epic closed.
+  Its original recipe is at
+  `git show b722b80d:docs/recipes/automatic-merge-review.md`.
 
 Mark approved the following models and fallbacks to reduce shared blind
 spots across the loop's roles.
@@ -5452,14 +5465,20 @@ Mark chose to keep the builder and separate reviewer on the same model for
 now. A flagged `gpt-6.2-sol` build or review falls back to `gpt-6.1-sol`.
 The judge is an exception to Mark's 2026-12-16 rule reserving Opus for the
 orchestrator. Both review streams share `LOOP_REVIEWER_*` until `FID-c07753`
-merges. The brief records the orchestrator's rollout and the Claude judge
-trial.
+merges. The orchestrator trialled the Claude judge in isolated clones on
+2026-12-22 and 2026-12-23. The trials recorded the sealed round and usage,
+and left the tree and head unchanged. Each took about two minutes. The
+first live run failed to write the review because Claude's sandbox kept
+`.git/worktrees` read-only. The linked-worktree trial on 2026-12-23 proved
+a wrapper that writes to a temporary output folder and copies the JSON
+back. The [loop guide](../../loops/README.md#running-the-judge-with-claude)
+contains the tested wrapper, settings and sandbox observations.
 
 ## Decided 2026-12-22 (review paths and the loop's lane floor, FID-3ad9d1)
 
-Mark approved extending `[review] test_adequacy` in the
-[quality layers epic](../briefs/FID-044b2a.md). Go code and the loop's and
-CI's Python code now require the test-adequacy profile even when no test
+Mark approved extending `[review] test_adequacy` in quality layers epic
+FID-044b2a (`git show 7eec3e93:docs/briefs/FID-044b2a.md`). Go code and the
+loop's and CI's Python code now require the test-adequacy profile even when no test
 changes. The wider patterns cover the existing Go and Python test matches,
 and `**/testdata/**` still covers test fixtures. A Routine change outside
 these paths, such as a prose-only docs change, needs no review profile.

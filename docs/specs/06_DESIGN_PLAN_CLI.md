@@ -3507,12 +3507,11 @@ terminal pager described above.
 
 ### Human output house style
 
-Mark decided this shared contract on **2026-12-18** for
-[the CLI house-style epic](../briefs/FID-03f1aa.md), adopting the
+Mark decided this shared contract on **2026-12-18** for the CLI house-style
+epic FID-03f1aa, adopting the
 [output audit's proposed house style](../audits/cli-output.md#proposed-house-style)
-with the decisions below. The epic applies it command by command; the
-per-command sections and examples describe the existing output until their
-respective tasks update them.
+with the decisions below. The per-command sections describe how each
+command uses this style.
 
 Human presentation preserves JSON, exit codes, output streams, gate results,
 evidence selection and ordering, and action authority. It must retain the
