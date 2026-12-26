@@ -177,6 +177,27 @@ class EpicRulesTests(unittest.TestCase):
         self.assertIn("42", result.stdout + result.stderr)
         self.assertEqual(json.loads((self.root / "rulesets.json").read_text()), [self.main_rule, self.epic_rule])
 
+    def test_install_refuses_active_ruleset_missing_required_protections(self):
+        for missing, diagnostic in (
+                ("pull_request", "changes only by pull request"),
+                ("quality", "required GitHub Actions check quality")):
+            with self.subTest(missing=missing):
+                rule = copy.deepcopy(self.epic_rule)
+                if missing == "pull_request":
+                    rule["rules"] = [item for item in rule["rules"] if item["type"] != missing]
+                else:
+                    statuses = next(item["parameters"] for item in rule["rules"]
+                                    if item["type"] == "required_status_checks")
+                    statuses["required_status_checks"] = [check for check in statuses["required_status_checks"]
+                                                          if check["context"] != missing]
+                self.save(self.main_rule, rule)
+                result = self.invoke("install")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(f"ruleset 42 missing: {diagnostic}", result.stderr)
+                self.assertEqual(json.loads((self.root / "rulesets.json").read_text()), [self.main_rule, rule])
+                requests = [json.loads(line) for line in (self.root / "requests.jsonl").read_text().splitlines()]
+                self.assertTrue(all(method == "GET" for method, _ in requests), requests)
+
     def test_install_detects_drift_after_a_successful_create_response(self):
         self.save(self.main_rule)
         (self.root / "drift-after-create").touch()

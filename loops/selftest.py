@@ -880,7 +880,10 @@ class Selftest(unittest.TestCase):
 
     def test_epic_draft_runs_every_ci_job_on_each_push(self):
         workflow = (SOURCE.parent / ".github/workflows/ci.yml").read_text()
-        events = re.search(r"(?m)^    types: (\[.*\])$", workflow)[1]
+        trigger = re.search(r"(?m)^  pull_request:\n    types: \[([^\]\n]+)\]$", workflow)
+        self.assertIsNotNone(trigger, "pull requests must trigger CI")
+        events = {event.strip() for event in trigger[1].split(",")}
+        self.assertIn("opened", events, "opening a draft pull request must trigger CI")
         self.assertIn("synchronize", events, "pushes to open pull requests must trigger CI")
         jobs = dict(re.findall(r"^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)", workflow.split("\njobs:\n", 1)[1], re.M | re.S))
         self.assertEqual(set(jobs), {"reuse", "checks", "tests", "quality"})
