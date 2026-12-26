@@ -118,7 +118,8 @@ func TestReviewClaimLifecycle(t *testing.T) {
 		t.Fatalf("second reviewer got reserved work: %v", got)
 	}
 	// A lapsed review frees the stream, unlike a started build hold.
-	f.clock = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	later := f.clock().Add(2 * time.Hour)
+	f.clock = func() time.Time { return later }
 	f.workspace = reviewer
 	if expired := f.run("--json", "heartbeat", "--hold", hold, "--actor", "agent:reviewer"); expired.err == nil || !strings.Contains(expired.stderr, "hold-not-current") {
 		t.Fatalf("lapsed review renewed: %#v", expired)
@@ -204,6 +205,11 @@ func TestUnavailableReviewKeepsItsReviewerWorktree(t *testing.T) {
 	f.workspace = gittest.AddWorktree(t, builder)
 	selectionNext(t, f, "agent:reviewer")
 	lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "New work", "--actor", "human:mark", "--idempotency-key", "other"), "issue.create")
+	assertUnavailableReviewKeepsWorktree(t, f, task)
+}
+
+func assertUnavailableReviewKeepsWorktree(t *testing.T, f *statusFixture, task string) {
+	t.Helper()
 	head := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
 	objects := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "--path-format=absolute", "--git-path", "objects"))
 	if err := os.Remove(filepath.Join(objects, head[:2], head[2:])); err != nil {

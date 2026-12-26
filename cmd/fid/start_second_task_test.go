@@ -11,8 +11,7 @@ import (
 func TestStartSecondTaskKeepsStartedEpicRevisionAcrossReplay(t *testing.T) {
 	t.Parallel()
 	f := newJournalStatusFixture(t)
-	now := time.Now().Add(time.Minute)
-	f.clock = func() time.Time { return now }
+	f.clock = time.Now
 	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--title", "Parallel work", "--scheduling", "prioritised", "--actor", "human:mark", "--idempotency-key", "epic"), "issue.create")
 	epic := created["issue"].(map[string]any)["id"].(string)
 	tasks := map[string]bool{}

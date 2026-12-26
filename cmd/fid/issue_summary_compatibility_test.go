@@ -70,8 +70,7 @@ func TestIssueSummaryCompatibilityAcrossVersions(t *testing.T) {
 
 func assertPreSummaryDeferralReplays(t *testing.T, previousFID string) {
 	t.Helper()
-	now := time.Now()
-	f, task := canonicalReviewFixtureWithClock(t, "standard", false, func() time.Time { return now })
+	f, task := canonicalReviewFixtureWithClock(t, "standard", false, time.Now)
 	in := reviewInput()
 	in["findings"] = []any{reviewFinding("minor")}
 	recorded, _ := lifecycleResult(t, recordReviewTask(t, f, in, "historical-deferral", "human:courier", task), "review.record")
