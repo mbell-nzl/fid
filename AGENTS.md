@@ -117,14 +117,25 @@ you build, not in the PR afterwards.
 
 ## Where things are
 
+- For work tracked in fid, the issue holds what to build, acceptance criteria,
+  required checks and validations, lane, order, status and evidence. Check
+  definitions and lane policy live in `.fid.toml`.
+- `docs/briefs/`: design reasoning the issue's criteria cannot carry. Many
+  tasks need no brief. These project rules override the installed `plan-work`
+  brief template. Keep criteria, lanes, order, status and validations only in
+  the fid issue.
+  See [the brief rules](docs/briefs/README.md) for when to delete a brief.
+- `docs/recipes/`: the steps and pass result for a human check.
+- Agents' messages to one another belong in fid or the pull request. Never
+  keep them in a Markdown file in the repository.
 - `RESET.md`: plan, rules, tasks, validations and kill criteria.
-- `docs/adr/`: decisions. ADR-0013 overrides parts of older ADRs; each
+- `docs/adr/`: lasting decisions. ADR-0013 overrides parts of older ADRs; each
   affected ADR carries a banner saying which parts.
 - `docs/reset/2026-10-31-reset-decisions.md`: decision detail and the later
   list. The rest of `docs/reset/` is the superseded reset proposal and its
   research, kept as background.
-- `docs/specs/`: specs, with `GLOSSARY.md` for terms. Where they conflict with
-  ADR-0013 or RESET.md, those win.
+- `docs/specs/`: how the product works, with `GLOSSARY.md` for terms. Where
+  they conflict with ADR-0013 or RESET.md, those win.
 - `.agents/skills/`: skills installed from jig, linked from `.claude/skills/`,
   at the version in `.kit-version`. Fix a skill in jig and reinstall; don't
   edit the installed copy. This file and the loop's prompts win where a skill
