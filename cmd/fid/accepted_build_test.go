@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
@@ -197,6 +198,40 @@ func TestUnacceptedBackupRefusesProtectedLedgerBeforeIdentity(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, grammarTree(t, ledger)) {
 		t.Fatal("refused backup recorded an attempt on the protected ledger")
+	}
+}
+
+func TestUnacceptedExportRefusesProtectedProjectBeforeArchivePath(t *testing.T) { //nolint:paralleltest // Protect this isolated project via the process's XDG config.
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	workspace := clonePristineWorkspace(t)
+	ledger := config.LedgerDir(workspace)
+	id, err := config.ReadProjectIdentity(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protectTestLedgers(t, configHome, []string{ledger}, []string{id})
+	archive := filepath.Join(t.TempDir(), "missing", "recovery.zip")
+	before := grammarTree(t, ledger)
+	want := repositoryRefusal{
+		message: "fid build unstamped is refused. Use accepted build " + protectedRevision + " or previous build " + previousRevision,
+		reason:  "unaccepted-build",
+		names:   []string{ledger},
+	}
+	for _, args := range [][]string{
+		{"export", "create", archive},
+		{"export", "import", archive, "--repository", workspace, "--idempotency-key", "missing-parent"},
+	} {
+		t.Run(args[1], func(t *testing.T) {
+			result := grammarExecute(workspace, append([]string{"--json"}, args...)...)
+			if cli.ExitCode(result.err) != 4 || result.stdout != "" {
+				t.Errorf("expected exit 4 without stdout, got %#v", result)
+			}
+			assertRepositoryRefusal(t, "export."+args[1], want, result.stderr)
+			if !reflect.DeepEqual(before, grammarTree(t, ledger)) {
+				t.Fatal("refused export changed the protected ledger")
+			}
+		})
 	}
 }
 

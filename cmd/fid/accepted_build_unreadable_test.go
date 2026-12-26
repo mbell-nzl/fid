@@ -3,11 +3,67 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 )
+
+func TestUnreadableAcceptanceRefusesLedgerAndBackup(t *testing.T) { //nolint:paralleltest // Use the backup fixture's XDG config for project discovery too.
+	fixture := newBackupFixture(t)
+	t.Setenv("XDG_CONFIG_HOME", fixture.configHome)
+	workspace, id := fixture.project()
+	fixture.setTarget(fixture.target)
+	decodeBackupSuccess(t, fixture.backup(workspace, "--json"))
+	ledger := config.LedgerDir(workspace)
+	protectTestLedgers(t, fixture.configHome, []string{ledger}, []string{id})
+	path := filepath.Join(fixture.configHome, "fid", "accepted-build.json")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := os.ReadFile(path); !os.IsPermission(err) {
+		if err == nil {
+			t.Skip("runner can read files with no permissions")
+		}
+		t.Fatal(err)
+	}
+	before, cache := grammarTree(t, ledger), grammarTree(t, fixture.cacheHome)
+	commit := fixture.targetMain()
+	want := repositoryRefusal{
+		message: "cannot check accepted fid builds",
+		reason:  "accepted-build-unavailable",
+		names:   []string{path, "permission denied"},
+	}
+	for _, row := range []struct {
+		operation string
+		run       func() commandExecutionResult
+	}{
+		{"project.status", func() commandExecutionResult { return grammarExecute(workspace, "--json", "status") }},
+		{"issue.create", func() commandExecutionResult {
+			return grammarExecute(workspace, "--json", "issue", "create", "--kind", "task", "--title", "Must not be written",
+				"--actor", "human:mark", "--idempotency-key", "unreadable-acceptance")
+		}},
+		{"project.backup", func() commandExecutionResult { return fixture.backup(workspace, "--json") }},
+	} {
+		t.Run(row.operation, func(t *testing.T) {
+			result := row.run()
+			if cli.ExitCode(result.err) != 4 || result.stdout != "" {
+				t.Errorf("expected exit 4 with no stdout, got %#v", result)
+			}
+			assertRepositoryRefusal(t, row.operation, want, result.stderr)
+			if !reflect.DeepEqual(before, grammarTree(t, ledger)) || !reflect.DeepEqual(cache, grammarTree(t, fixture.cacheHome)) || fixture.targetMain() != commit {
+				t.Fatal("refused command changed the ledger, backup cache or remote tip")
+			}
+		})
+	}
+}
 
 func TestUnacceptedExportRefusesUncertainParentWhenLedgerUnreadable(t *testing.T) { //nolint:paralleltest // Protect this isolated project via the process's XDG config.
 	configHome := t.TempDir()

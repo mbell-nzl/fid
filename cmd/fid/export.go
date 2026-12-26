@@ -40,15 +40,15 @@ func newExportImportCommand() *cobra.Command {
 				return err
 			}
 		}
-		archive, err := checkedArchivePath(args[0])
-		if err != nil {
-			return renderExportError(cmd, "export.import", args[0], err)
-		}
 		target, err := project.Discover(repository)
 		if repositoryRefusalMessage(err) != "" {
 			return renderExportError(cmd, "export.import", args[0], err)
 		} else if err != nil {
 			target = repository // Import reports an unusable target itself.
+		}
+		archive, err := checkedArchivePath(args[0])
+		if err != nil {
+			return renderExportError(cmd, "export.import", args[0], err)
 		}
 		result, err := export.Import(export.ImportOptions{ArchivePath: archive, RepositoryRoot: target, MigrationsFS: fidmigrations.FS, IdempotencyKey: key})
 		if err != nil {
@@ -70,11 +70,11 @@ func newExportImportCommand() *cobra.Command {
 func newExportCreateCommand() *cobra.Command {
 	var repository string
 	cmd := &cobra.Command{Use: "create <archive-path>", Short: "Create a deterministic export archive", Args: canonicalExactArgs("export.create", 1), RunE: func(cmd *cobra.Command, args []string) error {
-		archive, err := checkedArchivePath(args[0])
+		workspace, err := issueMutationWorkspaceRoot(cmd)
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
-		workspace, err := issueMutationWorkspaceRoot(cmd)
+		archive, err := checkedArchivePath(args[0])
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
