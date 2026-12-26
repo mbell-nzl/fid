@@ -61,7 +61,7 @@ func assertEveryProjectCommandRefuses(t *testing.T, start string, want repositor
 	inputs := t.TempDir()
 	cases := projectCommandRefusalCases(t, start, inputs)
 	if len(cases) != 58 {
-		t.Fatalf("project commands = %d, want every live leaf except export validate and maintenance vacuum (58)", len(cases))
+		t.Fatalf("project commands = %d, want every project-opening leaf (58)", len(cases))
 	}
 	before := make([]map[string]workspaceSnapshotEntry, len(watched))
 	for index, directory := range watched {
@@ -123,7 +123,7 @@ func projectCommandRefusalCases(t *testing.T, outside, inputs string) []projectC
 	cases := []projectCommandRefusalCase{}
 	for _, leaf := range leaves {
 		key := rootCommandKey(leaf)
-		if key == "export validate" || key == "maintenance vacuum" {
+		if key == "export validate" || key == "maintenance vacuum" || key == "maintenance accept-build" {
 			continue // They touch no project.
 		}
 		args := append(strings.Fields(key), projectCommandPositionals(key, inputs, len(strings.Fields(leaf.Use))-1)...)

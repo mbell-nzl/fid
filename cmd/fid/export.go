@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/export"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -37,13 +40,25 @@ func newExportImportCommand() *cobra.Command {
 				return err
 			}
 		}
+		options := export.ImportOptions{ArchivePath: args[0], RepositoryRoot: repository, MigrationsFS: fidmigrations.FS, IdempotencyKey: key}
 		target, err := project.Discover(repository)
 		if repositoryRefusalMessage(err) != "" {
 			return renderExportError(cmd, "export.import", args[0], err)
 		} else if err != nil {
-			target = repository // Import reports an unusable target itself.
+			// Preserve Import's typed conflict for an unusable directory,
+			// before resolving the archive path. Otherwise carry the discovery
+			// error forward rather than importing into an unverified target.
+			if _, targetErr := export.ResolveImportTarget(options); targetErr != nil {
+				err = targetErr
+			}
+			return renderExportError(cmd, "export.import", args[0], err)
 		}
-		result, err := export.Import(export.ImportOptions{ArchivePath: args[0], RepositoryRoot: target, MigrationsFS: fidmigrations.FS, IdempotencyKey: key})
+		archive, err := checkedArchivePath(args[0])
+		if err != nil {
+			return renderExportError(cmd, "export.import", args[0], err)
+		}
+		options.ArchivePath, options.RepositoryRoot = archive, target
+		result, err := export.Import(options)
 		if err != nil {
 			return renderExportError(cmd, "export.import", args[0], err)
 		}
@@ -67,14 +82,19 @@ func newExportCreateCommand() *cobra.Command {
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
+		archive, err := checkedArchivePath(args[0])
+		if err != nil {
+			return renderExportError(cmd, "export.create", args[0], err)
+		}
 		_ = repository
 		if _, err := journal.EnsureProjectionFresh(workspace, fidmigrations.FS); err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
-		result, err := export.Create(export.CreateOptions{WorkspaceRoot: workspace, ArchivePath: args[0]})
+		result, err := export.Create(export.CreateOptions{WorkspaceRoot: workspace, ArchivePath: archive})
 		if err != nil {
 			return renderExportError(cmd, "export.create", args[0], err)
 		}
+		result.ArchivePath = args[0]
 		if jsonMode, err := readJSONMode(cmd); err != nil {
 			return err
 		} else if jsonMode {
@@ -89,10 +109,15 @@ func newExportCreateCommand() *cobra.Command {
 
 func newExportValidateCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "validate <archive-path>", Short: "Validate an export archive without mutation", Args: canonicalExactArgs("export.validate", 1), RunE: func(cmd *cobra.Command, args []string) error {
-		result, err := export.Validate(export.ValidateOptions{ArchivePath: args[0], MigrationsFS: fidmigrations.FS})
+		archive, err := checkedArchivePath(args[0])
 		if err != nil {
 			return renderExportError(cmd, "export.validate", args[0], err)
 		}
+		result, err := export.Validate(export.ValidateOptions{ArchivePath: archive, MigrationsFS: fidmigrations.FS})
+		if err != nil {
+			return renderExportError(cmd, "export.validate", args[0], err)
+		}
+		result.ArchivePath = args[0]
 		if jsonMode, err := readJSONMode(cmd); err != nil {
 			return err
 		} else if jsonMode {
@@ -102,6 +127,34 @@ func newExportValidateCommand() *cobra.Command {
 	}}
 	cmd.SetFlagErrorFunc(canonicalFlagError("export.validate"))
 	return cmd
+}
+
+func checkedArchivePath(path string) (string, error) {
+	// Leave blank input for the archive operation's existing validation.
+	// Converting it to an absolute path could turn it into a valid name.
+	if strings.TrimSpace(path) == "" {
+		return path, config.CheckBuildAccess(os.Getenv, path, "")
+	}
+	archive, err := config.ResolveFileParent(path)
+	if err != nil {
+		// A missing parent in a registered ledger still needs the build
+		// refusal. Other paths keep their ordinary filesystem error.
+		if refused := config.CheckBuildAccess(os.Getenv, path, ""); refused != nil {
+			return "", refused
+		}
+		return "", err
+	}
+	// Preserve the supplied alias for the build guard. An inaccessible
+	// protected location can make its relationship to the archive uncertain.
+	if err := config.CheckBuildAccess(os.Getenv, path, ""); err != nil {
+		return "", err
+	}
+	if archive != path {
+		if err := config.CheckBuildAccess(os.Getenv, archive, ""); err != nil {
+			return "", err
+		}
+	}
+	return archive, nil
 }
 
 func renderExportError(cmd *cobra.Command, operation, archivePath string, cause error) error {

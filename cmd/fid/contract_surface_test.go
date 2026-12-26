@@ -48,14 +48,15 @@ func TestLiveLeafCommandsMatchContractInventories(t *testing.T) {
 		"link add",
 		"link remove",
 		"link list",
+		"maintenance accept-build",
 		"maintenance check",
 		"maintenance vacuum",
 		"activity list",
 	}
 	legacy := []string{"sql", "journal inspect"}
 
-	if len(retained) != 58 || len(legacy) != 2 {
-		t.Fatalf("contract inventory counts = retained %d, legacy %d; want 58 and 2", len(retained), len(legacy))
+	if len(retained) != 59 || len(legacy) != 2 {
+		t.Fatalf("contract inventory counts = retained %d, legacy %d; want 59 and 2", len(retained), len(legacy))
 	}
 	want := append([]string{}, retained...)
 	want = append(want, legacy...)
@@ -74,6 +75,7 @@ func TestLiveLeafCommandsMatchContractInventories(t *testing.T) {
 	}
 	wantCapabilities["export"] = rootFlagCapability{Project: true, JSON: true}
 	wantCapabilities["export import"] = rootFlagCapability{JSON: true}
+	wantCapabilities["maintenance accept-build"] = rootFlagCapability{JSON: true}
 	if !reflect.DeepEqual(rootFlagCapabilities, wantCapabilities) {
 		t.Fatalf("root flag capabilities = %#v, want exact retained inventory %#v", rootFlagCapabilities, wantCapabilities)
 	}

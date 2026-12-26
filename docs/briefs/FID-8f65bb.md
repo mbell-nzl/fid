@@ -60,17 +60,29 @@ Assured: `internal/journal/`. Also `internal/config/`, `internal/backup/`,
 `cmd/fid/`. It comes before the slices that change the journal.
 
 The accepted fid is the one that was installed on purpose. Mark chose this on
-2026-12-25, for criterion 3.
+2026-12-25, for criterion 3. On 2026-12-26 Mark chose how fid recognises it: by the exact
+program file, not by the commit stamped in it. A fid built in one of the loop's
+worktrees carries the main checkout's commit, so the commit can't tell them apart.
 
 - **Accepting a build** is one command, run by the new fid itself as the last step of
-  an install, after it has replayed a copy of the ledger. It records the build's
-  commit, the one accepted before it, and the ledgers it protects, in fid's own
-  settings folder outside any project. A build with uncommitted changes, or with no
-  commit stamped in it, can't be accepted.
+  an install, after it has replayed a copy of the ledger. It records a digest of the
+  running program's file and its commit, the same for the program accepted before it,
+  and the ledgers it protects, in fid's own settings folder outside any project. fid
+  refuses to accept a build that Go stamped as having uncommitted changes, or didn't
+  stamp with a commit.
+- **That stamp can be wrong**, and fid can't tell. Go gives a fid built in one of the
+  loop's worktrees the main checkout's commit and calls it clean, even with
+  uncommitted changes in the worktree. So an install is always built from a fresh
+  standalone copy of `main`. This rule is for whoever installs. The command doesn't
+  enforce it, and Mark chose on 2026-12-26 to keep it that way: accepting is a
+  deliberate step, and this guards against accidents. The spec and the recipe say so.
+- **Only the digest decides.** The commits are there for messages. Building the same
+  commit again can give a different program, which needs accepting again.
 - **Protected ledgers** are the exact folders on that list. fid's and kauri's go on
   it. Every worktree of a project shares its one ledger, so all are covered.
 - **What is refused:** any other build, before it locks, reads, rebuilds, restores or
-  backs up a protected ledger. The message names both builds.
+  backs up a protected ledger. The message names both builds, and tells apart two
+  programs that carry the same commit.
 - **Going back** to the build accepted before works without a new step.
 - **Everything else works as now.** A ledger that isn't on the list has no guard.
   That covers fid's tests, CI, a first install, and copies of a ledger in another
@@ -182,3 +194,7 @@ unmet starting condition is blocked, not a pass.
 - Split it, so that what pre-approval needs comes first: Mark, 2026-12-25.
 - The accepted fid is the one installed on purpose, not any build from merged work:
   Mark, 2026-12-25.
+- fid recognises it by the exact program file, not the stamped commit: Mark,
+  2026-12-26.
+- Installation relies on Go's clean stamp and requires a fresh standalone copy of
+  `main`: Mark, 2026-12-26 (`PDN-0bc8e5`).
