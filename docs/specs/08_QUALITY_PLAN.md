@@ -261,17 +261,18 @@ source/inventory-bound manifest, race set and statement block agrees. A missing,
 failed, cancelled or inconsistent shard fails the retained required `quality`
 job. Format, lint, build and controller regressions remain required.
 
-CI runs on pull requests that are ready for review, not on drafts, and a new
-push cancels a pull request's superseded run. A push to `main` reuses a passed
+CI runs on pull requests that are ready for review and on epic landing drafts
+from `epic/**` to `main` (ADR-0016). Other drafts skip every job. A new push
+cancels a pull request's superseded run. A push to `main` reuses a passed
 pull request run whose merge commit had an identical tree, and `quality` names
 that run; without one, `main` runs everything. Package timeouts, product
 thresholds and assertions are unchanged. Setup reuse requires distinct writable
 copies; migration, rebuild and import tests still execute their actual
 operations. See `python3 .github/scripts/ci_tests.py --help` for local usage.
 
-On ready pull requests, `reuse` succeeds without checking out code or looking
-up reusable runs; only pushes to `main` perform the lookup. Drafts still skip
-every job. The loop ignores skipped non-required checks, including the draft
+On eligible pull requests, `reuse` succeeds without checking out code or looking
+up reusable runs; only pushes to `main` perform the lookup. The loop ignores
+skipped non-required checks, including the ordinary draft
 matrix's plain `tests` beside the ready run's successful shards on the same
 head. Every other non-success result and any unfinished run still block
 merging; a skipped required `quality` check never satisfies the gate. A CI job
@@ -284,9 +285,9 @@ that matters must be part of `quality` or named in `required_github_checks`
 as a recommended extra layer. Branch protection is no longer a precondition
 for `auto_merge`. Mark configures these requirements in GitHub.
 
-Draft pull request runs skip every job, and GitHub counts a skipped check as
-passing. In a full run, the `quality` job is created only after its dependencies,
-including all test shards, finish. Requiring `quality` alone therefore leaves a
+Ordinary draft pull request runs skip every job, and GitHub counts a skipped
+check as passing. In a full run, the `quality` job is created only after its
+dependencies, including all test shards, finish. Requiring `quality` alone therefore leaves a
 window after a draft becomes ready when the old skipped check can satisfy the
 rule. The ruleset therefore retains `checks` and every test shard as well as
 `quality`.
@@ -298,8 +299,14 @@ skipped draft check cannot satisfy it. On a pull request, `quality` requires
 four shards. Naming this aggregate check also avoids policy drift when the
 shard count changes.
 
-The required names follow `.github/workflows/ci.yml`. Changing CI job names or
-the test shard count means updating the `main` ruleset's required checks too.
+The required names follow `.github/workflows/ci.yml`. For pre-approved epics,
+ADR-0016 requires the same six checks from GitHub Actions on `epic/**`, with
+an active ruleset requiring pull requests, up-to-date branches and blocking
+force-pushes. The rule permits initial branch creation and has no bypass actors.
+The six names must all report an explicit success before a pre-approved merge.
+See the [epic branch protection runbook](../recipes/epic-branch-protection.md)
+for setup, readback and rehearsal. Changing CI job names or the test shard count
+means updating both rulesets and the audit script too.
 
 Under Phase22 DEC-217, the full-size archive byte/count matrices are an explicit
 phase-end and archive-limiter-change gate, run locally on the qualification
