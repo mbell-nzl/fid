@@ -121,3 +121,34 @@ func TestEpicStaleApprovalStillBlocksClaimedUnstartedBlocker(t *testing.T) {
 	}
 	t.Fatal("unstarted blocker missing from queue")
 }
+
+func TestEpicMovedDiscoveredBlockerSurvivesSourceReapproval(t *testing.T) {
+	t.Parallel()
+	f, source, task, hold := discoveredBlockerFixture(t)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--scheduling", "prioritised", "--title", "Destination", "--actor", "human:mark", "--idempotency-key", "destination"), "issue.create")
+	destination := created["issue"].(map[string]any)["id"].(string)
+	approveTestEpic(t, f, destination)
+	lifecycleResult(t, f.run("--json", "issue", "move", task, "--epic", destination, "--actor", "human:mark", "--reason", "Move the started blocker", "--idempotency-key", "move"), "issue.move")
+	assertResume := func() {
+		t.Helper()
+		if a := readPlanApproval(t, f, destination); a.State != "stale" {
+			t.Fatalf("destination approval = %+v, want stale", a)
+		}
+		got := selectionNext(t, f, "agent:builder")
+		if got["kind"] != "resume" || got["task"].(map[string]any)["id"] != task || got["hold"].(map[string]any)["id"] != hold {
+			t.Fatalf("moved blocker lost its continuation: %v", got)
+		}
+	}
+	assertResume()
+	prior := readPlanApproval(t, f, source)
+	approveTestEpic(t, f, source)
+	if a := readPlanApproval(t, f, source); a.State != "current" || a.ID == prior.ID {
+		t.Fatalf("source was not re-approved: %+v", a)
+	}
+	assertResume()
+	if got := f.run("rebuild"); got.err != nil {
+		t.Fatalf("rebuild: %#v", got)
+	}
+	assertResume()
+}

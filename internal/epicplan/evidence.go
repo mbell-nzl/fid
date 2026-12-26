@@ -77,12 +77,14 @@ func Views(q Queryer, epic string, roots ...string) ([]View, error) {
 }
 
 // BlockerExceptions gates acceptance using the link's recorded exception.
-// Started work carries on even when the approval has since lapsed.
+// Started work carries on even when the original epic's approval has since
+// lapsed or been superseded. Unstarted work needs a current approval.
 func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
 	rows, err := q.Query(`SELECT e.issue_id,d.subject_id,i.status IN ('in_progress','in_review')
  FROM epic_blocker_exceptions e JOIN person_decisions d ON d.id=e.decision_id
  JOIN issues i ON i.id=e.issue_id
- WHERE e.target_id IS NOT NULL AND d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=d.subject_id ORDER BY rowid DESC LIMIT 1)
+ WHERE e.target_id IS NOT NULL AND (i.status IN ('in_progress','in_review')
+ OR d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=d.subject_id ORDER BY rowid DESC LIMIT 1))
  UNION
  SELECT b.id,d.subject_id,1 FROM person_decisions d
  JOIN issues b ON b.parent_id=d.subject_id AND b.kind='task' AND b.status IN ('in_progress','in_review')

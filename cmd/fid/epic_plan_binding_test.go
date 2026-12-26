@@ -387,3 +387,53 @@ func TestEpicPlanExternalBlockerChange(t *testing.T) {
 		t.Fatalf("blocker plan after reapproval = %+v", a)
 	}
 }
+
+func TestEpicPlanMemberBlockingLinksChange(t *testing.T) {
+	t.Parallel()
+	for _, direction := range []string{"incoming", "outgoing"} {
+		t.Run(direction, func(t *testing.T) {
+			t.Parallel()
+			f, epic := newEpicCancellationFixture(t)
+			f.clock = time.Now
+			member := epicDoneChild(t, f, epic, "planned")
+			created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "External task", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "external"), "issue.create")
+			external := created["issue"].(map[string]any)["id"].(string)
+			approveTestEpic(t, f, epic)
+			from, to := external, member
+			linkText := "Blocked by " + external
+			if direction == "outgoing" {
+				from, to = member, external
+				linkText = "Blocks " + external
+			}
+			linkPlanBlocker(t, f, from, to)
+			change := member + " blocking links changed"
+			if a := readPlanApproval(t, f, epic); a.State != "stale" || len(a.Changes) != 1 || a.Changes[0] != change {
+				t.Fatalf("member blocking link change = %+v", a)
+			}
+			status := f.run("status")
+			if status.err != nil || !strings.Contains(status.stdout, "plan approval is stale") || !strings.Contains(status.stdout, change) {
+				t.Fatalf("status did not name the changed member link: %#v", status)
+			}
+			_, err := epicwork.Approve(epicwork.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, EpicID: epic, Actor: "human:mark", Reason: "Reviewed member blocking link", Confirm: func(p epicplan.Plan) (bool, error) {
+				cmd := newRootCommandAt(f.workspace)
+				var out strings.Builder
+				cmd.SetErr(&out)
+				if err := writeEpicPreview(cmd, p); err != nil {
+					t.Fatal(err)
+				}
+				for _, want := range []string{change, linkText} {
+					if !strings.Contains(out.String(), want) {
+						t.Fatalf("preview missing %q: %s", want, out.String())
+					}
+				}
+				return true, nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a := readPlanApproval(t, f, epic); a.State != "current" {
+				t.Fatalf("member blocking link after reapproval = %+v", a)
+			}
+		})
+	}
+}
