@@ -75,8 +75,9 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 			// Migration 52 expands the answer CHECK constraints; retain every row.
 			before["person_decisions"][0] = after["person_decisions"][0]
 			// These historical Events predate automatic merges, hand-off lane
-			// raises and full-plan blocker exceptions. The new tables are empty.
-			for _, table := range []string{"automatic_merge_intents", "automatic_merge_clears", "automatic_merge_stops", "projection_planned_lanes", "epic_blocker_exceptions"} {
+			// raises and full-plan blocker exceptions, and have no historical
+			// blocker start. The new tables are empty.
+			for _, table := range []string{"automatic_merge_intents", "automatic_merge_clears", "automatic_merge_stops", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_starts"} {
 				if len(after[table]) != 1 {
 					t.Fatalf("historical Events populated %s: %v", table, after[table])
 				}

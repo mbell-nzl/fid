@@ -211,6 +211,62 @@ func TestEpicPlanSequentialPriorityDoesNotChangePlan(t *testing.T) {
 	}
 }
 
+func TestEpicPlanSequenceChange(t *testing.T) {
+	t.Parallel()
+	f := newLifecycleFixture(t)
+	f.clock = time.Now
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--title", "Sequential", "--scheduling", "sequential", "--actor", "human:mark", "--idempotency-key", "epic"), "issue.create")
+	epic := created["issue"].(map[string]any)["id"].(string)
+	created, _ = lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "First", "--epic", epic, "--sequence", "1", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "first"), "issue.create")
+	task := created["issue"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Second", "--epic", epic, "--sequence", "2", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "second"), "issue.create")
+	created, _ = lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--title", "Temporary destination", "--scheduling", "prioritised", "--actor", "human:mark", "--idempotency-key", "destination"), "issue.create")
+	destination := created["issue"].(map[string]any)["id"].(string)
+	approveTestEpic(t, f, epic)
+	lifecycleResult(t, f.run("--json", "issue", "move", task, "--epic", destination, "--actor", "human:mark", "--reason", "Move temporarily", "--idempotency-key", "out"), "issue.move")
+	lifecycleResult(t, f.run("--json", "issue", "move", task, "--epic", epic, "--sequence", "3", "--actor", "human:mark", "--reason", "Reorder", "--idempotency-key", "back"), "issue.move")
+	assertPlanChangeAndReapprove(t, f, epic, task+" sequence changed", "Sequence 3")
+}
+
+func assertPlanChangeAndReapprove(t *testing.T, f *statusFixture, epic, change, previewText string) {
+	t.Helper()
+	for _, rebuild := range []bool{false, true} {
+		if rebuild {
+			if got := f.run("rebuild"); got.err != nil {
+				t.Fatalf("rebuild = %#v", got)
+			}
+		}
+		a := readPlanApproval(t, f, epic)
+		if a.State != "stale" || len(a.Changes) != 1 || a.Changes[0] != change {
+			t.Fatalf("plan change = %+v, want %q", a, change)
+		}
+		status := f.run("status")
+		if status.err != nil || !strings.Contains(status.stdout, "plan approval is stale") || !strings.Contains(status.stdout, change) {
+			t.Fatalf("status missed plan change: %#v", status)
+		}
+	}
+	_, err := epicwork.Approve(epicwork.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, EpicID: epic, Actor: "human:mark", Reason: "Reviewed changed plan", Confirm: func(p epicplan.Plan) (bool, error) {
+		cmd := newRootCommandAt(f.workspace)
+		var out strings.Builder
+		cmd.SetErr(&out)
+		if err := writeEpicPreview(cmd, p); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{change, previewText} {
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("preview missing %q: %s", want, out.String())
+			}
+		}
+		return true, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := readPlanApproval(t, f, epic); a.State != "current" {
+		t.Fatalf("plan after reapproval = %+v", a)
+	}
+}
+
 func TestEpicPlanApprovedTaskCannotBecomeException(t *testing.T) {
 	t.Parallel()
 	f, epic := newEpicCancellationFixture(t)
@@ -257,6 +313,8 @@ func TestEpicPlanLaneRaiseSurvivesReplay(t *testing.T) {
 			t.Fatalf("lane raise invalidated approved plan: %+v", got)
 		}
 	}
+	lifecycleResult(t, f.run("--json", "issue", "update", task, "--lane", "assured", "--actor", "agent:builder", "--idempotency-key", "explicit-lane"), "issue.update")
+	assertPlanChangeAndReapprove(t, f, epic, task+" planned lane changed", "[ASSURED]")
 }
 
 func TestEpicPlanBlockerCannotRenewException(t *testing.T) {

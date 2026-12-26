@@ -36,6 +36,9 @@ func applyEventEffects(tx *sql.Tx, input ProjectionInput, executor fiddb.Project
 	if err := projectEpicBlockerExceptions(tx, input.Event); err != nil {
 		return err
 	}
+	if err := projectLegacyBlockerStart(tx, input.Event); err != nil {
+		return fmt.Errorf("project historical blocker start: %w", err)
+	}
 	if err := projectAutomaticMergeStop(tx, input.Event); err != nil {
 		return err
 	}

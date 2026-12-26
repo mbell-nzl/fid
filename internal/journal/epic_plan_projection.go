@@ -57,6 +57,31 @@ func projectBlockerCandidate(tx *sql.Tx, event Event, id string) error {
 	return err
 }
 
+// Historical approvals did not record a frozen blocker plan. Preserve the
+// acceptance exception that applied when a blocker started, including when
+// the historical approval had become stale after its claim. Subsequent
+// approval, membership and link changes cannot revoke that continuation.
+func projectLegacyBlockerStart(tx *sql.Tx, event Event) error {
+	if !event.IsV2() || event.EventType != "task.started" {
+		return nil
+	}
+	installed, err := planProjectionInstalled(tx)
+	if err != nil || !installed {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO projection_legacy_blocker_starts(issue_id,decision_id,start_event_id)
+ SELECT b.id,d.id,? FROM issues b
+ JOIN issue_creators c ON c.issue_id=b.id AND c.actor LIKE 'agent:%'
+ JOIN person_decisions d ON d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=b.parent_id ORDER BY rowid DESC LIMIT 1)
+ WHERE b.id=? AND b.kind='task' AND json_extract(d.binding_json,'$.snapshot') IS NULL
+ AND EXISTS(SELECT 1 FROM links l
+ JOIN issues t ON t.id=CASE WHEN l.relation='blocks' THEN l.to_id ELSE l.from_id END
+ WHERE ((l.from_id=b.id AND l.relation='blocks') OR (l.to_id=b.id AND l.relation='blocked_by'))
+ AND l.from_type='issue' AND l.to_type='issue' AND t.kind='task'
+ AND t.parent_id=b.parent_id AND t.status NOT IN ('done','cancelled'))`, event.EventID, event.Aggregate.ID)
+	return err
+}
+
 // A discovered blocker owes its exception to the link Event and the approval
 // then in force. Derived alongside that Event, the snapshot cannot grow with
 // later edits, be renewed by re-linking, or disappear when the target closes.

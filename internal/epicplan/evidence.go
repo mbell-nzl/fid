@@ -86,12 +86,9 @@ func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
  WHERE e.target_id IS NOT NULL AND (i.status IN ('in_progress','in_review')
  OR d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=d.subject_id ORDER BY rowid DESC LIMIT 1))
  UNION
- SELECT b.id,d.subject_id,1 FROM person_decisions d
- JOIN issues b ON b.parent_id=d.subject_id AND b.kind='task' AND b.status IN ('in_progress','in_review')
- JOIN links l ON ((l.from_id=b.id AND l.relation='blocks') OR (l.to_id=b.id AND l.relation='blocked_by')) AND l.from_type='issue' AND l.to_type='issue'
- JOIN issues t ON t.id=CASE WHEN l.relation='blocks' THEN l.to_id ELSE l.from_id END AND t.kind='task' AND t.parent_id=d.subject_id
- WHERE d.kind='approve-epic' AND json_extract(d.binding_json,'$.snapshot') IS NULL
- AND d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=d.subject_id ORDER BY rowid DESC LIMIT 1)`)
+ SELECT s.issue_id,d.subject_id,1 FROM projection_legacy_blocker_starts s
+ JOIN person_decisions d ON d.id=s.decision_id
+ JOIN issues i ON i.id=s.issue_id AND i.status IN ('in_progress','in_review')`)
 	if err != nil {
 		return nil, err
 	}
