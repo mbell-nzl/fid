@@ -42,7 +42,7 @@ func TestDefaultBehindJudgeReveal(t *testing.T) {
 						callHandoff = shown["handoff"].(map[string]any)["id"].(string)
 					}
 				}
-				assertBehindJudge(t, f, task, judge, callHandoff == "", callHandoff, "MERGE", false)
+				assertBehindJudge(t, f, task, judge, callHandoff == "", callHandoff, "MERGE", "", false)
 				shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
 				h := shown["handoff"].(map[string]any)
 				if callHandoff == "" {
@@ -56,12 +56,17 @@ func TestDefaultBehindJudgeReveal(t *testing.T) {
 					verdict = "HOLD"
 					lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Inspect updated work", "--idempotency-key", "updated-hold"), "task.hold")
 				case "automatic":
-					recordAutomaticIntent(t, f, task, h)
+					intent := recordAutomaticIntent(t, f, task, h)
+					lifecycleResult(t, f.run("--json", "merge", "finish", intent, "--outcome", "merged", "--merge-commit", doneFacts(t, f, task).PR.MergeCommit, "--actor", "agent:loop"), "merge.finish")
 				}
 				// Observing a merge must keep an automatic merge sealed, and must
 				// preserve an earlier approval or HOLD as the first comparison.
 				recordBehindMerge(t, f, task)
-				sealed := trigger == "automatic"
+				sealed := trigger == "automatic" || trigger == "merge"
+				attribution := "manual"
+				if trigger == "automatic" {
+					attribution = "automatic"
+				}
 				for _, phase := range []string{"live", "rebuilt", "imported"} {
 					if phase == "rebuilt" {
 						if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
@@ -80,7 +85,7 @@ func TestDefaultBehindJudgeReveal(t *testing.T) {
 						runGitForTest(t, target, "fetch", f.workspace, "HEAD", "refs/remotes/origin/trunk:refs/remotes/origin/trunk")
 						f.workspace = target
 					}
-					assertBehindJudge(t, f, task, judge, sealed, callHandoff, verdict, true)
+					assertBehindJudge(t, f, task, judge, sealed, callHandoff, verdict, attribution, true)
 				}
 				postBehindJudge(t, f.workspace, judge, sealed)
 			})
@@ -165,7 +170,7 @@ func recordBehindMerge(t *testing.T, f *statusFixture, task string) {
 	}
 }
 
-func assertBehindJudge(t *testing.T, f *statusFixture, task, judge string, sealed bool, handoff, verdict string, merged bool) {
+func assertBehindJudge(t *testing.T, f *statusFixture, task, judge string, sealed bool, handoff, verdict, attribution string, merged bool) {
 	t.Helper()
 	assertBehindDelivery(t, f.workspace, judge, sealed)
 	assertBehindApproval(t, f, task, sealed)
@@ -205,7 +210,7 @@ func assertBehindJudge(t *testing.T, f *statusFixture, task, judge string, seale
 			t.Fatalf("merged entries: %v", entries)
 		}
 		r := entries[0].(map[string]any)
-		if (r["judge_sealed"] == true) != sealed || (r["automatic"] == true) != sealed || sealed && (r["judge_call"] != nil || r["judge_agrees"] != nil) || !sealed && (r["judge_call"] != "MERGE" || r["judge_agrees"] != (verdict == "MERGE")) {
+		if (r["judge_sealed"] == true) != sealed || r["attribution"] != attribution || (r["automatic"] == true) != (attribution == "automatic") || sealed && (r["judge_call"] != nil || r["judge_agrees"] != nil) || !sealed && (r["judge_call"] != "MERGE" || r["judge_agrees"] != (verdict == "MERGE")) {
 			t.Errorf("merged digest lost inherited judge or attribution: %v", r)
 		}
 	}

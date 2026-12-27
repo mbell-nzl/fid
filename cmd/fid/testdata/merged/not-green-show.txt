@@ -6,5 +6,5 @@
   Lane        Standard
   Checks      ✓ evidence passed at <clock> · required · counts on HEAD
   Hand-off    <clock> · PR #63 · evidence passed on <head>
-  Merge       merged, CI not green
+  Merge       merged manually, CI not green
 ╰──────────────────────────────────────────────────────────────────────╯

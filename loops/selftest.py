@@ -835,26 +835,54 @@ class Selftest(unittest.TestCase):
                 inspect_runs(root / ".git" / "fid-loop" / "runs")
             return result, calls
 
+    def test_merge_attempt_receipts(self):
+        for scenario, outcome in (("merge-standard", "merged"), ("merge-failed", "refused"),
+                                  ("merge-head-race", "refused"), ("merge-lost-reply", "unknown"),
+                                  ("merge-server-error", "unknown"),
+                                  ("merge-already-merged", "refused"), ("merge-bad-merge-reply", "unknown")):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
+                endings = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "finish"]]
+                merges = [i for i, c in enumerate(calls) if c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"]]
+                self.assertGreaterEqual(len(records), 1, result.stdout)
+                self.assertEqual(len(endings), len(records), result.stdout)
+                self.assertEqual(len(merges), len(records), result.stdout)
+                keys = [c[2][c[2].index("--attempt") + 1] for c in records]
+                self.assertEqual(len(set(keys)), len(keys))
+                for key, record, merge, ending in zip(keys, records, merges, endings):
+                    args = ending[2]
+                    self.assertLess(calls.index(record), merge)
+                    self.assertLess(merge, calls.index(ending))
+                    self.assertEqual(args[3], "AMI-" + key[:6])
+                    self.assertEqual(args[args.index("--outcome") + 1], outcome)
+                    self.assertEqual("--merge-commit" in args, outcome == "merged")
+                    if outcome == "merged":
+                        self.assertEqual(args[args.index("--merge-commit") + 1], "b" * 40)
+                self.assertEqual("merged automatically" in result.stdout, outcome == "merged")
+
     def test_automatic_merges(self):
         for scenario in ("merge-standard", "merge-routine", "merge-skipped-success", "merge-status-success"):
             with self.subTest(scenario=scenario):
                 result, calls = self.run_loop(scenario, usage="none")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
-                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"]]
                 self.assertEqual(len(records), 1, result.stdout + result.stderr)
                 self.assertEqual(len(merges), 1, result.stdout + result.stderr)
                 record, merge = records[0], merges[0]
                 head = record[2][record[2].index("--head") + 1]
-                self.assertEqual(merge[2], ["pr", "merge", JUDGE_PR["url"], "--repo", "test/project",
-                                            "--merge", "--match-head-commit", head])
-                self.assertEqual(record[2], ["--json", "merge", "record", "FID-123abc", "--handoff", "HOF-123abc",
-                                             "--head", head, "--actor", "agent:sol-builder"])
+                self.assertEqual(merge[2], ["api", "repos/test/project/pulls/17/merge", "--method", "PUT", "--include",
+                                            "--raw-field", f"sha={head}", "--raw-field", "merge_method=merge"])
+                self.assertEqual(record[2][:-1], ["--json", "merge", "record", "FID-123abc", "--handoff", "HOF-123abc",
+                                             "--head", head, "--actor", "agent:sol-builder", "--attempt"])
+                self.assertRegex(record[2][-1], r"^[0-9a-f]{32}$")
                 fetch = next(c for c in calls if c[0] == "git" and c[2][:1] == ["fetch"])
                 self.assertLess(calls.index(fetch), calls.index(record))
                 self.assertLess(calls.index(record), calls.index(merge))
                 self.assertIn("merged automatically", result.stdout)
-                apis = [c[2] for c in calls if c[0] == "gh" and c[2][:1] == ["api"]]
+                apis = [c[2] for c in calls if c[0] == "gh" and c[2][:1] == ["api"] and "/commits/" in c[2][1]]
                 self.assertTrue(apis)
                 self.assertTrue(all(head in a[1] and "--paginate" in a and "--slurp" in a for a in apis))
 
@@ -874,7 +902,7 @@ class Selftest(unittest.TestCase):
                 result, calls = self.run_loop("merge-" + lane, usage="none",
                                               settings={"STUB_CHECK_RUNS": json.dumps(reported)})
                 records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
-                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"]]
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(len(records), int(quality == "success"), result.stdout + result.stderr)
                 self.assertEqual(len(merges), int(quality == "success"), result.stdout + result.stderr)
@@ -882,8 +910,8 @@ class Selftest(unittest.TestCase):
                     self.assertIn("GitHub check quality: skipped", result.stdout)
                     continue
                 head = records[0][2][records[0][2].index("--head") + 1]
-                self.assertEqual(merges[0][2], ["pr", "merge", JUDGE_PR["url"], "--repo", "test/project",
-                                               "--merge", "--match-head-commit", head])
+                self.assertEqual(merges[0][2], ["api", "repos/test/project/pulls/17/merge", "--method", "PUT", "--include",
+                                               "--raw-field", f"sha={head}", "--raw-field", "merge_method=merge"])
 
     def test_fid_workflow_reuse_lookup_only_runs_on_pushes(self):
         workflow = (SOURCE.parent / ".github/workflows/ci.yml").read_text()
@@ -994,7 +1022,7 @@ class Selftest(unittest.TestCase):
                     result, calls = self.run_loop("merge-" + lane, usage="none",
                                                   settings={"STUB_CHECK_RUNS": json.dumps(reported)})
                     records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
-                    merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                    merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"]]
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(len(records), int(allowed), result.stdout + result.stderr)
                     self.assertEqual(len(merges), int(allowed), result.stdout + result.stderr)
@@ -1004,8 +1032,8 @@ class Selftest(unittest.TestCase):
                         self.assertNotIn("merged automatically", result.stdout)
                         continue
                     head = records[0][2][records[0][2].index("--head") + 1]
-                    self.assertEqual(merges[0][2], ["pr", "merge", JUDGE_PR["url"], "--repo", "test/project",
-                                                   "--merge", "--match-head-commit", head])
+                    self.assertEqual(merges[0][2], ["api", "repos/test/project/pulls/17/merge", "--method", "PUT", "--include",
+                                                   "--raw-field", f"sha={head}", "--raw-field", "merge_method=merge"])
                     self.assertLess(calls.index(records[0]), calls.index(merges[0]))
                     self.assertIn("merged automatically", result.stdout)
 
@@ -1029,7 +1057,7 @@ class Selftest(unittest.TestCase):
                 self.assertIn(diagnostic, result.stdout)
                 self.assertIn("Mark", result.stdout)
                 records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
-                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["pr", "merge"]]
+                merges = [c for c in calls if c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"]]
                 self.assertEqual(bool(records), scenario in ("merge-record-refused", "merge-failed", "merge-head-race"))
                 self.assertEqual(bool(merges), scenario in ("merge-failed", "merge-head-race"))
                 self.assertNotIn("merged automatically", result.stdout)
@@ -1041,14 +1069,14 @@ class Selftest(unittest.TestCase):
                 result, calls = self.run_loop(scenario, usage="none", settings=settings)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["merge", "record"] or
-                                     c[0] == "gh" and c[2][:2] == ["pr", "merge"] for c in calls))
+                                     c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"] for c in calls))
 
     def test_automatic_merge_targets_default(self):
         result, calls = self.run_loop("merge-wrong-base", usage="none")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PR base is not the default branch", result.stdout)
         self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["merge", "record"] or
-                             c[0] == "gh" and c[2][:2] == ["pr", "merge"] for c in calls))
+                             c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"] for c in calls))
 
     def test_default_behind_rework_checks_and_hands_off(self):
         result, calls = self.run_loop("default-behind", usage="none")

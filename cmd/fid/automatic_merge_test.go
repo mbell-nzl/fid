@@ -47,7 +47,7 @@ func TestAutomaticMergeRecordAdmission(t *testing.T) {
 				lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Wait"), "task.hold")
 			}
 			before := startEventCount(t, f.workspace)
-			got := f.run("--json", "merge", "record", task, "--handoff", handoff, "--head", head, "--actor", actor)
+			got := f.run("--json", "merge", "record", task, "--handoff", handoff, "--head", head, "--actor", actor, "--attempt", "attempt")
 			if name != "ready" {
 				if got.err == nil || startEventCount(t, f.workspace) != before {
 					t.Fatalf("refusal mutated ledger: %+v", got)
@@ -60,7 +60,7 @@ func TestAutomaticMergeRecordAdmission(t *testing.T) {
 			}
 
 			count := startEventCount(t, f.workspace)
-			retried, _ := lifecycleResult(t, f.run("--json", "merge", "record", task, "--handoff", handoff, "--head", head, "--actor", actor), "merge.record")
+			retried, _ := lifecycleResult(t, f.run("--json", "merge", "record", task, "--handoff", handoff, "--head", head, "--actor", actor, "--attempt", "attempt"), "merge.record")
 			if retried["id"] != r["id"] || startEventCount(t, f.workspace) != count {
 				t.Fatal("intent retry appended or replaced the record")
 			}
@@ -75,9 +75,16 @@ func TestAutomaticMergeRecordAdmission(t *testing.T) {
 	}
 }
 
-func recordAutomaticIntent(t *testing.T, f *statusFixture, task string, h map[string]any) {
+func recordAutomaticIntent(t *testing.T, f *statusFixture, task string, h map[string]any) string {
 	t.Helper()
-	lifecycleResult(t, f.run("--json", "merge", "record", task, "--handoff", h["id"].(string), "--head", h["head"].(string), "--actor", "agent:loop"), "merge.record")
+	r, _ := lifecycleResult(t, f.run("--json", "merge", "record", task, "--handoff", h["id"].(string), "--head", h["head"].(string), "--actor", "agent:loop", "--attempt", "attempt"), "merge.record")
+	return r["id"].(string)
+}
+
+func confirmAutomaticIntent(t *testing.T, f *statusFixture, task string, h map[string]any) {
+	t.Helper()
+	id := recordAutomaticIntent(t, f, task, h)
+	lifecycleResult(t, f.run("--json", "merge", "finish", id, "--outcome", "merged", "--merge-commit", strings.Repeat("b", 40), "--actor", "agent:loop"), "merge.finish")
 }
 
 func observeAutomaticFixture(t *testing.T, f *statusFixture, task string, h map[string]any, head string) (mergework.Options, mergerecord.Merge, github.PullRequest) {
@@ -108,7 +115,7 @@ func observeAutomaticFixture(t *testing.T, f *statusFixture, task string, h map[
 func automaticState(t *testing.T, root string) string {
 	t.Helper()
 	var state strings.Builder
-	for _, table := range []string{"automatic_merge_intents", "merge_observations", "merge_calls", "automatic_merge_stops", "automatic_merge_clears"} {
+	for _, table := range []string{"automatic_merge_intents", "automatic_merge_outcomes", "merge_observations", "merge_calls", "automatic_merge_stops", "automatic_merge_clears"} {
 		r := executeCommandForTest(root, "sql", "SELECT * FROM "+table+" ORDER BY rowid")
 		if r.err != nil {
 			t.Fatalf("%s: %+v", table, r)
@@ -124,7 +131,9 @@ func TestAutomaticMergeAttribution(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, task, h := automaticFixture(t)
-			if name != "person without intent" {
+			if name == "automatic" {
+				confirmAutomaticIntent(t, f, task, h)
+			} else if name == "person after unused intent" {
 				recordAutomaticIntent(t, f, task, h)
 			}
 			head := h["head"].(string)
@@ -145,12 +154,12 @@ func TestAutomaticMergeAttribution(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (call == nil) != auto {
+			if call != nil {
 				t.Fatalf("person call=%+v for %s", call, name)
 			}
 			shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
 			judge := shown["judge_rounds"].([]any)[0].(map[string]any)
-			if auto && (judge["person_call"] != nil || judge["agrees"] != nil) {
+			if judge["person_call"] != nil || judge["agrees"] != nil {
 				t.Fatalf("automatic counted as person agreement: %v", judge)
 			}
 			if auto {
@@ -180,7 +189,7 @@ func TestAutomaticMergeAttribution(t *testing.T) {
 func TestAutomaticMergeStopClearReplayBackup(t *testing.T) {
 	t.Parallel()
 	f, task, h := automaticFixture(t)
-	recordAutomaticIntent(t, f, task, h)
+	confirmAutomaticIntent(t, f, task, h)
 	// Keep a second ready task in a separate temporary repository's worktree.
 	// Sharing this fixture's ledger makes the stop project-wide.
 	secondTree := gittest.AddWorktree(t, f.workspace)
@@ -228,7 +237,7 @@ func TestAutomaticMergeStopClearReplayBackup(t *testing.T) {
 	shown, _ := lifecycleResult(t, second.run("--json", "show", other), "issue.show")
 	oh := shown["handoff"].(map[string]any)
 	before := startEventCount(t, f.workspace)
-	refused := second.run("--json", "merge", "record", other, "--head", oh["head"].(string), "--handoff", oh["id"].(string), "--actor", "agent:loop")
+	refused := second.run("--json", "merge", "record", other, "--head", oh["head"].(string), "--handoff", oh["id"].(string), "--actor", "agent:loop", "--attempt", "second")
 	if refused.err == nil || startEventCount(t, f.workspace) != before {
 		t.Fatal("record allowed while stopped")
 	}
@@ -360,7 +369,7 @@ func TestAutomaticMergeStopConditions(t *testing.T) {
 			t.Parallel()
 			f, task, h := automaticFixture(t)
 			if tc.automatic {
-				recordAutomaticIntent(t, f, task, h)
+				confirmAutomaticIntent(t, f, task, h)
 			}
 			options, m, pr := observeAutomaticFixture(t, f, task, h, h["head"].(string))
 			ci := completedCI(pr)

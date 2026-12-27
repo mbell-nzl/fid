@@ -2750,10 +2750,8 @@ continuations. Nonterminal output and nonempty `NO_COLOR` omit colour and
 retain the same text and layout. An identical keyed retry prints the same
 receipt without another decision.
 
-Approval records MERGE for Assured work; an observed confirmed merge records
-MERGE when no earlier call exists for that hand-off. This also reveals an
-Assured judge after a new hand-off retaining an earlier fingerprint-bound
-approval. The first call per hand-off in journal order is used
+Approval records MERGE. New merge observations supply no person call.
+Historical calls derived from observed merges are retained on replay. The first call per hand-off in journal order is used
 for comparison. Before it exists, `show`, `review list`, `status`, loop
 context, `review record` output and PR delivery keep the judge payload
 sealed. Reads say only that the judge call was recorded and sealed; raw SQL,
@@ -3986,36 +3984,53 @@ controls before wrapping to stdout's resolved width. It never pages. This
 report counts no person's ledger calls. Its per-task `automatic` flag identifies
 recorded automatic merges as described below.
 
-### Recording automatic merges and clearing their stop (FID-a3634b)
+### Recording automatic merge attempts and clearing their stop (FID-2c4cfb)
 
 ```sh
-fid merge record <task> --handoff <handoff-id> --head <sha> --actor agent:<loop>
+fid merge record <task> --handoff <handoff-id> --head <sha> --actor agent:<loop> --attempt <unique-key>
+fid merge finish <intent-id> --outcome <merged|refused|unknown> --actor agent:<loop> [--merge-commit <sha>]
 fid merge clear --actor human:<person> --reason "<why automatic merges may resume>"
 ```
 
-Both commands support `--project` and `--json`. `merge record` records an
-agent's intention immediately before attempting the merge; it never contacts
-GitHub or merges a branch. It requires current `merge_readiness.ready: true`
-for the latest specified hand-off at the exact specified head and rechecks
-under the ledger lock. The loop must still verify the PR head, all configured
-GitHub checks and the branch's currency immediately before merging. Refusal
-changes no task or merge record. JSON operation `merge.record` returns the
-intent's `id`, `task_id`, `handoff_id`, `head`, `actor`, `at`, `source_ref`,
-`default_commit`, `policy` and `binding`. The natural hand-off/head key makes
-retries return the original intent while readiness still permits the attempt;
-there is no `--idempotency-key` flag.
+All three commands support `--project` and `--json`. `merge record` records
+a new attempt immediately before the loop sends an exact-head merge request.
+It requires current `merge_readiness.ready: true` for the specified latest
+hand-off and head, rechecked under the ledger lock. The loop still checks
+GitHub and the default tip immediately before attempting the merge. JSON
+operation `merge.record` returns `id`, `task_id`, `handoff_id`, `head`,
+`actor`, `at`, `source_ref`, `default_commit`, `policy`, `binding` and
+`attempt_key`. A different attempt key gets a new ID. An identical retry
+returns the original intent even if readiness has changed. Keys contain
+1–128 ASCII letters, digits, underscores or hyphens.
 
-Only an observed merge matching that hand-off and exact head is automatic.
-An unused intent has no other effect. A merge observed at another head stays
-the person's call. Automatic merges create no person call and contribute no
-person/judge agreement; a judge without a person call stays sealed. `status`'s
-MERGED entries add optional `automatic: true` and text `merged automatically`.
-`show`'s in-review `merge` and completed `completion.merge_observation` carry
-that flag, and their text says `merged automatically`. Merge observations
-also retain `intent_id` to identify the loop's actor. Existing person merges
-keep their display and omit these optional fields.
+`merge finish` records an ending from the intent's agent. A successful
+merge needs the actual merge commit from GitHub. A definitive refusal
+records `refused` and an ambiguous or lost reply records `unknown`. An
+intent without an ending is also unknown. An unknown ending may later
+gain one definitive ending. Exact retries of either ending return the
+original receipt. Contradictory definitive endings refuse. JSON operation
+`merge.finish` returns `id`, `intent_id`, `outcome`, `merge_commit`,
+`actor` and `at`. The merge commit is empty for refused and unknown.
+These commands never contact GitHub. Neither takes an idempotency key.
 
-Failed CI recorded on an automatic merge's merge commit stops automatic
+A new observed merge initially records its attribution from the preceding
+attempts. Only a confirmed successful attempt matching the hand-off, head
+and merge commit counts as automatic. An unresolved matching attempt
+makes it unclear. Otherwise it is manual. Reobserving the merge returns
+the same observation ID with the current attribution and appends no
+duplicate. Later outcome evidence refines the views without changing the
+original observation. Historical observations replay with their original
+classification. New observations never supply a person's MERGE decision,
+and without an explicit approval or HOLD the judge stays sealed.
+
+MERGED entries in `status`, the in-review `merge` and completed
+`completion.merge_observation` in `show`, and the completed tasks in
+`usage report` expose `attribution: automatic|manual|unclear`. Text labels the
+three cases. The existing `automatic` flag is true for automatic merges.
+An automatically attributed merge observation or completed merge view
+also names `intent_id` to identify the loop's actor.
+
+Failed CI recorded on an automatic or unclear merge's merge commit stops automatic
 merges project-wide. While stopped, every applicable `merge_readiness` includes
 `automatic-merges-stopped` as its first missing condition, and `merge record`
 refuses. `status` adds a NEEDS YOU item with kind `automatic-merges-stopped`,
@@ -4027,13 +4042,11 @@ refused with `authority-denied`; a blank reason is `invalid-argument`.
 Clearing with no active stop refuses. Clearing is recorded, covers all stops
 through the current one, and does not erase any CI result or merge attribution.
 A later newly recorded red result stops merges again. Success does not clear
-it. Neither command accepts a command retry key. Invalid hand-off/head or
+it. No merge command accepts a command retry key. Invalid hand-off/head or
 readiness is `invalid-argument`; ordinary ledger/repository failures retain
 their existing codes.
 
-`usage report` adds `automatic` (boolean) per completed task, from its
-completion's merge observation, default false for historical person merges.
-Text marks automatic tasks `merged automatically`; token totals and medians
-continue to include them. Evaluation queries can filter the merge observation's
-`automatic` field and join `intent_id` to its agent, independently of session
-usage. These are additive `fid-cli.v2` fields.
+`usage report` reads attribution from the completion's named observation
+and any subsequent outcome for its attempt. Token totals and medians still
+include all completed tasks with usage. These are additive `fid-cli.v2`
+fields.

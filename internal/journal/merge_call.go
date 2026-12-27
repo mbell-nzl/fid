@@ -41,22 +41,11 @@ func projectMergeCall(tx *sql.Tx, event Event) error {
 		if err := json.Unmarshal([]byte(raw), &m); err != nil {
 			return err
 		}
-		var installed int
-		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='automatic_merge_intents'`).Scan(&installed); err != nil {
-			return err
+		// Only historical manual observations supplied an inferred person
+		// call. Admission has already validated their original attribution.
+		if m.Attribution != "" || m.Automatic {
+			return nil
 		}
-		if installed > 0 {
-			intent, err := mergerecord.MatchingIntent(tx, m.HandoffID, m.HeadSHA)
-			if err != nil {
-				return err
-			}
-			if intent != "" {
-				return nil
-			}
-		}
-		// Approval usually supplies the Assured call. A surviving approval may
-		// belong to an earlier hand-off; this hand-off's observed merge still
-		// supplies its own call, without replacing any earlier call here.
 		c.HandoffID = m.HandoffID
 		c.Reason = "Observed person's merge"
 	case "task.held":

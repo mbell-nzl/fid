@@ -383,8 +383,8 @@ Avoid: treating this disclosure as a replacement for the separate session.
 **Merge judge and person's merge call**
 Definition: A fresh independent judge's shadow `MERGE` or `HOLD` round in
 stream `judge`, profile `merge`. Its verdict and reasons stay sealed until
-the person's first call for that hand-off: approval, observed merge or an
-explicit `fid hold`. The judge satisfies no required review and never merges.
+the person's first call for that hand-off: approval or an explicit
+`fid hold`. Historical merge observations may have recorded a person call. The judge satisfies no required review and never merges.
 Use when: comparing judgement without anchoring the person's call.
 Avoid: confusing the person's HOLD call with a build hold or requested rework.
 

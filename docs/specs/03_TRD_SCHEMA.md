@@ -1037,8 +1037,10 @@ stored, with conclusion `success`, `failure`, `neutral`, `cancelled`,
 All completed observations are retained; the later done evaluator selects
 which workflows, events and attempts count as green.
 
-Identical re-recording returns the original records and observation times
-without appending an Event. Changed facts under an existing key refuse.
+Identical re-recording preserves record IDs and observation times without
+appending an Event. Changed remote facts under an existing key refuse. Later
+merge-attempt outcomes can refine attribution in the read views (see the
+automatic merges section below).
 Pending CI attempts and failed network/authentication requests produce no
 record. A confirmed merge is recorded even without completed CI. These
 families carry no command retry-result row: natural keys provide their
@@ -1274,39 +1276,50 @@ their original values. The new answer form first fits export profile 52.
 
 ### Automatic merge attribution and project stop (FID-a3634b)
 
-Migration 0049 adds the immutable `automatic_merge_intents` and
-`automatic_merge_clears` tables and the derived `automatic_merge_stops` table.
-Projection cache version 30 rebuilds older projections. Historical merges
-without an intent keep their person attribution.
+Migration 0049 added immutable `automatic_merge_intents` and
+`automatic_merge_clears` and derived `automatic_merge_stops`. Migration
+0054 and projection cache version 37 add `automatic_merge_outcomes` and
+allow multiple attempts for one hand-off/head. Historical records are
+retained.
 
 `merge.automatic-recorded` (command `merge.record`, aggregate
-`merge-intent/<id>`, sequence 1) requires an agent actor and exactly one insert
-into `automatic_merge_intents(id, task_id, handoff_id, head, record_json)`.
-`task_id` and `handoff_id` are foreign keys; `(handoff_id, head)` is unique.
-The closed record contains `id`, `task_id`, `handoff_id`, `head`, `actor`, `at`,
-`source_ref`, `default_commit`, `policy` (the current trusted effective policy)
-and `binding` (the recorded comparison's algorithm, fingerprint, base and head).
-The writer rechecks `merge_readiness` under the write lock and requires the
-latest hand-off and the exact requested head. Source and default-tip facts
-come from local `origin/<default>`. Replay and import use those attestations
-and re-evaluate the journal's review, judge, lane and stop evidence without
-Git objects or network access. A duplicate natural key returns its original
-record only while readiness still permits the attempt; it appends no event.
+`merge-intent/<id>`, sequence 1) requires an agent actor and exactly one
+insert into `automatic_merge_intents(id, task_id, handoff_id, head, record_json)`.
+The closed record contains `id`, `task_id`, `handoff_id`, `head`, `actor`,
+`at`, `source_ref`, `default_commit`, `policy` and `binding`. New records
+also contain the unique `attempt_key`. Historical intents without a key
+retain their unique hand-off/head constraint. All new attempts recheck
+readiness for the latest hand-off and exact head. Replay and import evaluate
+the recorded policy, review, judge, lane and stop evidence without Git or
+network access. A retry with the same attempt key returns its original
+receipt after comparing actor, task, hand-off and head.
 
-An observed merge with a matching hand-off **and exact head SHA** carries
-`automatic: true` and `intent_id` in `merge_observations.record_json`.
-Admission checks both fields against the preceding intent; an unmatched
-observation omits both. Automatic observations do not derive a `merge_calls`
-row. They supply neither a person's ledger call nor person/judge agreement;
-without a separate person call the judge stays sealed. Intent alone derives
-no person call, merge, completion, CI result or stop. A merge at another head
-is still the person's call, including after an unused intent. An intent
-cannot be recorded retrospectively for an already observed merge.
+`merge.automatic-finished` (command `merge.finish`, aggregate
+`merge-outcome/<id>`, sequence 1) inserts one row into
+`automatic_merge_outcomes(id, intent_id, outcome, merge_commit, actor, at)`.
+The intent must exist and have an attempt key and the same agent actor.
+The actor and time match the event, and the ending must follow the intent.
+An outcome of `merged` requires a 40-digit lowercase hexadecimal merge
+commit. `refused` and `unknown` require an empty merge commit.
+The unique `(intent_id, outcome)` key supports exact retries. An unknown
+outcome can be followed by a definitive one. Definitive outcomes are final.
 
-A completed CI result on an automatic merge's merge commit with event `push` and conclusion
+New `merge.observed` events have an explicit `attribution` field in
+`record_json`. A matching successful attempt must name the observation's
+hand-off, head and merge commit to supply `automatic: true` and `intent_id`.
+A matching incomplete or unknown attempt supplies `unclear` when there is
+no matching confirmed success. Otherwise the attribution is `manual`.
+Admission verifies these values against preceding evidence. Reads resolve
+the attribution against subsequent endings too, leaving the recorded
+observation and its ID unchanged. Historical events without the attribution
+field retain the former intent-based attribution and former person-call
+projection. New observations derive no `merge_calls` row. Approval and HOLD
+still do. A new attempt cannot be recorded after a merge observation.
+
+A completed CI result on an automatic or unclear merge's merge commit with event `push` and conclusion
 `failure`, `neutral`, `cancelled`, `timed_out`, `action_required`, `stale` or
 `startup_failure` derives an `automatic_merge_stops(ci_id, merge_id)` row in
-that CI event's transaction. Both columns reference their source records.
+that CI event's transaction, using attribution at that point in journal order. Both columns reference their source records.
 Pending attempts, other events, and `success` and `skipped` do not stop merges.
 This uses the existing default-branch CI evaluator's definition of not green.
 No caller-supplied effect may write this derived table. Stop order is journal
@@ -1323,12 +1336,12 @@ These families use no idempotency result row. Legacy events, other families
 and case aliases cannot write the new tables. Rebuild and backup/restore
 preserve intents, attribution, stops and clears.
 
-Evaluation can select automatic merges with
-`COALESCE(json_extract(m.record_json, '$.automatic'), 0)` from
-`merge_observations m`; `intent_id` joins to the loop's recorded agent actor.
-Person-call evaluation continues to use `merge_calls`, which excludes these
-observations. Usage reports bind attribution through the completion's named
-merge, rather than any newer observation for the task.
+Evaluation uses the observation's original classification for historical
+merges. For new ones it checks matching attempts' latest outcomes for the
+actual merge commit. Person-call evaluation continues to use `merge_calls`,
+which excludes new observations. Usage reports bind attribution through the
+completion's named merge. Later outcome evidence never silently clears a
+stop recorded on an unclear merge.
 
 ## Issue summaries (FID-96779d)
 

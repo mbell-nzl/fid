@@ -81,8 +81,9 @@ criteria below.
   required reviews approve, the judge's current call is MERGE, no merge hold
   or automatic-merge stop is open, and the hand-off base is current. It checks
   the exact PR head and GitHub checks, fetches the default branch and confirms
-  the hand-off base is still its tip, records intent with `fid merge record`,
-  then runs `gh pr merge --merge --match-head-commit <head>`. A HOLD, missing
+  the hand-off base is still its tip, records an attempt with `fid merge record`,
+  then sends GitHub a merge request with the exact head SHA and merge method.
+  It records the reply with `fid merge finish`. A HOLD, missing
   condition or failed attempt leaves the PR for Mark with a printed reason.
   With `auto_merge` off, the orchestrator's delegation since 2026-12-05
   remains: it may merge Routine and Standard PRs with the same review, judge,
@@ -95,7 +96,8 @@ criteria below.
   The loop requires every named check to finish green on the PR head (a
   missing check has not passed), re-checks that the branch is up to date
   immediately before merging, and stops automatic merges in the project after
-  red default-branch CI following an automatic merge until a person clears it.
+  red default-branch CI following an automatic or unclear merge until a person
+  clears it.
   Each named check's latest completed run must conclude `success`; skipped,
   neutral, cancelled and timed-out runs do not pass, and unfinished runs block
   merging. A skipped draft run beside a later successful run does not block it.

@@ -76,6 +76,14 @@ func (result *Result) readCompletion(root string) error {
 	if err != nil {
 		return err
 	}
+	if c.Merge != nil {
+		resolved, err := mergerecord.ResolveAttribution(tx, *c.Merge)
+		if err != nil {
+			return err
+		}
+		resolved.Attribution = resolved.Kind()
+		c.Merge = &resolved
+	}
 	for _, id := range c.CIResultIDs {
 		ci, err := completionRow[mergerecord.CIResult](tx, c, "CI result", `SELECT record_json FROM ci_results WHERE id=?`, id)
 		if err != nil {

@@ -39,12 +39,27 @@ func validateAutomaticMerge(tx *sql.Tx, e Event) error {
 		}
 		return nil
 	}
+	if e.EventType == "merge.automatic-finished" {
+		return validateMergeOutcome(tx, e, effect, actor, at)
+	}
 	var r mergerecord.Intent
 	if err := decodeCheckJSON(effect.Values["record_json"], &r); err != nil {
 		return err
 	}
 	if e.CommandName != "merge.record" || r.ID != e.Aggregate.ID || r.Actor != actor || r.At != at || effect.Values["task_id"] != r.TaskID || effect.Values["handoff_id"] != r.HandoffID || effect.Values["head"] != r.Head {
 		return fmt.Errorf("automatic merge record differs from Event")
+	}
+	if r.AttemptKey != "" {
+		if !mergerecord.ValidAttemptKey(r.AttemptKey) {
+			return fmt.Errorf("invalid merge attempt key")
+		}
+		var installed int
+		if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='automatic_merge_outcomes'`).Scan(&installed); err != nil {
+			return err
+		}
+		if installed == 0 {
+			return fmt.Errorf("merge attempts require outcome storage")
+		}
 	}
 	if err := r.Policy.ValidateRecorded(); err != nil {
 		return err
@@ -90,15 +105,19 @@ func projectAutomaticMergeStop(tx *sql.Tx, e Event) error {
 		if ci.Verdict != github.NotGreen {
 			continue
 		}
-		var handoff, head string
-		if err := tx.QueryRow(`SELECT handoff_id,json_extract(record_json,'$.head_sha') FROM merge_observations WHERE id=?`, r.MergeID).Scan(&handoff, &head); err != nil {
+		var raw string
+		if err := tx.QueryRow(`SELECT record_json FROM merge_observations WHERE id=?`, r.MergeID).Scan(&raw); err != nil {
 			return err
 		}
-		intent, err := mergerecord.MatchingIntent(tx, handoff, head)
+		var m mergerecord.Merge
+		if err := decodeCheckJSON(raw, &m); err != nil {
+			return err
+		}
+		m, err := mergerecord.ResolveAttribution(tx, m)
 		if err != nil {
 			return err
 		}
-		if intent != "" {
+		if m.Automatic || m.Attribution == mergerecord.Unclear {
 			if _, err := tx.Exec(`INSERT INTO automatic_merge_stops(ci_id,merge_id) VALUES(?,?)`, r.ID, r.MergeID); err != nil {
 				return err
 			}

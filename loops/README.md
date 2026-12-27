@@ -272,14 +272,21 @@ with or without branch protection.
 
 Immediately before the attempt, the loop fetches the default branch and
 compares its tip to the hand-off base. A moved default tip leaves the merge
-for `default-behind` rework. Otherwise it records intent through
-`fid merge record <task> --handoff <id> --head <head> --actor <loop actor>`,
-then runs `gh pr merge --merge --match-head-commit <head>`. fid rechecks
-permission while recording; GitHub refuses a head that moves during the
-attempt. A refused record, failed fetch, unavailable evidence or failed merge
-prints its reason and leaves the PR for Mark. Unused intents do not count as
-automatic merges. Subsequent `done` reconciliation observes the merge and CI;
-red default-branch CI stops automatic merges until a person clears the stop.
+for `default-behind` rework. Otherwise it records the attempt through
+`fid merge record <task> --handoff <id> --head <head> --actor <loop actor> --attempt <unique key>`.
+fid rechecks permission while recording. The loop sends a synchronous GitHub
+merge request with `gh api --method PUT`, the exact head as `sha`, and
+`merge_method=merge`. GitHub refuses a head that moves during the request.
+The loop immediately records the outcome using `fid merge finish <intent>`.
+A confirmed success includes the returned merge commit. A definite rejection
+records `refused` and a missing or ambiguous reply records `unknown`.
+An interrupted attempt with no ending is also unknown. Later definitive
+evidence can refine an unknown attempt. The loop credits itself only when the
+recorded merge commit and hand-off/head match its successful attempt.
+A refused record, failed fetch, unavailable evidence or failed merge prints
+its reason and leaves the PR for Mark. Subsequent `done` reconciliation
+observes the merge and CI. Red default-branch CI after an automatic or unclear
+merge stops automatic merges until a person clears the stop.
 
 Agent failure (including a usage limit) and Ctrl-C stop the agent's process
 group, even after its leader has exited, park the build hold as interrupted,

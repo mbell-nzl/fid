@@ -75,7 +75,7 @@ func TestMergedDigestAndRecipesOfflineJourney(t *testing.T) {
 		t.Fatalf("no merged section: %s", status)
 	}
 	section := status[merged:]
-	if a, b := strings.Index(section, first), strings.Index(section, second); a < 0 || b <= a || !strings.Contains(strings.Join(strings.Fields(section), " "), "held once") || !strings.Contains(section, "merged, waiting for CI") {
+	if a, b := strings.Index(section, first), strings.Index(section, second); a < 0 || b <= a || !strings.Contains(strings.Join(strings.Fields(section), " "), "held once") || !strings.Contains(section, "merged manually, waiting for CI") {
 		t.Fatalf("merged order or details: %s", status)
 	}
 	jsonStatus := p23Envelope(t, read("--json", "status"))

@@ -1,5 +1,7 @@
 """The loop's online checks after fid grants permission for an exact head."""
 import json
+import re
+import uuid
 
 
 def github_checks(cwd, head, required, run, repo):
@@ -41,6 +43,34 @@ def github_checks(cwd, head, required, run, repo):
         raise RuntimeError("GitHub checks missing: " + ", ".join(missing))
 
 
+def attempt_merge(cwd, repo, number, head, run):
+    """Return outcome, merge commit and diagnostic from this request's reply."""
+    try:
+        response = run(cwd, "gh", "api", f"repos/{repo}/pulls/{number}/merge",
+                       "--method", "PUT", "--include", "--raw-field", f"sha={head}",
+                       "--raw-field", "merge_method=merge", allowed=(0, 1))
+        headers, _, body = response.partition("\n\n")
+        status = re.match(r"HTTP/\S+ (\d{3})(?: |\n|$)", headers)
+        if status is None:
+            return "unknown", "", "GitHub merge reply missing or incomplete"
+        code = int(status[1])
+        # A documented rejection is evidence that this request did not merge.
+        if code in (403, 404, 405, 409, 422):
+            return "refused", "", f"GitHub merge refused (HTTP {code}): {body}"
+        if code == 200:
+            reply = json.loads(body)
+            message = reply.get("message", "")
+            if reply.get("merged") is False or "already merged" in message.lower():
+                return "refused", "", message
+            sha = reply.get("sha")
+            if (reply.get("merged") is True and message == "Pull Request successfully merged"
+                    and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha)):
+                return "merged", sha, message
+        return "unknown", "", f"GitHub merge reply does not confirm this request (HTTP {code})"
+    except (RuntimeError, ValueError, TypeError, AttributeError, OSError) as error:
+        return "unknown", "", f"GitHub merge reply unavailable: {error}"
+
+
 def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
     task = shown["issue"]["id"]
     try:
@@ -57,7 +87,7 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
         head = readiness["head"]
         if not head or head != handoff["head"]:
             raise RuntimeError("hand-off head differs from ready head")
-        pr = json.loads(run(cwd, "gh", "pr", "view", handoff["pr"], "--repo", repo, "--json", "headRefOid,baseRefName,isDraft,state"))
+        pr = json.loads(run(cwd, "gh", "pr", "view", handoff["pr"], "--repo", repo, "--json", "headRefOid,baseRefName,isDraft,state,number"))
         if pr["headRefOid"] != head:
             raise RuntimeError("PR head differs from ready head")
         if pr["state"] != "OPEN" or pr["isDraft"] is not False:
@@ -72,8 +102,16 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
         run(cwd, "git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}:{default_ref}")
         if run(cwd, "git", "rev-parse", default_ref) != handoff["base"]:
             raise RuntimeError("base-not-current; waiting for default-behind rework")
-        fid(cwd, "merge", "record", task, "--handoff", handoff["id"], "--head", head, "--actor", actor)
-        run(cwd, "gh", "pr", "merge", handoff["pr"], "--repo", repo, "--merge", "--match-head-commit", head)
-        print(f"merge: {task}: merged automatically at head {head}", flush=True)
+        number = pr["number"]
+        if type(number) is not int or number <= 0 or handoff["pr"].lower() != f"https://github.com/{repo}/pull/{number}".lower():
+            raise RuntimeError("PR identity differs from ready hand-off")
+        intent = fid(cwd, "merge", "record", task, "--handoff", handoff["id"], "--head", head,
+                     "--actor", actor, "--attempt", uuid.uuid4().hex)
+        outcome, commit, detail = attempt_merge(cwd, repo, number, head, run)
+        fid(cwd, "merge", "finish", intent["id"], "--outcome", outcome, "--actor", actor,
+            *(["--merge-commit", commit] if commit else []))
+        if outcome != "merged":
+            raise RuntimeError(f"attempt {intent['id']}: {outcome}: {detail}")
+        print(f"merge: {task}: merged automatically at head {head} as {commit} (attempt {intent['id']})", flush=True)
     except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
         print(f"merge: {task}: left for Mark; GitHub/ledger merge verification: {error}", flush=True)

@@ -73,13 +73,31 @@ func validateMergeInsert(tx *sql.Tx, event Event, effect Effect) error {
 	if task != record.TaskID || handoff.TaskID != record.TaskID || handoff.ID != record.HandoffID || identity.Repository.String() != record.Repository || identity.Number != record.Number || handoff.Tree != record.HeadTree {
 		return fmt.Errorf("merge observation does not bind to its task's hand-off PR and tree")
 	}
+	if record.Attribution != "" {
+		resolved, err := mergerecord.ResolveAttribution(tx, record)
+		if err != nil {
+			return err
+		}
+		if resolved.Attribution != record.Attribution || resolved.Automatic != record.Automatic || resolved.IntentID != record.IntentID {
+			return fmt.Errorf("merge attribution differs from recorded attempt outcomes")
+		}
+		return nil
+	}
+	// Historical observations retain the former intent-based attribution.
 	var installed int
 	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='automatic_merge_intents'`).Scan(&installed); err != nil {
 		return err
 	}
 	intent := ""
 	if installed > 0 {
-		intent, err = mergerecord.MatchingIntent(tx, record.HandoffID, record.HeadSHA)
+		var attempts int
+		if err := tx.QueryRow(`SELECT count(*) FROM automatic_merge_intents WHERE handoff_id=? AND head=? AND json_extract(record_json,'$.attempt_key') IS NOT NULL`, record.HandoffID, record.HeadSHA).Scan(&attempts); err != nil {
+			return err
+		}
+		if attempts != 0 {
+			return fmt.Errorf("attempt-based merge observation requires attribution")
+		}
+		intent, err = mergerecord.LegacyMatchingIntent(tx, record.HandoffID, record.HeadSHA)
 		if err != nil {
 			return err
 		}

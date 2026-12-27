@@ -147,7 +147,7 @@ func assertWaivedCompletionReceipt(t *testing.T, f *statusFixture, task, name, p
 	}
 	text := strings.Join(strings.Fields(out.stdout), " ")
 	completed := strings.SplitN(text, "Completed ", 2)
-	for _, want := range []string{"Lane Assured · waiver to " + lane, "Approval ○ not required · current waiver", "PR #63 merged as aaaaaaaa"} {
+	for _, want := range []string{"Lane Assured · waiver to " + lane, "Approval ○ not required · current waiver", "PR #63 merged manually as aaaaaaaa"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s text missing %q: %s", phase, want, text)
 		}

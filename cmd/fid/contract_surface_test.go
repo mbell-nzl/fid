@@ -21,7 +21,7 @@ import (
 func TestLiveLeafCommandsMatchContractInventories(t *testing.T) {
 	t.Parallel()
 	retained := []string{
-		"merge record", "merge clear", "hold", "usage record", "usage report", "accept", "answer", "approve", "waive", "done", "rework allow",
+		"merge record", "merge finish", "merge clear", "hold", "usage record", "usage report", "accept", "answer", "approve", "waive", "done", "rework allow",
 		"artifact verify", "epic approve", "epic validation add", "epic validation update", "epic validation remove", "epic validation pass", "epic validation verify",
 		"export create",
 		"export import",
@@ -55,8 +55,8 @@ func TestLiveLeafCommandsMatchContractInventories(t *testing.T) {
 	}
 	legacy := []string{"sql", "journal inspect"}
 
-	if len(retained) != 59 || len(legacy) != 2 {
-		t.Fatalf("contract inventory counts = retained %d, legacy %d; want 59 and 2", len(retained), len(legacy))
+	if len(retained) != 60 || len(legacy) != 2 {
+		t.Fatalf("contract inventory counts = retained %d, legacy %d; want 60 and 2", len(retained), len(legacy))
 	}
 	want := append([]string{}, retained...)
 	want = append(want, legacy...)
