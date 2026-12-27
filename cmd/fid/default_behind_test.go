@@ -26,6 +26,7 @@ func TestDefaultBehindSelection(t *testing.T) {
 		{"assured merge held", "assured", false},
 		{"assured already current", "assured", false},
 		{"assured recorded merge", "assured", false},
+		{"lane raised", "standard", false},
 		{"review due", "standard", false},
 		{"judge missing", "standard", false},
 		{"judge hold", "standard", false},
@@ -66,12 +67,32 @@ func TestDefaultBehindSelection(t *testing.T) {
 			if strings.HasSuffix(tc.name, "recorded merge") {
 				startSQL(t, f, fmt.Sprintf(`INSERT INTO merge_observations(id,task_id,handoff_id,merge_commit,record_json) SELECT 'MRG-abcdef',task_id,id,'%s','{}' FROM handoffs WHERE task_id='%s'`, strings.Repeat("a", 40), task))
 			}
+			if tc.name == "lane raised" {
+				lifecycleResult(t, f.run("--json", "issue", "update", task, "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "raise-lane"), "issue.update")
+			}
 			commit := ""
 			if !strings.HasSuffix(tc.name, "already current") {
 				commit = moveConflictDefault(t, f, false)
 			}
 			before := startEventCount(t, f.workspace)
 			peek, _ := lifecycleResult(t, f.run("--json", "next"), "next.get")
+			if tc.name == "lane raised" {
+				if peek["kind"] != "none" {
+					t.Errorf("raised lane peek=%v, want none", peek)
+				}
+				claimed, event := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+				if claimed["kind"] != "none" || event != nil {
+					t.Errorf("raised lane claim=%v, event=%v, want none and no event", claimed, event)
+				}
+				shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+				if shown["issue"].(map[string]any)["status"] != "in_review" {
+					t.Errorf("raised lane task=%v, want in_review", shown["issue"])
+				}
+				if after := startEventCount(t, f.workspace); after != before {
+					t.Errorf("raised lane selection appended %d events, want zero", after-before)
+				}
+				return
+			}
 			if (peek["kind"] == "rework") != tc.want {
 				t.Fatalf("next=%v, want update=%t", peek, tc.want)
 			}
