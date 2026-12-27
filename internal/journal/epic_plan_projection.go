@@ -80,7 +80,7 @@ func projectLegacyBlockerContinuation(tx *sql.Tx, event Event) error {
 // current or a stale validation-only approval. Remember the first time that
 // rule applies, so later approval, membership or link changes cannot strand it.
 func recordLegacyBlockerContinuation(tx *sql.Tx, eventID, blocker, target string) error {
-	_, err := tx.Exec(`INSERT INTO projection_legacy_blocker_starts(issue_id,decision_id,qualification_event_id)
+	_, err := tx.Exec(`INSERT INTO projection_legacy_blocker_continuations(issue_id,decision_id,qualification_event_id)
  SELECT b.id,d.id,? FROM issues b
  JOIN issue_creators c ON c.issue_id=b.id AND c.actor LIKE 'agent:%'
  JOIN person_decisions d ON d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=b.parent_id ORDER BY rowid DESC LIMIT 1)

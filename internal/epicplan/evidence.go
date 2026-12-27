@@ -86,7 +86,7 @@ func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
  WHERE e.target_id IS NOT NULL AND (i.status IN ('in_progress','in_review')
  OR d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=d.subject_id ORDER BY rowid DESC LIMIT 1))
  UNION
- SELECT s.issue_id,d.subject_id,1 FROM projection_legacy_blocker_starts s
+ SELECT s.issue_id,d.subject_id,1 FROM projection_legacy_blocker_continuations s
  JOIN person_decisions d ON d.id=s.decision_id
  JOIN issues i ON i.id=s.issue_id AND i.status IN ('in_progress','in_review')`)
 	if err != nil {

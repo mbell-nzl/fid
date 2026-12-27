@@ -20,7 +20,7 @@ CREATE TABLE epic_blocker_exceptions (
 
 -- The first qualifying Event for an already-started historical blocker
 -- preserves continuation without granting a new full-plan exception.
-CREATE TABLE projection_legacy_blocker_starts (
+CREATE TABLE projection_legacy_blocker_continuations (
     issue_id TEXT PRIMARY KEY REFERENCES issues(id),
     decision_id TEXT NOT NULL REFERENCES person_decisions(id),
     qualification_event_id TEXT NOT NULL
