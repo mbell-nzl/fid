@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
 // goldenTempPathWidth leaves room for long TMPDIRs while keeping paths in
@@ -37,7 +38,7 @@ func newGoldenTempDir(t testing.TB, parent string) string {
 	if strings.ContainsFunc(parent, unicode.IsSpace) {
 		t.Fatalf("text goldens need a TMPDIR without whitespace; got %q", parent)
 	}
-	base, err := os.MkdirTemp(parent, "g-")
+	base, err := gittest.MkdirTemp(parent, "g-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func goldenTestParents(t *testing.T) []string {
 	t.Helper()
 	// Explicit roots keep this regression's short/long comparison meaningful
 	// even when the suite itself runs under an unusually long TMPDIR.
-	base, err := os.MkdirTemp("/tmp", "gw-")
+	base, err := gittest.MkdirTemp("/tmp", "gw-")
 	if err != nil {
 		t.Fatal(err)
 	}
