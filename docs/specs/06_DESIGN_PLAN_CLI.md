@@ -3088,11 +3088,15 @@ The sections appear in the following order.
   answers, their recorded actors and missing answers. Delegated answers
   identify the orchestrator. A legacy answer under a person's name cannot
   establish who actually gave it.
-- PLAN CHANGES lists the epic approval's validation-list binding and recorded
-  validation revisions across approvals, including removals. Each revision
-  identifies the approval that confirmed it, whether it awaits approval or
-  whether it was superseded before approval. Changes to the full earlier plan
-  are not known from these approvals. VALIDATIONS lists each active claim,
+- PLAN CHANGES lists the epic approval's plan and validation-list currency,
+  differences between successive full-plan approvals with the confirming
+  approval and actor, recorded blocker exceptions, and changes awaiting
+  approval. A first full-plan approval establishes the baseline. Changes
+  before it or across validation-only approvals are not known. The section
+  also lists recorded validation revisions across approvals, including
+  removals. Each revision identifies the approval that confirmed it, whether
+  it awaits approval or whether it was superseded before approval.
+  VALIDATIONS lists each active claim,
   verifier, recipe if declared, state and evidence commit and actor if
   recorded. Evidence from a previous revision is identified explicitly.
   When none is active, it indicates whether validation history exists.

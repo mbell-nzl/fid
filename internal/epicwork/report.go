@@ -126,7 +126,7 @@ func (r *reportReader) read() error {
 	if tasks == 0 {
 		r.add(reportRules, "", "No tasks recorded")
 	}
-	if err := r.readPlan(); err != nil {
+	if err := r.readPlan(plan.Binding); err != nil {
 		return err
 	}
 	for i := range r.Sections {
@@ -137,21 +137,18 @@ func (r *reportReader) read() error {
 	return nil
 }
 
-func (r *reportReader) readPlan() error {
+func (r *reportReader) readPlan(binding epicplan.Binding) error {
 	approval, err := epicplan.Current(r.conn, r.EpicID)
 	if err != nil {
 		return err
 	}
-	if approval.ID == "" {
-		r.add(reportPlanChanges, "", "epic approval missing")
-	} else {
-		r.add(reportPlanChanges, "", "epic approval %s (validation list %s) · %s · %s", approval.ID, approval.State, approval.Actor, approval.At)
+	if err := r.readPlanApprovals(approval, binding); err != nil {
+		return err
 	}
 	history, err := r.readValidationChanges(approval)
 	if err != nil {
 		return err
 	}
-	r.add(reportPlanChanges, "", "full plan changes not known: older approvals bind only the validation list")
 	views, err := epicplan.Views(r.conn, r.EpicID, r.root)
 	if err != nil {
 		return err

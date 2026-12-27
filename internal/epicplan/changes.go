@@ -31,7 +31,16 @@ func changes(q db.Queryer, a Approval, current Binding) ([]string, error) {
 			t.BlockedBy = slices.Compact(t.BlockedBy)
 		}
 	}
-	now := current.Snapshot
+	result := SnapshotChanges(expected, *current.Snapshot)
+	if a.Binding.Generation != current.Generation && slices.Equal(expected.Validations, current.Snapshot.Validations) {
+		result = append(result, "validation list changed")
+	}
+	return result, nil
+}
+
+// SnapshotChanges describes differences between two recorded full plans.
+// Callers comparing approval currency must first apply any blocker exceptions.
+func SnapshotChanges(expected, now Snapshot) []string {
 	result := []string{}
 	if expected.Scheduling != now.Scheduling {
 		result = append(result, "epic scheduling changed")
@@ -41,10 +50,7 @@ func changes(q db.Queryer, a Approval, current Binding) ([]string, error) {
 	}
 	result = append(result, taskChanges(expected.Tasks, now.Tasks)...)
 	result = append(result, validationChanges(expected.Validations, now.Validations)...)
-	if a.Binding.Generation != current.Generation && slices.Equal(expected.Validations, now.Validations) {
-		result = append(result, "validation list changed")
-	}
-	return result, nil
+	return result
 }
 
 func taskChanges(before, after []TaskBinding) []string {
