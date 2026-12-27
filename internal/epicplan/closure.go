@@ -55,6 +55,9 @@ func CloseEvidence(q Queryer, epic string) (CloseBinding, error) {
 	if err != nil {
 		return CloseBinding{}, err
 	}
+	if a.State != "current" {
+		return CloseBinding{}, fmt.Errorf("epic close requires current plan approval")
+	}
 	merges, err := Merges(q, epic)
 	if err != nil {
 		return CloseBinding{}, err
@@ -76,7 +79,15 @@ func CloseEvidence(q Queryer, epic string) (CloseBinding, error) {
 // ValidateCloseEvidence checks the recorded ancestry attestation against the
 // journal state. External Git ancestry is proved by the owning command.
 func ValidateCloseEvidence(q Queryer, epic string, b CloseBinding) error {
-	a, err := Current(q, epic)
+	a, err := LatestApproval(q, epic)
+	if err != nil {
+		return err
+	}
+	if a.Binding.Snapshot == nil {
+		a, err = legacyCurrency(q, epic, a)
+	} else {
+		a, err = Current(q, epic)
+	}
 	if err != nil {
 		return err
 	}

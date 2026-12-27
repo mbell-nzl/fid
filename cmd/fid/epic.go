@@ -154,7 +154,23 @@ func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
 		if len(p.Tasks) == 0 {
 			lines = append(lines, "  "+strings.Join(r.Muted("No tasks", width-4), "\n  "))
 		}
-		lines = append(lines, epicPreviewRows(r, width-2, p.Tasks)...)
+		if snapshot := p.Binding.Snapshot; snapshot != nil {
+			row("Scheduling: " + role(display.RoleNormal, snapshot.Scheduling))
+			if len(snapshot.BlockedBy) != 0 {
+				row("Epic blocked by "+role(display.RoleID, strings.Join(snapshot.BlockedBy, ", ")), snapshot.BlockedBy...)
+			}
+		}
+		taskRows, err := epicPreviewRows(r, width-2, p.Tasks, p.Binding.Snapshot)
+		if err != nil {
+			return err
+		}
+		lines = append(lines, taskRows...)
+		if len(p.Changes) != 0 {
+			lines = append(lines, "", "  "+role(display.RoleHeader, "CHANGES SINCE APPROVAL:"))
+			for _, change := range p.Changes {
+				row(role(display.RoleNormal, change))
+			}
+		}
 		lines = append(lines, "", "  "+role(display.RoleHeader, "VALIDATIONS:"))
 		if len(p.Validations) == 0 {
 			lines = append(lines, "  "+strings.Join(r.Muted("No validations", width-4), "\n  "))
@@ -163,18 +179,54 @@ func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
 			row(role(display.RoleID, v.ID)+" "+role(display.RoleNormal, v.Claim)+" · "+role(display.RoleNormal, v.Verifier)+" · "+role(display.RoleNormal, v.Recipe), cli.EscapeControlText(v.ID), cli.EscapeControlText(v.Recipe))
 		}
 		lines = append(lines, display.BottomBorder(width))
-		_, err := fmt.Fprintf(w, "%s\nType %s to approve: ", strings.Join(lines, "\n"), cli.EscapeControlText(p.EpicID))
+		_, err = fmt.Fprintf(w, "%s\nType %s to approve: ", strings.Join(lines, "\n"), cli.EscapeControlText(p.EpicID))
 		return err
 	})
 }
 
-func epicPreviewRows(r display.Renderer, width int, tasks []epicplan.Task) []string {
+func epicPreviewRequirements(r display.Renderer, width int, task epicplan.TaskBinding) []string {
+	var lines []string
+	row := func(text string, keep ...string) {
+		for _, part := range display.Wrap(cli.EscapeControlText(text), width-2, width-2, keep...) {
+			lines = append(lines, "    "+r.Colorize(display.RoleNormal, part))
+		}
+	}
+	if task.Kind == "subtask" {
+		row("Parent "+task.ParentID, task.ParentID)
+	}
+	if task.Sequence != nil {
+		row(fmt.Sprintf("Sequence %d", *task.Sequence))
+	}
+	if task.Priority != nil {
+		row(fmt.Sprintf("Priority %d", *task.Priority))
+	}
+	if len(task.BlockedBy) != 0 {
+		row("Blocked by "+strings.Join(task.BlockedBy, ", "), task.BlockedBy...)
+	}
+	if len(task.Blocks) != 0 {
+		row("Blocks "+strings.Join(task.Blocks, ", "), task.Blocks...)
+	}
+	for _, c := range task.Criteria {
+		row(fmt.Sprintf("%s · %s", c.ID, c.Text), c.ID)
+	}
+	return lines
+}
+
+func epicPreviewRows(r display.Renderer, width int, tasks []epicplan.Task, snapshot *epicplan.Snapshot) ([]string, error) {
 	idWidth := 0
 	for _, task := range tasks {
 		idWidth = max(idWidth, display.VisibleWidth(cli.EscapeControlText(task.ID)))
 	}
 	var lines []string
 	for _, task := range tasks {
+		var binding *epicplan.TaskBinding
+		if snapshot != nil {
+			binding = snapshot.Task(task.ID)
+			if binding == nil {
+				return nil, fmt.Errorf("preview has no plan for %s", task.ID)
+			}
+			task.Lane = binding.Lane
+		}
 		symbol, symbolRole := issueReadMark(task.Kind, task.State)
 		row := display.ReferenceRow{
 			Prefix: "  ", Symbol: symbol, SymbolRole: symbolRole,
@@ -193,8 +245,11 @@ func epicPreviewRows(r display.Renderer, width int, tasks []epicplan.Task) []str
 		} else {
 			lines = append(lines, r.ReferenceRow(row)...)
 		}
+		if binding != nil {
+			lines = append(lines, epicPreviewRequirements(r, width-2, *binding)...)
+		}
 	}
-	return lines
+	return lines, nil
 }
 
 func epicFailure(cmd *cobra.Command, op, actor string, cause error) error {

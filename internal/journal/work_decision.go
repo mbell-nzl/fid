@@ -73,6 +73,8 @@ func projectIssueCreator(tx *sql.Tx, event Event) error {
 	if event.EventType == "finding.deferred" {
 		id, _ = event.Effects[0].PK["id"].(string)
 	}
-	_, err := tx.Exec(`INSERT INTO issue_creators(issue_id,actor) VALUES(?,?)`, id, event.ActorV2.ActorType+":"+event.ActorV2.ActorID)
-	return err
+	if _, err := tx.Exec(`INSERT INTO issue_creators(issue_id,actor) VALUES(?,?)`, id, event.ActorV2.ActorType+":"+event.ActorV2.ActorID); err != nil {
+		return err
+	}
+	return projectBlockerCandidate(tx, event, id)
 }

@@ -150,6 +150,7 @@ func v8Ledger(t *testing.T) (string, v8IDs) {
 	_, created = runFIDCommand(t, workspace, "issue", "create", "--kind", "task", "--epic", epicID, "--lane", "assured", "--title", "Kept during backup", "--actor", "human:mark")
 	keptTask := parseCreatedIssueID(t, created)
 	ids = append(ids, keptTask)
+	approveTestEpic(t, journalStatusFixtureAt(t, workspace), epicID)
 	other := gittest.AddWorktree(t, workspace)
 	took, _ := decodeNext(t, executeCommandForTest(other, "--json", "takeover", keptTask, "--actor", "human:mark", "--reason", "Keep this worktree"), "task.takeover")
 	runFIDCommand(t, other, "start", "--hold", took["hold_id"].(string), "--actor", "human:mark", "--idempotency-key", "v8-epic-start")

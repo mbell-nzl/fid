@@ -30,7 +30,7 @@ func TestIssueTitleWrappingGoldens(t *testing.T) {
 		statusTask(longWord, strings.Repeat("abcdefghij", 11), "todo", nil, nil, intPointer(4)),
 		statusTask(short, "Short", "todo", nil, nil, intPointer(5)),
 	}, [][3]string{{blocked, "blocked_by", ready}})
-	startSQL(t, f, `UPDATE issues SET lane = 'standard' WHERE kind = 'task'`)
+	seedPlanSQL(t, f, `UPDATE issues SET lane = 'standard' WHERE kind = 'task'`)
 	for _, command := range []struct {
 		name string
 		args []string
@@ -79,7 +79,7 @@ func TestEpicShowWrapsLongChildTitle(t *testing.T) {
 		statusEpic(epic, "Epic with a long child title", "todo", nil),
 		statusTask(task, strings.Repeat("abcdefghij", 8), "todo", stringPointer(epic), nil, nil),
 	}, nil)
-	startSQL(t, f, `UPDATE issues SET lane = 'standard' WHERE kind = 'task'`)
+	seedPlanSQL(t, f, `UPDATE issues SET lane = 'standard' WHERE kind = 'task'`)
 	f.screen = &display.Screen{Width: terminalFloor, Height: 200}
 	got := f.run("show", epic)
 	if got.err != nil || got.stderr != "" {

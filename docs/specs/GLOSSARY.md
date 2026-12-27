@@ -133,18 +133,21 @@ Use when: defining how the epic's delivered outcome will be demonstrated.
 Avoid: confusing the claim with its pass or with a task acceptance criterion.
 
 **Epic approval**
-Definition: A person's approval of an epic plan, bound to its validation
-list, which also accepts the plan's agent-created tasks and subtasks.
-Changing validations makes it stale. Unstarted tasks wait for current
-approval; started resume, rework, review and judge work continues.
+Definition: A person's approval bound to the epic's full plan: task
+membership, criteria, planned lanes, order, declared blocking links and
+validations. It also accepts the plan's agent-created tasks and subtasks.
+Changes to the plan make it stale. Progress and the recorded discovered-blocker
+exception preserve it. Unstarted work waits for current approval, and
+started resume, rework, review and judge work continues.
 Use when: authorising the plan before automatic work begins.
 Avoid: treating it as approval of the eventual code or a task fingerprint.
 
 **Accepted work and discovered work**
 Definition: A person's work is accepted immediately. Agent-created tasks and
 subtasks are proposed discoveries until accepted by a person or by an epic
-approval. A discovered blocker of an open task in the same currently
-approved epic has the recorded acceptance exception. Subtasks use their
+approval. An agent-created blocker filed after its epic was approved receives a
+recorded acceptance exception for its plan at the first link blocking an
+open task in that epic. It can start while approval remains current. Subtasks use their
 parent task's epic for acceptance.
 Use when: distinguishing proposed work from work eligible to be served.
 Avoid: making acceptance another workflow state or approval of the code.
@@ -308,7 +311,7 @@ Definition: A fingerprint identifies the change from a hand-off's recorded
 base and head using the recorded patch-id algorithm. Reviews, task approvals
 and waivers are current when their algorithm and fingerprint match. A clean
 rebase can preserve them; an edit makes them stale. Checks instead bind to
-the tree and their own definition. Epic approval binds to validations.
+the tree and their own definition. Epic approval binds to the plan snapshot.
 Use when: explaining which evidence survives a later hand-off.
 Avoid: equating a commit ID, tree ID and change fingerprint, or promising
 that every rebase preserves a fingerprint.

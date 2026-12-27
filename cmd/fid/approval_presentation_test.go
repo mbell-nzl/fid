@@ -40,7 +40,7 @@ func approvalDisplayFixture(t *testing.T) *statusFixture {
 	t.Helper()
 	return reviewFixtureWith(t, func(f *statusFixture) {
 		f.clock = func() time.Time { return statusNow }
-		startSQL(t, f, `UPDATE issues SET lane='assured' WHERE id='FID-9f13aa'`)
+		seedPlanSQL(t, f, `UPDATE issues SET lane='assured' WHERE id='FID-9f13aa'`)
 	})
 }
 
@@ -206,7 +206,7 @@ func TestApprovalDisplayNotApplicable(t *testing.T) {
 			if handoff {
 				reviewHandoff(t, f, "standard-handoff")
 			} else {
-				startSQL(t, f, `UPDATE issues SET lane='assured' WHERE id='FID-9f13aa'`)
+				seedPlanSQL(t, f, `UPDATE issues SET lane='assured' WHERE id='FID-9f13aa'`)
 			}
 			shown, _ := lifecycleResult(t, f.run("--json", "show", "FID-9f13aa"), "issue.show")
 			for _, key := range []string{"approval", "no_other_model_review"} {

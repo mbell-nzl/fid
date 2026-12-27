@@ -29,17 +29,19 @@ type Validation struct {
 }
 
 type Binding struct {
-	Digest     string `json:"digest"`
-	Generation int    `json:"generation"`
+	Digest     string    `json:"digest"`
+	Generation int       `json:"generation"`
+	Snapshot   *Snapshot `json:"snapshot,omitempty"`
 }
 
 type Approval struct {
-	State   string  `json:"state"`
-	ID      string  `json:"decision_id,omitempty"`
-	Actor   string  `json:"actor,omitempty"`
-	At      string  `json:"at,omitempty"`
-	Reason  string  `json:"reason,omitempty"`
-	Binding Binding `json:"binding"`
+	State   string   `json:"state"`
+	ID      string   `json:"decision_id,omitempty"`
+	Actor   string   `json:"actor,omitempty"`
+	At      string   `json:"at,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
+	Binding Binding  `json:"binding"`
+	Changes []string `json:"changes,omitempty"`
 }
 
 type Task struct {
@@ -60,6 +62,7 @@ type Plan struct {
 	Tasks       []Task       `json:"tasks"`
 	Validations []Validation `json:"validations"`
 	Binding     Binding      `json:"binding"`
+	Changes     []string     `json:"changes,omitempty"`
 }
 
 type Pass struct {
@@ -109,16 +112,13 @@ func Read(q db.Queryer, epic string) ([]Validation, int, int, error) {
 }
 
 func ListBinding(list []Validation, generation int) Binding {
-	// Only the validation list is signed; task/spec edits do not invalidate it.
+	// Historical approvals covered only the validation list.
 	raw, _ := json.Marshal(list)
 	return Binding{Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), Generation: generation}
 }
 
-func Current(q db.Queryer, epic string) (Approval, error) {
-	list, generation, _, err := Read(q, epic)
-	if err != nil {
-		return Approval{}, err
-	}
+// LatestApproval reads the decision without evaluating current plan currency.
+func LatestApproval(q db.Queryer, epic string) (Approval, error) {
 	rows, err := q.Query(`SELECT id,actor,reason,decided_at,binding_json FROM person_decisions WHERE kind='approve-epic' AND subject_id=? ORDER BY rowid DESC LIMIT 1`, epic)
 	if err != nil {
 		return Approval{}, err
@@ -134,21 +134,97 @@ func Current(q db.Queryer, epic string) (Approval, error) {
 			return a, err
 		}
 		a.State = "stale"
-		if a.Binding == ListBinding(list, generation) {
-			a.State = "current"
-		}
 	}
 	return a, rows.Err()
 }
 
-// Preview also runs during journal replay into schemas before migration 50.
+func Current(q db.Queryer, epic string) (Approval, error) {
+	a, err := LatestApproval(q, epic)
+	if err != nil || a.ID == "" {
+		return a, err
+	}
+	if a.Binding.Snapshot == nil {
+		// An open epic with an older approval must be approved again.
+		rows, err := q.Query(`SELECT status IN ('done','cancelled') FROM issues WHERE id=?`, epic)
+		if err != nil {
+			return a, err
+		}
+		var closed bool
+		if rows.Next() {
+			err = rows.Scan(&closed)
+		}
+		if err == nil {
+			err = rows.Err()
+		}
+		_ = rows.Close()
+		if err != nil {
+			return a, err
+		}
+		if closed {
+			return legacyCurrency(q, epic, a)
+		}
+		a.Changes = []string{"previous approval covered validations only. Approve the full plan"}
+		return a, nil
+	}
+	binding, err := FullBinding(q, epic)
+	if err != nil {
+		return a, err
+	}
+	return compareApproval(q, a, binding)
+}
+
+func compareApproval(q db.Queryer, a Approval, binding Binding) (Approval, error) {
+	if a.ID == "" {
+		return a, nil
+	}
+	var err error
+	a.Changes, err = changes(q, a, binding)
+	if err == nil && len(a.Changes) == 0 {
+		a.State = "current"
+	}
+	return a, err
+}
+
+// legacyCurrency preserves the approval check made by a historical close.
+func legacyCurrency(q db.Queryer, epic string, a Approval) (Approval, error) {
+	list, generation, _, err := Read(q, epic)
+	if err == nil && a.Binding == ListBinding(list, generation) {
+		a.State = "current"
+	}
+	return a, err
+}
+
 func Preview(q Queryer, epic string) (Plan, error) {
+	return previewFull(q, epic, "NULL")
+}
+
+// LegacyPreview is used to validate historical approval Events, including
+// replay into projection schemas before migration 50.
+func LegacyPreview(q Queryer, epic string) (Plan, error) {
 	return preview(q, epic, "NULL")
 }
 
 // PreviewWithSummaries reads the plan for show from the current projection.
 func PreviewWithSummaries(q Queryer, epic string) (Plan, error) {
-	return preview(q, epic, "i.summary")
+	return previewFull(q, epic, "i.summary")
+}
+
+func previewFull(q Queryer, epic, summaryColumn string) (Plan, error) {
+	p, err := preview(q, epic, summaryColumn)
+	if err != nil {
+		return p, err
+	}
+	p.Binding, err = FullBinding(q, epic)
+	if err != nil {
+		return p, err
+	}
+	a, err := LatestApproval(q, epic)
+	if err != nil {
+		return p, err
+	}
+	a, err = compareApproval(q, a, p.Binding)
+	p.Changes = a.Changes
+	return p, err
 }
 
 func preview(q Queryer, epic, summaryColumn string) (Plan, error) {

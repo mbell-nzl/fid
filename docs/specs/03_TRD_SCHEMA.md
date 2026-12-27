@@ -1231,7 +1231,8 @@ one `activity_log/activity` row and an optional bound idempotency insert.
 Only this family may update an Issue's parent or sequence; the other
 identity and creation columns remain immutable in every family, including
 Event-v1. The task's revision increases once; neither epic's sequence
-positions nor its approval binding changes. No new SQL table is needed.
+positions nor its stored approval binding changes. The approval's currency
+under the full-plan rule is described below. No new SQL table is needed.
 
 The `issue-moved` activity belongs to the Event and task, and records the
 full typed actor and timestamp. Its details are `{task_id, from_epic,
@@ -1247,8 +1248,9 @@ authority is read from the latest canonical policy snapshot's
 records. Historical snapshots without that optional list grant no agent
 move authority and retain their original canonical bytes and digests.
 Policy rules version 4 adds this authority; the configured list is sorted
-and deduplicated in effective policy. Moving neither accepts work nor
-stales approval of the validation list.
+and deduplicated in effective policy. Moving does not accept work. Since
+FID-64c269, a person's move can stale the source and target epic approvals
+by changing their task membership.
 
 ### FID-468230 — delegated answers
 
@@ -1375,3 +1377,40 @@ latest qualifying recorded instant, or null when no dated edit is known.
 The table is rebuilt from the journal and excluded from the table catalog
 for archive semantic validation. The down migration drops the table and
 index, leaving journal history intact.
+
+### FID-64c269 — approval of an epic's plan (2026-12-26)
+
+The `approve-epic` decision's `binding_json` retains its digest and
+validation generation and adds the full plan snapshot. The digest covers
+the deterministic JSON snapshot. The `binding_id` equals that digest.
+The snapshot includes the epic scheduling and blockers, each task and
+subtask's identity and parent, planned lane, sequence, scheduling priority,
+criteria and declared blocking links, and the validation list. The writer
+and journal admission compute the snapshot from the projection and compare
+it with the decision. Older approval Events retain their original
+validation-only binding for replay. Open epics with those approvals are
+stale.
+
+Migration 0053 and projection cache version 36 add three derived tables.
+`projection_planned_lanes` preserves the prior planned lane on the first
+automatic raise at hand-off. An explicit lane edit replaces that planned
+lane. `epic_blocker_exceptions` first records the issue creation Event
+and current full approval ID when an agent files a task or subtask in that
+epic. Its plan JSON, open target ID and qualifying link Event ID are
+then set once at the first qualifying link under that same approval.
+This records filing after approval independently of timestamps and moves.
+The exception grants the single recorded addition and link for that plan.
+`projection_legacy_blocker_continuations` records the task, historical
+approval and first qualifying Event when a started agent-created blocker
+has an open target in the same epic under the old validation-only approval
+rule.
+The qualifying Event can be the start, a later blocking link, or a move
+bringing the blocker and target into the same epic. It preserves
+continuation across later moves, link removal and approval changes.
+The tables are rebuilt from the journal. Caller-supplied Effects cannot
+write them. Prior closed epics and their historic validation-only close
+bindings retain their original admission rules. New snapshot approvals,
+starts and closures are evaluated from the replayed plan and recorded
+exceptions without Git. After an epic's first full snapshot approval,
+admission refuses validation-only approvals and `epic.closed` Events,
+requiring `epic.validated-close` with current evidence.

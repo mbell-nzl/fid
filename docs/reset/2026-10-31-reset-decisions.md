@@ -3718,8 +3718,9 @@ probing with mutations. The passes stand until the tree changes. The kit's
 reviewer (3.3) carries the rule.) A clean rebase keeps an
 approval valid; any edit to the change voids it (a rebase that alters lines
 next to a hunk may too, which means re-approving). Re-approval shows the full
-diffstat; Assured tasks are small. Epic approval binds to the validation list
-only, since builders update briefs and specs in their PRs.
+diffstat; Assured tasks are small. Epic approval originally bound to the
+validation list only. Mark amended this in the approved FID-8f65bb brief
+on 2026-12-25, implemented in FID-64c269 below.
 
 **D7 / F5 Done = merged into `main` with CI green on that commit,** for every
 lane. CI gains a `push: main` trigger so the merge commit gets a run. Local
@@ -4607,13 +4608,13 @@ Approval is interactive and person-only, showing tasks, lanes, states,
 validations and proposed acceptances, then requiring the exact epic ID.
 No write lock is held during confirmation. Afterward, lock, refresh and
 compare the preview; refuse any changed plan with a retry message. One
-person decision binds only to the validation list, not tasks, briefs or
-specs, with all plan acceptances in the same Event. Empty lists can be
+person decision originally bound only to the validation list, with all plan
+acceptances in the same Event (amended by FID-64c269 below). Empty lists can be
 approved. Any later validation change invalidates approval; a fresh approval
 restores it. The CLI and JSON remain `fid-cli.v2`.
 
-D6's discovered-blocker exception applies only in a currently approved epic
-and only for an open task in the same epic. Once the blocker task has started,
+Under the original rule, D6's discovered-blocker exception applied only
+in a currently approved epic and only for an open task in the same epic. Once the blocker task has started,
 validation edits making approval stale do not revoke its exception; resume,
 rework, review and judge selection continue. Unstarted blockers still require
 current approval. The work keeps its lane and
@@ -5510,3 +5511,28 @@ governs new answers. The original answer and its same-key receipt stay
 valid. Show, status and the loop's resume context carry the answering
 actor. The orchestrator's jig skill change and installation before V1
 remain the rollout steps specified in the brief.
+
+### Decided 2026-12-25 — what an epic approval covers (FID-64c269)
+
+Mark approved the rule in the FID-8f65bb brief. One immutable decision binds
+to all tasks and subtasks, their criteria, planned lanes, sequence, declared
+blocking links, scheduling priorities, the epic's blockers and scheduling,
+and the validations. Priority is relevant where it determines scheduling.
+Progress including automatic lane raises at hand-off, task state, holds,
+reviews and usage leaves approval current. Titles, summaries and labels
+are display edits.
+
+A blocker filed by an agent in an epic after approval that blocks an open
+task in that epic receives an exception recorded with its plan and
+qualifying link.
+The exception lasts after either task closes. It does not cover later
+edits to the blocker or edits to a task that was already approved. Started
+work carries on. Status and the approval preview name the fields of each
+task that changed, and start rechecks after a claim. Older approvals stay
+in history, with open epics requiring full-plan re-approval before starting
+another task or closing.
+
+Mark also decided that acceptance of an individual agent-created task
+should lapse when its criteria change (FID-11da41). Binding the committed
+text of briefs and recipes is FID-8b0954. Both are separate implementation
+tasks under the approved split.
