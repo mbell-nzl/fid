@@ -203,7 +203,7 @@ def stub(name):
                                   "baseRefName": "release" if scenario == "merge-wrong-base" else "main",
                                   "state": "CLOSED" if scenario == "merge-closed" else "OPEN", "number": 17}))
             elif args[:2] == ["api", "repos/test/project/pulls/17/merge"]:
-                assert args[2:] == ["--method", "PUT", "--include", "--raw-field", f"sha={head}",
+                assert args[2:] == ["--hostname", "github.com", "--method", "PUT", "--include", "--raw-field", f"sha={head}",
                                     "--raw-field", "merge_method=merge"], args
                 if scenario in ("merge-failed", "merge-head-race"):
                     status = 409 if scenario == "merge-head-race" else 405

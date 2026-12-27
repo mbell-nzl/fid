@@ -873,7 +873,7 @@ class Selftest(unittest.TestCase):
                 self.assertEqual(len(merges), 1, result.stdout + result.stderr)
                 record, merge = records[0], merges[0]
                 head = record[2][record[2].index("--head") + 1]
-                self.assertEqual(merge[2], ["api", "repos/test/project/pulls/17/merge", "--method", "PUT", "--include",
+                self.assertEqual(merge[2], ["api", "repos/test/project/pulls/17/merge", "--hostname", "github.com", "--method", "PUT", "--include",
                                             "--raw-field", f"sha={head}", "--raw-field", "merge_method=merge"])
                 self.assertEqual(record[2][:-1], ["--json", "merge", "record", "FID-123abc", "--handoff", "HOF-123abc",
                                              "--head", head, "--actor", "agent:sol-builder", "--attempt"])
@@ -910,7 +910,7 @@ class Selftest(unittest.TestCase):
                     self.assertIn("GitHub check quality: skipped", result.stdout)
                     continue
                 head = records[0][2][records[0][2].index("--head") + 1]
-                self.assertEqual(merges[0][2], ["api", "repos/test/project/pulls/17/merge", "--method", "PUT", "--include",
+                self.assertEqual(merges[0][2], ["api", "repos/test/project/pulls/17/merge", "--hostname", "github.com", "--method", "PUT", "--include",
                                                "--raw-field", f"sha={head}", "--raw-field", "merge_method=merge"])
 
     def test_fid_workflow_reuse_lookup_only_runs_on_pushes(self):
@@ -1032,7 +1032,7 @@ class Selftest(unittest.TestCase):
                         self.assertNotIn("merged automatically", result.stdout)
                         continue
                     head = records[0][2][records[0][2].index("--head") + 1]
-                    self.assertEqual(merges[0][2], ["api", "repos/test/project/pulls/17/merge", "--method", "PUT", "--include",
+                    self.assertEqual(merges[0][2], ["api", "repos/test/project/pulls/17/merge", "--hostname", "github.com", "--method", "PUT", "--include",
                                                    "--raw-field", f"sha={head}", "--raw-field", "merge_method=merge"])
                     self.assertLess(calls.index(records[0]), calls.index(merges[0]))
                     self.assertIn("merged automatically", result.stdout)
@@ -1088,6 +1088,24 @@ class Selftest(unittest.TestCase):
         self.assertEqual(records + puts, [], result.stdout + result.stderr)
         self.assertIn("PR identity differs from ready hand-off", result.stdout)
         self.assertNotIn("merged automatically", result.stdout)
+
+    def test_automatic_merge_targets_github_host(self):
+        result, calls = self.run_loop("merge-standard", usage="none", settings={"GH_HOST": "other.invalid"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("merged automatically", result.stdout)
+        record = next(c[2] for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"])
+        head = record[record.index("--head") + 1]
+        apis = [c[2] for c in calls if c[0] == "gh" and c[2][:1] == ["api"]]
+        self.assertEqual([args[1] for args in apis], [
+            f"repos/test/project/commits/{head}/check-runs?filter=all&per_page=100",
+            f"repos/test/project/commits/{head}/status?per_page=100",
+            "repos/test/project/pulls/17/merge",
+        ])
+        for args in apis:
+            with self.subTest(endpoint=args[1]):
+                self.assertEqual(args.count("--hostname"), 1, args)
+                self.assertEqual(args[args.index("--hostname") + 1], "github.com", args)
+        self.assertEqual(apis[-1][apis[-1].index("--method") + 1], "PUT")
 
     def test_default_behind_rework_checks_and_hands_off(self):
         result, calls = self.run_loop("default-behind", usage="none")

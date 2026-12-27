@@ -6,7 +6,9 @@ import uuid
 
 def github_checks(cwd, head, required, run, repo):
     endpoint = f"repos/{repo}/commits/{head}"
-    pages = json.loads(run(cwd, "gh", "api", endpoint + "/check-runs?filter=all&per_page=100", "--paginate", "--slurp"))
+    # The hand-off URL is on github.com; GH_HOST must not redirect CI or merging.
+    pages = json.loads(run(cwd, "gh", "api", endpoint + "/check-runs?filter=all&per_page=100",
+                           "--hostname", "github.com", "--paginate", "--slurp"))
     latest = {}
     for page in pages:
         for check in page["check_runs"]:
@@ -29,7 +31,8 @@ def github_checks(cwd, head, required, run, repo):
         if conclusion != "success":
             raise RuntimeError(f"GitHub check {name}: {conclusion}")
         passed.add(name)
-    pages = json.loads(run(cwd, "gh", "api", endpoint + "/status?per_page=100", "--paginate", "--slurp"))
+    pages = json.loads(run(cwd, "gh", "api", endpoint + "/status?per_page=100",
+                           "--hostname", "github.com", "--paginate", "--slurp"))
     for page in pages:
         if page["sha"] != head:
             raise RuntimeError("GitHub status head differs from ready head")
@@ -47,7 +50,7 @@ def attempt_merge(cwd, repo, number, head, run):
     """Return outcome, merge commit and diagnostic from this request's reply."""
     try:
         response = run(cwd, "gh", "api", f"repos/{repo}/pulls/{number}/merge",
-                       "--method", "PUT", "--include", "--raw-field", f"sha={head}",
+                       "--hostname", "github.com", "--method", "PUT", "--include", "--raw-field", f"sha={head}",
                        "--raw-field", "merge_method=merge", allowed=(0, 1))
         headers, _, body = response.partition("\n\n")
         status = re.match(r"HTTP/\S+ (\d{3})(?: |\n|$)", headers)
