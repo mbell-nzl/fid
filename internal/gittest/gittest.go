@@ -33,6 +33,7 @@ func ModuleRoot() string {
 // Main guards git discovery and isolates installation settings before running
 // the tests. A package's TestMain passes its result to os.Exit.
 func Main(m interface{ Run() int }) int {
+	defer CompactTestLog()
 	if err := Guard(); err != nil {
 		fmt.Fprintf(os.Stderr, "guard git discovery: %v\n", err)
 		return 1

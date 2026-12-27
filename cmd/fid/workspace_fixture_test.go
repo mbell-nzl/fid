@@ -54,6 +54,7 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	exitCode := runCommandTestSuite(m)
+	gittest.CompactTestLog()
 	os.Exit(exitCode)
 }
 
