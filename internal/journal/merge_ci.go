@@ -2,7 +2,9 @@ package journal
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/github"
@@ -44,6 +46,9 @@ func validateMergeInsert(tx *sql.Tx, event Event, effect Effect) error {
 	if err := decodeCheckJSON(effect.Values["record_json"], &record); err != nil {
 		return err
 	}
+	if err := validateOptionalMergeString(effect.Values["record_json"].(string), "attribution"); err != nil {
+		return err
+	}
 	if err := record.Validate(); err != nil {
 		return err
 	}
@@ -73,19 +78,56 @@ func validateMergeInsert(tx *sql.Tx, event Event, effect Effect) error {
 	if task != record.TaskID || handoff.TaskID != record.TaskID || handoff.ID != record.HandoffID || identity.Repository.String() != record.Repository || identity.Number != record.Number || handoff.Tree != record.HeadTree {
 		return fmt.Errorf("merge observation does not bind to its task's hand-off PR and tree")
 	}
+	if record.Attribution != "" {
+		resolved, err := mergerecord.ResolveAttribution(tx, record)
+		if err != nil {
+			return err
+		}
+		if resolved.Attribution != record.Attribution || resolved.Automatic != record.Automatic || resolved.IntentID != record.IntentID {
+			return fmt.Errorf("merge attribution differs from recorded attempt outcomes")
+		}
+		return nil
+	}
+	// Historical observations retain the former intent-based attribution.
 	var installed int
 	if err := tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='automatic_merge_intents'`).Scan(&installed); err != nil {
 		return err
 	}
 	intent := ""
 	if installed > 0 {
-		intent, err = mergerecord.MatchingIntent(tx, record.HandoffID, record.HeadSHA)
+		var attempts int
+		if err := tx.QueryRow(`SELECT count(*) FROM automatic_merge_intents WHERE handoff_id=? AND head=? AND json_extract(record_json,'$.attempt_key') IS NOT NULL`, record.HandoffID, record.HeadSHA).Scan(&attempts); err != nil {
+			return err
+		}
+		if attempts != 0 {
+			return fmt.Errorf("attempt-based merge observation requires attribution")
+		}
+		intent, err = mergerecord.LegacyMatchingIntent(tx, record.HandoffID, record.HeadSHA)
 		if err != nil {
 			return err
 		}
 	}
 	if record.Automatic != (intent != "") || record.IntentID != intent {
 		return fmt.Errorf("automatic merge attribution differs from matching intent")
+	}
+	return nil
+}
+
+// Only an absent field identifies historical records. Go's struct decoder
+// also accepts case aliases and null, which can disagree with SQLite's exact
+// JSON keys or silently select the historical rules.
+func validateOptionalMergeString(raw, field string) error {
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return err
+	}
+	for key, rawValue := range fields {
+		if strings.EqualFold(key, field) {
+			value, ok := rawValue.(string)
+			if key != field || !ok || value == "" {
+				return fmt.Errorf("%s requires its exact JSON key and a nonempty string", field)
+			}
+		}
 	}
 	return nil
 }

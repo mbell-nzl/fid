@@ -8,10 +8,11 @@ import (
 )
 
 // Intent attests the permission read immediately before an attempted merge.
-// It has no effect until an observation matches both the hand-off and head.
+// A new intent is identified by a caller-supplied attempt key.
 type Intent struct {
 	SourceRef     string               `json:"source_ref"`
 	DefaultCommit string               `json:"default_commit"`
+	AttemptKey    string               `json:"attempt_key,omitempty"`
 	ID            string               `json:"id"`
 	TaskID        string               `json:"task_id"`
 	HandoffID     string               `json:"handoff_id"`
@@ -22,10 +23,10 @@ type Intent struct {
 	Binding       reviewrecord.Binding `json:"binding"`
 }
 
-// MatchingIntent never infers automatic attribution from the observer actor.
-func MatchingIntent(conn Reader, handoff, head string) (string, error) {
+// LegacyMatchingIntent is only for replaying historical merge observations.
+func LegacyMatchingIntent(conn Reader, handoff, head string) (string, error) {
 	var id string
-	err := conn.QueryRow(`SELECT id FROM automatic_merge_intents WHERE handoff_id=? AND head=?`, handoff, head).Scan(&id)
+	err := conn.QueryRow(`SELECT id FROM automatic_merge_intents WHERE handoff_id=? AND head=? AND json_extract(record_json,'$.attempt_key') IS NULL`, handoff, head).Scan(&id)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}

@@ -195,7 +195,9 @@ func grammarClassRows(t *testing.T) []grammarRow {
 		} else {
 			switch strings.Join(parts, " ") {
 			case "merge record":
-				required = []string{"actor", "head", "handoff"}
+				required = []string{"actor", "head", "handoff", "attempt"}
+			case "merge finish":
+				required = []string{"actor", "outcome"}
 			case "merge clear", "epic approve", "epic validation pass":
 				required = []string{"actor", "reason"}
 			case "epic validation add", "epic validation update":
@@ -429,6 +431,9 @@ func TestGrammarFlagDomainBeforeWorkspace(t *testing.T) {
 		{name: "limit", operation: "issue.ac.add", code: "invalid-argument", args: []string{"issue", "ac", "add", "--ordinal", "0"}, argument: "--ordinal", value: "0", allowed: []string{"1..2147483647"}, message: `invalid argument "0" for "--ordinal" flag`},
 		{name: "status", operation: "issue.list", code: "invalid-argument", args: []string{"issue", "list", "--status-category", "bogus"}, argument: "--status-category", value: "bogus", allowed: []string{"cancelled", "completed", "started", "unstarted"}, message: `invalid argument "bogus" for "--status-category" flag`},
 		{name: "bool", operation: "project.status", code: "invalid-argument", args: []string{"status", "--all=maybe"}, argument: "--all", value: "maybe", allowed: []string{"bool"}, message: `invalid argument "maybe" for "--all" flag: strconv.ParseBool: parsing "maybe": invalid syntax`},
+		{name: "attempt key", operation: "merge.record", code: "invalid-argument", args: []string{"merge", "record", "FID-1", "--attempt", "!"}, argument: "--attempt", value: "!", allowed: []string{"^[A-Za-z0-9_-]{1,128}$"}, message: `invalid argument "!" for "--attempt" flag`},
+		{name: "merge outcome", operation: "merge.finish", code: "invalid-argument", args: []string{"merge", "finish", "AMI-1", "--outcome", "failed"}, argument: "--outcome", value: "failed", allowed: []string{"merged", "refused", "unknown"}, message: `invalid argument "failed" for "--outcome" flag`},
+		{name: "merge commit", operation: "merge.finish", code: "invalid-argument", args: []string{"merge", "finish", "AMI-1", "--merge-commit", "bad"}, argument: "--merge-commit", value: "bad", allowed: []string{"^[0-9a-f]{40}$"}, message: `invalid argument "bad" for "--merge-commit" flag`},
 		{name: "missing limit", operation: "issue.ac.add", code: "invalid-argument", args: []string{"issue", "ac", "add", "--ordinal"}, argument: "--ordinal", value: nil, allowed: []string{"1..2147483647"}, message: `flag needs an argument: --ordinal`},
 	}
 	for _, row := range rows {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 )
 
 func (text textWriter) merged(result Result) []string {
@@ -20,8 +21,8 @@ func (text textWriter) merged(result Result) []string {
 		}
 		lines = append(lines, text.row(topIndent, display.SymbolSuccess, task.ID, task.Title, right, display.RoleMuted)...)
 		parts := []string{task.Lane, fmt.Sprintf("PR #%d", task.PRNumber), "merged " + task.mergedAt.In(result.GeneratedAt.Location()).Format("2006-01-02 15:04")}
-		if task.Automatic {
-			parts = append(parts, "merged automatically")
+		if suffix := mergerecord.MergeSuffix(task.Attribution, task.Automatic); suffix != "" {
+			parts = append(parts, "merged"+suffix)
 		}
 		judge := "no judge"
 		if task.JudgeSealed {

@@ -21,7 +21,7 @@ import (
 func TestLiveLeafCommandsMatchContractInventories(t *testing.T) {
 	t.Parallel()
 	retained := []string{
-		"merge record", "merge clear", "hold", "usage record", "usage report", "accept", "answer", "approve", "waive", "done", "rework allow",
+		"merge record", "merge finish", "merge clear", "hold", "usage record", "usage report", "accept", "answer", "approve", "waive", "done", "rework allow",
 		"artifact verify", "epic approve", "epic report", "epic validation add", "epic validation update", "epic validation remove", "epic validation pass", "epic validation verify",
 		"export create",
 		"export import",

@@ -12,7 +12,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/waiverrecord"
 )
 
-// PersonCall is the first approval, observed merge or hold for this hand-off.
+// PersonCall is the first approval or hold for this hand-off. Historical
+// observations could also supply a call.
 // Its order comes from journal projection, never timestamps across tables.
 type PersonCall struct {
 	HandoffID string `json:"handoff_id"`

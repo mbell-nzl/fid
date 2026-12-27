@@ -134,7 +134,7 @@ func TestLoopDefaultBehindContract(t *testing.T) {
 				reviewer.wantNext("", false, "none", "")
 				// The automatic-merge command uses recorded evidence on replay,
 				// so it must accept the inherited judge without local objects too.
-				w.call("merge", "record", task, "--handoff", p21PathString(t, updated, "result", "handoff_id"), "--head", p21PathString(t, updated, "result", "head"), "--actor", "agent:loop")
+				w.call("merge", "record", task, "--handoff", p21PathString(t, updated, "result", "handoff_id"), "--head", p21PathString(t, updated, "result", "head"), "--actor", "agent:loop", "--attempt", "behind-second")
 			}
 			archive := filepath.Join(t.TempDir(), "behind.zip")
 			w.call("export", "create", archive)

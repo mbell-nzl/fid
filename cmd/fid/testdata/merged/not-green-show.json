@@ -162,6 +162,7 @@
       "model": "codex/gpt-6.1-sol"
     },
     "merge": {
+      "attribution": "manual",
       "merge_commit": "<commit-or-tree>",
       "ci": "not-green"
     },

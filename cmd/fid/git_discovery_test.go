@@ -166,7 +166,9 @@ func projectCommandPositionals(key, inputs string, count int) []string {
 func projectCommandFlags(key, outside string) []string {
 	switch key {
 	case "merge record":
-		return []string{"--head", strings.Repeat("a", 40), "--handoff", "HOF-aaaaaa"}
+		return []string{"--head", strings.Repeat("a", 40), "--handoff", "HOF-aaaaaa", "--attempt", "attempt"}
+	case "merge finish":
+		return []string{"--outcome", "unknown"}
 	case "merge clear":
 		return []string{"--reason", "Refusal"}
 	case "epic validation add", "epic validation update":
