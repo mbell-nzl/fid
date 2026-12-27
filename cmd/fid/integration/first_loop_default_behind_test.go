@@ -88,6 +88,16 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 
 func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
 	t.Parallel()
+	for _, strategy := range []string{"merge", "squash"} {
+		t.Run(strategy, func(t *testing.T) {
+			t.Parallel()
+			firstLoopAssuredAlreadyMerged(t, strategy)
+		})
+	}
+}
+
+func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
+	t.Helper()
 	j := newFirstLoop(t, "assured")
 	// Leave enough stub sessions for a broken loop to replace the hand-off,
 	// so this regression fails on the observable loss of the original work.
@@ -97,11 +107,7 @@ func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
 	firstLoopApproveBehind(t, j)
 	before := w.call("show", j.task)
 	head := p21PathString(t, before, "result", "handoff", "head")
-	other := gittest.AddWorktree(t, j.root)
-	behindGit(t, other, "checkout", "--detach", "origin/trunk")
-	behindGit(t, other, "merge", "--no-ff", "--no-edit", head)
-	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
-	behindGit(t, other, "merge-base", "--is-ancestor", head, "origin/trunk")
+	firstLoopMergeReviewedHead(t, j, head, strategy)
 	// Give done a GitHub repository identity while keeping all pushes and
 	// remote-head queries on the temporary bare repository.
 	local, _ := closureRun(t, j.root, "git", "remote", "get-url", "origin")
@@ -109,7 +115,7 @@ func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
 	behindGit(t, j.root, "remote", "set-url", "origin", "https://github.com/mbell-nzl/fid.git")
 	firstLoopReplaceStub(t, j, "gh", `["git", "ls-remote", "origin", "refs/heads/" + branch]`,
 		`["git", "ls-remote", subprocess.check_output(["git", "remote", "get-url", "--push", "origin"], text=True).strip(), "refs/heads/" + branch]`)
-	// The default contains the reviewed head but GitHub cannot confirm the
+	// The default contains the reviewed work but GitHub cannot confirm the
 	// merge yet. Retain the hand-off for a later reconciliation by done.
 	out := j.run(t, 0)
 	if !strings.Contains(out, `"status": "github-unavailable"`) {
@@ -128,6 +134,35 @@ func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
 		t.Fatalf("already merged work returned to builder or lost the original hand-off: builds=%d; head=%s -> %s", builds, head, p21PathString(t, after, "result", "handoff", "head"))
 	}
 	w.wantNext("", true, "none", "")
+}
+
+func firstLoopMergeReviewedHead(t *testing.T, j firstLoop, head, strategy string) {
+	t.Helper()
+	other := gittest.AddWorktree(t, j.root)
+	behindGit(t, other, "checkout", "--detach", "origin/trunk")
+	if strategy == "merge" {
+		behindGit(t, other, "merge", "--no-ff", "--no-edit", head)
+		behindGit(t, other, "merge-base", "--is-ancestor", head, "HEAD")
+	} else {
+		behindGit(t, other, "merge", "--squash", head)
+		behindGit(t, other, "commit", "-qm", "Squash reviewed change")
+		behindGit(t, other, "diff", "--exit-code", head, "HEAD")
+		_, stderr, err := closureRunCommand(other, "git", "merge-base", "--is-ancestor", head, "HEAD")
+		if err == nil || processExitCode(t, err) != 1 {
+			t.Fatalf("squashed head still an ancestor or comparison failed: %v %s", err, stderr)
+		}
+	}
+	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	if strategy == "squash" {
+		firstLoopAdvanceBehind(t, j)
+		// A later unrelated commit makes the default tree differ from the
+		// reviewed head. Merging the head again still adds nothing.
+		tree, _ := closureRun(t, j.root, "git", "rev-parse", "origin/trunk^{tree}")
+		preview, _ := closureRun(t, j.root, "git", "merge-tree", "--write-tree", "origin/trunk", head)
+		if strings.TrimSpace(tree) != strings.TrimSpace(preview) {
+			t.Fatalf("squash fixture unexpectedly adds changes: default=%s preview=%s", tree, preview)
+		}
+	}
 }
 
 func firstLoopDefaultBehind(t *testing.T, interruption string) {

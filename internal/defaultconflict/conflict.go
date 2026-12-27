@@ -37,12 +37,12 @@ type Record struct {
 	Policy *policy.Effective `json:"policy,omitempty"`
 }
 
-// Inspection distinguishes clean updates from heads already contained in the
-// observed default tip. Only conflicts become conflict evidence.
+// Inspection distinguishes clean updates from merges that would leave the
+// observed default tree unchanged. Only conflicts become conflict evidence.
 type Inspection struct {
-	Source       policy.Source
-	Conflict     *Evidence
-	ContainsHead bool
+	Source           policy.Source
+	Conflict         *Evidence
+	DefaultUnchanged bool
 }
 
 // Inspect uses the same origin/HEAD resolution as policy. A missing ref or
@@ -52,7 +52,7 @@ func Inspect(root, handoff, head string) (*Evidence, error) {
 	return result.Conflict, err
 }
 
-// InspectMerge also checks ancestry after a clean merge preview when the
+// InspectMerge compares a clean merge preview with the default tree when the
 // hand-off base differs from the default. An empty base requests only conflicts.
 func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	if err := lockguard.Check("Git merge inspection"); err != nil {
@@ -62,35 +62,35 @@ func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	if err != nil {
 		return Inspection{}, err
 	}
-	evidence, err := inspect(root, handoff, head, source)
+	preview, evidence, err := inspect(root, handoff, head, source)
 	result := Inspection{Source: source, Conflict: evidence}
 	if err != nil || evidence != nil || base == "" || base == source.Commit {
 		return result, err
 	}
-	cmd := exec.Command("git", "-C", root, "merge-base", "--is-ancestor", head, source.Commit)
+	cmd := exec.Command("git", "-C", root, "rev-parse", "--verify", source.Commit+"^{tree}")
 	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
 	out, err := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if err == nil {
-		result.ContainsHead = true
-	} else if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-		return Inspection{}, fmt.Errorf("local ancestry unavailable: %w: %s", err, strings.TrimSpace(string(out)))
+	if err != nil {
+		return Inspection{}, fmt.Errorf("local default tree unavailable: %w: %s", err, strings.TrimSpace(string(out)))
 	}
+	// Configured merge drivers may write diagnostics before Git emits the
+	// preview's tree ID. The final hash is the result of the merge.
+	result.DefaultUnchanged = strings.HasSuffix(preview, strings.TrimSpace(string(out)))
 	return result, nil
 }
 
-func inspect(root, handoff, head string, source policy.Source) (*Evidence, error) {
+func inspect(root, handoff, head string, source policy.Source) (string, *Evidence, error) {
 	cmd := exec.Command("git", "-C", root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", source.Commit, head)
 	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err == nil {
-		return nil, nil
+		return strings.TrimRight(string(out), "\x00\n"), nil, nil
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-		return nil, fmt.Errorf("local merge unavailable: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return "", nil, fmt.Errorf("local merge unavailable: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	fields := bytes.Split(out, []byte{0})
 	paths := []string{}
@@ -101,7 +101,7 @@ func inspect(root, handoff, head string, source policy.Source) (*Evidence, error
 		paths = append(paths, string(field))
 	}
 	if len(paths) == 0 {
-		return nil, fmt.Errorf("local merge unavailable: git reported no conflicting paths")
+		return "", nil, fmt.Errorf("local merge unavailable: git reported no conflicting paths")
 	}
 	slices.Sort(paths)
 	e := &Evidence{Cause: "default-conflict", DefaultRef: source.Ref, DefaultCommit: source.Commit, HandoffID: handoff, Head: head, ConflictingPaths: paths}
@@ -111,7 +111,7 @@ func inspect(root, handoff, head string, source policy.Source) (*Evidence, error
 			break
 		}
 	}
-	return e, nil
+	return "", e, nil
 }
 
 // UpdateLimit describes the current trusted cap plus person allowances.
