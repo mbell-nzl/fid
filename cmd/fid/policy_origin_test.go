@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,11 +35,61 @@ func policyOrigin(t *testing.T, root string) {
 func policyOriginAt(t *testing.T, root, origin string) {
 	t.Helper()
 	identityGit(t, root, "init", "-q", "--bare", "--initial-branch=trunk", origin)
+	// The status and done fixtures copy both repositories verbatim. Disable
+	// automatic maintenance before any commit or push so Git cannot change
+	// their object stores in the background during a snapshot.
+	identityGit(t, root, "config", "--local", "maintenance.auto", "false")
+	identityGit(t, root, "config", "--local", "gc.auto", "0")
+	identityGit(t, origin, "config", "--local", "receive.autogc", "false")
 	identityGit(t, root, "checkout", "-q", "-b", "trunk")
 	policyCommit(t, root)
 	identityGit(t, root, "remote", "add", "origin", origin)
 	identityGit(t, root, "push", "-q", "-u", "origin", "trunk")
 	identityGit(t, root, "remote", "set-head", "origin", "trunk")
+}
+
+func TestPolicyOriginDoesNotRunAutomaticMaintenance(t *testing.T) { //nolint:paralleltest // Isolate Git's process-wide configuration and tracing.
+	// The loop and the user's Git config may already disable maintenance.
+	// Exercise the fixture with Git's defaults so only its own settings can
+	// prevent maintenance on the initial commit and push.
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("GIT_CONFIG_PARAMETERS", "")
+	root, _ := policyWorkspace(t)
+	trace := filepath.Join(t.TempDir(), "git-trace.jsonl")
+	t.Setenv("GIT_TRACE2_EVENT", trace)
+	policyOriginAt(t, root, privateFixtureOrigin(root))
+
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := make(map[string]bool)
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var event struct {
+			Event string   `json:"event"`
+			Name  string   `json:"name"`
+			Argv  []string `json:"argv"`
+		}
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("decode Git trace: %v", err)
+		}
+		if event.Event == "cmd_name" {
+			commands[event.Name] = true
+		}
+		// The parent records child_start before launching a child, even if
+		// the maintenance process would subsequently detach.
+		if event.Event == "child_start" && slices.Contains(event.Argv, "--auto") &&
+			(slices.Contains(event.Argv, "maintenance") || slices.Contains(event.Argv, "gc")) {
+			t.Fatalf("fixture launched automatic Git maintenance: %v", event.Argv)
+		}
+	}
+	for _, name := range []string{"commit", "push", "receive-pack"} {
+		if !commands[name] {
+			t.Errorf("initial fixture %s was missing from Git trace", name)
+		}
+	}
 }
 
 func policyCommit(t *testing.T, root string) string {

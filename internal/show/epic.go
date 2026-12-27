@@ -1,10 +1,10 @@
 package show
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
@@ -71,25 +71,49 @@ func (text textWriter) epic(e *EpicPlan) []string {
 	}
 	lines := text.value("Approval", a)
 	lines = append(lines, "", indent+"VALIDATIONS")
+	idWidth := 0
+	for _, v := range e.Validations {
+		idWidth = max(idWidth, display.VisibleWidth(v.ID))
+	}
 	for i, v := range e.Validations {
 		if i > 0 {
 			lines = append(lines, "")
 		}
-		value := fmt.Sprintf("%s · %s · %s", v.Claim, v.Verifier, v.State)
-		if v.Recipe != "" {
-			value += " · " + v.Recipe
-		}
-		if v.Pass != nil {
-			value += " · " + v.Pass.Commit
-		}
-		if len(v.Rounds) > 0 {
-			value += " · rounds " + strings.Join(v.Rounds, ", ")
-		}
-		lines = append(lines, text.value(v.ID, value)...)
-		if v.RecipeContent != nil && v.Error != nil {
-			// Keep the diagnostic on one line, even for long paths.
-			lines = append(lines, valueIndent+cli.EscapeControlText(v.Recipe+": recipe unavailable: "+*v.Error))
-		}
+		lines = append(lines, text.validation(v, idWidth)...)
+	}
+	return lines
+}
+
+func (text textWriter) validation(v Validation, idWidth int) []string {
+	state := "[" + cli.EscapeControlText(v.State) + "]"
+	role := display.RoleNormal
+	switch v.State {
+	case "missing", "stale", "failed":
+		role = display.RoleWarning
+	}
+	prefix := indent + text.renderer.Colorize(display.RoleLabel, display.PadRight(v.ID, idWidth)) + "  " +
+		text.renderer.Colorize(role, state) + strings.Repeat(" ", max(len("[missing]")-display.VisibleWidth(state), 0)) + "  "
+	claimIndent := display.VisibleWidth(prefix)
+	continuation := strings.Repeat(" ", claimIndent)
+	value := v.Claim + " · " + v.Verifier
+	if v.Recipe != "" {
+		value += " · " + v.Recipe
+	}
+	if v.Pass != nil {
+		value += " · " + v.Pass.Commit
+	}
+	if len(v.Rounds) > 0 {
+		value += " · rounds " + strings.Join(v.Rounds, ", ")
+	}
+	lines := []string{}
+	width := text.rowWidth - claimIndent
+	for _, line := range display.Wrap(cli.EscapeControlText(value), width, width, text.paths...) {
+		lines = append(lines, prefix+line)
+		prefix = continuation
+	}
+	if v.RecipeContent != nil && v.Error != nil {
+		// Keep the diagnostic on one line, even for long paths.
+		lines = append(lines, continuation+cli.EscapeControlText(v.Recipe+": recipe unavailable: "+*v.Error))
 	}
 	return lines
 }

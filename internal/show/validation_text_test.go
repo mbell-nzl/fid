@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/display"
@@ -54,10 +55,24 @@ func TestEpicValidationTextGoldens(t *testing.T) {
 						Rounds:     []string{"REV-123456"},
 					},
 				},
+				{
+					View: epicplan.View{
+						Validation: epicplan.Validation{ID: "V5", Claim: "The full test suite passes after the work in this epic is merged", Verifier: "check:test"},
+						State:      "stale",
+						Pass:       &epicplan.Pass{Commit: "0123456789abcdef0123456789abcdef01234567"},
+					},
+				},
+				{
+					View: epicplan.View{
+						Validation: epicplan.Validation{ID: "V10", Claim: "The binary builds", Verifier: "check:build"},
+						State:      "failed",
+						Pass:       &epicplan.Pass{Commit: "0123456789abcdef0123456789abcdef01234567"},
+					},
+				},
 			},
 		},
 	}
-	for _, width := range []int{53, 72, 120} {
+	for _, width := range []int{53, 60, 72, 120} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			t.Parallel()
 			want, err := os.ReadFile(filepath.Join("testdata", fmt.Sprintf("validations-%d.txt", width)))
@@ -70,6 +85,22 @@ func TestEpicValidationTextGoldens(t *testing.T) {
 			}
 			if got := out.String(); got != string(want) {
 				t.Fatalf("validation layout differs:\n%s\nwant:\n%s", got, want)
+			}
+			out.Reset()
+			if err := WriteText(&out, result, display.Renderer{Color: true}, width); err != nil {
+				t.Fatal(err)
+			}
+			colored := out.String()
+			if fidColors.Replace(colored) != string(want) {
+				t.Fatalf("colour changed validation layout:\n%s", colored)
+			}
+			for _, state := range []string{"missing", "stale", "failed"} {
+				if !strings.Contains(colored, "\033[33m["+state+"]\033[0m") {
+					t.Errorf("validation state %s lacks warning colour:\n%q", state, colored)
+				}
+			}
+			if strings.Contains(colored, "\033[33m[current]\033[0m") {
+				t.Errorf("current validation has warning colour:\n%q", colored)
 			}
 		})
 	}

@@ -92,8 +92,8 @@ func TestMergedDigestAndRecipesOfflineJourney(t *testing.T) {
 		t.Fatalf("show printed the recipe: %s", shownText)
 	}
 	for _, row := range []string{
-		"V1 Inspect the fixture · human · missing · recipe.md",
-		"V2 Confirm the result · human · missing · recipe.md",
+		"V1 [missing] Inspect the fixture · human · recipe.md",
+		"V2 [missing] Confirm the result · human · recipe.md",
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(shownText), " "), row) {
 			t.Fatalf("show omitted %q: %s", row, shownText)

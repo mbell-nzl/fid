@@ -83,10 +83,10 @@ func TestShowHumanRecipes(t *testing.T) {
 		}
 	}
 	for _, row := range []string{
-		"V1 Inspect result 1 · human · missing · recipe.md",
-		"V2 Inspect result 2 · human · missing · recipe.md",
+		"V1  [missing]  Inspect result 1 · human · recipe.md",
+		"V2  [missing]  Inspect result 2 · human · recipe.md",
 	} {
-		if !strings.Contains(strings.Join(strings.Fields(text), " "), row) {
+		if !strings.Contains(text, row) {
 			t.Fatalf("show omitted validation %q: %s", row, text)
 		}
 	}

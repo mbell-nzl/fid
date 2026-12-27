@@ -22,6 +22,10 @@ type firstLoop struct {
 	env                       []string
 }
 
+// A loop invocation can span a build, rework, reviews and several backups.
+// Leave room for contention from other tests while still bounding a hang.
+const firstLoopRunTimeout = 2 * time.Minute
+
 func TestFirstLoopCtrlCParksBuild(t *testing.T) {
 	t.Parallel()
 	j := newFirstLoop(t, "ctrl-c")
@@ -112,12 +116,17 @@ func newFirstLoop(t *testing.T, scenario string) firstLoop {
 
 func (j firstLoop) run(t *testing.T, want int) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), firstLoopRunTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "python3", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir, cmd.Env = j.root, j.env
+	started := time.Now()
 	out, err := cmd.CombinedOutput()
+	t.Logf("loop invocation took %s", time.Since(started).Round(time.Millisecond))
+	if err != nil && ctx.Err() == context.DeadlineExceeded {
+		t.Fatalf("loop exceeded %s deadline:\n%s", firstLoopRunTimeout, out)
+	}
 	got := 0
 	if err != nil {
 		got = processExitCode(t, err)

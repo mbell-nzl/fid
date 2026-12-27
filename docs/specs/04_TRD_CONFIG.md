@@ -28,9 +28,16 @@ directory, whose `commondir` file names the common directory.
 fid resolves symlinks in the common directory before forming the ledger
 path. The ledger directory itself and its members are checked separately.
 
-Discovery checks that git agrees: a second `git rev-parse` reports the common
-directory (git 2.31 or later). fid refuses, before it writes anything, where
-the two name different ledgers once symlinks are resolved (usually `GIT_DIR`
+Discovery normally runs `git rev-parse --show-toplevel --path-format=absolute
+--git-common-dir` from the selected directory (git 2.31 or later). It uses
+the combined output when it contains exactly two nonempty, newline-terminated
+absolute paths without NUL bytes. If the query fails or its output is ambiguous
+(for example, a path contains a newline), fid queries `--show-toplevel` and
+`--path-format=absolute --git-common-dir` separately, stripping exactly one
+trailing newline from each report. Discovery compares Git's reported common
+directory with the one read from the worktree's `.git` entry. fid refuses,
+before it writes anything, where the two name different ledgers once
+symlinks are resolved (usually `GIT_DIR`
 or `GIT_COMMON_DIR` naming another repository), and where the common
 directory is inside the worktree but not within a `.git` directory, because
 git could track the ledger there. A worktree at or below the ledger itself
@@ -181,7 +188,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 | `lanes.<lane>.paths` | Optional glob list for `routine` and `assured`; refused even when empty under `standard` |
 | `lanes.<lane>.checks` | Defined check names; missing means not set up, explicit `[]` means no checks required |
 | `lanes.<lane>.rework_cap` | Non-negative integer; default 3 |
-| `lanes.<lane>.token_budget` | Non-negative integer token count; zero/default means off. Parsed and validated, not enforced until FID-fb8271 |
+| `lanes.<lane>.token_budget` | Non-negative integer token count, default 0. Parsed and validated but not enforced |
 | `lanes.<lane>.auto_merge` | Boolean, default false; the key is refused even when false under `assured` |
 | `lanes.assured.separate_review` | Boolean, default true; refused under every other lane, even when true. False removes only the separate review requirement; the primary review, person's approval and `## Rollback` section remain required |
 | `review.test_adequacy` | Glob list requiring a test-adequacy review in every lane; missing means not set up, explicit `[]` means none needed |
@@ -303,8 +310,8 @@ about missing checks or test paths, but explicit empty lists do not warn
 (1.5a1). A missing lane's checks will refuse check (1.5a5), hand-off
 (1.5a7) and done (1.6), naming the fix; missing test paths do not stop check, but refuse
 hand-off and done too. Those refusals are not part of 1.5a1. 2.1 enforces
-the rework cap. 2.6 captures usage only; token-budget enforcement is deferred
-to FID-fb8271.
+the rework cap. 2.6 captures usage. `token_budget` is parsed and validated
+but not enforced. The enforcement task FID-fb8271 was cancelled on 2026-12-25.
 
 Lean checks (1.5a5) inherit only set `CI`, `GOCACHE`, `GOMODCACHE`, `GOPATH`,
 `HOME`, `LANG`, `LC_ALL`, `PATH`, `TMPDIR` and `XDG_CACHE_HOME`. There are no
