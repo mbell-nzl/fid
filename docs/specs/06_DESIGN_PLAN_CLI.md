@@ -1531,8 +1531,9 @@ is the same satisfied review/majors gates as status's approve/merge action,
 including the existing V5 person-closure exception. A clean hand-off behind
 the known default tip can return as `default-behind` under the lane-specific
 rules in LOOP_CONTRACT.md, including Assured work with current reviews and
-judge. If merging the hand-off would leave the default tree unchanged, the
-task stays in review for `done` to reconcile, including after a squash merge.
+judge. If clean merge previews in both directions yield the unchanged default
+tree, the task stays in review for `done` to reconcile, including after a
+squash merge.
 An unavailable ref or commit is not a conflict:
 `--explain` describes why the local comparison is unavailable. Other worktrees
 cannot take it.

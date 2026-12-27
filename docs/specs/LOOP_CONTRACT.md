@@ -155,11 +155,13 @@ the update, before or after the person's approval. Merge delegation, an
 automatic-merge stop and required GitHub check names do not govern this
 Assured update. An Assured hand-off at the current default tip stays available
 for the person's approval or merge. Assured merges still require the person.
-In every lane, if merging the hand-off would leave the known default tree
-unchanged, the task stays in review for `done` to reconcile, even when GitHub
-confirmation is unavailable. This covers ordinary and squash merges, including
-subsequent unrelated changes on the default branch. A clean return requires a
-local merge preview whose tree differs from that of the same default commit.
+In every lane, if clean merge previews in both directions yield the known
+default tree, the task stays in review for `done` to reconcile, even when
+GitHub confirmation is unavailable. This covers ordinary and squash merges,
+including subsequent unrelated changes on the default branch. A directional
+merge driver may leave the default tree unchanged when merging the hand-off
+into it. If merging the default into the hand-off instead yields a different
+tree or a conflict, the reviewed work remains eligible for the builder return.
 Its optional `rework` object contains `cause` (`default-conflict` or
 `default-behind`), `default_ref`,
 `default_commit`, `handoff_id`, `head` and `conflicting_paths` (an array).

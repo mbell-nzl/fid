@@ -38,7 +38,8 @@ type Record struct {
 }
 
 // Inspection distinguishes clean updates from merges that would leave the
-// observed default tree unchanged. Only conflicts become conflict evidence.
+// observed default tree unchanged in both directions. Only conflicts become
+// conflict evidence.
 type Inspection struct {
 	Source           policy.Source
 	Conflict         *Evidence
@@ -52,7 +53,7 @@ func Inspect(root, handoff, head string) (*Evidence, error) {
 	return result.Conflict, err
 }
 
-// InspectMerge compares a clean merge preview with the default tree when the
+// InspectMerge compares clean merge previews with the default tree when the
 // hand-off base differs from the default. An empty base requests only conflicts.
 func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	if err := lockguard.Check("Git merge inspection"); err != nil {
@@ -62,7 +63,7 @@ func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	if err != nil {
 		return Inspection{}, err
 	}
-	preview, evidence, err := inspect(root, handoff, head, source)
+	preview, evidence, err := inspect(root, handoff, head, source, false)
 	result := Inspection{Source: source, Conflict: evidence}
 	if err != nil || evidence != nil || base == "" || base == source.Commit {
 		return result, err
@@ -75,12 +76,26 @@ func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	}
 	// Configured merge drivers may write diagnostics before Git emits the
 	// preview's tree ID. The final hash is the result of the merge.
-	result.DefaultUnchanged = strings.HasSuffix(preview, strings.TrimSpace(string(out)))
-	return result, nil
+	defaultTree := strings.TrimSpace(string(out))
+	if !strings.HasSuffix(preview, defaultTree) {
+		return result, nil
+	}
+	// A merge driver can retain its current side. Before withholding an
+	// update, confirm that the loop's actual merge direction would also leave
+	// the default tree unchanged.
+	preview, result.Conflict, err = inspect(root, handoff, head, source, true)
+	if err == nil && result.Conflict == nil {
+		result.DefaultUnchanged = strings.HasSuffix(preview, defaultTree)
+	}
+	return result, err
 }
 
-func inspect(root, handoff, head string, source policy.Source) (string, *Evidence, error) {
-	cmd := exec.Command("git", "-C", root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", source.Commit, head)
+func inspect(root, handoff, head string, source policy.Source, taskFirst bool) (string, *Evidence, error) {
+	ours, theirs := source.Commit, head
+	if taskFirst {
+		ours, theirs = head, source.Commit
+	}
+	cmd := exec.Command("git", "-C", root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", ours, theirs)
 	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

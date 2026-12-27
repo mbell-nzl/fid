@@ -52,11 +52,13 @@ func TestInspectPreservesGitPathBytes(t *testing.T) {
 func TestInspectMergeWithDriverOutput(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, driver string
-		unchanged    bool
+		name, driver        string
+		unchanged, conflict bool
 	}{
-		{"keeps default", "printf diagnostic", true},
-		{"takes head", "printf diagnostic; cp %B %A", false},
+		{"keeps current side", "printf diagnostic", false, false},
+		{"takes other side", "printf diagnostic; cp %B %A", false, false},
+		{"same result both ways", "printf diagnostic; printf 'default\\n' > %A", true, false},
+		{"conflicts in update direction", "printf diagnostic; grep -qx default %A", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -86,8 +88,11 @@ func TestInspectMergeWithDriverOutput(t *testing.T) {
 			git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 			git("config", "merge.fixture.driver", tc.driver)
 			got, err := InspectMerge(root, "HOF-abcdef", base, head)
-			if err != nil || got.Conflict != nil || got.DefaultUnchanged != tc.unchanged {
-				t.Fatalf("inspection=%+v/%v, want clean merge with unchanged=%t", got, err, tc.unchanged)
+			if err != nil || (got.Conflict != nil) != tc.conflict || got.DefaultUnchanged != tc.unchanged {
+				t.Fatalf("inspection=%+v/%v, want unchanged=%t, conflict=%t", got, err, tc.unchanged, tc.conflict)
+			}
+			if tc.conflict && (got.Conflict.Head != head || !reflect.DeepEqual(got.Conflict.ConflictingPaths, []string{"file"})) {
+				t.Fatalf("wrong update-direction conflict evidence: %+v", got.Conflict)
 			}
 		})
 	}

@@ -96,6 +96,75 @@ func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
 	}
 }
 
+func TestFirstLoopAssuredDirectionalDefaultBehind(t *testing.T) {
+	t.Parallel()
+	j := newFirstLoop(t, "assured")
+	p22Write(t, j.root, ".gitattributes", "change.txt merge=keep\n")
+	p22Write(t, j.root, "change.txt", "base content\n")
+	behindGit(t, j.root, "config", "merge.keep.driver", "true")
+	behindGit(t, j.root, "add", ".gitattributes", "change.txt")
+	behindGit(t, j.root, "commit", "-qm", "Configure directional merge driver")
+	behindGit(t, j.root, "push", "-q", "origin", "HEAD:trunk")
+	firstLoopReplaceStub(t, j, "agent", ">= 6:", ">= 8:")
+	firstLoopReplaceStub(t, j, "agent", `    Path("change.txt").write_text(os.environ["LOOP_SESSION"] + "\n")`, `    if first:
+        Path("change.txt").write_text("reviewed change\n")
+    else:
+        assert Path("change.txt").read_text() == "reviewed change\n", "update lost the reviewed change"
+        Path("change.txt").write_text("updated change\n")`)
+	j.run(t, 0)
+	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+	firstLoopApproveBehind(t, j)
+	before := w.call("show", j.task)
+	head := p21PathString(t, before, "result", "handoff", "head")
+	other := gittest.AddWorktree(t, j.root)
+	behindGit(t, other, "checkout", "--detach", "origin/trunk")
+	p22Write(t, other, "change.txt", "default branch change\n")
+	// With the same test file already on default, the forward preview adds
+	// nothing. The actual update retains a different change.txt.
+	p22Write(t, other, "change_test.go", "package example\n")
+	behindGit(t, other, "add", "change.txt", "change_test.go")
+	behindGit(t, other, "commit", "-qm", "Advance default with different content")
+	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	tree, _ := closureRun(t, j.root, "git", "rev-parse", "origin/trunk^{tree}")
+	forward, _ := closureRun(t, j.root, "git", "merge-tree", "--write-tree", "origin/trunk", head)
+	reverse, _ := closureRun(t, j.root, "git", "merge-tree", "--write-tree", head, "origin/trunk")
+	if tree != forward || tree == reverse {
+		t.Fatalf("fixture needs a directional no-op: default=%s forward=%s reverse=%s", tree, forward, reverse)
+	}
+	peek := w.wantNext("", false, "rework", j.task)
+	if cause := p21PathString(t, peek, "result", "rework", "cause"); cause != "default-behind" {
+		t.Fatalf("directional update cause=%s", cause)
+	}
+	out := j.run(t, 0)
+	builds, reviews, judges := 0, 0, 0
+	for _, call := range j.calls(t) {
+		switch call["kind"] {
+		case "build":
+			builds++
+			if builds == 2 {
+				work := call["context"].(map[string]any)["work"].(map[string]any)
+				if work["kind"] != "rework" || work["rework"].(map[string]any)["cause"] != "default-behind" || call["merging"] != false {
+					t.Fatalf("builder did not receive the clean directional update: %v", call)
+				}
+			}
+		case "review":
+			reviews++
+		case "judge":
+			judges++
+		}
+	}
+	if builds != 2 || reviews != 4 || judges != 2 || strings.Contains(out, "without a builder session") {
+		t.Fatalf("changed fingerprint did not go through builder and reviews: builds=%d reviews=%d judges=%d: %s", builds, reviews, judges, out)
+	}
+	after := w.call("show", j.task)
+	newH := p21Path(t, after, "result", "handoff").(map[string]any)
+	if newH["head"] == head || newH["id"] == p21PathString(t, before, "result", "handoff", "id") {
+		t.Fatalf("directional update did not replace hand-off: %v", newH)
+	}
+	behindGit(t, j.root, "merge-base", "--is-ancestor", "origin/trunk", newH["head"].(string))
+	behindApproval(t, j.root, j.task, map[string]any{"result": newH}, "stale")
+}
+
 func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
 	t.Helper()
 	j := newFirstLoop(t, "assured")
