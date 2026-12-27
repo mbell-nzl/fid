@@ -37,13 +37,12 @@ type Record struct {
 	Policy *policy.Effective `json:"policy,omitempty"`
 }
 
-// Inspection distinguishes clean updates from merges that would leave the
-// observed default tree unchanged in both directions. Only conflicts become
-// conflict evidence.
+// Inspection distinguishes updates from local evidence that the hand-off may
+// already be integrated. PreserveHandoff leaves merge reconciliation to done.
 type Inspection struct {
-	Source           policy.Source
-	Conflict         *Evidence
-	DefaultUnchanged bool
+	Source          policy.Source
+	Conflict        *Evidence
+	PreserveHandoff bool
 }
 
 // Inspect uses the same origin/HEAD resolution as policy. A missing ref or
@@ -53,7 +52,7 @@ func Inspect(root, handoff, head string) (*Evidence, error) {
 	return result.Conflict, err
 }
 
-// InspectMerge compares clean merge previews with the default tree when the
+// InspectMerge checks default history and clean merge previews when the
 // hand-off base differs from the default. An empty base requests only conflicts.
 func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	if err := lockguard.Check("Git merge inspection"); err != nil {
@@ -63,13 +62,21 @@ func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	if err != nil {
 		return Inspection{}, err
 	}
+	result := Inspection{Source: source}
+	if base != "" && base != source.Commit {
+		// A squash can have put the exact reviewed tree on default even if
+		// later commits would make a fresh merge reintroduce old paths.
+		result.PreserveHandoff, err = reviewedTreeInHistory(root, base, head, source.Commit)
+		if err != nil || result.PreserveHandoff {
+			return result, err
+		}
+	}
 	preview, evidence, err := inspect(root, handoff, head, source, false)
-	result := Inspection{Source: source, Conflict: evidence}
+	result.Conflict = evidence
 	if err != nil || evidence != nil || base == "" || base == source.Commit {
 		return result, err
 	}
-	cmd := exec.Command("git", "-C", root, "rev-parse", "--verify", source.Commit+"^{tree}")
-	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
+	cmd := localGit(root, "rev-parse", "--verify", source.Commit+"^{tree}")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return Inspection{}, fmt.Errorf("local default tree unavailable: %w: %s", err, strings.TrimSpace(string(out)))
@@ -85,9 +92,29 @@ func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	// the default tree unchanged.
 	preview, result.Conflict, err = inspect(root, handoff, head, source, true)
 	if err == nil && result.Conflict == nil {
-		result.DefaultUnchanged = strings.HasSuffix(preview, defaultTree)
+		result.PreserveHandoff = strings.HasSuffix(preview, defaultTree)
 	}
 	return result, err
+}
+
+func reviewedTreeInHistory(root, base, head, defaultCommit string) (bool, error) {
+	tree, err := localGit(root, "rev-parse", "--verify", head+"^{tree}").CombinedOutput()
+	if err != nil {
+		return false, fmt.Errorf("local reviewed tree unavailable: %w: %s", err, strings.TrimSpace(string(tree)))
+	}
+	// Exclude history already reachable from the hand-off base. A task may
+	// legitimately restore an older tree that is no longer on default.
+	history, err := localGit(root, "rev-list", "--format=%T", "--no-commit-header", base+".."+defaultCommit, "--").CombinedOutput()
+	if err != nil {
+		return false, fmt.Errorf("local default history unavailable: %w: %s", err, strings.TrimSpace(string(history)))
+	}
+	return slices.Contains(strings.Fields(string(history)), strings.TrimSpace(string(tree))), nil
+}
+
+func localGit(root string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
+	return cmd
 }
 
 func inspect(root, handoff, head string, source policy.Source, taskFirst bool) (string, *Evidence, error) {
@@ -95,8 +122,7 @@ func inspect(root, handoff, head string, source policy.Source, taskFirst bool) (
 	if taskFirst {
 		ours, theirs = head, source.Commit
 	}
-	cmd := exec.Command("git", "-C", root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", ours, theirs)
-	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
+	cmd := localGit(root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", ours, theirs)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

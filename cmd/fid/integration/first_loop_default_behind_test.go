@@ -88,7 +88,7 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 
 func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
 	t.Parallel()
-	for _, strategy := range []string{"merge", "squash"} {
+	for _, strategy := range []string{"merge", "squash", "squash-renamed"} {
 		t.Run(strategy, func(t *testing.T) {
 			t.Parallel()
 			firstLoopAssuredAlreadyMerged(t, strategy)
@@ -203,6 +203,18 @@ func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
 		t.Fatalf("already merged work returned to builder or lost the original hand-off: builds=%d; head=%s -> %s", builds, head, p21PathString(t, after, "result", "handoff", "head"))
 	}
 	w.wantNext("", true, "none", "")
+	// When GitHub is available again, it reports the original reviewed head
+	// and successful merge CI. The retained hand-off must still admit done.
+	observation := newDoneObservation(t, j.root, j.binary, j.task, "", map[string]any{"result": p21Path(t, before, "result", "handoff")})
+	stdout, stderr, err := observation.run(t, "--json", "done", j.task, "--actor", "agent:loop", "--idempotency-key", "reconcile")
+	if err != nil || stderr != "" {
+		t.Fatalf("reconcile original merged head: %v %s %s", err, stdout, stderr)
+	}
+	completed := p23Envelope(t, stdout)
+	if p21PathString(t, completed, "result", "status") != "done" ||
+		p21PathString(t, completed, "result", "completion", "handoff_id") != p21PathString(t, before, "result", "handoff", "id") {
+		t.Fatalf("completion did not use the original hand-off: %v", completed)
+	}
 }
 
 func firstLoopMergeReviewedHead(t *testing.T, j firstLoop, head, strategy string) {
@@ -222,14 +234,22 @@ func firstLoopMergeReviewedHead(t *testing.T, j firstLoop, head, strategy string
 		}
 	}
 	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
-	if strategy == "squash" {
+	if strategy != "merge" {
 		firstLoopAdvanceBehind(t, j)
-		// A later unrelated commit makes the default tree differ from the
-		// reviewed head. Merging the head again still adds nothing.
+		if strategy == "squash-renamed" {
+			behindGit(t, other, "checkout", "--detach", "origin/trunk")
+			behindGit(t, other, "mv", "change.txt", "renamed.txt")
+			behindGit(t, other, "mv", "change_test.go", "renamed_test.go")
+			behindGit(t, other, "commit", "-qm", "Rename the squash-merged files")
+			behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+		}
+		// After the unrelated commit the preview still adds nothing. After
+		// the renames it adds the old paths, even though the squash is in
+		// the default's history.
 		tree, _ := closureRun(t, j.root, "git", "rev-parse", "origin/trunk^{tree}")
 		preview, _ := closureRun(t, j.root, "git", "merge-tree", "--write-tree", "origin/trunk", head)
-		if strings.TrimSpace(tree) != strings.TrimSpace(preview) {
-			t.Fatalf("squash fixture unexpectedly adds changes: default=%s preview=%s", tree, preview)
+		if (tree == preview) != (strategy == "squash") {
+			t.Fatalf("unexpected %s preview: default=%s preview=%s", strategy, tree, preview)
 		}
 	}
 }

@@ -88,11 +88,60 @@ func TestInspectMergeWithDriverOutput(t *testing.T) {
 			git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 			git("config", "merge.fixture.driver", tc.driver)
 			got, err := InspectMerge(root, "HOF-abcdef", base, head)
-			if err != nil || (got.Conflict != nil) != tc.conflict || got.DefaultUnchanged != tc.unchanged {
+			if err != nil || (got.Conflict != nil) != tc.conflict || got.PreserveHandoff != tc.unchanged {
 				t.Fatalf("inspection=%+v/%v, want unchanged=%t, conflict=%t", got, err, tc.unchanged, tc.conflict)
 			}
 			if tc.conflict && (got.Conflict.Head != head || !reflect.DeepEqual(got.Conflict.ConflictingPaths, []string{"file"})) {
 				t.Fatalf("wrong update-direction conflict evidence: %+v", got.Conflict)
+			}
+		})
+	}
+}
+
+func TestInspectMergeReviewedTreeHistory(t *testing.T) {
+	t.Parallel()
+	for _, merged := range []bool{false, true} {
+		name := "before base only"
+		if merged {
+			name = "after base as well"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := gittest.NewWorkspace(t)
+			git := func(args ...string) string {
+				t.Helper()
+				return conflictGit(t, root, args...)
+			}
+			write := func(path, content string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("file", "original\n")
+			git("add", ".")
+			git("commit", "-qm", "Original tree")
+			write("file", "base\n")
+			git("commit", "-qam", "Base")
+			base := git("rev-parse", "HEAD")
+			git("revert", "--no-edit", base)
+			head := git("rev-parse", "HEAD")
+			git("checkout", "--detach", base)
+			if merged {
+				git("merge", "--squash", head)
+				git("commit", "-qm", "Integrate reviewed tree")
+				// A subsequent edit would conflict with another merge of
+				// the reviewed head. Reconciliation still takes priority.
+				write("file", "later edit\n")
+			}
+			write("unrelated", "advance default\n")
+			git("add", ".")
+			git("commit", "-qm", "Advance default")
+			git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+			git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+			got, err := InspectMerge(root, "HOF-abcdef", base, head)
+			if err != nil || got.Conflict != nil || got.PreserveHandoff != merged {
+				t.Fatalf("inspection=%+v/%v, want preserve=%t and no conflict", got, err, merged)
 			}
 		})
 	}

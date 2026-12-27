@@ -108,7 +108,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			inspection, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Base, s.Handoff.Head)
 			evidence := inspection.Conflict
 			candidate.observation.MergeInspected = true
-			if err == nil && evidence == nil && !inspection.DefaultUnchanged {
+			if err == nil && evidence == nil && !inspection.PreserveHandoff {
 				candidate.conflict, err = defaultBehind(options, conn, candidate.observation.Snapshot, inspection.Source)
 				if candidate.conflict != nil {
 					evidence = &candidate.conflict.Evidence
