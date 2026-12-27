@@ -1063,10 +1063,15 @@ without a known terminal size), its top border naming the issue's ID and kind:
   no children.
 - **Validation recipes (RESET 3.1b, amended by FID-17214e).** One blank line
   precedes an epic's VALIDATIONS block and separates consecutive validations.
-  Each human validation's row names its recipe path, along with its claim,
-  verifier, state and evidence commit when present. Recipe contents appear
-  in JSON only, read exclusively from the locally known default-branch
-  commit that `fid epic validation pass` uses. Show stays offline.
+  Each validation's state follows its ID in brackets, for example
+  `V1  [missing]  The full test suite passes`. The IDs and states occupy
+  aligned columns, and the claim and its wrapped lines start in the same
+  column. The `[missing]`, `[stale]` and `[failed]` states use the warning
+  colour as `[ASSURED]` does in task rows, while `[current]` uses normal
+  text. Each validation names its verifier and any evidence commit and
+  review rounds. Human validations also name their recipe path. Recipe
+  contents appear in JSON only, read exclusively from the locally known
+  default-branch commit that `fid epic validation pass` uses. Show stays offline.
   A missing recipe, non-regular file, missing local object,
   unavailable default branch or unreadable text produces one diagnostic
   line beneath the row naming its path and reason, and show still succeeds.
