@@ -42,9 +42,11 @@ baseline. Starting with the permanent ledger at v0.2.0 (RESET 3.2c), every
 later fid must continue reading every journal written since that ledger
 began. The journal is canonical; SQLite remains a disposable projection.
 
-Archive manifest v2 at a supported projection version from 19 through the
-running version is admitted. Archives at version 45 or earlier use the
-trusted baseline for semantic validation; later archives use their installed
+The current migration and archive projection schema version is **52**, and
+the current projection cache version is **35**. Archive manifest v2 at a
+supported projection version from 19 through the running version is
+admitted. Archives at version 45 or earlier use the trusted baseline for
+semantic validation; later archives use their installed
 migration profile. Import and restore rebuild the projection from the
 archive's journal with the running fid. An archive from a newer projection
 or unknown manifest schema is refused with `archive-from-newer-fid` and
@@ -154,6 +156,7 @@ indexes, checks, and migration numbers are accepted with the owning slice.
 | `projection_event_ids` | applied Event ID, canonical hash, raw line hash, physical line, file, occurred date | Migration 48; indexed file tail; identity and checkpoint receipts. |
 | `projection_aggregates` | aggregate type/ID and last sequence | Migration 48; next sequence is last + 1, or 1 for a new aggregate. |
 | `projection_dates` | dated Event ID date and last sequence | Migration 48; next dated ID is last + 1, or 1 for a new date. |
+| `projection_issue_edits` | Issue ID, Event ID, nullable edit timestamp | Migration 51; classifications derived from journal Effects. A null timestamp marks current activity whose Event made no qualifying edit. |
 | `projection_validation` | local singleton VCS revision and modified flag | Migration 47; identifies the fid build that fully validated history. |
 | `projection_meta` | singleton schema version, last Event ID/hash, applied count | Updated in the same transaction as Effects and admission state. |
 | `idempotency_results` | operation scope, key, request digest, request field digests JSON, result entity/Event, created time | Same key/digest returns original result; different digest conflicts. Field digests are immutable after insertion. |
@@ -163,7 +166,7 @@ indexes, checks, and migration numbers are accepted with the owning slice.
 
 | Table | Minimum identity and content | Rules |
 |---|---|---|
-| `issues` | ID, kind, title, description/reference, parent, priority, sequence, workflow/state, revision, created/updated/closed time | Parent hierarchy and workflow state must be valid. |
+| `issues` | ID, kind, title, optional summary, description/reference, parent, priority, sequence, workflow/state, revision, created/updated/closed time | Parent hierarchy and workflow state must be valid. |
 | `issue_dependencies` | Issue, prerequisite Issue, created Event | No self-link or directed cycle. |
 | `epic_scheduling` | Epic ID, mode | One row per Epic; mode is sequential or prioritized. |
 | `acceptance_criteria` | ID, Issue, ordinal, text, created Event | Unique ordinal per Issue. No verification role columns. |
@@ -1212,9 +1215,10 @@ FROM usage_sessions GROUP BY task_id;
 SELECT id, json_extract(record_json, '$.models') AS models FROM usage_sessions;
 ```
 
-No budget is enforced by this data. `token_budget` is still parsed and
-validated; enforcement is Later FID-fb8271, and cross-task reporting is
-Later FID-ca9367. Capture begins with tasks run after 2.6 merges; no backfill.
+`token_budget` is parsed and validated but not enforced. The enforcement
+task FID-fb8271 was cancelled on 2026-12-25. Cross-task reporting is available
+through `fid usage report` (FID-ca9367, CLI spec). Capture began with tasks
+run after 2.6 merged, with no backfill.
 
 
 ### FID-195870 — moving a task between epics (2026-12-05)
@@ -1327,8 +1331,8 @@ merge, rather than any newer observation for the task.
 ## Issue summaries (FID-96779d)
 
 Migration `0050_issue_summary` adds nullable `issues.summary TEXT` for epics,
-tasks and subtasks. The migration and archive projection schema version is
-50, and projection cache version 31 rebuilds older projections from the
+tasks and subtasks. At that migration, the archive projection schema version
+was 50, and projection cache version 31 rebuilt older projections from the
 journal on first use. The down migration drops only the derived column.
 
 An `issue.created` Event includes the summary in its issue row and stored
@@ -1344,3 +1348,30 @@ snapshot. Replay accepts older issue rows with the column absent and rejects
 summary writes in Event-v1. Export, import, backup and restore carry the
 journal's issue Events.
 A binary from before migration 50 refuses a journal that contains a summary.
+
+## Issue edit dates (FID-df80cb)
+
+Migration `0051_projection_issue_edits` adds the derived table
+`projection_issue_edits(issue_id, event_id, occurred_at)`, with a composite
+primary key on `(issue_id, event_id)` and an Issue foreign key. It also adds
+`idx_issue_edit_activity` on `activity_log.ref_id` for dated issue-update and
+criterion-addition activity. The archive projection schema advanced to 51.
+Projection cache version 34 includes the final edit-date
+classification rules and rebuilds older projections from the journal.
+
+Qualifying edits are actual changes to `title`, `summary`, `lane` or
+`spec_md_path` in `issue.updated` Events, or additions of acceptance
+criteria. The projection derives the timestamp from the Event's UTC time
+with full precision, in the same transaction as its Effects. A row with
+SQL `NULL` in `occurred_at` means the current Event's activity was classified
+from its Effects and made no qualifying edit. That row prevents activity
+details from being mistaken for historical evidence of an edit.
+
+Older Events can establish an edit through their field or criterion Effects
+or through dated activity identifying an edit. For historical activity
+without a matching classification, the reader also considers activity
+timestamps and recognised edit details. `edited_at` in issue detail is the
+latest qualifying recorded instant, or null when no dated edit is known.
+The table is rebuilt from the journal and excluded from the table catalog
+for archive semantic validation. The down migration drops the table and
+index, leaving journal history intact.
