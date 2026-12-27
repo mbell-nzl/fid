@@ -15,6 +15,7 @@ type Snapshot struct {
 	BlockedBy   []string      `json:"blocked_by"`
 	Tasks       []TaskBinding `json:"tasks"`
 	Validations []Validation  `json:"validations"`
+	Documents   *Documents    `json:"documents,omitempty"`
 }
 
 type TaskBinding struct {
@@ -27,6 +28,8 @@ type TaskBinding struct {
 	Criteria  []Criterion `json:"criteria"`
 	BlockedBy []string    `json:"blocked_by"`
 	Blocks    []string    `json:"blocks"`
+	// BriefPath is recorded only for blocker exceptions under a document-bound approval.
+	BriefPath *string `json:"brief_path,omitempty"`
 }
 
 type Criterion struct {
@@ -53,6 +56,10 @@ func FullBinding(q db.Queryer, epic string) (Binding, error) {
 	if err != nil {
 		return Binding{}, err
 	}
+	return snapshotBinding(s, generation)
+}
+
+func snapshotBinding(s Snapshot, generation int) (Binding, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return Binding{}, err

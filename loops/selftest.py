@@ -1,4 +1,5 @@
 """V9: exercise the process boundary with isolated git, fid, gh and agents."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -457,6 +458,68 @@ class Selftest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("invalid separate_reviewer usage format", result.stderr)
         self.assertEqual(calls, [])
+
+    def test_agent_uses_started_approved_brief(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-approved-brief-") as tmp:
+            root = Path(tmp)
+            env = isolated_env(root)
+            original = b"Original approved brief\r\n\n"
+            with mock.patch.dict(os.environ, env, clear=True):
+                loop.run(root, "git", "init", "-q", "--template=", "-b", "main")
+                (root / "brief.md").write_bytes(original)
+                loop.run(root, "git", "add", "brief.md")
+                loop.run(root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
+                         "commit", "-qm", "Approved brief")
+                commit = loop.run(root, "git", "rev-parse", "HEAD")
+            (root / "brief.md").write_text("Newer unapproved brief")
+            (root / "other.md").write_text("Replaced task link")
+            child = root / "agent.py"
+            child.write_text('import os, pathlib, sys\n'
+                             'if sys.argv[1:] == ["--version"]: print("stub-agent 1")\n'
+                             'else: pathlib.Path(os.environ["LOOP_REPORT"]).write_bytes(sys.stdin.buffer.read())\n')
+            for role, kind in (("builder", "new"), ("builder", "resume"),
+                               ("builder", "rework"), ("reviewer", "review")):
+                for fault in ("", "missing", "wrong-digest", "unreadable-commit"):
+                    with self.subTest(role=role, kind=kind, fault=fault):
+                        brief = {"approval_id": "PDN-123abc", "commit": commit, "path": "brief.md",
+                                 "digest": "sha256:" + hashlib.sha256(original).hexdigest()}
+                        if fault == "missing":
+                            del brief["digest"]
+                            brief["missing"] = True
+                        elif fault == "wrong-digest":
+                            brief["digest"] = "sha256:" + "0" * 64
+                        elif fault == "unreadable-commit":
+                            brief["commit"] = "1" * 40
+                        shown = {"issue": {"id": "FID-123abc", "spec_md_path": "other.md"},
+                                 "approved_brief": brief, "handoff": None}
+                        work = {"kind": kind, "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"},
+                                "review": {"stream": "primary"}}
+                        def fid_reply(cwd, command, *args):
+                            return {"show": shown, "review": {"rounds": []},
+                                    "heartbeat": {"heartbeat_interval_seconds": 300}}[command]
+                        output = root / (kind + "-" + fault)
+                        output.mkdir()
+                        settings = {**env, "LOOP_" + role.upper() + "_COMMAND": shlex.join([sys.executable, str(child)]),
+                                    "LOOP_" + role.upper() + "_USAGE": "none"}
+                        with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.dict(os.environ, settings, clear=True):
+                            if fault:
+                                with self.assertRaisesRegex(RuntimeError, "approved brief"):
+                                    loop.agent(root, role, "agent:test", "openai/test", work, output)
+                                self.assertFalse((output / "report.md").exists())
+                            else:
+                                loop.agent(root, role, "agent:test", "openai/test", work, output)
+                                prompt = (output / "report.md").read_bytes()
+                                self.assertTrue(prompt.endswith(original), prompt)
+                                self.assertNotIn(b"Newer unapproved brief", prompt)
+                                self.assertNotIn(b"Replaced task link", prompt)
+            # A new link added after start must not change a recorded absence.
+            self.assertEqual("", loop.task_brief(root, {"issue": {"spec_md_path": "other.md"},
+                                                       "approved_brief": {"approval_id": "PDN-123abc"}}))
+            # Historical and standalone starts have no approved version.
+            with contextlib.redirect_stdout(io.StringIO()) as warning:
+                text = loop.task_brief(root, {"issue": {"spec_md_path": "other.md"}})
+            self.assertEqual(text, "Replaced task link")
+            self.assertIn("no approved version was recorded", warning.getvalue())
 
     def test_review_context_findings(self):
         findings = []

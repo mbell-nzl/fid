@@ -41,6 +41,7 @@ func changes(q db.Queryer, a Approval, current Binding) ([]string, error) {
 	}
 	result = append(result, taskChanges(expected.Tasks, now.Tasks)...)
 	result = append(result, validationChanges(expected.Validations, now.Validations)...)
+	result = append(result, documentChanges(expected.Documents, now.Documents, exceptions)...)
 	if a.Binding.Generation != current.Generation && slices.Equal(expected.Validations, now.Validations) {
 		result = append(result, "validation list changed")
 	}

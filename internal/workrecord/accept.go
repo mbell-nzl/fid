@@ -14,7 +14,7 @@ type Queryer interface {
 
 // Unaccepted includes every open agent-created task or subtask, irrespective
 // of creation date. Creation attribution is derived from canonical Events.
-func Unaccepted(conn Queryer) (map[string]string, error) {
+func Unaccepted(conn Queryer, roots ...string) (map[string]string, error) {
 	rows, err := conn.Query(`SELECT i.id,c.actor FROM issues i JOIN issue_creators c ON c.issue_id=i.id
  JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.state=i.status
  WHERE i.kind IN ('task','subtask') AND s.category NOT IN ('completed','cancelled')
@@ -35,7 +35,7 @@ func Unaccepted(conn Queryer) (map[string]string, error) {
 		return nil, err
 	}
 	_ = rows.Close()
-	exceptions, err := epicplan.BlockerExceptions(conn)
+	exceptions, err := epicplan.BlockerExceptions(conn, roots...)
 	if err != nil {
 		return nil, err
 	}

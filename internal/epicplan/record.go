@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -76,6 +77,7 @@ type Pass struct {
 	At           string                  `json:"at"`
 	Outcome      string                  `json:"outcome"`
 	DecisionID   string                  `json:"decision_id,omitempty"`
+	RecipeDigest string                  `json:"recipe_digest,omitempty"`
 	Check        *checkrecord.Result     `json:"check,omitempty"`
 	Definition   *checkrecord.Definition `json:"definition,omitempty"`
 }
@@ -138,28 +140,19 @@ func LatestApproval(q db.Queryer, epic string) (Approval, error) {
 	return a, rows.Err()
 }
 
-func Current(q db.Queryer, epic string) (Approval, error) {
+// Current evaluates approval currency. Commands supply the workspace root
+// to check committed document versions. Journal replay supplies no root and
+// checks ledger requirements and attested links without Git.
+func Current(q db.Queryer, epic string, roots ...string) (Approval, error) {
 	a, err := LatestApproval(q, epic)
 	if err != nil || a.ID == "" {
 		return a, err
 	}
+	closed, err := epicClosed(q, epic)
+	if err != nil {
+		return a, err
+	}
 	if a.Binding.Snapshot == nil {
-		// An open epic with an older approval must be approved again.
-		rows, err := q.Query(`SELECT status IN ('done','cancelled') FROM issues WHERE id=?`, epic)
-		if err != nil {
-			return a, err
-		}
-		var closed bool
-		if rows.Next() {
-			err = rows.Scan(&closed)
-		}
-		if err == nil {
-			err = rows.Err()
-		}
-		_ = rows.Close()
-		if err != nil {
-			return a, err
-		}
 		if closed {
 			return legacyCurrency(q, epic, a)
 		}
@@ -170,7 +163,38 @@ func Current(q db.Queryer, epic string) (Approval, error) {
 	if err != nil {
 		return a, err
 	}
+	if !closed && len(roots) != 0 && roots[0] != "" {
+		binding.Snapshot.Documents, err = readDocuments(q, epic, roots[0], binding.Snapshot)
+	} else if a.Binding.Snapshot.Documents != nil {
+		binding.Snapshot.Documents, err = replayDocuments(q, epic, binding.Snapshot, a.Binding.Snapshot.Documents)
+	}
+	var unavailable documentUnavailable
+	if errors.As(err, &unavailable) {
+		a, err = compareApproval(q, a, binding)
+		a.State = "stale"
+		a.Changes = append(a.Changes, "plan documents unavailable: "+unavailable.Error())
+		return a, err
+	}
+	if err != nil {
+		return a, err
+	}
 	return compareApproval(q, a, binding)
+}
+
+func epicClosed(q db.Queryer, epic string) (bool, error) {
+	rows, err := q.Query(`SELECT status IN ('done','cancelled') FROM issues WHERE id=?`, epic)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	var closed bool
+	if rows.Next() {
+		err = rows.Scan(&closed)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	return closed, err
 }
 
 func compareApproval(q db.Queryer, a Approval, binding Binding) (Approval, error) {
@@ -194,8 +218,8 @@ func legacyCurrency(q db.Queryer, epic string, a Approval) (Approval, error) {
 	return a, err
 }
 
-func Preview(q Queryer, epic string) (Plan, error) {
-	return previewFull(q, epic, "NULL")
+func Preview(q Queryer, epic string, roots ...string) (Plan, error) {
+	return previewFull(q, epic, "NULL", roots...)
 }
 
 // LegacyPreview is used to validate historical approval Events, including
@@ -209,12 +233,16 @@ func PreviewWithSummaries(q Queryer, epic string) (Plan, error) {
 	return previewFull(q, epic, "i.summary")
 }
 
-func previewFull(q Queryer, epic, summaryColumn string) (Plan, error) {
+func previewFull(q Queryer, epic, summaryColumn string, roots ...string) (Plan, error) {
 	p, err := preview(q, epic, summaryColumn)
 	if err != nil {
 		return p, err
 	}
-	p.Binding, err = FullBinding(q, epic)
+	if len(roots) != 0 && roots[0] != "" {
+		p.Binding, err = LiveBinding(q, epic, roots[0])
+	} else {
+		p.Binding, err = FullBinding(q, epic)
+	}
 	if err != nil {
 		return p, err
 	}

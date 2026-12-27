@@ -193,7 +193,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	if err := validateScope(conn, options.Epic); err != nil {
 		return Result{}, order{}, err
 	}
-	work, err := issues.ReadWork(conn)
+	work, err := issues.ReadWork(conn, options.WorkspaceRoot)
 	if err != nil {
 		return Result{}, order{}, fmt.Errorf("read next: %w", err)
 	}

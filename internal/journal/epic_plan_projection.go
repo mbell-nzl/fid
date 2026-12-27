@@ -164,6 +164,13 @@ func recordEpicBlocker(tx *sql.Tx, eventID, blocker, target string) error {
 	if task == nil {
 		return fmt.Errorf("blocker %s missing from its plan", blocker)
 	}
+	if a.Binding.Snapshot.Documents != nil {
+		var path string
+		if err := tx.QueryRow(`SELECT coalesce(spec_md_path,'') FROM issues WHERE id=?`, blocker).Scan(&path); err != nil {
+			return err
+		}
+		task.BriefPath = &path
+	}
 	raw, err := json.Marshal(task)
 	if err != nil {
 		return err

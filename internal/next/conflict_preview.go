@@ -33,7 +33,7 @@ func prepareConflicts(options Options) (Options, error) {
 		return options, err
 	}
 	defer func() { _ = conn.Close() }()
-	work, err := issues.ReadWork(conn)
+	work, err := issues.ReadWork(conn, options.WorkspaceRoot)
 	if err != nil {
 		return options, err
 	}

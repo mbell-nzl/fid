@@ -52,6 +52,9 @@ func validateEpicResults(tx *sql.Tx, event Event, count int) error {
 		if v.ID == "" || seen[v.ID] || p.ID != e.PK["id"] || p.EpicID != event.Aggregate.ID || e.Values["epic_id"] != p.EpicID || !currentValuesEqual(e.Values["ordinal"], v.Ordinal) || !currentValuesEqual(e.Values["generation"], v.Generation) || p.Generation != v.Generation || p.Actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || p.At != event.OccurredAt.UTC().Format(time.RFC3339) || !slices.Equal(p.Merges, merges) || (len(p.Commit) != 40 || strings.Trim(p.Commit, "0123456789abcdef") != "") {
 			return fmt.Errorf("validation result differs from current validation, actor or merges")
 		}
+		if err := validateRecipeDigest(tx, v, p); err != nil {
+			return err
+		}
 		seen[v.ID] = true
 		if person {
 			if count != 2 || strings.HasPrefix(v.Verifier, "check:") || p.Outcome != "passed" || p.Check != nil || p.Definition != nil {
@@ -100,6 +103,23 @@ func validateEpicResults(tx *sql.Tx, event Event, count int) error {
 			if strings.HasPrefix(v.Verifier, "check:") && !seen[v.ID] {
 				return fmt.Errorf("verify must record each check validation")
 			}
+		}
+	}
+	return nil
+}
+
+func validateRecipeDigest(tx *sql.Tx, v epicplan.Validation, p epicplan.Pass) error {
+	if p.RecipeDigest != "" {
+		if v.Verifier != "human" || !epicplan.ValidDocumentDigest(p.RecipeDigest) {
+			return fmt.Errorf("invalid recipe digest for validation result")
+		}
+	} else if v.Verifier == "human" {
+		a, err := epicplan.LatestApproval(tx, p.EpicID)
+		if err != nil {
+			return err
+		}
+		if a.Binding.Snapshot != nil && a.Binding.Snapshot.Documents != nil {
+			return fmt.Errorf("human validation pass requires its recipe digest")
 		}
 	}
 	return nil

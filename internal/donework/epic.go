@@ -83,7 +83,7 @@ func closeEpic(o Options, afterRead func()) (epicrecord.Result, error) {
 		if err != nil {
 			return err
 		}
-		binding, err := epicplan.CloseEvidence(conn, o.TaskID)
+		binding, err := epicplan.CloseEvidence(conn, o.TaskID, o.WorkspaceRoot)
 		if err != nil {
 			return err
 		}

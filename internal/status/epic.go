@@ -33,7 +33,7 @@ func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
 	}
 	for _, epic := range epics {
 		id := epic.id
-		a, err := epicplan.Current(q, id)
+		a, err := epicplan.Current(q, id, root)
 		if err != nil {
 			return err
 		}

@@ -37,19 +37,27 @@ func Start(options Options) (Result, error) {
 		if status != "todo" && status != "in_progress" {
 			return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: hold.TaskID, Message: hold.TaskID + " cannot start from " + strings.ReplaceAll(status, "_", " "), Details: map[string]any{"from_state": status, "to_state": "in_progress", "unsatisfied": []string{"task-todo"}}}
 		}
+		var brief *epicplan.ApprovedBrief
 		if status == "todo" && parent.Valid {
-			a, err := epicplan.Current(ctx.conn, parent.String)
+			a, err := epicplan.Current(ctx.conn, parent.String, options.WorkspaceRoot)
 			if err != nil {
 				return journal.Event{}, nil, err
 			}
 			if a.State != "current" {
 				return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: hold.TaskID, Message: parent.String + " plan approval is " + a.State + ". Approve the epic before starting", Details: map[string]any{"from_state": status, "to_state": "in_progress", "unsatisfied": []string{"epic-plan-current"}}}
 			}
+			brief, err = epicplan.BriefForStart(ctx.conn, hold.TaskID, a)
+			if err != nil {
+				return journal.Event{}, nil, err
+			}
 		}
 		if err := policysnapshot.Ensure(ctx.lock, ctx.conn, loaded, ctx.now); err != nil {
 			return journal.Event{}, nil, err
 		}
 		fields := map[string]any{"task_id": hold.TaskID, "status": "in_progress", "hold_id": hold.ID, "lane": lane.String}
+		if brief != nil {
+			fields["approved_brief"] = brief
+		}
 		if status == "in_progress" {
 			return journal.Event{}, fields, nil
 		}
