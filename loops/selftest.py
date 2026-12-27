@@ -1078,6 +1078,17 @@ class Selftest(unittest.TestCase):
         self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["merge", "record"] or
                              c[0] == "gh" and c[2][:2] == ["api", "repos/test/project/pulls/17/merge"] for c in calls))
 
+    def test_automatic_merge_targets_handoff_repository(self):
+        # The hand-off's PR has the same number and head as the configured
+        # repository's PR, but belongs to test/other instead of test/project.
+        result, calls = self.run_loop("merge-wrong-repo", usage="none")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        records = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["merge", "record"]]
+        puts = [c for c in calls if c[0] == "gh" and c[2][:1] == ["api"] and "PUT" in c[2]]
+        self.assertEqual(records + puts, [], result.stdout + result.stderr)
+        self.assertIn("PR identity differs from ready hand-off", result.stdout)
+        self.assertNotIn("merged automatically", result.stdout)
+
     def test_default_behind_rework_checks_and_hands_off(self):
         result, calls = self.run_loop("default-behind", usage="none")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

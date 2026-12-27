@@ -406,8 +406,9 @@ def stub(name):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
                                    "routine" if scenario == "merge-routine" else "standard", parent_id="FID-epic")
+            pr = "https://github.com/test/other/pull/17" if scenario == "merge-wrong-repo" else JUDGE_PR["url"]
             result["handoff"] = {"id": "HOF-123abc", "head": "b" * 40 if scenario == "merge-handoff-moved" else head,
-                                 "base": (root / "base").read_text(), "pr": JUDGE_PR["url"]}
+                                 "base": (root / "base").read_text(), "pr": pr}
             missing = [scenario.removeprefix("merge-")] if scenario.removeprefix("merge-") in MERGE_MISSING else []
             if scenario != "merge-no-readiness":
                 result["merge_readiness"] = {"ready": not missing, "head": head, "missing": missing,
