@@ -30,6 +30,9 @@ const (
 func TestFreshTestResults(t *testing.T) {
 	t.Parallel()
 	root := freshnessWorkspace(t)
+	if err := os.Mkdir(filepath.Join(root, ".cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	// Keep the real shell entry point and Go test, but make the child quick
 	// enough to probe individual loop inputs without rerunning the full suite.
 	writeFreshnessInput(t, filepath.Join(root, "loops/selftest.py"), []byte(`from pathlib import Path
@@ -123,9 +126,6 @@ for path in inputs:
 
 func probeUnrelatedTests(t *testing.T, root string) {
 	t.Helper()
-	if err := os.Mkdir(filepath.Join(root, ".cache"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		pkg, test string
 	}{
