@@ -70,7 +70,7 @@
       "at": "2026-10-31T01:00:00Z",
       "reason": "Approved fixture plan",
       "binding": {
-        "digest": "sha256:44eb814aa0ba5e90672cd8bb8488d77a367b9581fdb2eba08bc72de2d84dd1a0",
+        "digest": "sha256:30b4f9a82f6527e512bbc48e6affe53005ae0b99c9e840f85ebf4f32b9e68b75",
         "generation": 0,
         "snapshot": {
           "scheduling": "prioritised",
@@ -117,7 +117,10 @@
               "blocks": []
             }
           ],
-          "validations": []
+          "validations": [],
+          "documents": {
+            "files": []
+          }
         }
       }
     },

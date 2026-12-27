@@ -2936,7 +2936,7 @@ binds the epic's and every task and subtask's linked brief and each human
 validation's recipe. It records their owning IDs, paths, a digest or missing
 state for each and the default-branch commit from which they were read. The
 commit is omitted when there are no linked files. Reads use local Git objects
-only. A missing file can be approved; an unreadable object or non-regular entry
+only. A missing file can be approved. An unreadable object or non-regular entry
 prevents approval. Approval accepts all then-unaccepted agent-created tasks
 and subtasks in the same Event.
 The empty plan may be approved.
@@ -2959,7 +2959,7 @@ open epic's approval and names the path in status and the next preview.
 An unrelated default-branch commit whose linked file versions are identical
 leaves approval current. Working-tree or index edits do not affect currency.
 Unavailable committed document evidence leaves an open approval stale with a
-reason. Older full-plan approvals remain in the record; an open one with linked
+reason. Older full-plan approvals remain in the record. An open one with linked
 files needs approval of their versions before starting another task or closing.
 Replay checks the recorded links and digest structure against the ledger
 without accessing Git. Closed epics retain their recorded approval evidence.
@@ -2985,7 +2985,7 @@ records which approval the new issue follows. The link Event records the
 exception in the derived projection with the blocker plan and exact target.
 An older task moved into the epic does not qualify. The recorded addition and
 link do not lapse the approval. A discovered blocker can refer to a brief
-already covered by the approval; a newly linked unapproved file needs approval.
+already covered by the approval. A newly linked unapproved file needs approval.
 The exception records the blocker's brief link and a later edit to it lapses
 that approval. Closing either task leaves the exception intact. Later changes to the blocker's criteria or other bound fields lapse
 the approval, as do changes to tasks already in the approved plan.
@@ -3038,7 +3038,7 @@ commit and completed-task merges. A human recipe must be a regular file in
 that commit. Its exact-byte SHA-256 digest is recorded in the pass and person
 decision. A changed or removed recipe on the locally known default branch
 makes the earlier pass stale, even when its validation revision is unchanged.
-An older pass has no recorded digest; fid uses its recorded commit to compare
+For an older pass without a recorded digest, fid uses its recorded commit to compare
 the old recipe if that object is available and otherwise requires a new pass.
 Historical closed evidence replays without Git. Review evidence lists the
 epic's recorded rounds containing that profile. A pass is current only for the same validation revision while

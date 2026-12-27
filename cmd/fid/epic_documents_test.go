@@ -49,9 +49,10 @@ func TestEpicApprovalCommittedDocuments(t *testing.T) {
 				lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Inspect", "--verifier", "human", "--recipe", path, "--actor", "human:mark", "--idempotency-key", "recipe"), "epic.validation.add")
 			} else {
 				id := task
-				if kind == "epic" {
+				switch kind {
+				case "epic":
 					id = epic
-				} else if kind == "subtask" {
+				case "subtask":
 					created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "subtask", "--title", "Subtask", "--parent", task, "--actor", "human:mark", "--idempotency-key", "subtask"), "issue.create")
 					id = created["issue"].(map[string]any)["id"].(string)
 				}
