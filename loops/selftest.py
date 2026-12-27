@@ -14,7 +14,7 @@ from unittest import mock
 import contextlib
 import io
 import loop
-from loop_merge import github_checks
+from loop_merge import attempt_merge, github_checks
 from selftest_leftovers import LeftoversTest
 from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
@@ -835,11 +835,51 @@ class Selftest(unittest.TestCase):
                 inspect_runs(root / ".git" / "fid-loop" / "runs")
             return result, calls
 
+    def test_merge_attempt_replies(self):
+        commit = "b" * 40
+        success = {"merged": True, "message": "Pull Request successfully merged", "sha": commit}
+
+        def response(code, reply):
+            return f"HTTP/2.0 {code} Status\n\n" + json.dumps(reply)
+
+        cases = [("success", response(200, success), "merged", commit)]
+        cases += [(f"HTTP {code}", response(code, success), "refused", "")
+                  for code in (403, 404, 405, 409, 422)]
+        cases += [(f"HTTP {code}", response(code, success), "unknown", "")
+                  for code in (201, 401, 429, 500, 502)]
+        for field, changes in (
+            ("merged", [(False, "refused"), (1, "unknown"), ("true", "unknown"), (None, "unknown")]),
+            ("message", [("Pull Request is already merged", "refused"), ("Merge queued", "unknown"),
+                         ("", "unknown"), (None, "unknown"), (7, "unknown")]),
+            ("sha", [("", "unknown"), ("b" * 39, "unknown"), ("B" * 40, "unknown"),
+                     ("g" * 40, "unknown"), (None, "unknown"), (7, "unknown")]),
+        ):
+            missing = {key: value for key, value in success.items() if key != field}
+            cases.append((f"missing {field}", response(200, missing), "unknown", ""))
+            cases.extend((f"{field}={value!r}", response(200, {**success, field: value}), outcome, "")
+                         for value, outcome in changes)
+        cases += [
+            ("no status line", json.dumps(success), "unknown", ""),
+            ("empty reply", "", "unknown", ""),
+            ("malformed body", "HTTP/2.0 200 OK\n\n{bad-json", "unknown", ""),
+            ("non-object body", response(200, []), "unknown", ""),
+        ]
+        cases += [(error.__name__, error("lost reply"), "unknown", "")
+                  for error in (RuntimeError, ValueError, TypeError, AttributeError, OSError)]
+        for name, reply, outcome, sha in cases:
+            with self.subTest(name=name):
+                run = mock.Mock(side_effect=reply) if isinstance(reply, Exception) else mock.Mock(return_value=reply)
+                got_outcome, got_sha, detail = attempt_merge("unused", "test/project", 17, "a" * 40, run)
+                self.assertEqual((got_outcome, got_sha), (outcome, sha))
+                run.assert_called_once()
+                self.assertIsInstance(detail, str)
+
     def test_merge_attempt_receipts(self):
         for scenario, outcome in (("merge-standard", "merged"), ("merge-failed", "refused"),
                                   ("merge-head-race", "refused"), ("merge-lost-reply", "unknown"),
                                   ("merge-server-error", "unknown"),
-                                  ("merge-already-merged", "refused"), ("merge-bad-merge-reply", "unknown")):
+                                  ("merge-already-merged", "refused"), ("merge-bad-merge-reply", "unknown"),
+                                  ("merge-missing-message", "unknown")):
             with self.subTest(scenario=scenario):
                 result, calls = self.run_loop(scenario, usage="none")
                 self.assertEqual(result.returncode, 0, result.stderr)

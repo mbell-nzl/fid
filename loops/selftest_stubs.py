@@ -218,6 +218,9 @@ def stub(name):
                 if scenario == "merge-bad-merge-reply":
                     print("HTTP/2.0 200 OK\n\n{bad-json")
                     return
+                if scenario == "merge-missing-message":
+                    print("HTTP/2.0 200 OK\n\n" + json.dumps({"merged": True, "sha": "b" * 40}))
+                    return
                 message = "Pull Request is already merged" if scenario == "merge-already-merged" else "Pull Request successfully merged"
                 print("HTTP/2.0 200 OK\n\n" + json.dumps({"merged": True, "sha": "b" * 40, "message": message}))
             elif args[:1] == ["api"]:
