@@ -33,11 +33,12 @@ func ModuleRoot() string {
 // Main guards git discovery and isolates installation settings before running
 // the tests. A package's TestMain passes its result to os.Exit.
 func Main(m interface{ Run() int }) int {
+	defer CompactTestLog()
 	if err := Guard(); err != nil {
 		fmt.Fprintf(os.Stderr, "guard git discovery: %v\n", err)
 		return 1
 	}
-	configHome, err := os.MkdirTemp("", "fid-test-config-")
+	configHome, err := MkdirTemp("", "fid-test-config-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create isolated user config: %v\n", err)
 		return 1
@@ -119,7 +120,7 @@ func CheckRepository(directory string) error {
 // repository, ready for fid init.
 func NewWorkspace(t testing.TB) string {
 	t.Helper()
-	workspace := t.TempDir()
+	workspace := TempDir(t)
 	if err := InitRepository(workspace); err != nil {
 		t.Fatalf("create git workspace: %v", err)
 	}
@@ -130,7 +131,7 @@ func NewWorkspace(t testing.TB) string {
 // fresh temp directory, for tests where the directory's name matters.
 func NewNamedWorkspace(t testing.TB, name string) string {
 	t.Helper()
-	workspace := filepath.Join(t.TempDir(), name)
+	workspace := filepath.Join(TempDir(t), name)
 	if err := os.Mkdir(workspace, 0o755); err != nil {
 		t.Fatalf("create git workspace %q: %v", name, err)
 	}
@@ -159,7 +160,7 @@ func AddWorktree(t testing.TB, repository string) string {
 		git("-c", "user.name=fid test", "-c", "user.email=fid@example.test", "-c", "commit.gpgsign=false",
 			"commit", "-q", "--no-verify", "--allow-empty", "-m", "base")
 	}
-	worktree := filepath.Join(t.TempDir(), "linked")
+	worktree := filepath.Join(TempDir(t), "linked")
 	git("worktree", "add", "-q", "--detach", worktree)
 	if err := CheckRepository(worktree); err != nil {
 		t.Fatalf("add worktree: %v", err)

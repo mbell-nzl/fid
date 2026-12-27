@@ -204,7 +204,9 @@ func buildPreSummaryFID(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	cmd = exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", binary, "./cmd/fid")
+	// The archived revision is fixed, so reuse its compiled packages across
+	// runs even though each extraction has a different temporary path.
+	cmd = exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-buildvcs=false", "-o", binary, "./cmd/fid")
 	cmd.Dir = source
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOTOOLCHAIN=local")
 	if output, err := cmd.CombinedOutput(); err != nil {
