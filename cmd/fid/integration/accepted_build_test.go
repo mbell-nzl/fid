@@ -53,7 +53,9 @@ func commitAcceptanceSources(t *testing.T, root, message string) {
 func buildAcceptanceFID(t *testing.T, root string) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "fid")
-	command := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=true", "-o", binary, "./cmd/fid")
+	// Keep the real VCS stamp while allowing temporary source copies to
+	// share compiled packages in Go's build cache.
+	command := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-buildvcs=true", "-o", binary, "./cmd/fid")
 	command.Dir = root
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build stamped fid: %v\n%s", err, output)
@@ -137,7 +139,7 @@ func TestAcceptedBuildInstallationAndRollback(t *testing.T) {
 	// this installation's isolated config. Disable telemetry there as well.
 	goEnv := append(os.Environ(), "XDG_CONFIG_HOME="+filepath.Dir(filepath.Dir(journey.configPath)))
 	installedFID(t, goEnv, source, "go", "telemetry", "off").expectExit(t, 0)
-	run := installedFID(t, goEnv, source, "go", "run", "./cmd/fid", "--json", "--project", workspace, "status")
+	run := installedFID(t, goEnv, source, "go", "run", "-trimpath", "./cmd/fid", "--json", "--project", workspace, "status")
 	run.expectExit(t, 1) // go run reports the program's nonzero exit as its own exit 1.
 	message := run.stderr.String()
 	if run.stdout.Len() != 0 || !strings.Contains(message, firstRevision) ||
