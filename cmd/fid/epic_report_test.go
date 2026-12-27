@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/gittest"
@@ -20,6 +21,9 @@ import (
 func epicReportFixture(t *testing.T) (*statusFixture, string) {
 	t.Helper()
 	root := gittest.NewWorkspace(t)
+	// Workspace snapshots must not race Git maintenance after a commit.
+	identityGit(t, root, "config", "--local", "maintenance.auto", "false")
+	identityGit(t, root, "config", "--local", "gc.auto", "0")
 	runInitCommand(t, root, "init")
 	appendPolicy(t, root, `
 [checks.unit]
@@ -116,6 +120,34 @@ func TestEpicReportWithoutInstalledProjection(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, snapshotWorkspace(t, f.workspace)) {
 		t.Fatal("report wrote to the repository while reading the journal")
+	}
+}
+
+func TestEpicReportRefusesInvalidEpic(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	task := epicReportTask(t, f, epic, "A task cannot be reported as an epic")
+	before := snapshotWorkspace(t, f.workspace)
+	for _, tc := range []struct {
+		id      string
+		code    string
+		message string
+		exit    int
+	}{
+		{"FID-missing", "issue-not-found", "issue was not found", 3},
+		{task, "invalid-argument", "report requires an epic", 2},
+	} {
+		result := f.run("--json", "epic", "report", tc.id)
+		if cli.ExitCode(result.err) != tc.exit || result.stdout != "" {
+			t.Fatalf("report %s = %#v, want refusal with exit %d", tc.id, result, tc.exit)
+		}
+		assertJSONFailureCode(t, result.stderr, "epic.report", tc.code)
+		if !strings.Contains(result.stderr, tc.message) {
+			t.Fatalf("report %s refusal missing %q: %s", tc.id, tc.message, result.stderr)
+		}
+	}
+	if !reflect.DeepEqual(before, snapshotWorkspace(t, f.workspace)) {
+		t.Fatal("refused report changed workspace")
 	}
 }
 
@@ -274,7 +306,7 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	openID, closedID := findings[0].(map[string]any)["id"].(string), findings[1].(map[string]any)["id"].(string)
 	lifecycleResult(t, closeFinding(f, closedID, "human:mark", "Handled", "close-finding"), "finding.close")
 
-	// The judge is sealed before a person call or observed merge.
+	// The judge is sealed until a person makes an explicit call.
 	judge := judgeInput("HOLD")
 	delete(judge, "lane_raise")
 	lifecycleResult(t, recordReviewTask(t, f, judge, "judge", "agent:sol-judge", task), "review.record")
@@ -298,6 +330,7 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	writeBackupTestFile(t, filepath.Join(other, ".fid.toml"), "not valid policy\n")
 	f.workspace = other
 	result := readEpicReport(t, f, epic, "merge-observed")
+	reportFact(t, result, "REVIEWS", task, "judge · sealed · current for recorded hand-off")
 	reportFact(t, result, "RULES CHANGED", task, "AGENTS.md", "Assured")
 	reportFact(t, result, "RULES CHANGED", task, "checks/unit.sh", "check definition: unit")
 	reportFact(t, result, "RULES CHANGED", task, head, "Recorded work")
@@ -323,6 +356,10 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	if !reflect.DeepEqual(result, replayed) || !reflect.DeepEqual(before, snapshotWorkspace(t, original)) {
 		t.Fatalf("private replay changed facts or installed files: %v", replayed)
 	}
+	f.workspace = original
+	lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Inspect the merged change", "--idempotency-key", "person-call"), "task.hold")
+	revealed := readEpicReport(t, f, epic, "person-call")
+	reportFact(t, revealed, "REVIEWS", task, "judge · HOLD", head, "current for recorded hand-off")
 }
 
 func TestEpicReportSameFamily(t *testing.T) {

@@ -80,5 +80,8 @@ func TestEpicReportCleanDefaultUpdate(t *testing.T) {
 	}
 	doneRemoteFixture(t, f, task)
 	report = readEpicReport(t, f, epic, "merge-observed")
+	reportFact(t, report, "REVIEWS", task, "judge · sealed · current for recorded hand-off")
+	lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Inspect updated work", "--idempotency-key", "updated-hold"), "task.hold")
+	report = readEpicReport(t, f, epic, "person-call")
 	reportFact(t, report, "REVIEWS", task, "judge", "MERGE", priorHead, "current for recorded hand-off")
 }

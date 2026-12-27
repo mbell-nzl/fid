@@ -23,7 +23,7 @@ FID-2 | "commit-4 · CI · run 101 attempt 1 · success · CIR-1"
 REVIEWS
 FID-2 | "builder agent:builder · codex/gpt-6.1-sol"
 FID-2 | "RND-1 · primary · APPROVE · code, test-adequacy · agent:reviewer · codex/gpt-6.1-sol · same model family as builder (codex/gpt-6.1-sol) · commit-2 · current for recorded hand-off"
-FID-2 | "RND-2 · judge · HOLD · agent:sol-judge · openai/gpt-6.1-sol · different from recorded builder model families · commit-2 · current for recorded hand-off"
+FID-2 | "RND-2 · judge · sealed · current for recorded hand-off"
 
 CONFLICTS
 FID-2 | "conflicts not known (no conflict observations recorded)"
