@@ -101,14 +101,15 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			return nil, err
 		}
 		if awaiting {
-			inspect := options.inspectConflict
+			inspect := options.inspectMerge
 			if inspect == nil {
-				inspect = defaultconflict.Inspect
+				inspect = defaultconflict.InspectMerge
 			}
-			evidence, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
+			inspection, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
+			evidence := inspection.Conflict
 			candidate.observation.MergeInspected = true
-			if err == nil && evidence == nil {
-				candidate.conflict, err = defaultBehind(options, conn, candidate.observation.Snapshot)
+			if err == nil && evidence == nil && !inspection.ContainsHead {
+				candidate.conflict, err = defaultBehind(options, conn, candidate.observation.Snapshot, inspection.Source)
 				if candidate.conflict != nil {
 					evidence = &candidate.conflict.Evidence
 				}

@@ -19,6 +19,6 @@ func (result *Result) readMergeReadiness(root string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	result.MergeReadiness, err = mergeready.Read(root, tx, result.Issue.ID)
+	result.MergeReadiness, err = mergeready.ReadForDisplay(root, tx, result.Issue.ID)
 	return err
 }

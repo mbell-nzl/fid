@@ -86,6 +86,50 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 	}
 }
 
+func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
+	t.Parallel()
+	j := newFirstLoop(t, "assured")
+	// Leave enough stub sessions for a broken loop to replace the hand-off,
+	// so this regression fails on the observable loss of the original work.
+	firstLoopReplaceStub(t, j, "agent", ">= 6:", ">= 8:")
+	j.run(t, 0)
+	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+	firstLoopApproveBehind(t, j)
+	before := w.call("show", j.task)
+	head := p21PathString(t, before, "result", "handoff", "head")
+	other := gittest.AddWorktree(t, j.root)
+	behindGit(t, other, "checkout", "--detach", "origin/trunk")
+	behindGit(t, other, "merge", "--no-ff", "--no-edit", head)
+	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	behindGit(t, other, "merge-base", "--is-ancestor", head, "origin/trunk")
+	// Give done a GitHub repository identity while keeping all pushes and
+	// remote-head queries on the temporary bare repository.
+	local, _ := closureRun(t, j.root, "git", "remote", "get-url", "origin")
+	behindGit(t, j.root, "remote", "set-url", "--push", "origin", strings.TrimSpace(local))
+	behindGit(t, j.root, "remote", "set-url", "origin", "https://github.com/mbell-nzl/fid.git")
+	firstLoopReplaceStub(t, j, "gh", `["git", "ls-remote", "origin", "refs/heads/" + branch]`,
+		`["git", "ls-remote", subprocess.check_output(["git", "remote", "get-url", "--push", "origin"], text=True).strip(), "refs/heads/" + branch]`)
+	// The default contains the reviewed head but GitHub cannot confirm the
+	// merge yet. Retain the hand-off for a later reconciliation by done.
+	out := j.run(t, 0)
+	if !strings.Contains(out, `"status": "github-unavailable"`) {
+		t.Fatalf("expected unavailable merge confirmation: %s", out)
+	}
+	builds := 0
+	for _, call := range j.calls(t) {
+		if call["kind"] == "build" {
+			builds++
+		}
+	}
+	after := w.call("show", j.task)
+	if builds != 1 || p21PathString(t, after, "result", "issue", "status") != "in_review" ||
+		p21PathString(t, after, "result", "handoff", "id") != p21PathString(t, before, "result", "handoff", "id") ||
+		p21PathString(t, after, "result", "handoff", "head") != head {
+		t.Fatalf("already merged work returned to builder or lost the original hand-off: builds=%d; head=%s -> %s", builds, head, p21PathString(t, after, "result", "handoff", "head"))
+	}
+	w.wantNext("", true, "none", "")
+}
+
 func firstLoopDefaultBehind(t *testing.T, interruption string) {
 	t.Helper()
 	j := newFirstLoop(t, "approve")

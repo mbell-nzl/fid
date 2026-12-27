@@ -37,17 +37,45 @@ type Record struct {
 	Policy *policy.Effective `json:"policy,omitempty"`
 }
 
+// Inspection distinguishes clean updates from heads already contained in the
+// observed default tip. Only conflicts become conflict evidence.
+type Inspection struct {
+	Source       policy.Source
+	Conflict     *Evidence
+	ContainsHead bool
+}
+
 // Inspect uses the same origin/HEAD resolution as policy. A missing ref or
 // object is unavailable evidence, never proof of a conflict.
 func Inspect(root, handoff, head string) (*Evidence, error) {
+	result, err := InspectMerge(root, handoff, head)
+	return result.Conflict, err
+}
+
+// InspectMerge also checks ancestry after a clean merge preview.
+func InspectMerge(root, handoff, head string) (Inspection, error) {
 	if err := lockguard.Check("Git merge inspection"); err != nil {
-		return nil, err
+		return Inspection{}, err
 	}
 	source, err := policy.DefaultSource(root)
 	if err != nil {
-		return nil, err
+		return Inspection{}, err
 	}
-	return inspect(root, handoff, head, source)
+	evidence, err := inspect(root, handoff, head, source)
+	result := Inspection{Source: source, Conflict: evidence}
+	if err != nil || evidence != nil {
+		return result, err
+	}
+	cmd := exec.Command("git", "-C", root, "merge-base", "--is-ancestor", head, source.Commit)
+	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if err == nil {
+		result.ContainsHead = true
+	} else if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return Inspection{}, fmt.Errorf("local ancestry unavailable: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return result, nil
 }
 
 func inspect(root, handoff, head string, source policy.Source) (*Evidence, error) {

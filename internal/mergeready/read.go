@@ -3,6 +3,7 @@ package mergeready
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
@@ -17,7 +18,14 @@ import (
 // A result is returned for every unmerged task in review, even while gates are
 // missing. Other issues have no merge readiness.
 func Read(root string, conn reviewrecord.Queryer, task string) (*Result, error) {
-	return read(root, conn, task, nil, nil, "")
+	return read(root, conn, task, nil, nil, "", false)
+}
+
+// ReadForDisplay keeps the recorded judge verdict sealed for Assured work
+// until the first qualifying person call. Its automatic merge is already
+// forbidden by the lane, regardless of the judge's verdict.
+func ReadForDisplay(root string, conn reviewrecord.Queryer, task string) (*Result, error) {
+	return read(root, conn, task, nil, nil, "", true)
 }
 
 // Recorded re-evaluates an intent against journal evidence without git or files.
@@ -29,10 +37,10 @@ func Recorded(conn reviewrecord.Queryer, intent mergerecord.Intent) (*Result, er
 // RecordedEvidence applies the merge and default-update conditions to an
 // offline observation, including a reviewed Assured builder return.
 func RecordedEvidence(conn reviewrecord.Queryer, task string, fp fingerprint.Result, p policy.Effective, defaultCommit string) (*Result, error) {
-	return read("", conn, task, &fp, &p, defaultCommit)
+	return read("", conn, task, &fp, &p, defaultCommit, false)
 }
 
-func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.Result, recorded *policy.Effective, recordedDefault string) (*Result, error) {
+func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.Result, recorded *policy.Effective, recordedDefault string, forDisplay bool) (*Result, error) {
 	s, err := doneeval.GatherReviews(root, conn, task, fp)
 	var failure *fingerprint.Failure
 	if err != nil && !errors.As(err, &failure) {
@@ -87,5 +95,14 @@ func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.R
 	}
 	input.stopped = stop != ""
 	result := evaluate(input)
+	if forDisplay && input.judge != nil && (s.Task.Lane == "assured" || s.Handoff.Lane == "assured") {
+		view, err := reviewrecord.VisibleRound(conn, *input.judge)
+		if err != nil {
+			return nil, err
+		}
+		if view.Sealed {
+			result.Missing = slices.DeleteFunc(result.Missing, func(reason string) bool { return reason == "judge-not-merge" })
+		}
+	}
 	return &result, nil
 }

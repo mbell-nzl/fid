@@ -1,6 +1,8 @@
 package next
 
 import (
+	"fmt"
+
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/mergeready"
@@ -10,7 +12,7 @@ import (
 
 // A clean local merge can still require an update to a reviewed hand-off.
 // Use the same recorded-evidence predicate as journal admission.
-func defaultBehind(options Options, conn reviewrecord.Queryer, s doneeval.Snapshot) (*defaultconflict.Record, error) {
+func defaultBehind(options Options, conn reviewrecord.Queryer, s doneeval.Snapshot, source policy.Source) (*defaultconflict.Record, error) {
 	loaded, err := policy.Load(options.WorkspaceRoot)
 	if err != nil {
 		return nil, err
@@ -19,10 +21,13 @@ func defaultBehind(options Options, conn reviewrecord.Queryer, s doneeval.Snapsh
 	if err != nil || !ready.DefaultBehind() {
 		return nil, err
 	}
+	if loaded.Source != source {
+		return nil, fmt.Errorf("default branch changed during merge inspection; retry next")
+	}
 	// A claim uses a cached pre-lock merge preview. Recheck it after loading
 	// policy too, so a newer default cannot be paired with an older preview.
-	if options.inspectConflict != nil {
-		if _, err := options.inspectConflict(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head); err != nil {
+	if options.inspectMerge != nil {
+		if _, err := options.inspectMerge(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head); err != nil {
 			return nil, err
 		}
 	}

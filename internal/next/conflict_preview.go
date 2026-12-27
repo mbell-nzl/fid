@@ -17,13 +17,13 @@ func prepareConflicts(options Options) (Options, error) {
 	}
 	previews := map[key]captured{}
 	read := options
-	read.inspectConflict = func(root, handoff, head string) (*defaultconflict.Evidence, error) {
+	read.inspectMerge = func(root, handoff, head string) (defaultconflict.Inspection, error) {
 		p, err := prepareConflict(root, handoff, head)
 		previews[key{handoff, head}] = captured{p, err}
 		if err != nil {
-			return nil, err
+			return defaultconflict.Inspection{}, err
 		}
-		return p.evidence, nil
+		return p.inspection, nil
 	}
 	if _, err := journal.EnsureProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
 		return options, err
@@ -42,13 +42,13 @@ func prepareConflicts(options Options) (Options, error) {
 	if _, err := readReviews(conn, read, work, time.Now()); err != nil {
 		return options, err
 	}
-	options.inspectConflict = func(root, handoff, head string) (*defaultconflict.Evidence, error) {
+	options.inspectMerge = func(root, handoff, head string) (defaultconflict.Inspection, error) {
 		p, ok := previews[key{handoff, head}]
 		if !ok {
-			return nil, fmt.Errorf("hand-off changed before merge inspection; retry next")
+			return defaultconflict.Inspection{}, fmt.Errorf("hand-off changed before merge inspection; retry next")
 		}
 		if p.err != nil {
-			return nil, p.err
+			return defaultconflict.Inspection{}, p.err
 		}
 		return p.preview.Recheck(root)
 	}

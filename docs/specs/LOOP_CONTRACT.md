@@ -155,6 +155,10 @@ the update, before or after the person's approval. Merge delegation, an
 automatic-merge stop and required GitHub check names do not govern this
 Assured update. An Assured hand-off at the current default tip stays available
 for the person's approval or merge. Assured merges still require the person.
+In every lane, if the known default tip already contains the hand-off head,
+the task stays in review for `done` to reconcile, even when GitHub confirmation
+is unavailable. A clean return requires a local merge preview and ancestry
+check against the same default commit.
 Its optional `rework` object contains `cause` (`default-conflict` or
 `default-behind`), `default_ref`,
 `default_commit`, `handoff_id`, `head` and `conflicting_paths` (an array).
@@ -266,8 +270,10 @@ is restored. Unscoped selection is unchanged.
   MERGE, no merge hold exists on it, and its base equals locally known
   `origin/<default>`. Reviews use the hand-off's frozen policy; delegation and
   GitHub check names use current trusted policy. Judge payloads remain sealed
-  until the person's call; readiness uses the recorded call regardless of
-  sealing. A lane change after hand-off reports `lane-changed`; readiness
+  until the person's call. Internal readiness uses the recorded call regardless
+  of sealing. When the task or hand-off lane is Assured, `show` omits
+  `judge-not-merge` while the current round is sealed, regardless of its
+  verdict. A lane change after hand-off reports `lane-changed`; readiness
   requires a new hand-off at the current lane and its required review approvals.
   The missing condition names, in output order, are `automatic-merges-stopped`,
   `assured-lane`, `lane-changed`,
