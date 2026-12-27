@@ -20,6 +20,15 @@ func TestStatusFixtureClonesPreserveStateAndIsolation(t *testing.T) {
 	const started = 123 * time.Hour // A separate base from the command goldens.
 	first := cloneStatusFixtureAt(t, started, "", "builder")
 	second := cloneStatusFixtureAt(t, started, "", "work tree")
+	for _, setting := range []struct{ repository, key, want string }{
+		{first.workspace, "maintenance.auto", "false"},
+		{first.workspace, "gc.auto", "0"},
+		{privateFixtureOrigin(first.workspace), "receive.autogc", "false"},
+	} {
+		if got := strings.TrimSpace(identityGit(t, setting.repository, "config", "--local", "--get", setting.key)); got != setting.want {
+			t.Fatalf("git config %s in %s = %q, want %q", setting.key, setting.repository, got, setting.want)
+		}
+	}
 	want := snapshotStatusWorkspace(t, first.workspace)
 	if got := snapshotStatusWorkspace(t, second.workspace); !reflect.DeepEqual(got, want) {
 		t.Fatal("status clones differ before mutation")
