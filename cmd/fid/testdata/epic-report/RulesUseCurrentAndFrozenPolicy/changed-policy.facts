@@ -1,0 +1,40 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk local-commit-1"
+FID-2 | "hand-off HOF-1 at commit-2 · in_review · Rules changed"
+FID-2 | "\"AGENTS.md\" · Assured under hand-off policy"
+FID-2 | "\"checks/unit.sh\" · Assured under hand-off policy · check definition: unit"
+FID-2 | "\"ordinary.txt\" · Assured · check definition: smoke, unit"
+
+WAIVERS
+FID-2 | "waivers: none recorded"
+
+OPEN FINDINGS
+FID-2 | "findings not known (no reviews recorded)"
+
+CHECKS BY COMMIT
+FID-2 | "unit · CHK-1 · commit-2 · passed · receipt counts: true"
+
+CI BY COMMIT
+FID-2 | "PR-head CI evidence missing for commit-2 (the ledger records merge CI)"
+FID-2 | "CI evidence missing for hand-off HOF-1 at commit-2 (no matching merge observation)"
+
+REVIEWS
+FID-2 | "builder agent:builder · codex/gpt-6.1-sol"
+FID-2 | "judge evidence missing (hand-off HOF-1 at commit-2)"
+FID-2 | "primary review evidence missing for commit-2"
+FID-2 | "separate review evidence missing for commit-2"
+
+CONFLICTS
+FID-2 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-2 | "question history not known (no questions recorded)"
+
+PLAN CHANGES
+ | "epic approval PDN-1 (full plan current, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+
+VALIDATIONS
+ | "No validations recorded"

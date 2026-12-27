@@ -1,0 +1,37 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-3"
+ | "No tasks recorded"
+
+WAIVERS
+ | "No task records in this epic"
+
+OPEN FINDINGS
+ | "No task records in this epic"
+
+CHECKS BY COMMIT
+ | "V1 · revision 1 · check:unit · EVR-1 · commit-1 · failed · receipt counts: false · validation no longer active · agent:builder"
+ | "V1 · revision 1 · check:unit · EVR-2 · commit-3 · passed · receipt counts: true · validation no longer active · agent:builder"
+
+CI BY COMMIT
+ | "No task records in this epic"
+
+REVIEWS
+ | "No task records in this epic"
+
+CONFLICTS
+ | "No task records in this epic"
+
+QUESTIONS
+ | "No task records in this epic"
+
+PLAN CHANGES
+ | "epic approval PDN-1 (full plan current, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+ | "V1 · added · revision 1 · Verify the fixture · check:unit · superseded before approval"
+ | "V1 · changed · revision 2 · Read the migration · review:code · superseded before approval"
+ | "V1 · removed · revision 3 · Read the migration · review:code · confirmed by approval PDN-1 · human:mark"
+
+VALIDATIONS
+ | "No active validations (validation history recorded under PLAN CHANGES)"

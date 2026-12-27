@@ -1,0 +1,36 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-1"
+FID-2 | "changed paths missing (no hand-off recorded) · in_progress · Work with an attributed answer"
+
+WAIVERS
+FID-2 | "waivers: none recorded"
+
+OPEN FINDINGS
+FID-2 | "findings not known (no reviews recorded)"
+
+CHECKS BY COMMIT
+FID-2 | "check evidence missing (no hand-off recorded)"
+
+CI BY COMMIT
+FID-2 | "CI evidence missing (no hand-off recorded)"
+
+REVIEWS
+FID-2 | "builder agent:builder · codex/gpt-6.1-sol"
+FID-2 | "judge evidence missing (no hand-off recorded)"
+FID-2 | "review evidence missing (no hand-off recorded)"
+
+CONFLICTS
+FID-2 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-2 | "QST-1 · agent:builder · <time> · Which rule applies?"
+FID-2 | "QST-1 · PDN-2 · recorded answerer agent:orchestrator · Use the agreed rule."
+
+PLAN CHANGES
+ | "epic approval PDN-1 (full plan current, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+
+VALIDATIONS
+ | "No validations recorded"

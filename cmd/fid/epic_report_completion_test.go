@@ -61,7 +61,7 @@ func TestEpicReportLateWaivedCheck(t *testing.T) {
 				t.Fatalf("expected a later non-counting ownership-lost result: %+v / %v", response, err)
 			}
 			late := response.Checks[0]
-			report := readEpicReport(t, f, epic)
+			report := readEpicReport(t, f, epic, "late-result")
 			reportFact(t, report, "CHECKS BY COMMIT", task, "lower", passID, head, "passed", "receipt counts: true")
 			reportFact(t, report, "CHECKS BY COMMIT", task, "lower", late.ID, head, late.Outcome, "receipt counts: false", "ownership-lost")
 			if raw := mustJSON(t, report); strings.Contains(raw, "counting pass missing") {
@@ -71,7 +71,7 @@ func TestEpicReportLateWaivedCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := snapshotWorkspace(t, f.workspace)
-			replayed := readEpicReport(t, f, epic)
+			replayed := readEpicReport(t, f, epic, "late-result")
 			if !reflect.DeepEqual(report, replayed) || !reflect.DeepEqual(before, snapshotWorkspace(t, f.workspace)) {
 				t.Fatalf("private replay changed completed check history or installed files: %v", replayed)
 			}

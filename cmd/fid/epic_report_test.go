@@ -63,10 +63,12 @@ func TestEpicReportMissingEvidence(t *testing.T) {
 	runGitForTest(t, f.workspace, "add", "AGENTS.md")
 	runGitForTest(t, f.workspace, "commit", "-qm", "Unrelated work")
 	before := snapshotWorkspace(t, f.workspace)
+	readEpicReport(t, f, epic, "unbuilt")
 	got := f.run("epic", "report", epic)
 	if got.err != nil || got.stderr != "" {
 		t.Fatalf("report = %#v", got)
 	}
+	assertEpicReportText(t, f, got.stdout)
 	for _, want := range []string{
 		"RULES CHANGED", task + " · changed paths missing",
 		"WAIVERS", "waivers: none recorded",
@@ -107,6 +109,7 @@ func TestEpicReportWithoutInstalledProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := snapshotWorkspace(t, f.workspace)
+	readEpicReport(t, f, epic, "private-replay")
 	got := f.run("epic", "report", epic)
 	if got.err != nil || !strings.Contains(got.stdout, task) || !strings.Contains(got.stdout, "Work in journal") {
 		t.Fatalf("report without projection = %#v", got)
@@ -116,7 +119,7 @@ func TestEpicReportWithoutInstalledProjection(t *testing.T) {
 	}
 }
 
-func readEpicReport(t *testing.T, f *statusFixture, epic string) map[string]any {
+func readEpicReport(t *testing.T, f *statusFixture, epic, stage string) map[string]any {
 	t.Helper()
 	result, event := lifecycleResult(t, f.run("--json", "epic", "report", epic), "epic.report")
 	if event != nil || result["epic_id"] != epic {
@@ -126,6 +129,7 @@ func readEpicReport(t *testing.T, f *statusFixture, epic string) map[string]any 
 	if len(sections) != 10 || sections[0].(map[string]any)["heading"] != "RULES CHANGED" {
 		t.Fatalf("rules must come first: %v", sections)
 	}
+	assertEpicReportFacts(t, f, result, stage)
 	return result
 }
 
@@ -202,7 +206,7 @@ timeout = '1m'
 `)
 	policyCommit(t, f.workspace)
 	reportCheckAndHandoff(t, f, task, hold)
-	report := readEpicReport(t, f, epic)
+	report := readEpicReport(t, f, epic, "check-policy")
 	reportFact(t, report, "RULES CHANGED", task, `".fid.toml" · Assured · check policy`)
 }
 
@@ -216,17 +220,19 @@ func TestEpicReportRulePath(t *testing.T) {
 	hold := reportStart(t, f, epic, task)
 	const path = "checks/verify production release configuration results.sh"
 	const quotedPath = `checks/verify "production" release configuration.sh`
-	reportCommit(t, f, path, quotedPath)
+	const unsupportedPath = "checks/verify\xff.sh"
+	reportCommit(t, f, path, quotedPath, unsupportedPath)
 	reportCheckAndHandoff(t, f, task, hold)
 	input := reviewInput()
 	finding := reviewFinding("minor")
 	finding["location"] = map[string]any{"file": path, "line": 1}
 	input["findings"] = []any{finding}
 	lifecycleResult(t, recordReviewTask(t, f, input, "review", "human:courier", task), "review.record")
-	report := readEpicReport(t, f, epic)
+	report := readEpicReport(t, f, epic, "paths")
 	for _, name := range []string{path, quotedPath} {
 		reportFact(t, report, "RULES CHANGED", task, strconv.Quote(name)+" · Assured · check definition: unit")
 	}
+	reportFact(t, report, "RULES CHANGED", task, strconv.Quote(unsupportedPath)+" · Assured · check definition not known (unsupported path)")
 	got := f.run("epic", "report", epic)
 	if got.err != nil || !strings.Contains(got.stdout, "\n    "+strconv.Quote(path)) || !strings.Contains(got.stdout, strconv.Quote(quotedPath)) {
 		t.Fatalf("text report split or lost the check path: %#v", got)
@@ -234,6 +240,7 @@ func TestEpicReportRulePath(t *testing.T) {
 	if !strings.Contains(got.stdout, path+":1") || strings.Count(got.stdout, recipe) != 2 {
 		t.Fatalf("text report split or lost a finding location or recipe: %s", got.stdout)
 	}
+	assertEpicReportText(t, f, got.stdout)
 }
 
 func TestEpicReportRecordedEvidence(t *testing.T) {
@@ -244,11 +251,11 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	approveTestEpic(t, f, epic)
 	hold := reportStart(t, f, epic, task)
 	parked, _ := lifecycleResult(t, f.run("--json", "park", "--hold", hold, "--actor", "agent:builder", "--waiting", "Which rule applies?", "--idempotency-key", "question"), "hold.park")
-	pending := readEpicReport(t, f, epic)
+	pending := readEpicReport(t, f, epic, "question-pending")
 	reportFact(t, pending, "QUESTIONS", task, parked["question_id"].(string), "Which rule applies?")
 	reportFact(t, pending, "QUESTIONS", task, parked["question_id"].(string), "answer missing")
 	answered, _ := lifecycleResult(t, f.run("--json", "answer", task, "Keep the old rule.", "--actor", "human:mark", "--idempotency-key", "answer"), "task.answer")
-	if raw := mustJSON(t, readEpicReport(t, f, epic)); strings.Contains(raw, "answer missing") {
+	if raw := mustJSON(t, readEpicReport(t, f, epic, "question-answered")); strings.Contains(raw, "answer missing") {
 		t.Fatalf("answered question still has a missing answer: %s", raw)
 	}
 	hold = claimReportTask(t, f, epic, task)
@@ -272,7 +279,7 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	delete(judge, "lane_raise")
 	lifecycleResult(t, recordReviewTask(t, f, judge, "judge", "agent:sol-judge", task), "review.record")
 	before := snapshotWorkspace(t, f.workspace)
-	hidden := readEpicReport(t, f, epic)
+	hidden := readEpicReport(t, f, epic, "judge-sealed")
 	reportFact(t, hidden, "REVIEWS", task, "judge", "sealed")
 	if raw := mustJSON(t, hidden); strings.Contains(raw, "HOLD") || strings.Contains(raw, "sentinel") {
 		t.Fatalf("sealed judge or closed finding leaked: %s", raw)
@@ -290,7 +297,7 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	other := gittest.AddWorktree(t, original)
 	writeBackupTestFile(t, filepath.Join(other, ".fid.toml"), "not valid policy\n")
 	f.workspace = other
-	result := readEpicReport(t, f, epic)
+	result := readEpicReport(t, f, epic, "merge-observed")
 	reportFact(t, result, "RULES CHANGED", task, "AGENTS.md", "Assured")
 	reportFact(t, result, "RULES CHANGED", task, "checks/unit.sh", "check definition: unit")
 	reportFact(t, result, "RULES CHANGED", task, head, "Recorded work")
@@ -312,7 +319,7 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	before = snapshotWorkspace(t, original)
-	replayed := readEpicReport(t, f, epic)
+	replayed := readEpicReport(t, f, epic, "merge-observed")
 	if !reflect.DeepEqual(result, replayed) || !reflect.DeepEqual(before, snapshotWorkspace(t, original)) {
 		t.Fatalf("private replay changed facts or installed files: %v", replayed)
 	}
@@ -330,7 +337,7 @@ func TestEpicReportSameFamily(t *testing.T) {
 	input["reviewer"].(map[string]any)["model"] = "codex/gpt-6.3-astra"
 	result, _ := lifecycleResult(t, recordReviewTask(t, f, input, "primary", "human:courier", task), "review.record")
 	roundID := result["round"].(map[string]any)["id"].(string)
-	report := readEpicReport(t, f, epic)
+	report := readEpicReport(t, f, epic, "same-family")
 	fact := reportFact(t, report, "REVIEWS", task, roundID, "codex/gpt-6.3-astra", "same model family as builder (codex/gpt-6.1-sol)")
 	if strings.Contains(fact, "different from recorded builder model families") {
 		t.Fatalf("same-family review mislabeled: %s", fact)
@@ -361,6 +368,7 @@ func TestEpicReportPendingAndChangedJournal(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := snapshotWorkspace(t, f.workspace)
+			readEpicReport(t, f, epic, "canonical-journal")
 			got := f.run("--json", "epic", "report", epic)
 			if got.err != nil || !strings.Contains(got.stdout, task) || !strings.Contains(got.stdout, title) {
 				t.Fatalf("report of canonical journal = %#v", got)
@@ -382,10 +390,12 @@ func TestEpicReportConflictsAndBoundaries(t *testing.T) {
 	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Old claim", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "validation"), "epic.validation.add")
 	approveTestEpic(t, f, epic)
 	hold := reportStart(t, f, epic, task)
-	head := reportCommit(t, f, "notes.md", ".github/workflows/ci.yml")
+	const rawPath = "notes\xff.md"
+	const longPath = "x verify production release configuration results.md"
+	head := reportCommit(t, f, "notes.md", ".github/workflows/ci.yml", rawPath, longPath)
 	reportCheckAndHandoff(t, f, task, hold)
 	review, _ := lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
-	report := readEpicReport(t, f, epic)
+	report := readEpicReport(t, f, epic, "primary-only")
 	roundID := review["round"].(map[string]any)["id"].(string)
 	modelFact := reportFact(t, report, "REVIEWS", task, roundID, "claude/opus-5.5", "different from recorded builder model families")
 	if strings.Contains(modelFact, "same model family as builder") {
@@ -403,7 +413,15 @@ func TestEpicReportConflictsAndBoundaries(t *testing.T) {
 	delete(judge, "lane_raise")
 	lifecycleResult(t, recordReviewTask(t, f, judge, "judge-before-conflict", "agent:sol-judge", task), "review.record")
 	approveSuccess(t, approveForTest(f, task, task+"\n", true))
-	defaultCommit := moveConflictDefault(t, f, true)
+	other := gittest.AddWorktree(t, f.workspace)
+	identityGit(t, other, "checkout", "--detach", "origin/trunk")
+	for _, path := range []string{"notes.md", longPath} {
+		writeBackupTestFile(t, filepath.Join(other, path), "default branch change\n")
+	}
+	runGitForTest(t, other, "add", "--", "notes.md", longPath)
+	runGitForTest(t, other, "commit", "-qm", "Move default")
+	defaultCommit := strings.TrimSpace(identityGit(t, other, "rev-parse", "HEAD"))
+	identityGit(t, other, "update-ref", "refs/remotes/origin/trunk", defaultCommit)
 	claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol", "--epic", epic), "next.claim")
 	if claimed["kind"] != "rework" {
 		t.Fatalf("expected a recorded conflict: %v", claimed)
@@ -413,8 +431,14 @@ func TestEpicReportConflictsAndBoundaries(t *testing.T) {
 	// A task outside the epic must not enter any of its sections.
 	outside, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Outside sentinel", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "outside"), "issue.create")
 	outsideID := outside["issue"].(map[string]any)["id"].(string)
-	report = readEpicReport(t, f, epic)
+	report = readEpicReport(t, f, epic, "conflict")
 	reportFact(t, report, "CONFLICTS", task, "default-conflict", "notes.md", head, defaultCommit, "origin/trunk")
+	reportFact(t, report, "CONFLICTS", task, strconv.Quote(longPath))
+	text := f.run("epic", "report", epic)
+	if text.err != nil || !strings.Contains(text.stdout, strconv.Quote(longPath)) {
+		t.Fatalf("text report lost or split conflict paths: %#v", text)
+	}
+	assertEpicReportText(t, f, text.stdout)
 	reportFact(t, report, "RULES CHANGED", task, "updated hand-off missing")
 	reportFact(t, report, "PLAN CHANGES", "", "V1", "changed since approval", "New claim")
 	reportFact(t, report, "PLAN CHANGES", "", "validation list stale")
@@ -426,7 +450,7 @@ func TestEpicReportConflictsAndBoundaries(t *testing.T) {
 	hold = claimed["hold"].(map[string]any)["id"].(string)
 	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check-resolution"), "check.execute")
 	reviewHandoffTask(t, f, "resolved-handoff", task)
-	report = readEpicReport(t, f, epic)
+	report = readEpicReport(t, f, epic, "resolved")
 	reportFact(t, report, "REVIEWS", task, "judge", "MERGE", head, "stale")
 	reportFact(t, report, "REVIEWS", task, "judge evidence missing", newHead)
 	if raw := mustJSON(t, report); strings.Contains(raw, outsideID) || strings.Contains(raw, "Outside sentinel") {
@@ -438,6 +462,20 @@ func TestEpicReportConflictsAndBoundaries(t *testing.T) {
 			t.Fatalf("non-epic report: %#v", got)
 		}
 	}
+	// With an old hand-off and no local comparison, a judge from a different
+	// hand-off is historical evidence whose currency cannot be established.
+	startSQL(t, f, `UPDATE handoffs SET record_json=json_remove(record_json,'$.judge_binding')`)
+	removeReportCommit(t, f, newHead)
+	report = readEpicReport(t, f, epic, "unknown-judge-currency")
+	reportFact(t, report, "REVIEWS", task, "judge", "MERGE", head, "currency not known")
+	reportFact(t, report, "REVIEWS", task, "judge evidence missing", newHead)
+	// Exercise the reader's raw-byte conflict format in an isolated historical
+	// projection, independently of current conflict-return admission.
+	paths := mustJSON(t, []string{"notes.md", longPath, strings.ToValidUTF8(rawPath, "\ufffd")})
+	pathBytes := mustJSON(t, [][]byte{[]byte("notes.md"), []byte(longPath), []byte(rawPath)})
+	startSQL(t, f, `UPDATE default_conflicts SET record_json=json_set(record_json,'$.conflicting_paths',json('`+paths+`'),'$.conflicting_path_bytes',json('`+pathBytes+`'))`)
+	report = readEpicReport(t, f, epic, "historical-conflict-bytes")
+	reportFact(t, report, "CONFLICTS", task, strconv.Quote(rawPath), strconv.Quote(longPath))
 }
 
 func TestEpicReportTextEscapesAndNeverPages(t *testing.T) {
@@ -449,10 +487,12 @@ func TestEpicReportTextEscapesAndNeverPages(t *testing.T) {
 	// the facts directly even when a screen is short.
 	f.environ = []string{"PAGER=/bin/false"}
 	before := snapshotWorkspace(t, f.workspace)
+	readEpicReport(t, f, epic, "controls")
 	got := executeReportFromProject(t, f, epic)
 	if got.err != nil || got.stderr != "" || !strings.Contains(got.stdout, statusEscaped) || strings.Contains(got.stdout, statusControls) {
 		t.Fatalf("unsafe or missing report text: %#v", got)
 	}
+	assertEpicReportText(t, f, got.stdout)
 	if !reflect.DeepEqual(before, snapshotWorkspace(t, f.workspace)) {
 		t.Fatal("text report changed workspace")
 	}

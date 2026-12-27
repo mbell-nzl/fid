@@ -1,0 +1,34 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk local-commit-1"
+ | "No tasks recorded"
+
+WAIVERS
+ | "No task records in this epic"
+
+OPEN FINDINGS
+ | "No task records in this epic"
+
+CHECKS BY COMMIT
+ | "No task records in this epic"
+
+CI BY COMMIT
+ | "No task records in this epic"
+
+REVIEWS
+ | "No task records in this epic"
+
+CONFLICTS
+ | "No task records in this epic"
+
+QUESTIONS
+ | "No task records in this epic"
+
+PLAN CHANGES
+ | "epic approval missing"
+ | "full plan changes not known: no approved plan recorded"
+ | "V1 · added · revision 1 · Original claim · review:code · awaiting first approval"
+
+VALIDATIONS
+ | "V1 · missing · Original claim · review:code"

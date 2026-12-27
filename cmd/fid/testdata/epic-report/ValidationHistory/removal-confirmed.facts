@@ -1,0 +1,38 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk local-commit-1"
+ | "No tasks recorded"
+
+WAIVERS
+ | "No task records in this epic"
+
+OPEN FINDINGS
+ | "No task records in this epic"
+
+CHECKS BY COMMIT
+ | "No task records in this epic"
+
+CI BY COMMIT
+ | "No task records in this epic"
+
+REVIEWS
+ | "No task records in this epic"
+
+CONFLICTS
+ | "No task records in this epic"
+
+QUESTIONS
+ | "No task records in this epic"
+
+PLAN CHANGES
+ | "epic approval PDN-2 (full plan current, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+ | "full-plan approval PDN-2 · human:mark · <time>"
+ | "V1 validation removed · confirmed by approval PDN-2 · human:mark (since PDN-1)"
+ | "V1 · added · revision 1 · Original claim · review:code · confirmed by approval PDN-1 · human:mark"
+ | "V1 · changed · revision 2 · Intermediate claim · review:code · superseded before approval"
+ | "V1 · removed · revision 3 · Intermediate claim · review:code · confirmed by approval PDN-2 · human:mark"
+
+VALIDATIONS
+ | "No active validations (validation history recorded under PLAN CHANGES)"

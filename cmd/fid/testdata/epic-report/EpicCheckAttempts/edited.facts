@@ -1,0 +1,36 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-3"
+ | "No tasks recorded"
+
+WAIVERS
+ | "No task records in this epic"
+
+OPEN FINDINGS
+ | "No task records in this epic"
+
+CHECKS BY COMMIT
+ | "V1 · revision 1 · check:unit · EVR-1 · commit-1 · failed · receipt counts: false · previous revision (active revision 2) · agent:builder"
+ | "V1 · revision 1 · check:unit · EVR-2 · commit-3 · passed · receipt counts: true · previous revision (active revision 2) · agent:builder"
+
+CI BY COMMIT
+ | "No task records in this epic"
+
+REVIEWS
+ | "No task records in this epic"
+
+CONFLICTS
+ | "No task records in this epic"
+
+QUESTIONS
+ | "No task records in this epic"
+
+PLAN CHANGES
+ | "epic approval missing"
+ | "full plan changes not known: no approved plan recorded"
+ | "V1 · added · revision 1 · Verify the fixture · check:unit · superseded before approval"
+ | "V1 · changed · revision 2 · Read the migration · review:code · awaiting first approval"
+
+VALIDATIONS
+ | "V1 · stale · Read the migration · review:code · evidence from previous revision 1 · passed at commit-3 · agent:builder · EVR-2"
