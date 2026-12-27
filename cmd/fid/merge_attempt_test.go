@@ -164,6 +164,51 @@ func TestMergeAttemptEndings(t *testing.T) {
 	}
 }
 
+func TestMergeAttemptOverlappingEndings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		ending      string
+		attribution string
+	}{
+		{mergerecord.Merged, mergerecord.Automatic},
+		{mergerecord.Unknown, mergerecord.Unclear},
+	} {
+		t.Run(tc.ending, func(t *testing.T) {
+			t.Parallel()
+			f, task, h := automaticFixture(t)
+			first := recordAutomaticIntent(t, f, task, h)
+			second, _ := lifecycleResult(t, f.run("--json", "merge", "record", task, "--handoff", h["id"].(string), "--head", h["head"].(string), "--actor", "agent:loop", "--attempt", "second-attempt"), "merge.record")
+			if second["id"] == first {
+				t.Fatal("overlapping attempts reused an intent")
+			}
+			// Both requests are outstanding before either gets a reply.
+			args := []string{"--json", "merge", "finish", first, "--outcome", tc.ending, "--actor", "agent:loop"}
+			wantIntent := ""
+			if tc.ending == mergerecord.Merged {
+				args = append(args, "--merge-commit", strings.Repeat("b", 40))
+				wantIntent = first
+			}
+			lifecycleResult(t, f.run(args...), "merge.finish")
+			lifecycleResult(t, f.run("--json", "merge", "finish", second["id"].(string), "--outcome", "refused", "--actor", "agent:loop"), "merge.finish")
+			o, m, pr := observeAutomaticFixture(t, f, task, h, h["head"].(string))
+			if m.Attribution != tc.attribution || m.Automatic != (wantIntent != "") || m.IntentID != wantIntent {
+				t.Errorf("merge=%+v, want attribution %q and intent %q", m, tc.attribution, wantIntent)
+			}
+			if _, err := mergework.RecordCI(o, m.ID, pr.BaseRepository, completedCI(pr)); err != nil {
+				t.Fatal(err)
+			}
+			conn, err := reviewwork.OpenProjection(f.workspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			if stop, err := mergerecord.ActiveStop(conn); err != nil || stop == "" {
+				t.Errorf("missing red CI stop: stop=%q, err=%v", stop, err)
+			}
+		})
+	}
+}
+
 func TestMergeAttemptRefusesConflictingEvidence(t *testing.T) {
 	t.Parallel()
 	f, task, h := automaticFixture(t)
