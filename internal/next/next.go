@@ -42,7 +42,7 @@ type Options struct {
 	Model string
 	// Epic limits every kind of work to tasks in this epic; empty is unscoped.
 	Epic         string
-	inspectMerge func(root, handoff, head string) (defaultconflict.Inspection, error)
+	inspectMerge func(root, handoff, base, head string) (defaultconflict.Inspection, error)
 }
 
 // Result is what fid next shows. Hold and Event are set only when --claim

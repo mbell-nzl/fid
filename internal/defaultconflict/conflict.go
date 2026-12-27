@@ -48,12 +48,13 @@ type Inspection struct {
 // Inspect uses the same origin/HEAD resolution as policy. A missing ref or
 // object is unavailable evidence, never proof of a conflict.
 func Inspect(root, handoff, head string) (*Evidence, error) {
-	result, err := InspectMerge(root, handoff, head)
+	result, err := InspectMerge(root, handoff, "", head)
 	return result.Conflict, err
 }
 
-// InspectMerge also checks ancestry after a clean merge preview.
-func InspectMerge(root, handoff, head string) (Inspection, error) {
+// InspectMerge also checks ancestry after a clean merge preview when the
+// hand-off base differs from the default. An empty base requests only conflicts.
+func InspectMerge(root, handoff, base, head string) (Inspection, error) {
 	if err := lockguard.Check("Git merge inspection"); err != nil {
 		return Inspection{}, err
 	}
@@ -63,7 +64,7 @@ func InspectMerge(root, handoff, head string) (Inspection, error) {
 	}
 	evidence, err := inspect(root, handoff, head, source)
 	result := Inspection{Source: source, Conflict: evidence}
-	if err != nil || evidence != nil {
+	if err != nil || evidence != nil || base == "" || base == source.Commit {
 		return result, err
 	}
 	cmd := exec.Command("git", "-C", root, "merge-base", "--is-ancestor", head, source.Commit)

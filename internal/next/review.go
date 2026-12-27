@@ -105,7 +105,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			if inspect == nil {
 				inspect = defaultconflict.InspectMerge
 			}
-			inspection, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
+			inspection, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Base, s.Handoff.Head)
 			evidence := inspection.Conflict
 			candidate.observation.MergeInspected = true
 			if err == nil && evidence == nil && !inspection.ContainsHead {

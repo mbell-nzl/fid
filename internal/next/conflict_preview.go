@@ -10,16 +10,16 @@ import (
 )
 
 func prepareConflicts(options Options) (Options, error) {
-	type key struct{ handoff, head string }
+	type key struct{ handoff, base, head string }
 	type captured struct {
 		preview mergePreview
 		err     error
 	}
 	previews := map[key]captured{}
 	read := options
-	read.inspectMerge = func(root, handoff, head string) (defaultconflict.Inspection, error) {
-		p, err := prepareConflict(root, handoff, head)
-		previews[key{handoff, head}] = captured{p, err}
+	read.inspectMerge = func(root, handoff, base, head string) (defaultconflict.Inspection, error) {
+		p, err := prepareConflict(root, handoff, base, head)
+		previews[key{handoff, base, head}] = captured{p, err}
 		if err != nil {
 			return defaultconflict.Inspection{}, err
 		}
@@ -42,8 +42,8 @@ func prepareConflicts(options Options) (Options, error) {
 	if _, err := readReviews(conn, read, work, time.Now()); err != nil {
 		return options, err
 	}
-	options.inspectMerge = func(root, handoff, head string) (defaultconflict.Inspection, error) {
-		p, ok := previews[key{handoff, head}]
+	options.inspectMerge = func(root, handoff, base, head string) (defaultconflict.Inspection, error) {
+		p, ok := previews[key{handoff, base, head}]
 		if !ok {
 			return defaultconflict.Inspection{}, fmt.Errorf("hand-off changed before merge inspection; retry next")
 		}
