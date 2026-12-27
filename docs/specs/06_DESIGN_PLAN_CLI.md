@@ -2998,10 +2998,12 @@ The sections appear in the following order.
 - CHECKS BY COMMIT lists each recorded attempt, its starting commit, outcome
   and whether the receipt counts, with missing hand-off evidence named
   explicitly. It also names missing checks required by a current waiver,
-  using the hand-off's frozen policy and changed paths. CI BY COMMIT lists
-  observed merges and completed CI attempts with commit, run, attempt and
-  conclusion. Earlier or ignored attempts remain visible. PR-head CI is
-  missing from the current ledger format.
+  using the hand-off's frozen policy and changed paths. Epic validation check
+  attempts include their original revision and verifier, even after a retry,
+  edit or removal. CI BY COMMIT lists observed merges and completed CI
+  attempts with commit, run, attempt and conclusion. Earlier or ignored
+  attempts remain visible. PR-head CI is missing from the current ledger
+  format.
 - REVIEWS lists builder and reviewer models, review streams, profiles and
   their recorded commits. Reviews from a builder's model family are marked.
   Missing model attribution stays unknown. Required review evidence gaps
@@ -3018,7 +3020,8 @@ The sections appear in the following order.
   whether it was superseded before approval. Changes to the full earlier plan
   are not known from these approvals. VALIDATIONS lists each active claim,
   verifier, recipe if declared, state and evidence commit and actor if
-  recorded. When none is active, it indicates whether validation history exists.
+  recorded. Evidence from a previous revision is identified explicitly.
+  When none is active, it indicates whether validation history exists.
 
 A gap is shown as missing or not known, and an empty record list is
 identified as such. The report makes no judgment about accepting the epic.

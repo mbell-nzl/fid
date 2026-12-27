@@ -8,10 +8,63 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
+
+// Epic validation receipts are immutable, even when a subsequent attempt
+// supersedes a result or the validation itself is edited or removed.
+func (r *reportReader) readEpicChecks(views []epicplan.View) error {
+	active := make(map[string]int, len(views))
+	for _, v := range views {
+		active[v.ID] = v.Generation
+	}
+	rows, err := r.conn.Query(`SELECT e.record_json,coalesce(c.verifier,'')
+FROM epic_validation_results e LEFT JOIN epic_validation_changes c
+ ON c.epic_id=e.epic_id AND c.ordinal=e.ordinal AND c.generation=e.generation
+WHERE e.epic_id=? ORDER BY e.rowid`, r.EpicID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var raw, verifier string
+		var p epicplan.Pass
+		if err := rows.Scan(&raw, &verifier); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			return err
+		}
+		if p.Check == nil && !strings.HasPrefix(verifier, "check:") {
+			continue
+		}
+		text := fmt.Sprintf("%s · revision %d · %s · %s · %s · %s", p.ValidationID, p.Generation, unknown(verifier), p.ID, p.Commit, p.Outcome)
+		if p.Check == nil {
+			text += " · check result missing"
+		} else {
+			text += fmt.Sprintf(" · receipt counts: %t", p.Check.Counts)
+			if p.Check.Outcome != p.Outcome {
+				text += " · check outcome: " + p.Check.Outcome
+			}
+			if p.Check.Tree.Head != p.Commit {
+				text += " · finished at " + p.Check.Tree.Head
+			}
+			if len(p.Check.Reasons) > 0 {
+				text += " · " + strings.Join(p.Check.Reasons, ", ")
+			}
+		}
+		if generation, ok := active[p.ValidationID]; !ok {
+			text += " · validation no longer active"
+		} else if generation != p.Generation {
+			text += fmt.Sprintf(" · previous revision (active revision %d)", generation)
+		}
+		r.add(reportChecks, "", "%s · %s", text, unknown(p.Actor))
+	}
+	return rows.Err()
+}
 
 func (r *reportReader) readChecks(t taskReport) error {
 	records, err := checkread.Read(r.conn, t.ID)

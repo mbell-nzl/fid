@@ -152,6 +152,9 @@ func (r *reportReader) readPlan() error {
 	if err != nil {
 		return err
 	}
+	if err := r.readEpicChecks(views); err != nil {
+		return err
+	}
 	if len(views) == 0 {
 		if history {
 			r.add(reportValidations, "", "No active validations (validation history recorded under PLAN CHANGES)")
@@ -165,6 +168,9 @@ func (r *reportReader) readPlan() error {
 			text += " · " + v.Recipe
 		}
 		if v.Pass != nil {
+			if v.Pass.Generation != v.Generation {
+				text += fmt.Sprintf(" · evidence from previous revision %d", v.Pass.Generation)
+			}
 			text += fmt.Sprintf(" · %s at %s · %s · %s", v.Pass.Outcome, v.Pass.Commit, v.Pass.Actor, v.Pass.ID)
 		}
 		r.add(reportValidations, "", "%s", text)

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,80 @@ import (
 	"github.com/mbell-nzl/fid/internal/mergework"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
+
+func TestEpicReportTaskCheckAttempts(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	path := filepath.Join(f.workspace, ".fid.toml")
+	raw := strings.Replace(string(mustReadCommandFile(t, path)), "run = ['true']", "run = ['test', '-f', 'ready.txt']", 1)
+	writeBackupTestFile(t, path, raw)
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", policyCommit(t, f.workspace))
+	task := epicReportTask(t, f, epic, "Retry a failed check")
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	failedHead := reportCommit(t, f, "AGENTS.md")
+	failed := f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "failed-check")
+	assertJSONFailureCode(t, failed.stderr, "check.execute", "check-unsuccessful")
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(failed.stderr), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	details := requireObject(t, requireObject(t, envelope, "error"), "details")
+	failedID := details["checks"].([]any)[0].(map[string]any)["id"].(string)
+	passedHead := reportCommit(t, f, "ready.txt")
+	passedID := reportCheckAndHandoff(t, f, task, hold)
+	report := readEpicReport(t, f, epic)
+	reportFact(t, report, "CHECKS BY COMMIT", task, "unit", failedID, failedHead, "failed", "receipt counts: false")
+	reportFact(t, report, "CHECKS BY COMMIT", task, "unit", passedID, passedHead, "passed", "receipt counts: true")
+}
+
+func TestEpicReportEpicCheckAttempts(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	path := filepath.Join(f.workspace, ".fid.toml")
+	raw := strings.Replace(string(mustReadCommandFile(t, path)), "run = ['true']", "run = ['test', '-f', 'ready.txt']", 1)
+	writeBackupTestFile(t, path, raw)
+	failedHead := policyCommit(t, f.workspace)
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", failedHead)
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Verify the fixture", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "add"), "epic.validation.add")
+	verify := func(key, outcome, head string) string {
+		t.Helper()
+		result, _ := lifecycleResult(t, f.run("--json", "epic", "validation", "verify", epic, "--actor", "agent:builder", "--idempotency-key", key), "epic.validation.verify")
+		check := result["checks"].([]any)[0].(map[string]any)
+		if check["outcome"] != outcome || check["commit"] != head {
+			t.Fatalf("validation result = %v, want %s at %s", check, outcome, head)
+		}
+		return check["id"].(string)
+	}
+	failedID := verify("failed-verify", "failed", failedHead)
+	passedHead := reportCommit(t, f, "ready.txt")
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", passedHead)
+	passedID := verify("passed-verify", "passed", passedHead)
+	assertHistory := func(report map[string]any, extra ...string) {
+		t.Helper()
+		reportFact(t, report, "CHECKS BY COMMIT", "", append([]string{"V1", "revision 1", "check:unit", failedID, failedHead, "failed", "receipt counts: false"}, extra...)...)
+		reportFact(t, report, "CHECKS BY COMMIT", "", append([]string{"V1", "revision 1", "check:unit", passedID, passedHead, "passed", "receipt counts: true"}, extra...)...)
+	}
+	report := readEpicReport(t, f, epic)
+	assertHistory(report)
+	reportFact(t, report, "VALIDATIONS", "", "V1", "current", "check:unit", passedID)
+
+	lifecycleResult(t, f.run("--json", "epic", "validation", "update", epic, "V1", "--claim", "Read the migration", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "update"), "epic.validation.update")
+	report = readEpicReport(t, f, epic)
+	assertHistory(report, "previous revision (active revision 2)")
+	reportFact(t, report, "VALIDATIONS", "", "V1", "stale", "review:code", "evidence from previous revision 1", passedID)
+
+	lifecycleResult(t, f.run("--json", "epic", "validation", "remove", epic, "V1", "--actor", "human:mark", "--idempotency-key", "remove"), "epic.validation.remove")
+	report = readEpicReport(t, f, epic)
+	assertHistory(report, "validation no longer active")
+	reportFact(t, report, "VALIDATIONS", "", "No active validations", "history recorded")
+	if err := os.Remove(filepath.Join(config.LedgerDir(f.workspace), config.DatabaseFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if replayed := readEpicReport(t, f, epic); !reflect.DeepEqual(report, replayed) {
+		t.Fatalf("replayed report differs from recorded report: %v", replayed)
+	}
+}
 
 func TestEpicReportStaleReceiptsAndOlderAttribution(t *testing.T) {
 	t.Parallel()
