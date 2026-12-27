@@ -34,6 +34,12 @@ func policyOrigin(t *testing.T, root string) {
 func policyOriginAt(t *testing.T, root, origin string) {
 	t.Helper()
 	identityGit(t, root, "init", "-q", "--bare", "--initial-branch=trunk", origin)
+	// The status and done fixtures copy both repositories verbatim. Disable
+	// automatic maintenance before any commit or push so Git cannot change
+	// their object stores in the background during a snapshot.
+	identityGit(t, root, "config", "--local", "maintenance.auto", "false")
+	identityGit(t, root, "config", "--local", "gc.auto", "0")
+	identityGit(t, origin, "config", "--local", "receive.autogc", "false")
 	identityGit(t, root, "checkout", "-q", "-b", "trunk")
 	policyCommit(t, root)
 	identityGit(t, root, "remote", "add", "origin", origin)
