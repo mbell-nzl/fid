@@ -883,15 +883,19 @@ capped, with or without `--all`. `event` is null.
   `ref` and `commit` are strings when known, null otherwise. `lanes` uses
   lowercase names in the text's order.
 - A NEEDS YOU item is `{kind, summary, next_action, subject}`. `kind` includes
-  `backup`, `waiting-for-you`, `worktree-missing`, `hold-lapsed` and `epic-ready-to-close`.
+  `backup`, `waiting-for-you`, `worktree-missing`, `hold-lapsed`, `epic-approval`
+  and `epic-ready-to-close`.
   `subject` is null for backup and `{type, id}` for an Issue. An open epic
-  (`todo` or `in_progress`) with at least one direct task and no open task
+  (`todo` or `in_progress`) with stale plan approval gets `epic-approval`
+  even when no unstarted tasks remain. An epic with unstarted tasks and
+  missing approval also gets `epic-approval`. An open epic with at least
+  one direct task, no open task and no outstanding `epic-approval` item
   gets `epic-ready-to-close`, subject `{type: "epic", id}`, summary
   `<id> has no open tasks and is ready to close`, and next action
   `fid done <id> --actor human:<name> --reason "<why>"`. Completed and
   cancelled tasks are finished; a task in review is open. Empty, closed
-  and cancelled epics do not appear. Eligibility uses the same predicate
-  as epic completion, over all direct tasks in status's one snapshot,
+  and cancelled epics do not receive the close item. Eligibility uses the
+  same predicate as epic completion, over all direct tasks in status's one snapshot,
   before display truncation. Status writes no Event and needs no network.
   For a task subject the item also has `lane`, null if unset.
 - An epic is
@@ -2999,10 +3003,14 @@ waiver rules in section 3, or `null` when unset. Each validation
 shows its claim, verifier, recipe, state and evidence commit. Review ones
 include round IDs. Human ones add the committed recipe's text or error to
 JSON as `recipe_text` and `recipe_error` as described in section 3. NEEDS YOU
-adds `epic-approval` for an epic with unstarted tasks awaiting approval.
+adds `epic-approval` for any open epic with stale plan approval, including
+when all its tasks have finished, and for an epic with unstarted tasks
+awaiting its first approval.
 With no open tasks it lists `epic-validation-verify` or
-`epic-validation-pass` before the existing close item, with commands. Read
-commands remain offline and append no Events. Validation revisions, results,
+`epic-validation-pass` for outstanding validations before any close item,
+with commands. The `epic-ready-to-close` item is withheld while the epic
+awaits re-approval. Read commands remain offline and append no Events.
+Validation revisions, results,
 approvals and acceptance membership survive replay, rebuild, export/import
 and restore. Migration `0045_epic_validations` has a down path.
 

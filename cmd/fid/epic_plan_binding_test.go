@@ -211,6 +211,18 @@ func TestEpicPlanSequentialPriorityDoesNotChangePlan(t *testing.T) {
 	}
 }
 
+func TestEpicPlanPriorityChange(t *testing.T) {
+	t.Parallel()
+	f, epic := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "First", "--epic", epic, "--priority", "3", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "first"), "issue.create")
+	task := created["issue"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Second", "--epic", epic, "--priority", "2", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "second"), "issue.create")
+	approveTestEpic(t, f, epic)
+	lifecycleResult(t, f.run("--json", "issue", "update", task, "--priority", "1", "--actor", "human:mark", "--idempotency-key", "priority"), "issue.update")
+	assertPlanChangeAndReapprove(t, f, epic, task+" priority changed", "Priority 1")
+}
+
 func TestEpicPlanSequenceChange(t *testing.T) {
 	t.Parallel()
 	f := newLifecycleFixture(t)
