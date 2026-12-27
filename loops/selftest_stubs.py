@@ -201,12 +201,28 @@ def stub(name):
                     return
                 print(json.dumps({"isDraft": False, "headRefOid": "a" * 40 if scenario == "merge-head-moved" else head,
                                   "baseRefName": "release" if scenario == "merge-wrong-base" else "main",
-                                  "state": "CLOSED" if scenario == "merge-closed" else "OPEN"}))
-            elif args[:2] == ["pr", "merge"]:
+                                  "state": "CLOSED" if scenario == "merge-closed" else "OPEN", "number": 17}))
+            elif args[:2] == ["api", "repos/test/project/pulls/17/merge"]:
+                assert args[2:] == ["--hostname", "github.com", "--method", "PUT", "--include", "--raw-field", f"sha={head}",
+                                    "--raw-field", "merge_method=merge"], args
                 if scenario in ("merge-failed", "merge-head-race"):
-                    print("head changed" if scenario == "merge-head-race" else "merge failed", file=sys.stderr)
+                    status = 409 if scenario == "merge-head-race" else 405
+                    print(f"HTTP/2.0 {status} Error\n\n" + json.dumps({"message": "head changed" if status == 409 else "merge failed"}))
                     sys.exit(1)
                 (root / "merged").touch()
+                if scenario == "merge-lost-reply":
+                    sys.exit(1)
+                if scenario == "merge-server-error":
+                    print("HTTP/2.0 500 Internal Server Error\n\n{}")
+                    sys.exit(1)
+                if scenario == "merge-bad-merge-reply":
+                    print("HTTP/2.0 200 OK\n\n{bad-json")
+                    return
+                if scenario == "merge-missing-message":
+                    print("HTTP/2.0 200 OK\n\n" + json.dumps({"merged": True, "sha": "b" * 40}))
+                    return
+                message = "Pull Request is already merged" if scenario == "merge-already-merged" else "Pull Request successfully merged"
+                print("HTTP/2.0 200 OK\n\n" + json.dumps({"merged": True, "sha": "b" * 40, "message": message}))
             elif args[:1] == ["api"]:
                 assert f"/commits/{head}/" in args[1], args
                 assert "--paginate" in args and "--slurp" in args, args
@@ -281,7 +297,7 @@ def stub(name):
                  "heartbeat": "hold.heartbeat", "park": "hold.park",
                  "show": "issue.show", "status": "project.status", "backup": "project.backup",
                  "review": "review." + (args[1] if command == "review" else ""), "usage": "usage.record", "finding": "finding." + (args[1] if command == "finding" else ""), "check": "check.execute",
-                 "merge": "merge.record", "handoff": "task.handoff"}[command]
+                 "merge": "merge." + (args[1] if command == "merge" else ""), "handoff": "task.handoff"}[command]
     result = {}
     if command == "next":
         kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat") else "none"
@@ -393,8 +409,9 @@ def stub(name):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
                                    "routine" if scenario == "merge-routine" else "standard", parent_id="FID-epic")
+            pr = "https://github.com/test/other/pull/17" if scenario == "merge-wrong-repo" else JUDGE_PR["url"]
             result["handoff"] = {"id": "HOF-123abc", "head": "b" * 40 if scenario == "merge-handoff-moved" else head,
-                                 "base": (root / "base").read_text(), "pr": JUDGE_PR["url"]}
+                                 "base": (root / "base").read_text(), "pr": pr}
             missing = [scenario.removeprefix("merge-")] if scenario.removeprefix("merge-") in MERGE_MISSING else []
             if scenario != "merge-no-readiness":
                 result["merge_readiness"] = {"ready": not missing, "head": head, "missing": missing,
@@ -415,13 +432,20 @@ def stub(name):
             result["needs_you"] = [{"kind": kind, "subject": {"type": "task", "id": task}}
                                    for task, (kind, _, _) in READY_TASKS.items()]
     if command == "merge":
-        if scenario == "merge-record-refused":
-            print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
-                              "error": {"code": "merge-not-ready", "retryable": False}}), file=sys.stderr)
-            sys.exit(4)
-        result = {"id": "AMI-123abc", "task_id": "FID-123abc", "handoff_id": "HOF-123abc", "head": args[args.index("--head") + 1],
-                  "actor": "agent:sol-builder", "at": "2026-12-21T00:00:00Z", "source_ref": "refs/remotes/origin/main",
-                  "default_commit": (root / "base").read_text(), "policy": {}, "binding": {}}
+        if args[1] == "record":
+            if scenario == "merge-record-refused":
+                print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                                  "error": {"code": "merge-not-ready", "retryable": False}}), file=sys.stderr)
+                sys.exit(4)
+            result = {"id": "AMI-" + args[args.index("--attempt") + 1][:6], "task_id": "FID-123abc", "handoff_id": "HOF-123abc", "head": args[args.index("--head") + 1],
+                      "attempt_key": args[args.index("--attempt") + 1],
+                      "actor": "agent:sol-builder", "at": "2026-12-21T00:00:00Z", "source_ref": "refs/remotes/origin/main",
+                      "default_commit": (root / "base").read_text(), "policy": {}, "binding": {}}
+        else:
+            assert args[1] == "finish", args
+            result = {"id": "AMO-123abc", "intent_id": args[2], "outcome": args[args.index("--outcome") + 1],
+                      "merge_commit": args[args.index("--merge-commit") + 1] if "--merge-commit" in args else "",
+                      "actor": "agent:sol-builder", "at": "2026-12-21T00:00:00Z"}
     if command == "handoff":
         if scenario.startswith("default-behind"):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()

@@ -131,7 +131,7 @@ func TestShowCompletionReceipt(t *testing.T) {
 				t.Fatalf("narrow terminal lost the CI run or whole URL; want %q in:\n%s", want, out.stdout)
 			}
 			text := strings.Join(strings.Fields(out.stdout), " ")
-			for _, want := range []string{"Completed", completion["id"].(string), "agent:finisher", "PR #63 merged as aaaaaaaa", "CI ✓ success", "fingerprint", "primary APPROVE", tc.model, "passed at", "counts at"} {
+			for _, want := range []string{"Completed", completion["id"].(string), "agent:finisher", "PR #63 merged manually as aaaaaaaa", "CI ✓ success", "fingerprint", "primary APPROVE", tc.model, "passed at", "counts at"} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("missing %q in %s", want, text)
 				}

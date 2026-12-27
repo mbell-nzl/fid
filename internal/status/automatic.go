@@ -11,7 +11,7 @@ func (result *Result) addAutomaticStop(q mergerecord.Reader) error {
 	}
 	if stop != "" {
 		action := `fid merge clear --actor human:mark --reason "<why automatic merges may resume>"`
-		result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "automatic-merges-stopped", Summary: "Automatic merges stopped: failed CI on an automatic merge (" + stop + ")", NextAction: &action})
+		result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "automatic-merges-stopped", Summary: "Automatic merges stopped: failed CI on an automatic or unclear merge (" + stop + ")", NextAction: &action})
 	}
 	return nil
 }

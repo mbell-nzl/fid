@@ -278,6 +278,12 @@ func TestJudgeRevealTriggersAndFirstCall(t *testing.T) {
 				listed, _ := lifecycleResult(t, f.run("--json", "review", "list", task), "review.list")
 				rounds := listed["rounds"].([]any)
 				r := rounds[len(rounds)-1].(map[string]any)
+				if trigger == "merge" {
+					if r["sealed"] != true || r["person_call"] != nil || r["agrees"] != nil {
+						t.Fatalf("observation invented a call: %v", r)
+					}
+					continue
+				}
 				if r["sealed"] == true || r["verdict"] != "MERGE" || r["agrees"] != (!strings.HasPrefix(trigger, "hold-then")) {
 					t.Fatalf("trigger %s lost first call: %v", trigger, r)
 				}
