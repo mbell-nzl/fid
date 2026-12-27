@@ -118,7 +118,7 @@ func validateDefaultReturn(conn reviewrecord.Queryer, insert Effect, e defaultco
 			return err
 		}
 		if !ready.DefaultBehind() {
-			return fmt.Errorf("default behind requires merge readiness except for the base")
+			return fmt.Errorf("default behind requires eligible reviewed work with an outdated base")
 		}
 	default:
 		return fmt.Errorf("invalid default return cause")

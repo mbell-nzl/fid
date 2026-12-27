@@ -143,10 +143,18 @@ Approved work whose latest hand-off no longer merges into the locally known
 `origin/<default>` returns only to its kept builder worktree as `rework`.
 When current trusted policy enables `auto_merge` for the task's lane, a
 hand-off that is merge-ready except for `base-not-current` also returns there,
-with cause `default-behind`. With `auto_merge` off, clean merges stay reserved
-for review as before. Missing reviews, a missing or HOLD judge call, a merge
-hold, an automatic-merge stop, missing required GitHub check names, a changed
-lane or Assured work cannot produce a `default-behind` return.
+with cause `default-behind`. For Routine and Standard, missing reviews, a
+missing or HOLD judge call, a merge hold, an automatic-merge stop, disabled
+`auto_merge`, missing required GitHub check names or a changed lane prevent
+this return.
+Assured work also returns as `default-behind` when its hand-off is behind the
+known default tip, its task and hand-off lanes agree, all required reviews are
+current, no major finding is open, and the current judge has finished. A
+person's merge hold prevents the clean return. Either judge verdict permits
+the update, before or after the person's approval. Merge delegation, an
+automatic-merge stop and required GitHub check names do not govern this
+Assured update. An Assured hand-off at the current default tip stays available
+for the person's approval or merge. Assured merges still require the person.
 Its optional `rework` object contains `cause` (`default-conflict` or
 `default-behind`), `default_ref`,
 `default_commit`, `handoff_id`, `head` and `conflicting_paths` (an array).

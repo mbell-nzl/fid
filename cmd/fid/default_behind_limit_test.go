@@ -13,21 +13,26 @@ import (
 
 func TestDefaultBehindUpdateLimit(t *testing.T) {
 	t.Parallel()
-	f, task, _ := behindJudgeFixture(t)
-	for i := range 3 {
-		behindJudgeUpdate(t, f, task, i, false)
+	for _, lane := range []string{"standard", "assured"} {
+		t.Run(lane, func(t *testing.T) {
+			t.Parallel()
+			f, task, _ := behindJudgeFixtureForLane(t, lane)
+			for i := range 3 {
+				behindJudgeUpdate(t, f, task, i, false)
+			}
+			advanceBehindDefault(t, f, "after cap")
+			assertBehindCapped(t, f, task, true)
+			if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
+				t.Fatal(err)
+			}
+			assertBehindCapped(t, f, task, true)
+			lifecycleResult(t, f.run("--json", "rework", "allow", task, "--rounds", "1", "--actor", "human:mark", "--reason", "One more clean update"), "task.rework-allow")
+			assertBehindCapped(t, f, task, false)
+			behindJudgeUpdate(t, f, task, 4, false)
+			advanceBehindDefault(t, f, "allowed cap")
+			assertBehindCapped(t, f, task, true)
+		})
 	}
-	advanceBehindDefault(t, f, "after cap")
-	assertBehindCapped(t, f, task, true)
-	if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
-		t.Fatal(err)
-	}
-	assertBehindCapped(t, f, task, true)
-	lifecycleResult(t, f.run("--json", "rework", "allow", task, "--rounds", "1", "--actor", "human:mark", "--reason", "One more clean update"), "task.rework-allow")
-	assertBehindCapped(t, f, task, false)
-	behindJudgeUpdate(t, f, task, 4, false)
-	advanceBehindDefault(t, f, "allowed cap")
-	assertBehindCapped(t, f, task, true)
 }
 
 func advanceBehindDefault(t *testing.T, f *statusFixture, text string) {

@@ -322,7 +322,21 @@ func TestFirstLoopRefusesBuildingOnDefaultBranch(t *testing.T) {
 
 func TestFirstLoopDefaultConflict(t *testing.T) {
 	t.Parallel()
-	j := newFirstLoop(t, "approve")
+	firstLoopDefaultConflict(t, "approve", 6)
+}
+
+func TestFirstLoopAssuredDefaultConflict(t *testing.T) {
+	t.Parallel()
+	firstLoopDefaultConflict(t, "assured", 8)
+}
+
+func firstLoopDefaultConflict(t *testing.T, scenario string, wantBackups int) {
+	t.Helper()
+	j := newFirstLoop(t, scenario)
+	if scenario == "assured" {
+		// Two builders, four reviewers and two judges are expected.
+		firstLoopReplaceStub(t, j, "agent", ">= 6:", ">= 8:")
+	}
 	j.run(t, 0)
 	other := gittest.AddWorktree(t, j.root)
 	closureRun(t, other, "git", "checkout", "--detach", "origin/trunk")
@@ -342,7 +356,7 @@ func TestFirstLoopDefaultConflict(t *testing.T) {
 			}
 		}
 	}
-	if builds != 2 || len(backupJourneyOutcomes(t, j.root)) != 6 {
+	if builds != 2 || len(backupJourneyOutcomes(t, j.root)) != wantBackups {
 		t.Fatalf("builds/backups = %d/%v", builds, backupJourneyOutcomes(t, j.root))
 	}
 }

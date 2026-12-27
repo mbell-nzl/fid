@@ -91,7 +91,10 @@ A run proceeds as follows:
    builder session: the loop renews its hold, runs `fid check`, pushes the
    branch and hands off again to the existing PR. It keeps the PR report,
    reviews, approval and judge call; the new head gets fresh check receipts
-   and must pass GitHub CI. Conflicts, changed/unknown fingerprints and failed
+   and must pass GitHub CI. Reviewed Assured work gets the same update when
+   behind the default tip, with either judge verdict, before or after Mark's
+   approval. Mark still merges Assured work.
+   Conflicts, changed/unknown fingerprints and failed
    or unqualified checks start the builder. Other command failures stop loudly.
    Pass the task's ID, title,
    acceptance criteria and spec path from `show`, the brief's contents,

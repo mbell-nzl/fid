@@ -26,6 +26,66 @@ func TestFirstLoopDefaultBehindResume(t *testing.T) {
 	}
 }
 
+func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
+	t.Parallel()
+	for _, approved := range []bool{false, true} {
+		t.Run(fmt.Sprintf("approved=%t", approved), func(t *testing.T) {
+			t.Parallel()
+			j := newFirstLoop(t, "assured")
+			firstLoopLogChecks(t, &j)
+			j.run(t, 0)
+			w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+			before := w.call("show", j.task)
+			// The fixture's judge says HOLD. Both a sealed HOLD and one Mark
+			// has seen permit the clean update.
+			approvalState := "missing"
+			if approved {
+				firstLoopApproveBehind(t, j)
+				approvalState = "current"
+				// Mark might be about to merge. A current base must not return.
+				w.wantNext("", false, "none", "")
+				j.run(t, 0)
+			}
+			firstLoopAdvanceBehind(t, j)
+			out := j.run(t, 0)
+			firstLoopAssertBehindUpdate(t, j, before, out, 2, 2, approvalState)
+			after := w.call("show", j.task)
+			if p21Path(t, after, "result", "merge_readiness", "ready") != false {
+				t.Fatal("Assured hand-off became eligible for automatic merge")
+			}
+			newHead := p21PathString(t, after, "result", "handoff", "head")
+			branch, _ := closureRun(t, j.root, "git", "branch", "--show-current")
+			remote, _ := closureRun(t, j.root, "git", "ls-remote", "origin", "refs/heads/"+strings.TrimSpace(branch))
+			if refs := strings.Fields(remote); len(refs) != 2 || refs[0] != newHead {
+				t.Fatalf("updated hand-off differs from pushed head: %v", refs)
+			}
+			assertJudge := func(sealed bool) {
+				t.Helper()
+				rounds := p21Path(t, w.call("review", "list", j.task), "result", "rounds").([]any)
+				judge := rounds[2].(map[string]any)
+				old := p21Path(t, before, "result", "judge_rounds").([]any)[0].(map[string]any)
+				if judge["id"] != old["id"] || judge["current"] != true || (judge["sealed"] == true) != sealed {
+					t.Fatalf("judge lost currency or sealing: %v", judge)
+				}
+				if sealed && (judge["verdict"] != "" || judge["person_call"] != nil) || !sealed && judge["verdict"] != "HOLD" {
+					t.Fatalf("judge visibility: %v", judge)
+				}
+			}
+			assertJudge(!approved)
+			if !approved {
+				firstLoopApproveBehind(t, j)
+				assertJudge(false)
+			}
+			beforeIntent := p21JournalEventCount(t, j.root)
+			handoff := p21PathString(t, after, "result", "handoff", "id")
+			_, stderr, err := closureRunCommand(j.root, j.binary, "--json", "merge", "record", j.task, "--handoff", handoff, "--head", newHead, "--actor", "agent:loop")
+			if err == nil || !strings.Contains(stderr, "automatic merge requires merge_readiness") || p21JournalEventCount(t, j.root) != beforeIntent {
+				t.Fatalf("approved Assured update admitted an automatic merge: %v %s", err, stderr)
+			}
+		})
+	}
+}
+
 func firstLoopDefaultBehind(t *testing.T, interruption string) {
 	t.Helper()
 	j := newFirstLoop(t, "approve")
@@ -40,18 +100,28 @@ func firstLoopDefaultBehind(t *testing.T, interruption string) {
 	j.run(t, 0)
 	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
 	before := w.call("show", j.task)
+	firstLoopApproveBehind(t, j)
+	firstLoopAdvanceBehind(t, j)
+	wantChecks := 2 + firstLoopInterruptBehind(t, j, interruption)
+	out := j.run(t, 0)
+	firstLoopAssertBehindUpdate(t, j, before, out, wantChecks, 1, "current")
+}
+
+func firstLoopApproveBehind(t *testing.T, j firstLoop) {
+	t.Helper()
 	if _, stderr, err := approvalCorpusCommand(t, j.root, j.binary, "--json", "approve", j.task, "--actor", "human:mark", "--reason", "Reviewed", "--idempotency-key", "approval"); err != nil {
 		t.Fatalf("approve: %v %s", err, stderr)
 	}
+}
+
+func firstLoopAdvanceBehind(t *testing.T, j firstLoop) {
+	t.Helper()
 	other := gittest.AddWorktree(t, j.root)
 	behindGit(t, other, "checkout", "--detach", "origin/trunk")
 	p22Write(t, other, "unrelated.txt", "Advance the default without a conflict\n")
 	behindGit(t, other, "add", "unrelated.txt")
 	behindGit(t, other, "commit", "-qm", "Advance default")
 	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
-	wantChecks := 2 + firstLoopInterruptBehind(t, j, interruption)
-	out := j.run(t, 0)
-	firstLoopAssertBehindUpdate(t, j, before, out, wantChecks)
 }
 
 func firstLoopInterruptBehind(t *testing.T, j firstLoop, interruption string) int {
@@ -92,7 +162,7 @@ binary = os.environ`)
 	return extraChecks
 }
 
-func firstLoopAssertBehindUpdate(t *testing.T, j firstLoop, before map[string]any, out string, wantChecks int) {
+func firstLoopAssertBehindUpdate(t *testing.T, j firstLoop, before map[string]any, out string, wantChecks, wantReviews int, approvalState string) {
 	t.Helper()
 	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
 	builds, checks, reviews, judges := 0, 0, 0, 0
@@ -108,7 +178,7 @@ func firstLoopAssertBehindUpdate(t *testing.T, j firstLoop, before map[string]an
 			judges++
 		}
 	}
-	if builds != 1 || checks != wantChecks || reviews != 1 || judges != 1 {
+	if builds != 1 || checks != wantChecks || reviews != wantReviews || judges != 1 {
 		t.Fatalf("builds=%d checks=%d reviews=%d judges=%d: %s", builds, checks, reviews, judges, out)
 	}
 	if !strings.Contains(out, "without a builder session") {
@@ -120,9 +190,9 @@ func firstLoopAssertBehindUpdate(t *testing.T, j firstLoop, before map[string]an
 	if newH["head"] == oldH["head"] || newH["id"] == oldH["id"] || newH["pr"] != oldH["pr"] {
 		t.Fatalf("update did not replace the hand-off: %v -> %v", oldH, newH)
 	}
-	behindApproval(t, j.root, j.task, map[string]any{"result": newH}, "current")
+	behindApproval(t, j.root, j.task, map[string]any{"result": newH}, approvalState)
 	rounds := p21Path(t, w.call("review", "list", j.task), "result", "rounds").([]any)
-	if len(rounds) != 2 {
+	if len(rounds) != wantReviews+1 {
 		t.Fatalf("update added review rounds: %v", rounds)
 	}
 	for _, raw := range rounds {

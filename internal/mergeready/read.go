@@ -26,8 +26,8 @@ func Recorded(conn reviewrecord.Queryer, intent mergerecord.Intent) (*Result, er
 	return RecordedEvidence(conn, intent.TaskID, fp, intent.Policy, intent.DefaultCommit)
 }
 
-// RecordedEvidence applies the same merge conditions to an offline observation,
-// including a builder return that is ready except for the default tip.
+// RecordedEvidence applies the merge and default-update conditions to an
+// offline observation, including a reviewed Assured builder return.
 func RecordedEvidence(conn reviewrecord.Queryer, task string, fp fingerprint.Result, p policy.Effective, defaultCommit string) (*Result, error) {
 	return read("", conn, task, &fp, &p, defaultCommit)
 }

@@ -17,7 +17,15 @@ func TestDefaultBehindSelection(t *testing.T) {
 		{"standard", "standard", true},
 		{"routine", "routine", true},
 		{"disabled", "standard", false},
-		{"assured", "assured", false},
+		{"assured", "assured", true},
+		{"assured judge hold", "assured", true},
+		{"assured judge missing", "assured", false},
+		{"assured checks missing", "assured", true},
+		{"assured review due", "assured", false},
+		{"assured separate due", "assured", false},
+		{"assured merge held", "assured", false},
+		{"assured already current", "assured", false},
+		{"assured recorded merge", "assured", false},
 		{"review due", "standard", false},
 		{"judge missing", "standard", false},
 		{"judge hold", "standard", false},
@@ -33,16 +41,18 @@ func TestDefaultBehindSelection(t *testing.T) {
 				if tc.name == "disabled" {
 					raw = strings.ReplaceAll(raw, "auto_merge = true", "auto_merge = false")
 				}
-				if tc.name == "checks missing" {
+				if strings.HasSuffix(tc.name, "checks missing") {
 					raw = strings.ReplaceAll(raw, "required_github_checks = ['quality']", "required_github_checks = []")
 				}
 				return raw
 			})
-			if tc.name != "review due" {
+			if tc.name == "assured separate due" {
+				approveMergeFixture(t, f, task, "standard")
+			} else if !strings.HasSuffix(tc.name, "review due") {
 				approveMergeFixture(t, f, task, tc.lane)
-				if tc.name != "judge missing" {
+				if !strings.HasSuffix(tc.name, "judge missing") {
 					verdict := "MERGE"
-					if tc.name == "judge hold" {
+					if strings.HasSuffix(tc.name, "judge hold") {
 						verdict = "HOLD"
 					}
 					in := judgeInput(verdict)
@@ -50,14 +60,14 @@ func TestDefaultBehindSelection(t *testing.T) {
 					lifecycleResult(t, recordReviewTask(t, f, in, "judge", "agent:sol-judge", task), "review.record")
 				}
 			}
-			if tc.name == "merge held" {
+			if strings.HasSuffix(tc.name, "merge held") {
 				lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Wait", "--idempotency-key", "hold"), "task.hold")
 			}
-			if tc.name == "recorded merge" {
+			if strings.HasSuffix(tc.name, "recorded merge") {
 				startSQL(t, f, fmt.Sprintf(`INSERT INTO merge_observations(id,task_id,handoff_id,merge_commit,record_json) SELECT 'MRG-abcdef',task_id,id,'%s','{}' FROM handoffs WHERE task_id='%s'`, strings.Repeat("a", 40), task))
 			}
 			commit := ""
-			if tc.name != "already current" {
+			if !strings.HasSuffix(tc.name, "already current") {
 				commit = moveConflictDefault(t, f, false)
 			}
 			before := startEventCount(t, f.workspace)

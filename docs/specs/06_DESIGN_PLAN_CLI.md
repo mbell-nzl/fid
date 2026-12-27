@@ -639,6 +639,9 @@ columns takes its own line under the existing rule. The box is headed
   names the builder's worktree as the place to run it. A person's
   takeover releases that reservation, so the existing approval or merge
   item applies again.
+  A reviewed clean hand-off behind the known default tip may produce
+  a `default-behind` item, including for Assured work before or after approval.
+  Eligibility and the consecutive-update cap follow LOOP_CONTRACT.md.
   This is local evidence only: fid never fetches.
   A recorded merge suppresses both items; the existing offline CI states
   apply. Completed tasks have neither. Each IN PROGRESS task's JSON keeps
@@ -1525,8 +1528,10 @@ nothing stops:
 An approved task also returns to its kept builder worktree as `rework` when
 its latest hand-off head conflicts with local `origin/<default>`. Eligibility
 is the same satisfied review/majors gates as status's approve/merge action,
-including the existing V5 person-closure exception. A clean merge is never
-served. An unavailable ref or commit is not a conflict: `--explain` describes
+including the existing V5 person-closure exception. A clean hand-off behind
+the known default tip can return as `default-behind` under the lane-specific
+rules in LOOP_CONTRACT.md, including Assured work with current reviews and
+judge. An unavailable ref or commit is not a conflict: `--explain` describes
 why the local comparison is unavailable. Other worktrees cannot take it.
 Optional `rework` JSON names `{cause: "default-conflict", default_ref,
 default_commit, handoff_id, head, conflicting_paths}`; non-UTF-8 paths also

@@ -8,8 +8,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
-// A clean local merge can still require an update for automatic merging.
-// Use current trusted delegation and the same predicate as show/merge record.
+// A clean local merge can still require an update to a reviewed hand-off.
+// Use the same recorded-evidence predicate as journal admission.
 func defaultBehind(options Options, conn reviewrecord.Queryer, s doneeval.Snapshot) (*defaultconflict.Record, error) {
 	loaded, err := policy.Load(options.WorkspaceRoot)
 	if err != nil {
