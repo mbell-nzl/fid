@@ -105,14 +105,24 @@ func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
 			}
 			// The remote request adds a window in which local evidence can
 			// change. A successful response is only usable with its preview.
+			advanced := emptyDefaultAdvance(t, f)
 			f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
 				response := openRunner(ctx, args, env)
-				advanceBehindDefault(t, f, "default moved during PR observation")
+				runGitForTest(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", advanced)
 				return response
 			}
 			stale, event := lifecycleResult(t, f.run(claimArgs...), "next.claim")
 			if stale["kind"] != "none" || stale["rework_unavailable"] == nil || event != nil || startEventCount(t, f.workspace) != before {
 				t.Fatalf("stale merge preview used after PR confirmation: %v event=%v", stale, event)
+			}
+			f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
+				response := openRunner(ctx, args, env)
+				advanceBehindDefault(t, f, "default moved during PR observation")
+				return response
+			}
+			stale, event = lifecycleResult(t, f.run(claimArgs...), "next.claim")
+			if stale["kind"] != "none" || stale["rework_unavailable"] == nil || event != nil || startEventCount(t, f.workspace) != before {
+				t.Fatalf("stale merge preview used after PR confirmation and tree change: %v event=%v", stale, event)
 			}
 			f.nextRunner = openRunner
 			got, _ := lifecycleResult(t, f.run(claimArgs...), "next.claim")
@@ -125,6 +135,16 @@ func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Prepare a different default tip with identical contents. Only the ref
+// observation changes, so a check of paths or attributes cannot catch it.
+func emptyDefaultAdvance(t *testing.T, f *statusFixture) string {
+	t.Helper()
+	other := gittest.AddWorktree(t, f.workspace)
+	runGitForTest(t, other, "checkout", "--detach", "origin/trunk")
+	runGitForTest(t, other, "commit", "--allow-empty", "-m", "Advance default without changing its tree")
+	return strings.TrimSpace(identityGit(t, other, "rev-parse", "HEAD"))
 }
 
 // A tree already in the default's history is not evidence about this PR.

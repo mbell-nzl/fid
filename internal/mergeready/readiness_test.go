@@ -68,3 +68,49 @@ func TestMergeReadinessConditions(t *testing.T) {
 		})
 	}
 }
+
+func TestAssuredDefaultBehindEvidenceConditions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		change func(*snapshot)
+		want   bool
+	}{
+		{"reviewed", func(*snapshot) {}, true},
+		{"judge hold", func(s *snapshot) { s.judge.Verdict = "HOLD" }, true},
+		{"no delegation or check names", func(s *snapshot) {
+			s.policy.RequiredGitHubChecks = nil
+			s.stopped = true
+		}, true},
+		{"task lane differs", func(s *snapshot) { s.reviews.Task.Lane = "standard" }, false},
+		{"handoff lane differs", func(s *snapshot) { s.reviews.Handoff.Lane = "standard" }, false},
+		{"policy unavailable", func(s *snapshot) { s.policy = nil }, false},
+		{"default unknown", func(s *snapshot) { s.defaultCommit = "" }, false},
+		{"default current", func(s *snapshot) { s.defaultCommit = s.reviews.Handoff.Base }, false},
+		{"reviews unavailable", func(s *snapshot) { s.reviewsAvailable = false }, false},
+		{"separate review missing", func(s *snapshot) { s.reviews.Rounds = s.reviews.Rounds[:1] }, false},
+		{"major open", func(s *snapshot) { s.reviews.OpenMajors = []reviewrecord.Finding{{ID: "FND-open"}} }, false},
+		{"judge missing", func(s *snapshot) { s.judge = nil }, false},
+		{"judge stale", func(s *snapshot) { s.judge.HandoffID = "HOF-old" }, false},
+		{"judge inherited", func(s *snapshot) { s.judge.HandoffID, s.judgeInherited = "HOF-old", true }, true},
+		{"merge held", func(s *snapshot) { s.held = true }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := readySnapshot()
+			s.reviews.Task.Lane, s.reviews.Handoff.Lane = "assured", "assured"
+			s.policy.Lanes["assured"] = config.Lane{}
+			s.defaultCommit = "new-base"
+			s.reviews.Rounds[0].ID = "RND-primary"
+			s.reviews.Rounds[0].Reviewer.SessionID = "primary-session"
+			separate := s.reviews.Rounds[0]
+			separate.ID, separate.Stream, separate.Reviewer.SessionID = "RND-separate", "separate", "separate-session"
+			s.reviews.Rounds = append(s.reviews.Rounds, separate)
+			tc.change(&s)
+			got := evaluate(s)
+			if got.DefaultBehind() != tc.want || got.Ready {
+				t.Fatalf("readiness=%+v, want update=%t and automatic merge refused", got, tc.want)
+			}
+		})
+	}
+}

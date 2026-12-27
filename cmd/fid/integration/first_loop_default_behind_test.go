@@ -94,7 +94,7 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 			}
 			beforeIntent := p21JournalEventCount(t, j.root)
 			handoff := p21PathString(t, after, "result", "handoff", "id")
-			_, stderr, err := closureRunCommand(j.root, j.binary, "--json", "merge", "record", j.task, "--handoff", handoff, "--head", newHead, "--actor", "agent:loop")
+			_, stderr, err := closureRunCommand(j.root, j.binary, "--json", "merge", "record", j.task, "--handoff", handoff, "--head", newHead, "--actor", "agent:loop", "--attempt", "assured-update")
 			if err == nil || !strings.Contains(stderr, "automatic merge requires merge_readiness") || p21JournalEventCount(t, j.root) != beforeIntent {
 				t.Fatalf("approved Assured update admitted an automatic merge: %v %s", err, stderr)
 			}
