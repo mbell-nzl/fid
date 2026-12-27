@@ -47,6 +47,9 @@ func TestDefaultBehindSelection(t *testing.T) {
 				}
 				return raw
 			})
+			if tc.lane == "assured" {
+				stubOpenUpdatePR(t, f, task)
+			}
 			if tc.name == "assured separate due" {
 				approveMergeFixture(t, f, task, "standard")
 			} else if !strings.HasSuffix(tc.name, "review due") {

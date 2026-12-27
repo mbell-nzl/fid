@@ -155,16 +155,16 @@ the update, before or after the person's approval. Merge delegation, an
 automatic-merge stop and required GitHub check names do not govern this
 Assured update. An Assured hand-off at the current default tip stays available
 for the person's approval or merge. Assured merges still require the person.
-In every lane, the task stays in review for `done` to reconcile if the
-locally known default history since the hand-off base contains the reviewed
-head's tree, or if clean merge previews in both directions yield the known
-default tree. This applies even when GitHub confirmation is unavailable and
-preserves ordinary and squash merges followed by later changes, including
-renames. History already reachable from the hand-off base is excluded.
-Where the reviewed tree is absent from this history, a directional merge
-driver may leave the default tree unchanged when merging the hand-off into
-it. If merging the default into the hand-off yields a different tree or a
-conflict, the reviewed work remains eligible for the builder return.
+For a reviewed Assured task, `next --claim` also needs GitHub to confirm
+that the hand-off's PR is OPEN at the recorded head, in the origin repository
+and targeting its default branch. This applies to `default-behind` and
+`default-conflict` returns, including when the task has a current waiver.
+The loop leaves the hand-off in review for `done` if confirmation is missing,
+unavailable, or the PR has closed, merged or changed head. A later claim
+tries again. The request runs before the ledger write lock, bound to the same
+hand-off and local default observation the locked selection rechecks.
+`next` without `--claim` and `status` remain offline previews of local
+eligibility. Git merge previews use the direction the builder actually merges.
 Its optional `rework` object contains `cause` (`default-conflict` or
 `default-behind`), `default_ref`,
 `default_commit`, `handoff_id`, `head` and `conflicting_paths` (an array).

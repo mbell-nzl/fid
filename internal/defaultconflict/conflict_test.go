@@ -52,13 +52,13 @@ func TestInspectPreservesGitPathBytes(t *testing.T) {
 func TestInspectMergeWithDriverOutput(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, driver        string
-		unchanged, conflict bool
+		name, driver string
+		conflict     bool
 	}{
-		{"keeps current side", "printf diagnostic", false, false},
-		{"takes other side", "printf diagnostic; cp %B %A", false, false},
-		{"same result both ways", "printf diagnostic; printf 'default\\n' > %A", true, false},
-		{"conflicts in update direction", "printf diagnostic; grep -qx default %A", false, true},
+		{"keeps current side", "printf diagnostic", false},
+		{"takes other side", "printf diagnostic; cp %B %A", false},
+		{"same result both ways", "printf diagnostic; printf 'default\\n' > %A", false},
+		{"conflicts in update direction", "printf diagnostic; grep -qx default %A", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -87,9 +87,9 @@ func TestInspectMergeWithDriverOutput(t *testing.T) {
 			git("update-ref", "refs/remotes/origin/trunk", "HEAD")
 			git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 			git("config", "merge.fixture.driver", tc.driver)
-			got, err := InspectMerge(root, "HOF-abcdef", base, head)
-			if err != nil || (got.Conflict != nil) != tc.conflict || got.PreserveHandoff != tc.unchanged {
-				t.Fatalf("inspection=%+v/%v, want unchanged=%t, conflict=%t", got, err, tc.unchanged, tc.conflict)
+			got, err := InspectMerge(root, "HOF-abcdef", head)
+			if err != nil || (got.Conflict != nil) != tc.conflict {
+				t.Fatalf("inspection=%+v/%v, want conflict=%t", got, err, tc.conflict)
 			}
 			if tc.conflict && (got.Conflict.Head != head || !reflect.DeepEqual(got.Conflict.ConflictingPaths, []string{"file"})) {
 				t.Fatalf("wrong update-direction conflict evidence: %+v", got.Conflict)
@@ -98,7 +98,7 @@ func TestInspectMergeWithDriverOutput(t *testing.T) {
 	}
 }
 
-func TestInspectMergeReviewedTreeHistory(t *testing.T) {
+func TestInspectMergeIgnoresReviewedTreeHistory(t *testing.T) {
 	t.Parallel()
 	for _, merged := range []bool{false, true} {
 		name := "before base only"
@@ -131,7 +131,7 @@ func TestInspectMergeReviewedTreeHistory(t *testing.T) {
 				git("merge", "--squash", head)
 				git("commit", "-qm", "Integrate reviewed tree")
 				// A subsequent edit would conflict with another merge of
-				// the reviewed head. Reconciliation still takes priority.
+				// the reviewed head. Local inspection still reports that conflict.
 				write("file", "later edit\n")
 			}
 			write("unrelated", "advance default\n")
@@ -139,9 +139,9 @@ func TestInspectMergeReviewedTreeHistory(t *testing.T) {
 			git("commit", "-qm", "Advance default")
 			git("update-ref", "refs/remotes/origin/trunk", "HEAD")
 			git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
-			got, err := InspectMerge(root, "HOF-abcdef", base, head)
-			if err != nil || got.Conflict != nil || got.PreserveHandoff != merged {
-				t.Fatalf("inspection=%+v/%v, want preserve=%t and no conflict", got, err, merged)
+			got, err := InspectMerge(root, "HOF-abcdef", head)
+			if err != nil || (got.Conflict != nil) != merged {
+				t.Fatalf("inspection=%+v/%v, want conflict=%t", got, err, merged)
 			}
 		})
 	}

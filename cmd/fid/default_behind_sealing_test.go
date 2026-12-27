@@ -12,6 +12,7 @@ func TestAssuredDefaultBehindSealedReadiness(t *testing.T) {
 		t.Run(verdict, func(t *testing.T) {
 			t.Parallel()
 			f, task := mergePolicyFixture(t, "assured")
+			stubOpenUpdatePR(t, f, task)
 			approveMergeFixture(t, f, task, "assured")
 			in := judgeInput(verdict)
 			delete(in, "lane_raise")

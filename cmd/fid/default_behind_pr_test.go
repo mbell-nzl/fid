@@ -1,0 +1,146 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+	"github.com/mbell-nzl/fid/internal/reviewwork"
+)
+
+// Use a GitHub identity for the synthetic PR, while leaving pushes pointed at
+// the isolated bare fixture. The injected adapter never invokes real gh.
+func stubOpenUpdatePR(t *testing.T, f *statusFixture, task string) {
+	t.Helper()
+	local := strings.TrimSpace(identityGit(t, f.workspace, "remote", "get-url", "origin"))
+	runGitForTest(t, f.workspace, "remote", "set-url", "--push", "origin", local)
+	runGitForTest(t, f.workspace, "remote", "set-url", "origin", "https://github.com/mbell-nzl/fid.git")
+	f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
+		conn, err := reviewwork.OpenProjection(f.workspace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := reviewrecord.LatestHandoff(conn, task)
+		_ = conn.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts := doneFactsForOpenPR(h.PR, h.Head, h.Base)
+		return doneRunner(t, facts, nil)(ctx, args, env)
+	}
+}
+
+func doneFactsForOpenPR(url, head, base string) doneeval.GitHubFacts {
+	return doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: url, State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: "trunk", HeadRef: "task"}}
+}
+
+func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
+	t.Parallel()
+	for _, conflict := range []bool{false, true} {
+		t.Run(fmt.Sprintf("conflict=%t", conflict), func(t *testing.T) {
+			t.Parallel()
+			f, task, _ := behindJudgeFixtureForLane(t, "assured")
+			shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+			h := shown["handoff"].(map[string]any)
+			openRunner := f.nextRunner
+			calls := 0
+			f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
+				calls++
+				return openRunner(ctx, args, env)
+			}
+			claimArgs := []string{"--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"}
+			current, _ := lifecycleResult(t, f.run(claimArgs...), "next.claim")
+			if current["kind"] != "none" || calls != 0 {
+				t.Fatalf("current base queried GitHub or returned for an update: %v calls=%d", current, calls)
+			}
+			moveConflictDefault(t, f, conflict)
+			before := startEventCount(t, f.workspace)
+			for _, state := range []string{"unavailable", "MERGED", "CLOSED", "different head", "different repo", "different base branch", "malformed"} {
+				facts := doneFactsForOpenPR(h["pr"].(string), h["head"].(string), h["base"].(string))
+				switch state {
+				case "MERGED":
+					facts.PR.State, facts.PR.Merged = "MERGED", true
+					now := f.clock().UTC()
+					facts.PR.MergedAt = &now
+					facts.PR.MergeCommit = strings.Repeat("a", 40)
+				case "CLOSED":
+					facts.PR.State = "CLOSED"
+				case "different head":
+					facts.PR.HeadSHA = strings.Repeat("b", 40)
+				case "different repo":
+					facts.PR.URL = "https://github.com/other/repo/pull/63"
+				case "different base branch":
+					facts.PR.BaseRef = "other"
+				}
+				f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
+					calls++
+					if state == "unavailable" {
+						return github.Result{ExitCode: 1, Stderr: []byte("offline fixture")}
+					}
+					if state == "malformed" {
+						return github.Result{Stdout: []byte(`{"state":"OPEN"}`)}
+					}
+					return doneRunner(t, facts, nil)(ctx, args, env)
+				}
+				previous := calls
+				// Read-only previews must remain usable offline.
+				peek, _ := lifecycleResult(t, f.run("--json", "next"), "next.get")
+				lifecycleResult(t, f.run("--json", "status"), "project.status")
+				if peek["kind"] != "rework" || calls != previous {
+					t.Fatalf("%s: offline preview=%v calls=%d", state, peek, calls-previous)
+				}
+				got, event := lifecycleResult(t, f.run(claimArgs...), "next.claim")
+				if got["kind"] != "none" || got["rework_unavailable"] == nil || event != nil || calls != previous+1 {
+					t.Fatalf("%s: unsafe update claim=%v event=%v calls=%d", state, got, event, calls-previous)
+				}
+				after, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+				if after["issue"].(map[string]any)["status"] != "in_review" || after["handoff"].(map[string]any)["id"] != h["id"] || startEventCount(t, f.workspace) != before {
+					t.Fatalf("%s: hand-off or journal changed: %v", state, after)
+				}
+			}
+			// The remote request adds a window in which local evidence can
+			// change. A successful response is only usable with its preview.
+			f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
+				response := openRunner(ctx, args, env)
+				advanceBehindDefault(t, f, "default moved during PR observation")
+				return response
+			}
+			stale, event := lifecycleResult(t, f.run(claimArgs...), "next.claim")
+			if stale["kind"] != "none" || stale["rework_unavailable"] == nil || event != nil || startEventCount(t, f.workspace) != before {
+				t.Fatalf("stale merge preview used after PR confirmation: %v event=%v", stale, event)
+			}
+			f.nextRunner = openRunner
+			got, _ := lifecycleResult(t, f.run(claimArgs...), "next.claim")
+			want := "default-behind"
+			if conflict {
+				want = "default-conflict"
+			}
+			if got["kind"] != "rework" || got["rework"].(map[string]any)["cause"] != want {
+				t.Fatalf("confirmed open PR did not return to builder: %v", got)
+			}
+		})
+	}
+}
+
+// A tree already in the default's history is not evidence about this PR.
+// The same change could have reached default independently of the open PR.
+func TestAssuredOpenPRWithIntegratedTreeCanReturn(t *testing.T) {
+	t.Parallel()
+	f, task, _ := behindJudgeFixtureForLane(t, "assured")
+	head := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+	other := gittest.AddWorktree(t, f.workspace)
+	runGitForTest(t, other, "checkout", "--detach", "origin/trunk")
+	runGitForTest(t, other, "merge", "--squash", head)
+	runGitForTest(t, other, "commit", "-qm", "Integrate an equivalent change independently")
+	runGitForTest(t, other, "diff", "--exit-code", head, "HEAD")
+	runGitForTest(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	if claimed["kind"] != "rework" || claimed["task"].(map[string]any)["id"] != task || claimed["rework"].(map[string]any)["cause"] != "default-behind" {
+		t.Fatalf("open PR stranded by equivalent Git tree: %v", claimed)
+	}
+}

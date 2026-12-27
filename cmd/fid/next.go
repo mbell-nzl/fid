@@ -8,6 +8,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/modelid"
 	"github.com/mbell-nzl/fid/internal/next"
@@ -25,7 +26,7 @@ func init() {
 // refuse it under the operation the request names.
 var nextActorDomain = flagDomain{[]string{"string"}, "RESET 1.4a next.claim; P21 §2 standalone Actor", func(string) bool { return true }}
 
-func newNextCommand() *cobra.Command {
+func newNextCommand(run github.Runner) *cobra.Command {
 	var (
 		claim, explain     bool
 		actor, model, epic string
@@ -47,7 +48,7 @@ func newNextCommand() *cobra.Command {
 				return renderNextFailure(cmd, operation, err)
 			}
 			environment := commandDisplayEnvironment(cmd)
-			options := next.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, Clock: environment.now, Actor: actor, Model: model, Epic: epic}
+			options := next.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, Clock: environment.now, Actor: actor, Model: model, Epic: epic, GitHubRunner: run}
 			read := next.Read
 			if claim {
 				read = next.Claim

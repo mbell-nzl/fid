@@ -15,6 +15,7 @@ func TestWaivedDefaultConflictSelection(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/conflict=%t", lane, conflict), func(t *testing.T) {
 				t.Parallel()
 				f, task := canonicalReviewFixtureWithLane(t, "assured")
+				stubOpenUpdatePR(t, f, task)
 				waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", lane))
 				if lane == "standard" {
 					approveConflictReviews(t, f, task, lane)

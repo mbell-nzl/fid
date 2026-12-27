@@ -642,7 +642,8 @@ columns takes its own line under the existing rule. The box is headed
   A reviewed clean hand-off behind the known default tip may produce
   a `default-behind` item, including for Assured work before or after approval.
   Eligibility and the consecutive-update cap follow LOOP_CONTRACT.md.
-  This is local evidence only: fid never fetches.
+  This is local evidence only: fid never fetches. An Assured return also
+  requires `next --claim` to confirm the PR is still open at its recorded head.
   A recorded merge suppresses both items; the existing offline CI states
   apply. Completed tasks have neither. Each IN PROGRESS task's JSON keeps
   the same `approval` and `no_other_model_review` fields as show (below),
@@ -1531,17 +1532,17 @@ is the same satisfied review/majors gates as status's approve/merge action,
 including the existing V5 person-closure exception. A clean hand-off behind
 the known default tip can return as `default-behind` under the lane-specific
 rules in LOOP_CONTRACT.md, including Assured work with current reviews and
-judge. If the locally known default history since the hand-off base contains
-the reviewed head's tree, or clean merge previews in both directions yield
-the unchanged default tree, the task stays in review for `done` to reconcile,
-including after a squash merge followed by later changes.
+judge. Before returning reviewed Assured work for either cause, `next --claim`
+confirms the PR is OPEN at the hand-off head via GitHub. Missing confirmation
+leaves the hand-off in review for `done` to reconcile or a later claim to retry.
+The request runs outside the write lock. Read-only previews remain offline.
 An unavailable ref or commit is not a conflict:
 `--explain` describes why the local comparison is unavailable. Other worktrees
 cannot take it.
 Optional `rework` JSON names `{cause: "default-conflict", default_ref,
 default_commit, handoff_id, head, conflicting_paths}`; non-UTF-8 paths also
 include base64 `conflicting_path_bytes`. `rework_unavailable`, when present,
-explains missing local evidence. The `fid-cli.v2` contract is unchanged.
+explains missing local evidence or PR confirmation. The `fid-cli.v2` contract is unchanged.
 The builder merges the default branch, checks and hands off again. This
 return adds no review round or cap charge. Earlier rounds and approval stay
 current exactly while the new hand-off's fingerprint matches. A clean
@@ -2634,7 +2635,8 @@ groups them into one warning with the number of affected rounds and the retry
 command for the oldest round in journal recording order. Pending responses
 count toward their round even when the round's own comment has been posted.
 These are warnings, never NEEDS YOU.
-Status/show/next/review-list use no network. Live append, replay and import
+Status, show, next without `--claim`, and review-list use no network.
+Live append, replay and import
 validate response authority, single closure, exact deferral rows, creator
 attribution and receipts against the same canonical evidence. New records and
 receipts survive export, rebuild and restore.

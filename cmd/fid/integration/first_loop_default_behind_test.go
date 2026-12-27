@@ -4,6 +4,7 @@ package integration
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,6 +48,20 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 				j.run(t, 0)
 			}
 			firstLoopAdvanceBehind(t, j)
+			firstLoopGitHubOrigin(t, j)
+			// An open but unreachable PR must wait, then update on the next pass.
+			if !approved {
+				marker := filepath.Join(j.state, "pr-unavailable")
+				p22Write(t, j.state, "pr-unavailable", "offline")
+				out := j.run(t, 0)
+				after := w.call("show", j.task)
+				if !strings.Contains(out, `"status": "github-unavailable"`) || !strings.Contains(out, "default update unavailable: PR open state unavailable") || p21PathString(t, after, "result", "handoff", "id") != p21PathString(t, before, "result", "handoff", "id") || p21PathString(t, after, "result", "issue", "status") != "in_review" {
+					t.Fatalf("unavailable open PR did not retain its hand-off: %s", out)
+				}
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+			}
 			out := j.run(t, 0)
 			firstLoopAssertBehindUpdate(t, j, before, out, 2, 2, approvalState)
 			after := w.call("show", j.task)
@@ -55,7 +70,8 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 			}
 			newHead := p21PathString(t, after, "result", "handoff", "head")
 			branch, _ := closureRun(t, j.root, "git", "branch", "--show-current")
-			remote, _ := closureRun(t, j.root, "git", "ls-remote", "origin", "refs/heads/"+strings.TrimSpace(branch))
+			local, _ := closureRun(t, j.root, "git", "remote", "get-url", "--push", "origin")
+			remote, _ := closureRun(t, j.root, "git", "ls-remote", strings.TrimSpace(local), "refs/heads/"+strings.TrimSpace(branch))
 			if refs := strings.Fields(remote); len(refs) != 2 || refs[0] != newHead {
 				t.Fatalf("updated hand-off differs from pushed head: %v", refs)
 			}
@@ -88,7 +104,7 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 
 func TestFirstLoopAssuredAlreadyMerged(t *testing.T) {
 	t.Parallel()
-	for _, strategy := range []string{"merge", "squash", "squash-renamed"} {
+	for _, strategy := range []string{"merge", "squash", "squash-renamed", "advanced-squash-renamed"} {
 		t.Run(strategy, func(t *testing.T) {
 			t.Parallel()
 			firstLoopAssuredAlreadyMerged(t, strategy)
@@ -131,6 +147,7 @@ func TestFirstLoopAssuredDirectionalDefaultBehind(t *testing.T) {
 	if tree != forward || tree == reverse {
 		t.Fatalf("fixture needs a directional no-op: default=%s forward=%s reverse=%s", tree, forward, reverse)
 	}
+	firstLoopGitHubOrigin(t, j)
 	peek := w.wantNext("", false, "rework", j.task)
 	if cause := p21PathString(t, peek, "result", "rework", "cause"); cause != "default-behind" {
 		t.Fatalf("directional update cause=%s", cause)
@@ -177,13 +194,8 @@ func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
 	before := w.call("show", j.task)
 	head := p21PathString(t, before, "result", "handoff", "head")
 	firstLoopMergeReviewedHead(t, j, head, strategy)
-	// Give done a GitHub repository identity while keeping all pushes and
-	// remote-head queries on the temporary bare repository.
-	local, _ := closureRun(t, j.root, "git", "remote", "get-url", "origin")
-	behindGit(t, j.root, "remote", "set-url", "--push", "origin", strings.TrimSpace(local))
-	behindGit(t, j.root, "remote", "set-url", "origin", "https://github.com/mbell-nzl/fid.git")
-	firstLoopReplaceStub(t, j, "gh", `["git", "ls-remote", "origin", "refs/heads/" + branch]`,
-		`["git", "ls-remote", subprocess.check_output(["git", "remote", "get-url", "--push", "origin"], text=True).strip(), "refs/heads/" + branch]`)
+	firstLoopGitHubOrigin(t, j)
+	p22Write(t, j.state, "pr-unavailable", "offline")
 	// The default contains the reviewed work but GitHub cannot confirm the
 	// merge yet. Retain the hand-off for a later reconciliation by done.
 	out := j.run(t, 0)
@@ -202,11 +214,14 @@ func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
 		p21PathString(t, after, "result", "handoff", "head") != head {
 		t.Fatalf("already merged work returned to builder or lost the original hand-off: builds=%d; head=%s -> %s", builds, head, p21PathString(t, after, "result", "handoff", "head"))
 	}
-	w.wantNext("", true, "none", "")
 	// When GitHub is available again, it reports the original reviewed head
 	// and successful merge CI. The retained hand-off must still admit done.
 	observation := newDoneObservation(t, j.root, j.binary, j.task, "", map[string]any{"result": p21Path(t, before, "result", "handoff")})
-	stdout, stderr, err := observation.run(t, "--json", "done", j.task, "--actor", "agent:loop", "--idempotency-key", "reconcile")
+	stdout, stderr, err := observation.run(t, "--json", "next", "--claim", "--actor", w.actor, "--model", "codex/gpt-6.1-sol")
+	if err != nil || stderr != "" || p21PathString(t, p23Envelope(t, stdout), "result", "kind") != "none" {
+		t.Fatalf("confirmed merged PR was returned to its builder: %v %s %s", err, stdout, stderr)
+	}
+	stdout, stderr, err = observation.run(t, "--json", "done", j.task, "--actor", "agent:loop", "--idempotency-key", "reconcile")
 	if err != nil || stderr != "" {
 		t.Fatalf("reconcile original merged head: %v %s %s", err, stdout, stderr)
 	}
@@ -217,17 +232,37 @@ func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
 	}
 }
 
+// GitHub observations use a stubbed canonical origin and all pushes continue
+// to use the local temporary bare repository.
+func firstLoopGitHubOrigin(t *testing.T, j firstLoop) {
+	t.Helper()
+	local, _ := closureRun(t, j.root, "git", "remote", "get-url", "origin")
+	behindGit(t, j.root, "remote", "set-url", "--push", "origin", strings.TrimSpace(local))
+	behindGit(t, j.root, "remote", "set-url", "origin", "https://github.com/mbell-nzl/fid.git")
+}
+
 func firstLoopMergeReviewedHead(t *testing.T, j firstLoop, head, strategy string) {
 	t.Helper()
 	other := gittest.AddWorktree(t, j.root)
 	behindGit(t, other, "checkout", "--detach", "origin/trunk")
+	if strategy == "advanced-squash-renamed" {
+		p22Write(t, other, "prior.txt", "Unrelated change before squash\n")
+		behindGit(t, other, "add", "prior.txt")
+		behindGit(t, other, "commit", "-qm", "Advance default before squash")
+	}
 	if strategy == "merge" {
 		behindGit(t, other, "merge", "--no-ff", "--no-edit", head)
 		behindGit(t, other, "merge-base", "--is-ancestor", head, "HEAD")
 	} else {
 		behindGit(t, other, "merge", "--squash", head)
 		behindGit(t, other, "commit", "-qm", "Squash reviewed change")
-		behindGit(t, other, "diff", "--exit-code", head, "HEAD")
+		if strategy == "advanced-squash-renamed" {
+			if diff, _ := closureRun(t, other, "git", "diff", "--name-only", head, "HEAD"); strings.TrimSpace(diff) != "prior.txt" {
+				t.Fatalf("unexpected advanced squash difference: %s", diff)
+			}
+		} else {
+			behindGit(t, other, "diff", "--exit-code", head, "HEAD")
+		}
 		_, stderr, err := closureRunCommand(other, "git", "merge-base", "--is-ancestor", head, "HEAD")
 		if err == nil || processExitCode(t, err) != 1 {
 			t.Fatalf("squashed head still an ancestor or comparison failed: %v %s", err, stderr)
@@ -236,7 +271,7 @@ func firstLoopMergeReviewedHead(t *testing.T, j firstLoop, head, strategy string
 	behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
 	if strategy != "merge" {
 		firstLoopAdvanceBehind(t, j)
-		if strategy == "squash-renamed" {
+		if strings.HasSuffix(strategy, "squash-renamed") {
 			behindGit(t, other, "checkout", "--detach", "origin/trunk")
 			behindGit(t, other, "mv", "change.txt", "renamed.txt")
 			behindGit(t, other, "mv", "change_test.go", "renamed_test.go")

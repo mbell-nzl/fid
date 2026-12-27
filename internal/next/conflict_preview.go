@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
+	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
@@ -18,12 +19,35 @@ func prepareConflicts(options Options) (Options, error) {
 	previews := map[key]captured{}
 	read := options
 	read.inspectMerge = func(root, handoff, base, head string) (defaultconflict.Inspection, error) {
-		p, err := prepareConflict(root, handoff, base, head)
+		p, err := prepareConflict(root, handoff, head)
 		previews[key{handoff, base, head}] = captured{p, err}
 		if err != nil {
 			return defaultconflict.Inspection{}, err
 		}
 		return p.inspection, nil
+	}
+	// Bind remote observations to the immutable hand-off and the same default
+	// tip as the local preview. Only the pre-lock pass can contact GitHub.
+	type prKey struct{ handoff, url, head, ref, commit string }
+	confirmations := map[prKey]error{}
+	prIdentity := func(h handoffrecord.Record, e defaultconflict.Evidence) prKey {
+		return prKey{h.ID, h.PR, h.Head, e.DefaultRef, e.DefaultCommit}
+	}
+	read.confirmPR = func(h handoffrecord.Record, e defaultconflict.Evidence) error {
+		k := prIdentity(h, e)
+		if err, ok := confirmations[k]; ok {
+			return err
+		}
+		err := confirmOpenPR(options.WorkspaceRoot, h, e, options.GitHubRunner)
+		confirmations[k] = err
+		return err
+	}
+	options.confirmPR = func(h handoffrecord.Record, e defaultconflict.Evidence) error {
+		err, ok := confirmations[prIdentity(h, e)]
+		if !ok {
+			return fmt.Errorf("PR open state was not confirmed before claiming; retry next")
+		}
+		return err
 	}
 	if _, err := journal.EnsureProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
 		return options, err
@@ -37,7 +61,7 @@ func prepareConflicts(options Options) (Options, error) {
 	if err != nil {
 		return options, err
 	}
-	// Preflight only the merge evidence. The scheduling clock is still read
+	// Preflight the merge preview and any required PR confirmation. The scheduling clock is still read
 	// exactly once, by the refreshed planner after acquiring the write lock.
 	if _, err := readReviews(conn, read, work, time.Now()); err != nil {
 		return options, err

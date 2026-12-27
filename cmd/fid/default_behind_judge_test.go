@@ -124,6 +124,9 @@ func behindJudgeFixture(t *testing.T) (*statusFixture, string, string) {
 func behindJudgeFixtureForLane(t *testing.T, lane string) (*statusFixture, string, string) {
 	t.Helper()
 	f, task := mergePolicyFixture(t, lane)
+	if lane == "assured" {
+		stubOpenUpdatePR(t, f, task)
+	}
 	approveMergeFixture(t, f, task, lane)
 	in := judgeInput("MERGE")
 	delete(in, "lane_raise")

@@ -77,7 +77,7 @@ func newRootCommandAt(workingDirectory string) *cobra.Command {
 	cmd.AddCommand(newLabelCommand())
 	cmd.AddCommand(newLinkCommand())
 	cmd.AddCommand(newMaintenanceCommand())
-	cmd.AddCommand(newNextCommand())
+	cmd.AddCommand(newNextCommand(nil))
 	cmd.AddCommand(newReviewCommand())
 	cmd.AddCommand(newFindingCommand())
 	cmd.AddCommand(newApproveCommandWithTerminal(nil))

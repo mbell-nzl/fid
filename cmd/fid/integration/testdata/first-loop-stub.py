@@ -22,7 +22,8 @@ def fid(*argv):
 
 def pushed_head():
     branch = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
-    refs = subprocess.check_output(["git", "ls-remote", "origin", "refs/heads/" + branch], text=True).split()
+    target = subprocess.check_output(["git", "remote", "get-url", "--push", "origin"], text=True).strip()
+    refs = subprocess.check_output(["git", "ls-remote", target, "refs/heads/" + branch], text=True).split()
     return {"head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
             "remote_head": refs[0] if refs else None}
 
@@ -48,6 +49,17 @@ if Path(sys.argv[0]).name == "gh":
         rounds = [r for r in fid("review", "list", os.environ["FIRST_LOOP_TASK"])["rounds"] if r["stream"] != "judge"]
         log(kind="ready", recorded=bool(rounds and rounds[-1]["verdict"] == "APPROVE"))
         (state / "ready").touch()
+    elif args[:2] == ["pr", "view"] and args[-1] == "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body":
+        assert args[2:6] == ["63", "--repo", "mbell-nzl/fid", "--json"], args
+        if (state / "pr-unavailable").exists():
+            print("offline fixture", file=sys.stderr)
+            sys.exit(1)
+        print(json.dumps({"number": 63, "url": "https://github.com/mbell-nzl/fid/pull/63",
+                          "state": "OPEN", "mergedAt": None, "mergeCommit": None,
+                          "headRefOid": pushed_head()["remote_head"],
+                          "headRefName": subprocess.check_output(["git", "branch", "--show-current"], text=True).strip(),
+                          "baseRefName": "trunk", "baseRefOid": subprocess.check_output(["git", "rev-parse", "origin/trunk"], text=True).strip(),
+                          "isCrossRepository": False, "body": "Fixture completion report"}))
     elif args[:2] == ["pr", "view"] and args[-1] == "isDraft":
         print(json.dumps({"isDraft": not (state / "ready").exists()}))
     elif args[:2] == ["pr", "view"] and args[-1] == "url,title,body,comments,reviews,headRefName,headRefOid,baseRefName,baseRefOid":

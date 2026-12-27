@@ -503,6 +503,8 @@ def main():
         work = next_work(cwd, actor, model, True)
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
+            if work.get("rework_unavailable"):
+                print("default update unavailable:", work["rework_unavailable"], flush=True)
             done(build, actors[0])
             return
         if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:

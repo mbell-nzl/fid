@@ -342,6 +342,9 @@ func firstLoopDefaultConflict(t *testing.T, scenario string, wantBackups int) {
 	closureRun(t, other, "git", "checkout", "--detach", "origin/trunk")
 	loopCommit(t, other, "Default branch adds the same file")
 	closureRun(t, other, "git", "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	if scenario == "assured" {
+		firstLoopGitHubOrigin(t, j)
+	}
 	j.run(t, 0)
 	builds := 0
 	for _, call := range j.calls(t) {

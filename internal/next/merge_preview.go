@@ -17,7 +17,7 @@ type mergePreview struct {
 	state      string
 }
 
-func prepareConflict(root, handoff, base, head string) (mergePreview, error) {
+func prepareConflict(root, handoff, head string) (mergePreview, error) {
 	source, err := policy.DefaultSource(root)
 	if err != nil {
 		return mergePreview{}, err
@@ -26,7 +26,7 @@ func prepareConflict(root, handoff, base, head string) (mergePreview, error) {
 	if err != nil {
 		return mergePreview{}, err
 	}
-	inspection, err := defaultconflict.InspectMerge(root, handoff, base, head)
+	inspection, err := defaultconflict.InspectMerge(root, handoff, head)
 	if err != nil {
 		return mergePreview{}, err
 	}
