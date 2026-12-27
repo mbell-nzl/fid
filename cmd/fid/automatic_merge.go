@@ -81,7 +81,7 @@ func newMergeFinishCommand() *cobra.Command {
 		return writeAutomaticReceipt(cmd, "merge.finish", r, "Recorded merge attempt outcome: "+outcome)
 	}}
 	cmd.Flags().StringVar(&actor, "actor", "", "Agent that attempted the merge")
-	cmd.Flags().StringVar(&outcome, "outcome", "", "merged, refused or unknown")
+	cmd.Flags().StringVar(&outcome, "outcome", "", "Attempt outcome (merged, refused or unknown)")
 	cmd.Flags().StringVar(&commit, "merge-commit", "", "Merge commit returned by GitHub (required for merged)")
 	return cmd
 }

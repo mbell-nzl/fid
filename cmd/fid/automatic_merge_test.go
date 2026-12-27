@@ -131,9 +131,10 @@ func TestAutomaticMergeAttribution(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, task, h := automaticFixture(t)
-			if name == "automatic" {
+			switch name {
+			case "automatic":
 				confirmAutomaticIntent(t, f, task, h)
-			} else if name == "person after unused intent" {
+			case "person after unused intent":
 				recordAutomaticIntent(t, f, task, h)
 			}
 			head := h["head"].(string)
