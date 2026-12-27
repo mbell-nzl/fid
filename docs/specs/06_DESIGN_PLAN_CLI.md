@@ -650,11 +650,14 @@ columns takes its own line under the existing rule. The box is headed
   `MERGED  last 24 hours`, or `MERGED  since <date>` with `--since`.
   Tasks held before their merge come first; within each group the newest
   merge comes first, with ID breaking equal-time ties. Each `✓` row has
-  the ID and title; unfinished tasks also show the existing status wording,
-  such as `merged, waiting for CI` or `merged, CI not green`, flush right.
+  the ID and title. Unfinished tasks also show the merge status flush right,
+  such as `merged manually, waiting for CI`, `merged automatically, CI not green`
+  or `merged (attribution unclear)` when recorded CI is green and completion
+  is still pending.
   An indented detail line, wrapping under itself, gives the merged hand-off's
-  effective lane, `PR #<n>`, local merge time (`YYYY-MM-DD HH:MM`), judge comparison,
-  holds, reworks and rounded tokens, separated by ` · `.
+  effective lane, `PR #<n>`, local merge time (`YYYY-MM-DD HH:MM`), merge
+  attribution, judge comparison, holds, reworks and rounded tokens, separated
+  by ` · `.
   Matching waivers set that lane; stale waivers do not. Done tasks compare
   waivers against their completion's recorded fingerprint, as `show` does.
   The merged hand-off's judge reads `judge <CALL>, agrees` or
@@ -3196,22 +3199,26 @@ single-task code and gate/reason/record IDs (or GitHub reason/merged fields).
 
 **Offline reads.** `status` and `show` never contact GitHub. For an in-review
 task without a completion, only a merge bound to the latest hand-off counts.
-When its recorded CI results are not yet green, status's existing IN PROGRESS
-row says `merged, waiting for CI`; a selected completed failure says
-`merged, CI not green`. Show adds the same text in a `Merge` row after
-`Hand-off`. Selection uses the same latest-attempt, push-event, exact-commit
-and skipped-result rule as `done`, applied only to durable completed receipts.
+The IN PROGRESS row in status and the `Merge` row after `Hand-off` in show
+say `merged automatically`, `merged manually` or `merged (attribution unclear)`
+according to the recorded attempts and outcomes. They append `, waiting for CI`
+when recorded CI is pending or missing, or `, CI not green` for a selected
+completed failure. Selection uses the same latest-attempt, push-event,
+exact-commit and skipped-result rule as `done`, applied only to durable completed
+receipts.
 A merge without completed results is waiting. Rework, cancellation, completion
 and a newer hand-off without a merge remove that view.
 
-Both JSON answers add `merge: {merge_commit, ci}` only when that offline
-merge exists: on each in-progress task in status, and at result level in
-show. `ci` is `waiting`, `not-green` or `green`. When the recorded results
-are all green but another gate has blocked completion, text keeps its usual
-`in review` wording. Green receipts alone are never fresh confirmation that
-all current GitHub CI is green: pending attempts are not durable. Only
-`done` confirms GitHub; it continues to say `merged, waiting for confirmation`
-when GitHub is unavailable after this hand-off's merge has been recorded.
+Both JSON answers add `merge: {merge_commit, ci, attribution, automatic}` only
+when that offline merge exists: on each in-progress task in status, and at
+result level in show. `ci` is `waiting`, `not-green` or `green`. `attribution` is
+`automatic`, `manual` or `unclear`. The `automatic` flag is present and true for
+automatic merges. When the recorded results are all green but another gate has
+blocked completion, text shows the merge attribution label without a CI suffix.
+Green receipts alone are never fresh confirmation that all current GitHub CI is
+green because pending attempts are not durable. Only `done` confirms GitHub. It
+continues to say `merged, waiting for confirmation` when GitHub is unavailable
+after this hand-off's merge has been recorded.
 
 ## 4. Common Mutation Behavior
 

@@ -46,6 +46,9 @@ func validateAutomaticMerge(tx *sql.Tx, e Event) error {
 	if err := decodeCheckJSON(effect.Values["record_json"], &r); err != nil {
 		return err
 	}
+	if err := validateOptionalMergeString(effect.Values["record_json"].(string), "attempt_key"); err != nil {
+		return err
+	}
 	if e.CommandName != "merge.record" || r.ID != e.Aggregate.ID || r.Actor != actor || r.At != at || effect.Values["task_id"] != r.TaskID || effect.Values["handoff_id"] != r.HandoffID || effect.Values["head"] != r.Head {
 		return fmt.Errorf("automatic merge record differs from Event")
 	}

@@ -1288,7 +1288,8 @@ insert into `automatic_merge_intents(id, task_id, handoff_id, head, record_json)
 The closed record contains `id`, `task_id`, `handoff_id`, `head`, `actor`,
 `at`, `source_ref`, `default_commit`, `policy` and `binding`. New records
 also contain the unique `attempt_key`. Historical intents without a key
-retain their unique hand-off/head constraint. All new attempts recheck
+retain their unique hand-off/head constraint. If present, `attempt_key` must
+use that exact key and be a valid nonempty string. All new attempts recheck
 readiness for the latest hand-off and exact head. Replay and import evaluate
 the recorded policy, review, judge, lane and stop evidence without Git or
 network access. A retry with the same attempt key returns its original
@@ -1313,8 +1314,10 @@ Admission verifies these values against preceding evidence. Reads resolve
 the attribution against subsequent endings too, leaving the recorded
 observation and its ID unchanged. Historical events without the attribution
 field retain the former intent-based attribution and former person-call
-projection. New observations derive no `merge_calls` row. Approval and HOLD
-still do. A new attempt cannot be recorded after a merge observation.
+projection. A present `attribution` must use that exact key and one of the
+three nonempty string values. New observations derive no `merge_calls` row.
+Approval and HOLD still do. A new attempt cannot be recorded after a merge
+observation.
 
 A completed CI result on an automatic or unclear merge's merge commit with event `push` and conclusion
 `failure`, `neutral`, `cancelled`, `timed_out`, `action_required`, `stale` or

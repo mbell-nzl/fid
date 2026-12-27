@@ -139,18 +139,30 @@ func TestAutomaticMergeAttribution(t *testing.T) {
 			}
 			head := h["head"].(string)
 			if name == "person after unused intent" {
+				// The new head has the same handed-off tree as the attempted head.
 				head = strings.Repeat("c", 40)
 			}
-			_, m, _ := observeAutomaticFixture(t, f, task, h, head)
+			options, m, pr := observeAutomaticFixture(t, f, task, h, head)
 			auto := name == "automatic"
-			if m.Automatic != auto || (m.IntentID != "") != auto {
-				t.Fatalf("merge=%+v", m)
+			wantAttribution := mergerecord.Manual
+			if auto {
+				wantAttribution = mergerecord.Automatic
+			}
+			if m.Attribution != wantAttribution || m.Automatic != auto || (m.IntentID != "") != auto {
+				t.Fatalf("merge=%+v, want attribution %q", m, wantAttribution)
+			}
+			if _, err := mergework.RecordCI(options, m.ID, pr.BaseRepository, completedCI(pr)); err != nil {
+				t.Fatal(err)
 			}
 			conn, err := reviewwork.OpenProjection(f.workspace)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = conn.Close() }()
+			stop, err := mergerecord.ActiveStop(conn)
+			if err != nil || (stop != "") != auto {
+				t.Fatalf("stop=%q/%v, want %t", stop, err, auto)
+			}
 			call, err := reviewrecord.FirstCall(conn, h["id"].(string))
 			if err != nil {
 				t.Fatal(err)
@@ -284,7 +296,7 @@ func TestAutomaticMergeStopClearReplayBackup(t *testing.T) {
 
 func TestAutomaticMergeJournalAdmission(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"valid", "agent clear", "wrong actor", "wrong head", "unready policy", "legacy", "extra effect", "derived stop"} {
+	for _, name := range []string{"valid", "agent clear", "wrong actor", "wrong head", "unready policy", "legacy", "extra effect", "derived stop", "null attempt key", "empty attempt key", "mis-cased attempt key", "numeric attempt key"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, task, h := automaticFixture(t)
@@ -340,6 +352,19 @@ func TestAutomaticMergeJournalAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				event.Effects[0].Values["record_json"] = string(raw)
+			}
+			if replacement, ok := map[string]string{
+				"null attempt key":      `"attempt_key":null`,
+				"empty attempt key":     `"attempt_key":""`,
+				"mis-cased attempt key": `"ATTEMPT_KEY":"fresh"`,
+				"numeric attempt key":   `"attempt_key":123`,
+			}[name]; ok {
+				raw := event.Effects[0].Values["record_json"].(string)
+				malformed := strings.Replace(raw, `"attempt_key":"attempt"`, replacement, 1)
+				if malformed == raw {
+					t.Fatal("fixture missing attempt key")
+				}
+				event.Effects[0].Values["record_json"] = malformed
 			}
 			err = journal.DryRunProjectEvent(conn, event)
 			if (err == nil) != (name == "valid") {

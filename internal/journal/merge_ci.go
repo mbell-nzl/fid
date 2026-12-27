@@ -2,7 +2,9 @@ package journal
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/github"
@@ -42,6 +44,9 @@ func validateMergeCI(tx *sql.Tx, event Event) error {
 func validateMergeInsert(tx *sql.Tx, event Event, effect Effect) error {
 	var record mergerecord.Merge
 	if err := decodeCheckJSON(effect.Values["record_json"], &record); err != nil {
+		return err
+	}
+	if err := validateOptionalMergeString(effect.Values["record_json"].(string), "attribution"); err != nil {
 		return err
 	}
 	if err := record.Validate(); err != nil {
@@ -104,6 +109,25 @@ func validateMergeInsert(tx *sql.Tx, event Event, effect Effect) error {
 	}
 	if record.Automatic != (intent != "") || record.IntentID != intent {
 		return fmt.Errorf("automatic merge attribution differs from matching intent")
+	}
+	return nil
+}
+
+// Only an absent field identifies historical records. Go's struct decoder
+// also accepts case aliases and null, which can disagree with SQLite's exact
+// JSON keys or silently select the historical rules.
+func validateOptionalMergeString(raw, field string) error {
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return err
+	}
+	for key, rawValue := range fields {
+		if strings.EqualFold(key, field) {
+			value, ok := rawValue.(string)
+			if key != field || !ok || value == "" {
+				return fmt.Errorf("%s requires its exact JSON key and a nonempty string", field)
+			}
+		}
 	}
 	return nil
 }
