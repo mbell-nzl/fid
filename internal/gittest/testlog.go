@@ -9,7 +9,46 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"testing"
 )
+
+// MkdirTemp creates a disposable test directory with the usual os.MkdirTemp
+// semantics. Its caller still owns cleanup.
+func MkdirTemp(dir, pattern string) (string, error) {
+	path, err := os.MkdirTemp(dir, pattern)
+	if err == nil {
+		rememberDisposableDir(path)
+	}
+	return path, err
+}
+
+// TempDir creates a directory that testing will remove at test cleanup.
+func TempDir(t testing.TB) string {
+	t.Helper()
+	path := t.TempDir()
+	rememberDisposableDir(path)
+	return path
+}
+
+var disposableDirs = struct {
+	sync.Mutex
+	names []string
+}{}
+
+func rememberDisposableDir(path string) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return
+	}
+	disposableDirs.Lock()
+	defer disposableDirs.Unlock()
+	disposableDirs.names = append(disposableDirs.names, absolute, resolved)
+}
 
 // CompactTestLog runs after m.Run has closed Go's input log and the suite has
 // cleaned up its fixtures. Go will read this file before saving a test result.
@@ -24,12 +63,14 @@ func CompactTestLog() {
 	if err != nil || !filepath.IsAbs(root) || !withinModule(cwd, root) {
 		return
 	}
-	if err := compactTestLog(log.Value.String(), root); err != nil {
+	disposableDirs.Lock()
+	defer disposableDirs.Unlock()
+	if err := compactTestLog(log.Value.String(), root, disposableDirs.names...); err != nil {
 		fmt.Fprintf(os.Stderr, "leaving Go test log intact: %v\n", err)
 	}
 }
 
-func compactTestLog(path, root string) error {
+func compactTestLog(path, root string, disposable ...string) error {
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return fmt.Errorf("resolve module root: %w", err)
@@ -48,9 +89,9 @@ func compactTestLog(path, root string) error {
 	}
 	defer func() { _ = os.Remove(temp.Name()) }()
 	defer func() { _ = temp.Close() }()
-	paths := testLogPaths{root: root, resolvedRoot: resolvedRoot, outside: make(map[string]bool)}
+	paths := removedDisposableDirs(root, resolvedRoot, disposable)
 	writer := bufio.NewWriter(temp)
-	if err := filterTestLog(bufio.NewReader(source), writer, &paths); err != nil {
+	if err := filterTestLog(bufio.NewReader(source), writer, paths); err != nil {
 		return err
 	}
 	if err := writer.Flush(); err != nil {
@@ -70,9 +111,10 @@ func compactTestLog(path, root string) error {
 
 // The header and operations come from Go's testing/internal/testdeps/deps.go
 // and cmd/go/internal/test/test.go (computeTestInputsID). Go hashes every
-// chdir, uses it to resolve relative names, and ignores absolute open/stat
-// paths outside the package's module root. Preserve all other inputs.
-func filterTestLog(reader *bufio.Reader, writer *bufio.Writer, paths *testLogPaths) error {
+// chdir and uses it to resolve relative names. Go can start counting a
+// previously ignored external path if it later links into the module, so
+// only discard absolute paths in known, removed disposable directories.
+func filterTestLog(reader *bufio.Reader, writer *bufio.Writer, paths testLogPaths) error {
 	header, err := reader.ReadString('\n')
 	if err != nil || header != "# test log\n" {
 		return fmt.Errorf("unrecognised Go test log header")
@@ -125,41 +167,61 @@ func filterTestLog(reader *bufio.Reader, writer *bufio.Writer, paths *testLogPat
 	}
 }
 
-type testLogPaths struct {
-	root, resolvedRoot string
-	outside            map[string]bool
+// The map starts with the disposable roots eligible for omission and caches
+// ancestry lookups as the log is read.
+type testLogPaths map[string]bool
+
+func removedDisposableDirs(root, resolvedRoot string, disposable []string) testLogPaths {
+	paths := make(testLogPaths)
+	for _, dir := range disposable {
+		if _, seen := paths[dir]; seen {
+			continue
+		}
+		_, err := os.Lstat(dir)
+		if os.IsNotExist(err) && outsideModule(dir, root, resolvedRoot) {
+			paths[dir] = true
+		}
+	}
+	return paths
 }
 
-func (p *testLogPaths) ignored(name string) bool {
-	if outside, ok := p.outside[name]; ok {
-		return outside
-	}
-	outside := p.isOutside(name)
-	p.outside[name] = outside
-	return outside
-}
-
-func (p *testLogPaths) isOutside(name string) bool {
-	// Go checks both the original and symlink-resolved paths against the
-	// module root and its resolved form (search.InDir). Keep non-canonical
-	// spellings too, because cleaning them can erase a lexical match.
-	if filepath.Clean(name) != name || withinModule(name, p.root) || withinModule(name, p.resolvedRoot) {
+func (p testLogPaths) ignored(name string) bool {
+	if filepath.Clean(name) != name {
 		return false
 	}
-	resolved, err := filepath.EvalSymlinks(name)
-	if err == nil {
-		return !withinModule(resolved, p.root) && !withinModule(resolved, p.resolvedRoot)
-	}
-	if !os.IsNotExist(err) {
-		return false
-	}
-	// A missing input may be reached through an alias of the module. Keep
-	// it if the alias (including a dangling symlink) could lead into it.
-	if _, err := os.Lstat(name); !os.IsNotExist(err) {
-		return false
+	if ignored, ok := p[name]; ok {
+		return ignored
 	}
 	parent := filepath.Dir(name)
-	return parent != name && p.ignored(parent)
+	ignored := parent != name && p.ignored(parent)
+	p[name] = ignored
+	return ignored
+}
+
+func outsideModule(name, root, resolvedRoot string) bool {
+	// Check the nearest existing ancestor too: a removed directory can
+	// still be named through a symlink into the module.
+	for {
+		if !filepath.IsAbs(name) || filepath.Clean(name) != name ||
+			withinModule(name, root) || withinModule(name, resolvedRoot) {
+			return false
+		}
+		resolved, err := filepath.EvalSymlinks(name)
+		if err == nil {
+			return !withinModule(resolved, root) && !withinModule(resolved, resolvedRoot)
+		}
+		if !os.IsNotExist(err) {
+			return false
+		}
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			return false
+		}
+		parent := filepath.Dir(name)
+		if parent == name {
+			return false
+		}
+		name = parent
+	}
 }
 
 func withinModule(path, root string) bool {

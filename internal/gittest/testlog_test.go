@@ -54,6 +54,7 @@ func TestCompactTestLogKeepsGoCacheInputs(t *testing.T) {
 	wantLines := []string{
 		"getenv PATH", "getenv OTHER",
 		"open " + input, "stat " + input,
+		"open " + outside, "stat " + missing,
 		"open " + aliasedInput, "stat " + aliasedInput,
 		"stat " + filepath.Join(root, "missing"), "stat " + aliasedMissing, "stat " + dangling,
 		"open relative file",
@@ -71,6 +72,41 @@ func TestCompactTestLogKeepsGoCacheInputs(t *testing.T) {
 		}
 		assertTestLog(t, path, want)
 	}
+}
+
+func TestCompactTestLogDropsOnlyRemovedDisposableDirectories(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	root := filepath.Join(parent, "module")
+	disposable := filepath.Join(parent, "disposable")
+	live := filepath.Join(parent, "live")
+	for _, dir := range []string{root, live} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias := filepath.Join(parent, "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(root, "removed")
+	aliased := filepath.Join(alias, "removed")
+	removed := []string{disposable, inside, aliased, live}
+	lines := []string{
+		"open " + filepath.Join(disposable, "file"),
+		"stat " + disposable,
+		"open " + filepath.Join(disposable+"-sibling", "file"),
+		"open " + filepath.Join(live, "file"),
+		"open " + filepath.Join(inside, "file"),
+		"stat " + filepath.Join(aliased, "file"),
+		"chdir " + disposable,
+		"open relative",
+	}
+	path := writeTestLog(t, "# test log\n"+strings.Join(lines, "\n")+"\n")
+	if err := compactTestLog(path, root, removed...); err != nil {
+		t.Fatal(err)
+	}
+	assertTestLog(t, path, "# test log\n"+strings.Join(lines[2:], "\n")+"\n")
 }
 
 func TestCompactTestLogPreservesUnknownFormats(t *testing.T) {
@@ -193,6 +229,36 @@ func TestGoTestLogContract(t *testing.T) {
 	if out, err := probe("FID_TEST_LOG_VALUE=changed"); err == nil || !strings.Contains(out, "changed environment") {
 		t.Errorf("editing the environment should invalidate the cache: %v\n%s", err, out)
 	}
+	// Go ignores the contents of an ordinary external file, but rechecks
+	// its symlink destination at cache lookup. Both modes must notice when
+	// that path starts naming an input inside the module.
+	for _, mode := range []struct{ test, raw string }{
+		{"TestInputsRaw", "1"},
+		{"TestInputs", ""},
+	} {
+		runMode := func() (string, error) {
+			return run(root, "go", []string{"FID_TEST_LOG_RAW=" + mode.raw}, "test", "-run", "^"+mode.test+"$", "./probe")
+		}
+		if out, err := runMode(); err != nil {
+			t.Fatalf("%s: prime passing result: %v\n%s", mode.test, err, out)
+		}
+		if out, err := runMode(); err != nil || !strings.Contains(out, "(cached)") {
+			t.Fatalf("%s: reuse unchanged result: %v\n%s", mode.test, err, out)
+		}
+		if err := os.Remove(ignored); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(root, "go.mod"), ignored); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := runMode(); err == nil || !strings.Contains(out, "changed outside") {
+			t.Errorf("%s: external path now pointing inside module should invalidate the cache: %v\n%s", mode.test, err, out)
+		}
+		if err := os.Remove(ignored); err != nil {
+			t.Fatal(err)
+		}
+		writeCacheProbeFile(t, outside, "ignored", "initial")
+	}
 }
 
 func writeCacheProbeFile(t *testing.T, root, name, contents string) {
@@ -250,8 +316,15 @@ func assertGoTestLogFormat(t *testing.T, raw, compacted, probeDir, ignored, alia
 			t.Errorf("compacted log has %d occurrences of %q, want one", count, line)
 		}
 	}
-	if !strings.Contains(string(rawBytes), "\nopen "+ignored+"\n") || strings.Contains(string(compactedBytes), "\nopen "+ignored+"\n") {
-		t.Error("compaction should drop the absolute input outside the module")
+	if !strings.Contains(string(rawBytes), "\nopen "+ignored+"\n") || countLine(compactedLines, "open "+ignored) != 1 {
+		t.Error("compaction should retain the reusable absolute input outside the module once")
+	}
+	disposableInput := func(line string) bool {
+		return strings.HasPrefix(line, "open ") && strings.Contains(line, "fid-testlog-probe-") &&
+			strings.HasSuffix(line, "/fixture-input")
+	}
+	if !slices.ContainsFunc(rawLines, disposableInput) || slices.ContainsFunc(compactedLines, disposableInput) {
+		t.Error("compaction should drop reads in the test's removed temporary directory")
 	}
 	for _, dir := range []string{"first", "second"} {
 		if !strings.Contains(string(compactedBytes), "\nchdir "+filepath.Join(probeDir, dir)+"\n") {
@@ -297,9 +370,19 @@ func TestInputs(t *testing.T) {
 	read("absolute file", filepath.Join(cwd, "absolute file"))
 	read("aliased", os.Getenv("FID_TEST_LOG_ALIAS"))
 	read("outside", os.Getenv("FID_TEST_LOG_OUTSIDE"))
+	dir, err := gittest.MkdirTemp("", "fid-testlog-probe-")
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil { t.Error(err) }
+	})
+	file := filepath.Join(dir, "fixture-input")
+	if err := os.WriteFile(file, []byte("initial"), 0600); err != nil { t.Fatal(err) }
+	read("disposable", file)
 	for _, dir := range []string{"first", "second"} {
 		t.Chdir(filepath.Join(cwd, dir))
 		read(dir+"/relative", "relative")
 	}
 }
+
+func TestInputsRaw(t *testing.T) { TestInputs(t) }
 `
