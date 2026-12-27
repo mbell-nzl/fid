@@ -298,21 +298,34 @@ is restored. Unscoped selection is unchanged.
   and latest commit statuses must finish green. A CI job that matters must be
   part of `quality` or named in `required_github_checks`. Branch protection
   is recommended, never a precondition. A red default-branch CI after an
-  automatic merge stops that project's automatic merges until a person clears
+  automatic or unclear merge stops that project's automatic merges until a person clears
   it, for protected and unprotected repositories alike.
-- `merge record <task> --handoff <id> --head <sha> --actor agent:<loop>`:
-  immediately before the attempt, record the loop's automatic merge intent.
+- `merge record <task> --handoff <id> --head <sha> --actor agent:<loop> --attempt <key>`
+  records an attempt immediately before its GitHub merge request. The key is
+  unique to the attempt, with 1–128 letters, digits, underscores or hyphens.
   `merge.record` returns `id`, `task_id`, `handoff_id`, `head`, `actor`, `at`,
-  `source_ref`, `default_commit`, `policy` and `binding`. Permission is rechecked
-  under the ledger lock against the current readiness and exact latest
-  hand-off/head. The natural hand-off/head key is retry-safe while still ready;
-  no `--idempotency-key` is accepted. No network or merge happens in fid.
-  An observed merge of that exact head carries `automatic: true` and `intent_id`,
-  creates no person call and counts as no judge agreement with a person. An
-  unused intent changes nothing else; a merge without a matching intent stays
-  the person's call. The MERGED status and show views say `merged automatically`.
-  Completed tasks in `usage.report.tasks[]` carry `automatic` (boolean).
-- Failed CI recorded on an automatic merge's merge commit stops automatic
+  `source_ref`, `default_commit`, `policy`, `binding` and `attempt_key`.
+  A new attempt rechecks permission under the ledger lock against current
+  readiness and the latest exact hand-off/head. Retrying the same key,
+  task, head, hand-off and actor returns the original intent, even after an
+  observation. No network or merge happens in fid.
+- The loop uses GitHub's synchronous merge endpoint with the exact head SHA
+  and merge method `merge`, and records its answer using
+  `merge finish <intent-id> --outcome <merged|refused|unknown> --actor agent:<loop>`.
+  `merged` requires `--merge-commit <sha>` from the successful response.
+  `merge.finish` returns `id`, `intent_id`, `outcome`, `merge_commit` (empty
+  for the other outcomes), `actor` and `at`. Repeating an ending is safe.
+  An unknown ending can gain a definitive outcome later. Both records are
+  immutable. A missing ending is treated as unknown.
+- An observed merge of the exact hand-off and head is automatic only if an
+  attempt ended merged with that merge commit. With an unresolved matching
+  attempt the attribution is unclear. Otherwise it is manual. `status`,
+  `show` and `usage report` expose `attribution` (`automatic`, `manual` or
+  `unclear`). `automatic` is true only for automatic attribution, whose
+  observation also names `intent_id`. Later outcome evidence refines views
+  without rewriting the observation. Historical observations keep their
+  recorded attribution. New observations never create person calls.
+- Failed CI recorded on an automatic or unclear merge's merge commit stops automatic
   merges in the project, even across worktrees. While stopped, readiness has
   `automatic-merges-stopped` and `merge record` refuses. `status.needs_you[]`
   includes that kind, with the failed result as its reason and the full next
@@ -482,9 +495,8 @@ judge call is recorded and sealed. The loop passes these redacted reads to
 agents. `review post` makes no GitHub call for a sealed round, nor is it
 listed as a failed pending delivery. Raw journal, export and SQL remain raw.
 
-`approve` records MERGE; an observed merge records MERGE when this hand-off
-has no earlier call. That includes an Assured hand-off whose approval
-survived from an earlier hand-off of the same change.
+`approve` records MERGE. New merge observations never supply a person call.
+Historical observed-merge calls remain in the record.
 `hold <task> --actor human:<name> --reason <why> [--idempotency-key <key>]`
 records HOLD for a task in review. It needs no terminal confirmation, moves
 no task state and creates no rework. It returns `decision_id`, `task_id`,
@@ -494,7 +506,7 @@ the original decision. A task held by a person appears as `needs_you` kind
 `held`, with their reason.
 
 The first call is determined by journal order, even within one second.
-A later approval or merge is allowed but preserves that comparison. After
+A later approval or hold is allowed but preserves that comparison. After
 the person's call the round shows `person_call` and `agrees` with its full
 judge payload, and delivery posts its canonical comment with a receipt.
 Replay, rebuild and export/import derive the same first call and reveal.
@@ -557,7 +569,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "default-behind-cap"
   ],
   "fields": {
-    "merge.record": ["id", "task_id", "handoff_id", "head", "actor", "at", "source_ref", "default_commit", "policy", "binding"],
+    "merge.record": ["id", "task_id", "handoff_id", "head", "actor", "at", "source_ref", "default_commit", "policy", "binding", "attempt_key"],
+    "merge.finish": ["id", "intent_id", "outcome", "merge_commit", "actor", "at"],
     "merge.clear": ["id", "stop_id", "actor", "reason", "at"],
     "issue.create": ["issue.id"],
     "issue.ac.add": ["acceptance_criterion.id", "acceptance_criterion.issue_id", "acceptance_criterion.ordinal", "acceptance_criterion.text"],

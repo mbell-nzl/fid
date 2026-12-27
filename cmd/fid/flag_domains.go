@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/modelid"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/spf13/cobra"
@@ -56,6 +57,12 @@ var modelFlagDomain = flagDomain{[]string{modelid.Pattern}, "RESET 1.6d model at
 func newStringFlagDomains() (flagDomain, map[string]map[string]flagDomain) {
 	actor := patternDomain("P21 §2 standalone Actor", policy.ActorPattern)
 	return actor, map[string]map[string]flagDomain{
+		"merge record": {"attempt": patternDomain("FID-2c4cfb merge attempt key", mergerecord.AttemptKeyPattern)},
+		"merge finish": {
+			"outcome":      enumDomain("FID-2c4cfb merge attempt outcome", mergerecord.Merged, mergerecord.Refused, mergerecord.Unknown),
+			"merge-commit": patternDomain("FID-2c4cfb merge commit", mergerecord.CommitSHAPattern),
+		},
+
 		"next":                     {"model": modelFlagDomain},
 		"takeover":                 {"model": modelFlagDomain},
 		"maintenance accept-build": {"protect": {[]string{"repository path"}, "FID-0bb80c accepted build", func(value string) bool { return value != "" && utf8.ValidString(value) }}},

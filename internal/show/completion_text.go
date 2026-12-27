@@ -6,6 +6,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 )
 
 func (text textWriter) completion(result Result) []string {
@@ -22,10 +23,7 @@ func (text textWriter) completion(result Result) []string {
 		add(display.Clock(c.At, result.Now) + " · " + c.ID + " · " + c.Actor)
 	}
 	if m := c.Merge; m != nil {
-		automatic := ""
-		if m.Automatic {
-			automatic = " automatically"
-		}
+		automatic := mergerecord.MergeSuffix(m.Attribution, m.Automatic)
 		add(fmt.Sprintf("PR #%d merged%s as %s · %s", m.Number, automatic, short(m.MergeCommit), display.Clock(m.MergedAt, result.Now)))
 	}
 	for _, ci := range c.CIResults {

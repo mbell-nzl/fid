@@ -9,6 +9,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/usagereport"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 	"github.com/spf13/cobra"
@@ -64,8 +65,8 @@ func writeUsageReport(w io.Writer, result usagereport.Result, renderer display.R
 	}
 	for _, task := range result.Tasks {
 		lane := usageReportLabel(task.Lane, "unknown lane")
-		if task.Automatic {
-			lane += " · merged automatically"
+		if suffix := mergerecord.MergeSuffix(task.Attribution, task.Automatic); suffix != "" {
+			lane += " · merged" + suffix
 		}
 		lines = append(lines, task.ID+" · "+lane+" · "+task.CompletedAt, "  "+usageReportCounts(task.Usage))
 		for i, groups := range []map[string]usagereport.Usage{task.ByRole, task.ByModel, task.ByTool} {

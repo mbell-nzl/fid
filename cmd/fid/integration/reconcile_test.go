@@ -67,7 +67,7 @@ func assertReconcileOfflineReads(t *testing.T, j *doneJourney) {
 		cmd.Dir = j.root
 		cmd.Env = append(os.Environ(), "PATH="+bin)
 		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "merged, waiting for CI") {
+		if err != nil || !strings.Contains(string(out), "merged manually, waiting for CI") {
 			t.Fatalf("offline %v=%v %s", args, err, out)
 		}
 	}

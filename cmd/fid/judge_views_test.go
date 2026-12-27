@@ -188,13 +188,13 @@ func TestJudgeStatusAfterObservedMerge(t *testing.T) {
 	if got.err == nil || !strings.Contains(got.stderr, "done-ci-waiting") {
 		t.Fatalf("expected merge waiting for CI: %+v", got)
 	}
-	assertJudgeSurfaces(t, f, task, false, "HOLD", false)
+	assertJudgeSurfaces(t, f, task, true, "HOLD", false)
 	lifecycleResult(t, f.run("--json", "hold", task, "--actor", "human:mark", "--reason", "Inspect the merged change"), "task.hold")
 	status := f.run("status")
 	if status.err != nil || !strings.Contains(status.stdout, "held by human:mark") || !strings.Contains(status.stdout, "Inspect the merged change") {
 		t.Fatalf("hold after observed merge not shown: %+v", status)
 	}
-	assertJudgeSurfaces(t, f, task, false, "HOLD", false)
+	assertJudgeSurfaces(t, f, task, false, "HOLD", true)
 
 }
 
@@ -287,5 +287,5 @@ func TestJudgeAssuredMergeWithSurvivingApproval(t *testing.T) {
 	if got.err == nil || !strings.Contains(got.stderr, "done-ci-waiting") {
 		t.Fatalf("expected merge waiting: %+v", got)
 	}
-	assertJudgeSurfaces(t, f, task, false, "HOLD", false)
+	assertJudgeSurfaces(t, f, task, true, "HOLD", false)
 }
