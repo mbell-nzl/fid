@@ -24,19 +24,19 @@ func ValidateTaskStartResult(raw string) error {
 	if stored.Fields["status"] != "in_progress" || !validTaskLane(stored.Fields["lane"]) {
 		return fmt.Errorf("invalid task start result: requires task_id, hold_id, in_progress status and a planned lane")
 	}
-	if value, ok := stored.Fields["approved_brief"]; ok {
-		var brief epicplan.ApprovedBrief
-		if len(stored.Fields) != 5 || decodeCheckJSON(epicChangeJSON(value), &brief) != nil || !brief.Valid() {
-			return fmt.Errorf("invalid task start approved brief")
-		}
-	} else if len(stored.Fields) != 4 {
-		return fmt.Errorf("invalid task start result fields")
-	}
 	for _, field := range []string{"task_id", "hold_id"} {
 		value, ok := stored.Fields[field].(string)
 		if !ok || strings.TrimSpace(value) == "" {
 			return fmt.Errorf("invalid task start result: %s must be a nonempty string", field)
 		}
+	}
+	if value, ok := stored.Fields["approved_brief"]; ok {
+		var brief epicplan.ApprovedBrief
+		if len(stored.Fields) != 5 || decodeCheckJSON(epicChangeJSON(value), &brief) != nil || !brief.Valid() {
+			return fmt.Errorf("invalid task start result: invalid approved brief")
+		}
+	} else if len(stored.Fields) != 4 {
+		return fmt.Errorf("invalid task start result fields")
 	}
 	if _, err := time.Parse(time.RFC3339, stored.OccurredAt); err != nil {
 		return fmt.Errorf("invalid task start result time: %w", err)
