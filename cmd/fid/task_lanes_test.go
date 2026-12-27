@@ -23,7 +23,7 @@ func TestTaskLaneBoard(t *testing.T) {
 		statusTask(standard, "Build the remaining export feature", "in_progress", nil, nil, nil),
 		statusTask(unset, "Decide which work comes after the export", "todo", nil, nil, nil),
 	}, nil)
-	startSQL(t, f, `UPDATE issues SET lane=CASE id WHEN '`+assured+`' THEN 'assured' WHEN '`+routine+`' THEN 'routine' WHEN '`+standard+`' THEN 'standard' END`)
+	seedPlanSQL(t, f, `UPDATE issues SET lane=CASE id WHEN '`+assured+`' THEN 'assured' WHEN '`+routine+`' THEN 'routine' WHEN '`+standard+`' THEN 'standard' END`)
 	f.hold("HLD-0a0a0a", standard, "/missing-worktree", 2*time.Hour)
 
 	board := commandResultFields(t, f, "status")
@@ -86,7 +86,7 @@ func TestEpicTaskLanesGolden(t *testing.T) {
 		statusTask(unset, "Decide which work comes after the export", "todo", stringPointer(epic), intPointer(4), nil),
 		statusTask(cancelled, "Remove the old export screen", "cancelled", stringPointer(epic), intPointer(5), nil),
 	}, [][3]string{{standard, "blocked_by", assured}})
-	startSQL(t, f, `UPDATE issues SET lane=CASE id WHEN '`+assured+`' THEN 'assured' WHEN '`+standard+`' THEN 'standard' WHEN '`+routine+`' THEN 'routine' WHEN '`+cancelled+`' THEN 'assured' END WHERE kind='task'`)
+	seedPlanSQL(t, f, `UPDATE issues SET lane=CASE id WHEN '`+assured+`' THEN 'assured' WHEN '`+standard+`' THEN 'standard' WHEN '`+routine+`' THEN 'routine' WHEN '`+cancelled+`' THEN 'assured' END WHERE kind='task'`)
 
 	want := map[string]any{assured: "assured", standard: "standard", routine: "routine", unset: nil, cancelled: "assured"}
 	children := commandResultFields(t, f, "show", epic)["children"].([]any)

@@ -32,6 +32,7 @@ func plannedStartFixtureFrom(t *testing.T, f *statusFixture, state string, lane 
 	if _, err := conn.Exec(`UPDATE issues SET lane=? WHERE id='FID-9f13aa'`, lane); err != nil {
 		t.Fatal(err)
 	}
+	approveReadyCommandRows(t, conn)
 	f.hold("HLD-aaaaaa", "FID-9f13aa", "", time.Minute)
 	return f
 }
@@ -146,4 +147,19 @@ func startSQL(t *testing.T, f *statusFixture, query string) {
 	if _, err := conn.Exec(query); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// seedPlanSQL sets fixture planning fields before its synthetic approval.
+// Use ordinary startSQL for deliberate post-approval changes.
+func seedPlanSQL(t *testing.T, f *statusFixture, query string) {
+	t.Helper()
+	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(f.workspace), config.DatabaseFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeCommandDB(t, conn)
+	if _, err := conn.Exec(query); err != nil {
+		t.Fatal(err)
+	}
+	approveReadyCommandRows(t, conn)
 }

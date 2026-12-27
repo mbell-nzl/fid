@@ -41,11 +41,11 @@ func TestEpicDiscoveredBlockerExceptionLimits(t *testing.T) {
 			}
 			created, _ := lifecycleResult(t, f.run(args...), "issue.create")
 			id := created["issue"].(map[string]any)["id"].(string)
-			if tc.linked {
-				lifecycleResult(t, f.run("--json", "link", "add", id, "blocks", target, "--from-type", "issue", "--to-type", "issue", "--actor", "agent:builder", "--idempotency-key", "blocks"), "link.add")
-			}
 			if tc.closed {
 				lifecycleResult(t, f.run("--json", "issue", "transition", target, "--to", "cancelled", "--actor", "human:mark", "--reason", "Not needed"), "issue.transition")
+			}
+			if tc.linked {
+				lifecycleResult(t, f.run("--json", "link", "add", id, "blocks", target, "--from-type", "issue", "--to-type", "issue", "--actor", "agent:builder", "--idempotency-key", "blocks"), "link.add")
 			}
 			if tc.stale {
 				_, err := epicwork.Change(epicwork.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, EpicID: epic, Actor: "agent:builder", IdempotencyKey: "stale", Validation: epicplan.Validation{Claim: "New validation", Verifier: "review:code"}}, "add")

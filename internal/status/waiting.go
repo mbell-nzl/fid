@@ -42,7 +42,16 @@ func (result *Result) checkWorktrees(root string, planned next.Result) {
 }
 
 func (result *Result) addClosableEpics(overview issues.Overview) {
+	awaitingApproval := map[string]bool{}
+	for _, item := range result.NeedsYou {
+		if item.Kind == "epic-approval" && item.Subject != nil {
+			awaitingApproval[item.Subject.ID] = true
+		}
+	}
 	for _, id := range overview.ClosableEpics {
+		if awaitingApproval[id] {
+			continue
+		}
 		action := fmt.Sprintf(`fid done %s --actor human:<name> --reason "<why>"`, id)
 		result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "epic-ready-to-close", Subject: &Subject{Type: "epic", ID: id}, Summary: id + " has no open tasks and is ready to close", NextAction: &action})
 	}

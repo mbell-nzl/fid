@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -187,6 +188,69 @@ func TestValidationIDsNeverReusedInAdmission(t *testing.T) {
 			err := w.admit(t, "commit", event)
 			if (err == nil) != (ordinal == 2) {
 				t.Fatalf("ordinal %d: %v", ordinal, err)
+			}
+		})
+	}
+}
+
+func TestEpicPlanLegacyApprovalStalesAndFullApprovalReplays(t *testing.T) {
+	t.Parallel()
+	prefix := append(stateMovePrefix(), epicApprovalEvent())
+	w := newAdmissionWorkspace(t, prefix, "commit")
+	conn := openReplayDB(t, filepath.Join(config.LedgerDir(w.root), config.DatabaseFileName))
+	defer closeProjectDB(t, conn)
+	a, err := epicplan.Current(conn, "FID-e")
+	if err != nil || a.State != "stale" || a.ID != "PDN-epic" || a.Binding.Snapshot != nil {
+		t.Fatalf("legacy approval = %+v, %v", a, err)
+	}
+	b, err := epicplan.FullBinding(conn, "FID-e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := epicApprovalEvent()
+	full.EventID = "EVT-20261110-000007"
+	full.Aggregate.Sequence = 2
+	full.Effects[0].PK["id"] = "PDN-full"
+	full.Effects[0].Values["binding_id"] = b.Digest
+	full.Effects[0].Values["binding_json"] = epicChangeJSON(b)
+	if err := w.admit(t, "commit", full); err != nil {
+		t.Fatal(err)
+	}
+	a, err = epicplan.Current(conn, "FID-e")
+	if err != nil || a.State != "current" || a.ID != "PDN-full" {
+		t.Fatalf("reapproval = %+v, %v", a, err)
+	}
+}
+
+func TestEpicPlanSnapshotAdmission(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"commit", "dry-run", "project", "replay"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			prefix := stateMovePrefix()
+			// Build a real approval from the same projection the writer sees.
+			source := newAdmissionWorkspace(t, prefix, "commit")
+			conn := openReplayDB(t, filepath.Join(config.LedgerDir(source.root), config.DatabaseFileName))
+			b, err := epicplan.FullBinding(conn, "FID-e")
+			closeProjectDB(t, conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, forged := range []bool{false, true} {
+				snapshot := *b.Snapshot
+				binding := b
+				binding.Snapshot = &snapshot
+				if forged {
+					snapshot.Scheduling = "sequential"
+					binding.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(epicChangeJSON(snapshot))))
+				}
+				e := epicApprovalEvent()
+				e.Effects[0].Values["binding_id"] = binding.Digest
+				e.Effects[0].Values["binding_json"] = epicChangeJSON(binding)
+				w := newAdmissionWorkspace(t, prefix, mode)
+				if err := w.admit(t, mode, e); (err == nil) == forged {
+					t.Fatalf("forged=%v admission=%v", forged, err)
+				}
 			}
 		})
 	}

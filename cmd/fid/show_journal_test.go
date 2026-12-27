@@ -41,12 +41,13 @@ func TestShowShowsTheJournalsWork(t *testing.T) {
 		return parseCreatedIssueID(t, stderr)
 	}
 	epic := create("--kind", "epic", "--title", "Operating experience", "--scheduling", "prioritised")
-	task := create("--kind", "task", "--title", "Export validation", "--epic", epic, "--priority", "1")
+	task := create("--kind", "task", "--title", "Export validation", "--epic", epic, "--priority", "1", "--lane", "standard")
 	subtask := create("--kind", "subtask", "--title", "Validate member digests", "--parent", task)
 	blocked := create("--kind", "task", "--title", "Retry a rejected backup push", "--epic", epic)
 	runFIDCommand(t, fixture.workspace, "issue", "ac", "add", task, "--ordinal", "1", "--text", "A truncated archive is refused", "--actor", "human:mark")
 	runFIDCommand(t, fixture.workspace, "link", "add", task, "blocks", blocked, "--from-type", "issue", "--to-type", "issue", "--actor", "human:mark")
-	fixture.start(task)
+	approveTestEpic(t, fixture, epic)
+	fixture.startPlanned(task)
 	fixture.removeProjection()
 
 	result := fixture.run("--json", "show", task)

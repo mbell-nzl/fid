@@ -208,6 +208,7 @@ func (fixture *statusFixture) seed(rows []readyCommandRow, links [][3]string) {
 			fixture.t.Fatalf("seed link %v: %v", link, err)
 		}
 	}
+	approveReadyCommandRows(fixture.t, conn)
 }
 
 // run runs fid with args in the fixture's environment.

@@ -120,8 +120,150 @@
       "at": "2026-10-31T01:00:00Z",
       "reason": "Approved fixture plan",
       "binding": {
-        "digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "generation": 0
+        "digest": "sha256:fc06428819a32d778cbc92e68f76689b69d5e9528f7d95c3d4ecb5cf9ac5cdd4",
+        "generation": 0,
+        "snapshot": {
+          "scheduling": "sequential",
+          "blocked_by": [],
+          "tasks": [
+            {
+              "id": "FID-0d4e8b",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 7,
+              "criteria": [],
+              "blocked_by": [
+                "FID-71a0c2"
+              ],
+              "blocks": []
+            },
+            {
+              "id": "FID-1a2b3c",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 1,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": [
+                "FID-71a0c2"
+              ]
+            },
+            {
+              "id": "FID-2b3c4d",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 2,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "FID-3b9e01",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 4,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "FID-4c5d6e",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 8,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "FID-71a0c2",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 3,
+              "criteria": [
+                {
+                  "id": "AC-FID-71a0c2-1",
+                  "ordinal": 1,
+                  "text": "fid export validate refuses an archive whose member digests don't match its manifest, naming the first bad member"
+                },
+                {
+                  "id": "AC-FID-71a0c2-2",
+                  "ordinal": 2,
+                  "text": "A truncated archive is refused, not read to its end"
+                }
+              ],
+              "blocked_by": [
+                "FID-1a2b3c"
+              ],
+              "blocks": [
+                "FID-0d4e8b",
+                "FID-c2d4e5"
+              ]
+            },
+            {
+              "id": "FID-9f13aa",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 5,
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "FID-aa01b2",
+              "kind": "subtask",
+              "parent_id": "FID-71a0c2",
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "FID-aa02b3",
+              "kind": "subtask",
+              "parent_id": "FID-71a0c2",
+              "criteria": [
+                {
+                  "id": "AC-FID-aa02b3-1",
+                  "ordinal": 1,
+                  "text": "Each member's SHA-256 is checked against the manifest before import reads it"
+                }
+              ],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "FID-aa03b4",
+              "kind": "subtask",
+              "parent_id": "FID-71a0c2",
+              "criteria": [],
+              "blocked_by": [],
+              "blocks": []
+            },
+            {
+              "id": "FID-c2d4e5",
+              "kind": "task",
+              "parent_id": "FID-e3a1c0",
+              "sequence": 6,
+              "criteria": [
+                {
+                  "id": "AC-FID-c2d4e5-1",
+                  "ordinal": 1,
+                  "text": "A push the backup repo rejects is retried once, after fetching and rebasing fid's clone, and the retry is recorded as its own line"
+                },
+                {
+                  "id": "AC-FID-c2d4e5-2",
+                  "ordinal": 2,
+                  "text": "A second rejection is a warning in fid status, naming the failure kind"
+                }
+              ],
+              "blocked_by": [
+                "FID-71a0c2"
+              ],
+              "blocks": []
+            }
+          ],
+          "validations": []
+        }
       }
     },
     "floor": null,

@@ -17,6 +17,7 @@ func TestFirstLoopDraftReadinessEpicScope(t *testing.T) {
 	scope := w.create("epic", "Loop epic", "")
 	outside := w.create("epic", "Outside epic", "")
 	j.task = w.create("task", "Outside task", outside)
+	approveJourneyEpic(t, j.root, outside)
 	w.build(outside, j.task, "outside")
 	reviewer := loopWorker{t, j.binary, gittest.AddWorktree(t, j.root), "agent:reviewer"}
 	reviewer.wantNext(outside, true, "review", j.task)

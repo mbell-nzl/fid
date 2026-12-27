@@ -109,6 +109,8 @@ func TestLoopEpicScope(t *testing.T) {
 	w.call("issue", "update", main, "--priority", "1", "--actor", "human:planner", "--idempotency-key", "main-priority")
 	mainTask := w.create("task", "Main task", main)
 	sideTask := w.create("task", "Side task", side)
+	approveJourneyEpic(t, root, main)
+	approveJourneyEpic(t, root, side)
 	orphan := w.create("task", "No epic", "")
 	w.wantNext("", false, "new", mainTask)
 	got := w.wantNext(side, false, "new", sideTask)
@@ -155,9 +157,9 @@ func TestLoopScopeKeepsOrderingAndBlockers(t *testing.T) {
 			}
 			first := w.create("task", "Ordered first", scope, order, "1")
 			second := w.create("task", "Ordered second", scope, order, "2")
-			approveJourneyEpic(t, root, scope)
 			blocker := w.create("task", "External blocker", "")
 			w.call("link", "add", blocker, "blocks", first, "--from-type", "issue", "--to-type", "issue", "--actor", "human:planner", "--idempotency-key", "block")
+			approveJourneyEpic(t, root, scope)
 			kind, served := "new", second
 			if scheduling == "sequential" {
 				kind, served = "none", ""
@@ -165,6 +167,7 @@ func TestLoopScopeKeepsOrderingAndBlockers(t *testing.T) {
 			got := w.wantNext(scope, false, kind, served)
 			loopQueueReason(t, got, blocker, "outside-scope")
 			w.call("link", "remove", blocker, "blocks", first, "--from-type", "issue", "--to-type", "issue", "--actor", "human:planner", "--idempotency-key", "unblock")
+			approveJourneyEpic(t, root, scope)
 			w.wantNext(scope, true, "new", first)
 			other := loopWorker{t, binary, gittest.AddWorktree(t, root), "agent:second"}
 			if scheduling == "sequential" {
@@ -218,6 +221,7 @@ func TestLoopScopedParallelClaims(t *testing.T) {
 	w := loopWorker{t, binary, root, "agent:first"}
 	scope := w.create("epic", "Shared epic", "")
 	first, second := w.create("task", "First", scope), w.create("task", "Second", scope)
+	approveJourneyEpic(t, root, scope)
 	roots := []string{root, gittest.AddWorktree(t, root)}
 	type reply struct {
 		out, stderr string

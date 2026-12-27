@@ -139,6 +139,20 @@ func epicOutputPlan(empty bool) epicplan.Plan {
 			{ID: "FID-666666", Kind: "task", Title: "Cancelled review", State: "cancelled", Lane: "assured"},
 		}
 		p.Validations = []epicplan.Validation{{ID: "V1", Claim: strings.Repeat("Every claim word ", 6) + "sentinel", Verifier: "human", Recipe: "docs/a long recipe directory/fixture with spaces.md"}}
+		first, second := 1, 2
+		p.Binding.Snapshot = &epicplan.Snapshot{
+			Scheduling: "prioritised",
+			BlockedBy:  []string{"FID-777777"},
+			Tasks: []epicplan.TaskBinding{
+				{ID: "FID-111111", Kind: "task", ParentID: p.EpicID, Lane: "standard", Priority: &first, Criteria: []epicplan.Criterion{{ID: "AC-123456", Ordinal: 1, Text: "Keep every word of the requirement"}}},
+				{ID: "FID-222222", Kind: "subtask", ParentID: "FID-111111"},
+				{ID: "FID-333333", Kind: "task", ParentID: p.EpicID},
+				{ID: "FID-444444", Kind: "task", ParentID: p.EpicID, Lane: "routine", Priority: &second, Blocks: []string{"FID-555555"}},
+				{ID: "FID-555555", Kind: "task", ParentID: p.EpicID, Lane: "assured", Priority: &second, BlockedBy: []string{"FID-444444"}},
+				{ID: "FID-666666", Kind: "task", ParentID: p.EpicID, Lane: "assured"},
+			},
+			Validations: p.Validations,
+		}
 	}
 	return p
 }
