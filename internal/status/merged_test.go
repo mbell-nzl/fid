@@ -132,7 +132,7 @@ func TestMergedDigest(t *testing.T) {
 			t.Errorf("%s=%v want %v", key, held[key], want)
 		}
 	}
-	if entries[2]["done_state"] != "merged, waiting for CI" || entries[2]["done"] != false || entries[2]["tokens"] != nil || entries[2]["judge_call"] != nil || entries[3]["judge_call"] != nil || strings.Contains(raw, "SECRET") || strings.Contains(raw, "secret reason") {
+	if entries[2]["done_state"] != "merged manually, waiting for CI" || entries[2]["done"] != false || entries[2]["tokens"] != nil || entries[2]["judge_call"] != nil || entries[3]["judge_call"] != nil || strings.Contains(raw, "SECRET") || strings.Contains(raw, "secret reason") {
 		t.Fatalf("unknown or sealed facts: %s", raw)
 	}
 	text := writeText(t, r, display.Renderer{}, false)

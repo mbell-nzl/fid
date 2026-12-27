@@ -13,6 +13,7 @@ import (
 )
 
 type Merge struct {
+	Attribution string `json:"attribution,omitempty"`
 	Automatic   bool   `json:"automatic,omitempty"`
 	IntentID    string `json:"intent_id,omitempty"`
 	ID          string `json:"id"`
@@ -47,11 +48,22 @@ type CIResult struct {
 	ObservedAt string `json:"observed_at"`
 }
 
-var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+const CommitSHAPattern = `^[0-9a-f]{40}$`
+
+var shaPattern = regexp.MustCompile(CommitSHAPattern)
 
 func (m Merge) Validate() error {
 	if m.Automatic != (m.IntentID != "") {
 		return fmt.Errorf("automatic merge requires its intent identity")
+	}
+	switch m.Attribution {
+	case "": // Historical observations carry only the automatic flag.
+	case Automatic, Manual, Unclear:
+		if m.Automatic != (m.Attribution == Automatic) {
+			return fmt.Errorf("merge attribution differs from automatic flag")
+		}
+	default:
+		return fmt.Errorf("invalid merge attribution")
 	}
 	identity, err := github.ParsePRURL(m.PR)
 	if err != nil || identity.Number != m.Number || identity.Repository.String() != m.Repository {

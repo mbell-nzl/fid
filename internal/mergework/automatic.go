@@ -1,7 +1,7 @@
 package mergework
 
 import (
-	"encoding/json"
+	"database/sql"
 	"fmt"
 	"strings"
 
@@ -14,14 +14,28 @@ import (
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
-// RecordAutomatic rechecks permission under the ledger lock. The natural key
-// makes retries harmless; an unused intent never changes task or person state.
-func RecordAutomatic(o Options, handoff, head string) (mergerecord.Intent, error) {
+// RecordAutomatic rechecks permission under the ledger lock for each new attempt.
+// Retrying the same key returns the original receipt, even after an observation.
+func RecordAutomatic(o Options, handoff, head, attemptKey string) (mergerecord.Intent, error) {
 	var result mergerecord.Intent
 	if !strings.HasPrefix(o.Actor, "agent:") || !policy.Allows(o.Actor, policy.WorkSet) {
 		return result, fmt.Errorf("automatic merge recording requires an agent work actor")
 	}
+	if !mergerecord.ValidAttemptKey(attemptKey) {
+		return result, fmt.Errorf("invalid merge attempt key")
+	}
 	err := withWrite(o, func(ctx writeContext) (journal.Event, error) {
+		existing, err := mergerecord.IntentByKey(ctx.conn, attemptKey)
+		if err == nil {
+			if existing.Actor != o.Actor || existing.TaskID != o.TaskID || existing.HandoffID != handoff || existing.Head != head {
+				return journal.Event{}, fmt.Errorf("merge attempt retry differs from original")
+			}
+			result = existing
+			return journal.Event{}, nil
+		}
+		if err != sql.ErrNoRows {
+			return journal.Event{}, err
+		}
 		ready, err := mergeready.Read(o.WorkspaceRoot, ctx.conn, o.TaskID)
 		if err != nil {
 			return journal.Event{}, err
@@ -33,20 +47,6 @@ func RecordAutomatic(o Options, handoff, head string) (mergerecord.Intent, error
 		if ready == nil || !ready.Ready || ready.Head != head || h.ID != handoff {
 			return journal.Event{}, fmt.Errorf("automatic merge requires merge_readiness for this hand-off and head")
 		}
-		id, err := mergerecord.MatchingIntent(ctx.conn, handoff, head)
-		if err != nil {
-			return journal.Event{}, err
-		}
-		if id != "" {
-			var raw string
-			if err := ctx.conn.QueryRow(`SELECT record_json FROM automatic_merge_intents WHERE id=?`, id).Scan(&raw); err != nil {
-				return journal.Event{}, err
-			}
-			if err := json.Unmarshal([]byte(raw), &result); err != nil {
-				return journal.Event{}, err
-			}
-			return journal.Event{}, nil
-		}
 		loaded, err := policy.Load(o.WorkspaceRoot)
 		if err != nil {
 			return journal.Event{}, err
@@ -55,11 +55,11 @@ func RecordAutomatic(o Options, handoff, head string) (mergerecord.Intent, error
 		if err != nil {
 			return journal.Event{}, err
 		}
-		id, err = ctx.id("AMI", "automatic_merge_intents")
+		id, err := ctx.id("AMI", "automatic_merge_intents")
 		if err != nil {
 			return journal.Event{}, err
 		}
-		result = mergerecord.Intent{ID: id, TaskID: o.TaskID, HandoffID: handoff, Head: head, Actor: o.Actor, At: ctx.at, Policy: loaded.Effective, SourceRef: loaded.Source.Ref, DefaultCommit: loaded.Source.Commit, Binding: reviewrecord.Binding{Algorithm: fp.Algorithm, Fingerprint: fp.Fingerprint, Base: fp.Base, Head: fp.Head}}
+		result = mergerecord.Intent{ID: id, AttemptKey: attemptKey, TaskID: o.TaskID, HandoffID: handoff, Head: head, Actor: o.Actor, At: ctx.at, Policy: loaded.Effective, SourceRef: loaded.Source.Ref, DefaultCommit: loaded.Source.Commit, Binding: reviewrecord.Binding{Algorithm: fp.Algorithm, Fingerprint: fp.Fingerprint, Base: fp.Base, Head: fp.Head}}
 		raw, err := journal.MarshalCanonicalJSON(result)
 		if err != nil {
 			return journal.Event{}, err

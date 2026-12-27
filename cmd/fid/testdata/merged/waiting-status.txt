@@ -1,12 +1,14 @@
 ╭ fid status ────────────────────────────────────────────── <date> ╮
 
   MERGED  last 24 hours
-  ✓ FID-<task>  Done evaluator subject          merged, waiting for CI
-      standard · PR #63 · merged <date> <clock> · no judge
+  ✓ FID-<task>  Done evaluator         merged manually, waiting for CI
+                subject
+      standard · PR #63 · merged <date> <clock> · merged manually ·
+      no judge
 
   IN PROGRESS
-  ● FID-<task>  [standard]  Done evaluator      merged, waiting for CI
-                            subject
+  ● FID-<task>  [standard]  Done evaluator subject
+                                       merged manually, waiting for CI
 
   ✓ Backed up 1 minute ago
 ╰──────────────────────────────────────────────────────────────────────╯

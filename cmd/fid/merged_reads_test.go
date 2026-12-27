@@ -77,9 +77,9 @@ func readMergedState(t *testing.T, f *statusFixture, task, ci string, golden boo
 			wording := ""
 			switch ci {
 			case "waiting":
-				wording = "merged, waiting for CI"
+				wording = "merged manually, waiting for CI"
 			case "not-green":
-				wording = "merged, CI not green"
+				wording = "merged manually, CI not green"
 			}
 			if jsonMode {
 				if ci != "" && (!strings.Contains(got.stdout, `"ci":"`+ci+`"`) || !strings.Contains(got.stdout, `"merge_commit":"`+strings.Repeat("a", 40)+`"`)) {

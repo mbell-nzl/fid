@@ -19,22 +19,22 @@ func RecordMerge(options Options, handoff string, pr github.PullRequest, headTre
 		return result, fmt.Errorf("merge observation requires a confirmed merge")
 	}
 	err := withWrite(options, func(ctx writeContext) (journal.Event, error) {
-		record := mergerecord.Merge{TaskID: options.TaskID, HandoffID: handoff, PR: pr.URL, Number: pr.Number, Repository: pr.BaseRepository.String(), BaseBranch: pr.BaseRef, MergeCommit: pr.MergeCommit, HeadSHA: pr.HeadSHA, HeadTree: headTree, MergedAt: pr.MergedAt.UTC().Format(time.RFC3339), ObservedAt: ctx.at}
-		intent, err := mergerecord.MatchingIntent(ctx.conn, handoff, pr.HeadSHA)
-		if err != nil {
-			return journal.Event{}, err
-		}
-		record.Automatic, record.IntentID = intent != "", intent
+		record := mergerecord.Merge{Attribution: mergerecord.Manual, TaskID: options.TaskID, HandoffID: handoff, PR: pr.URL, Number: pr.Number, Repository: pr.BaseRepository.String(), BaseBranch: pr.BaseRef, MergeCommit: pr.MergeCommit, HeadSHA: pr.HeadSHA, HeadTree: headTree, MergedAt: pr.MergedAt.UTC().Format(time.RFC3339), ObservedAt: ctx.at}
 		existing, err := readMerge(ctx.conn, `SELECT record_json FROM merge_observations WHERE handoff_id=? AND merge_commit=?`, handoff, pr.MergeCommit)
 		if err == nil {
 			record.ID, record.ObservedAt = existing.ID, existing.ObservedAt
+			record.Attribution, record.Automatic, record.IntentID = existing.Attribution, existing.Automatic, existing.IntentID
 			if !reflect.DeepEqual(record, existing) {
 				return journal.Event{}, fmt.Errorf("merge observation retry differs from original")
 			}
-			result = existing
-			return journal.Event{}, nil
+			result, err = mergerecord.ResolveAttribution(ctx.conn, existing)
+			return journal.Event{}, err
 		}
 		if err != sql.ErrNoRows {
+			return journal.Event{}, err
+		}
+		record, err = mergerecord.ResolveAttribution(ctx.conn, record)
+		if err != nil {
 			return journal.Event{}, err
 		}
 		record.ID, err = ctx.id("MRG", "merge_observations")

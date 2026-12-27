@@ -37,6 +37,7 @@ func currentEffectKey(table, op string) string { return table + "/" + op }
 // check every stage in order; older Issue writers also retain SQL guards.
 var retainedCurrentRules = map[string]currentEventRule{
 	"merge.automatic-recorded": currentRule("merge-intent", "agent", currentStage(1, currentEffectKey("automatic_merge_intents", "insert"))),
+	"merge.automatic-finished": currentRule("merge-outcome", "agent", currentStage(1, currentEffectKey("automatic_merge_outcomes", "insert"))),
 	"merge.automatic-cleared":  currentRule("merge-clear", personActors, currentStage(1, currentEffectKey("automatic_merge_clears", "insert"))),
 	"issue.moved":              currentRule("issue", workActors, currentStage(1, currentEffectKey("issues", "update")), currentStage(1, currentEffectKey("activity_log", "activity")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),
 	"epic.validation.pass":     currentRule("epic", personActors, currentStage(1, currentEffectKey("person_decisions", "insert")), currentStage(1, currentEffectKey("epic_validation_results", "insert")), currentStage(0, currentEffectKey("idempotency_results", "insert"))),

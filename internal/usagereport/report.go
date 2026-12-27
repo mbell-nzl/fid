@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 	"github.com/mbell-nzl/fid/internal/usagerecord"
 )
@@ -40,6 +41,7 @@ type Usage struct {
 }
 
 type Task struct {
+	Attribution string `json:"attribution,omitempty"`
 	ID          string `json:"id"`
 	Automatic   bool   `json:"automatic"`
 	Lane        string `json:"lane"`
@@ -113,7 +115,7 @@ func readProjection(conn *sql.DB, filters Filters) (Result, error) {
 		return Result{}, err
 	}
 	result := Result{Filters: filters, Tasks: []Task{}, Summary: Summary{ByLane: map[string]Comparison{}}}
-	query := `SELECT i.id, COALESCE(i.lane,''), json_extract(c.record_json,'$.at'), u.record_json, COALESCE(json_extract(m.record_json,'$.automatic'),0)
+	query := `SELECT i.id, COALESCE(i.lane,''), json_extract(c.record_json,'$.at'), u.record_json, COALESCE(m.record_json,'')
  FROM issues i JOIN completions c ON c.task_id=i.id JOIN usage_sessions u ON u.task_id=i.id LEFT JOIN merge_observations m ON m.id=c.merge_id
  WHERE i.kind='task' AND i.status='done'`
 	args := []any{}
@@ -122,16 +124,22 @@ func readProjection(conn *sql.DB, filters Filters) (Result, error) {
 		args = append(args, filters.Epic)
 	}
 	query += ` ORDER BY i.id, u.rowid`
-	rows, err := conn.Query(query, args...)
+	tx, err := conn.Begin()
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.Query(query, args...)
 	if err != nil {
 		return Result{}, fmt.Errorf("read usage report: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	indices := map[string]int{}
+	merges := map[string]mergerecord.Merge{}
 	for rows.Next() {
 		var id, lane, at, raw string
-		var automatic bool
-		if err := rows.Scan(&id, &lane, &at, &raw, &automatic); err != nil {
+		var mergeRaw string
+		if err := rows.Scan(&id, &lane, &at, &raw, &mergeRaw); err != nil {
 			return Result{}, fmt.Errorf("scan usage report: %w", err)
 		}
 		completed, err := time.Parse(time.RFC3339Nano, at)
@@ -144,8 +152,15 @@ func readProjection(conn *sql.DB, filters Filters) (Result, error) {
 		}
 		index, exists := indices[id]
 		if !exists {
+			if mergeRaw != "" {
+				var merge mergerecord.Merge
+				if err := json.Unmarshal([]byte(mergeRaw), &merge); err != nil {
+					return Result{}, err
+				}
+				merges[id] = merge
+			}
 			index, indices[id] = len(result.Tasks), len(result.Tasks)
-			result.Tasks = append(result.Tasks, Task{ID: id, Automatic: automatic, Lane: lane, CompletedAt: completed.UTC().Format(time.RFC3339Nano), completed: completed,
+			result.Tasks = append(result.Tasks, Task{ID: id, Lane: lane, CompletedAt: completed.UTC().Format(time.RFC3339Nano), completed: completed,
 				ByRole: map[string]Usage{}, ByModel: map[string]Usage{}, ByTool: map[string]Usage{}})
 		}
 		if err := result.Tasks[index].addRecord(raw); err != nil {
@@ -154,6 +169,21 @@ func readProjection(conn *sql.DB, filters Filters) (Result, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return Result{}, fmt.Errorf("iterate usage report: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return Result{}, err
+	}
+	for i := range result.Tasks {
+		task := &result.Tasks[i]
+		merge, ok := merges[task.ID]
+		if !ok {
+			continue
+		}
+		merge, err := mergerecord.ResolveAttribution(tx, merge)
+		if err != nil {
+			return Result{}, err
+		}
+		task.Attribution, task.Automatic = merge.Kind(), merge.Automatic
 	}
 	sort.Slice(result.Tasks, func(i, j int) bool {
 		a, b := result.Tasks[i], result.Tasks[j]
