@@ -14,7 +14,8 @@ import (
 )
 
 // Each binary must keep its own migration history after its build checkout
-// disappears, including release builds whose source locations are trimmed.
+// disappears. Exercise both an ordinary build with recorded source paths
+// and a release build whose source locations are trimmed.
 func TestBinaryMigrationsSurviveRemovedSource(t *testing.T) {
 	t.Parallel()
 	for _, trimpath := range []bool{false, true} {
