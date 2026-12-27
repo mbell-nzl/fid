@@ -308,6 +308,10 @@ func TestEpicPlanLaneRaiseSurvivesReplay(t *testing.T) {
 		if lane := shown["issue"].(map[string]any)["lane"]; lane != "standard" {
 			t.Fatalf("fixture expected automatic lane raise, lane=%v", lane)
 		}
+		preview := f.runWithEpicTerminals("epic", "approve", epic, "--actor", "human:mark", "--reason", "Inspect planned lane")
+		if preview.err != nil || preview.stdout != "" || !strings.Contains(preview.stderr, task+"  [routine]") || !strings.Contains(preview.stderr, "Epic approval cancelled; nothing recorded") {
+			t.Fatalf("cancelled preview must show the approved routine lane (rebuild=%t): %#v", rebuild, preview)
+		}
 		got := readPlanApproval(t, f, epic)
 		if got.State != "current" || got.ID != approved.ID || got.Binding.Digest != approved.Binding.Digest {
 			t.Fatalf("lane raise invalidated approved plan: %+v", got)
