@@ -123,7 +123,7 @@ func TestV1StuckFixtureJourney(t *testing.T) {
 	fixtureGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 	run("epic", "validation", "add", epic, "--claim", "Control the stuck task", "--verifier", "human", "--recipe", "docs/recipes/v1-stuck-task.md", "--actor", "human:mark", "--idempotency-key", "recipe")
 	epicText := run("show", epic)
-	if !strings.Contains(strings.Join(strings.Fields(epicText), " "), "V1 Control the stuck task · human · missing · docs/recipes/v1-stuck-task.md") {
+	if !strings.Contains(strings.Join(strings.Fields(epicText), " "), "V1 [missing] Control the stuck task · human · docs/recipes/v1-stuck-task.md") {
 		t.Fatalf("show epic omitted the recipe reference:\n%s", epicText)
 	}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(recipe)), "\n") {

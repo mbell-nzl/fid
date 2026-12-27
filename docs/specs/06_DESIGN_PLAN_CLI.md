@@ -44,11 +44,13 @@ including explanations of descriptor input fields. Descriptor-backed
   discovering a workspace, running git or writing files. `--json` does not
   change this one-line text, and `--project` is ignored for this flag.
 - fid needs a git repository, and git 2.31 or later. Discovery normally runs
-  `git rev-parse` twice from the working directory: once for the worktree's
-  top level (`--show-toplevel`) and once for the git common directory
-  (`--path-format=absolute --git-common-dir`, which needs git 2.31). The
-  project root is that top level, with symlinks resolved, so fid works from
-  any subdirectory. The ledger is `$(git rev-parse --git-common-dir)/fid`,
+  `git rev-parse --show-toplevel --path-format=absolute --git-common-dir`
+  once from the selected directory. It accepts the combined report when it
+  contains exactly two nonempty, newline-terminated absolute paths without
+  NUL bytes. On failure or ambiguous output, it queries the top level
+  and common directory separately. The project root is that top level,
+  with symlinks resolved, so fid works from any subdirectory. The ledger
+  is `$(git rev-parse --git-common-dir)/fid`,
   which every worktree of the repository shares; fid never looks for a
   ledger anywhere else (`04_TRD_CONFIG.md` section 1).
 - `--project <path>` works like `git -C <path>`: discovery starts at `<path>`
@@ -87,10 +89,11 @@ including explanations of descriptor input fields. Descriptor-backed
     linked worktree created at `<git-common-dir>/fid`. Ledger files would
     otherwise be ordinary files in that worktree.
 
-  A newline in a path doesn't stop discovery. Each run reports one path,
-  ended by a newline, and fid strips exactly that newline, because a path
-  may itself end in one. An older git echoes `--path-format=absolute` back
-  in its report, so fid refuses with `unsafe-path`; the detail names the
+  A newline in a path doesn't stop discovery. In the separate-query fallback,
+  each run reports one path, ended by a newline, and fid strips exactly that
+  newline, because a path may itself end in one. An older git echoes
+  `--path-format=absolute` back in its report, so fid refuses with
+  `unsafe-path`; the detail names the
   installed Git version and the required Git 2.31 or later.
 - A project whose ledger directory is registered in the user's
   `accepted-build.json` requires an executable matching the currently or
@@ -845,7 +848,12 @@ capped, with or without `--all`. `event` is null.
  "warnings": [],
  "needs_you": [{"kind": "backup", "summary": "...", "next_action": "fid backup", "subject": null}],
  "in_progress": {"epics": [<epic>], "tasks": [<task>]},
- "ready": {"next": "FID-9f13aa", "epics": [<epic>], "tasks": [<task>]},
+ "ready": {"next": "FID-9f13aa", "epics": [<epic>],
+           "tasks": [{"id": "FID-9f13aa", "title": "Harden login rate limiting", "summary": null,
+                      "status": "todo", "status_category": "unstarted", "epic_id": null,
+                      "sequence": null, "priority": 1, "blocked_by": [], "lane": "assured",
+                      "reason": null, "after": null, "working": null, "kept": null,
+                      "epic_blocked_by": []}]},
  "hint": null}
 ```
 
@@ -853,7 +861,8 @@ capped, with or without `--all`. `event` is null.
   RFC 3339 times; `last_backup_at` is null when no backup is recorded.
 - Optional additive fields `merged_since` (UTC RFC 3339) and `merged`
   describe the digest window and its complete ordered list, `[]` when empty.
-  Each entry has `id`, `title`, `lane`, `pr_number`, `pr_url`, `merged_at`
+  Each entry has `id`, `title`, `summary` (the current task summary or null),
+  `lane`, `pr_number`, `pr_url`, `merged_at`
   (UTC RFC 3339), `judge_call` and `judge_agrees` (null without a revealed
   comparison), `hold_count`, `rework_count`, `tokens` (integer or null without
   usage), `done` (boolean) and `done_state` (the row's status wording).
@@ -895,10 +904,10 @@ capped, with or without `--all`. `event` is null.
   before display truncation. Status writes no Event and needs no network.
   For a task subject the item also has `lane`, null if unset.
 - An epic is
-  `{id, title, status, status_category, state, sequence, priority, progress: {done, total}, tasks}`,
+  `{id, title, summary, status, status_category, state, sequence, priority, progress: {done, total}, tasks}`,
   `state` being `in-progress` or `to-do` and `tasks` the section's tasks.
 - A task is
-  `{id, title, status, status_category, epic_id, sequence, priority, blocked_by, lane}`,
+  `{id, title, summary, status, status_category, epic_id, sequence, priority, blocked_by, lane}`,
   `blocked_by` listing its open blockers' IDs in order. IN PROGRESS tasks
   also have `working` and `kept`, null when absent. READY tasks add
   exactly `next`'s queue entry fields: `reason`, `after`, `working`, `kept` and
@@ -907,6 +916,8 @@ capped, with or without `--all`. `event` is null.
   times are UTC RFC 3339 and `lapsed` is true for interrupted work.
   `lane` is `routine`, `standard`, `assured` or null and follows the same
   hand-off and waiver rules as the text.
+- In both epic and task rows, `summary` is the current issue summary as a
+  string, or null when absent.
 - `ready.next` is the ID `fid next` would hand out here, or null when
   nothing can be handed out or this worktree already holds a task. READY
   keeps status's order, rather than `next`'s unblocking-first queue order.
@@ -1063,10 +1074,15 @@ without a known terminal size), its top border naming the issue's ID and kind:
   no children.
 - **Validation recipes (RESET 3.1b, amended by FID-17214e).** One blank line
   precedes an epic's VALIDATIONS block and separates consecutive validations.
-  Each human validation's row names its recipe path, along with its claim,
-  verifier, state and evidence commit when present. Recipe contents appear
-  in JSON only, read exclusively from the locally known default-branch
-  commit that `fid epic validation pass` uses. Show stays offline.
+  Each validation's state follows its ID in brackets, for example
+  `V1  [missing]  The full test suite passes`. The IDs and states occupy
+  aligned columns, and the claim and its wrapped lines start in the same
+  column. The `[missing]`, `[stale]` and `[failed]` states use the warning
+  colour as `[ASSURED]` does in task rows, while `[current]` uses normal
+  text. Each validation names its verifier and any evidence commit and
+  review rounds. Human validations also name their recipe path. Recipe
+  contents appear in JSON only, read exclusively from the locally known
+  default-branch commit that `fid epic validation pass` uses. Show stays offline.
   A missing recipe, non-regular file, missing local object,
   unavailable default branch or unreadable text produces one diagnostic
   line beneath the row naming its path and reason, and show still succeeds.
@@ -1088,6 +1104,7 @@ The `issue.show` JSON result holds everything, with a null `event`:
 {"issue": <issue.get's issue>,
  "state": null,
  "epic": {"id": "FID-e3a1c0", "kind": "epic", "title": "Operating experience",
+          "summary": null,
           "status": "in_progress", "status_category": "started", "progress": {"done": 2, "total": 7}},
  "task": null,
  "working": null,
@@ -1100,10 +1117,12 @@ The `issue.show` JSON result holds everything, with a null `event`:
  "warnings": [],
  "scheduling": null,
  "blocked_by": [{"id": "FID-1a2b3c", "kind": "task", "title": "Escape controls in status",
+                 "summary": null,
                  "status": "done", "status_category": "completed"}],
  "blocks": [<reference>, <reference>],
  "progress": {"done": 1, "total": 3},
  "children": [{"id": "FID-aa01b2", "kind": "subtask", "title": "Check the manifest schema",
+               "summary": "Reject unsupported manifest versions.",
                "status": "done", "status_category": "completed", "sequence": null,
                "priority": null, "blocked_by": []}]}
 ```
@@ -1194,8 +1213,9 @@ git objects and make no GitHub call. Epics, subtasks and cancelled tasks keep
 their existing displays, with `completion: null`. Show is outside the loop
 commands, so no declared loop-contract field changes.
 
-- `issue` is exactly `issue get`'s, including `edited_at`: the timestamp
-  of the latest recorded edit as defined by the Dates row, with the full
+- `issue` is exactly `issue get`'s, including `summary` and `edited_at`.
+  `edited_at` is the timestamp of the latest recorded edit as defined by
+  the Dates row, with the full
   precision of its journal event, or null when no qualifying dated edit
   is recorded. Older history can supply a date from a criterion addition,
   explicit field changes or dated activity that identifies an edit. Current
@@ -1205,22 +1225,28 @@ commands, so no declared loop-contract field changes.
   and `updated_at` keep their existing meanings. `state` is null except on an epic,
   where it is `in-progress` or `to-do` as in `status`, or `completed` or
   `cancelled` by its own state's category.
-- `epic` is the issue's epic and `task` a subtask's task, or null.
+- `epic` is the issue's epic and `task` a subtask's task, or null. Each
+  non-null reference has `{id, kind, title, summary, status, status_category}`.
+  `epic` also includes `progress`.
 - `working` is the task's live or interrupted hold, in `next`'s
   `{hold_id, worktree, here, actor, since, expires_at, last_heartbeat_at, lapsed}` shape,
   or null when nobody holds it (including a lapsed unstarted task).
 - `scheduling` is `"sequential"` or `"prioritised"` on an epic with
   scheduling, null otherwise.
 - `blocked_by` and `blocks` list every link in both directions, whatever
-  the other end's state, each `{id, kind, title, status,
+  the other end's state, each `{id, kind, title, summary, status,
   status_category}`.
 - `progress` counts the children, completed over not cancelled; it is
   null for a subtask and for a task with no subtasks.
-- `children` is `[]` when there are none; a child's `blocked_by` lists
-  its open blockers' IDs, in order. Each entry on an epic also carries
+- `children` is `[]` when there are none. Each entry has
+  `{id, kind, title, summary, status, status_category, sequence, priority, blocked_by}`.
+  A child's `blocked_by` lists its open blockers' IDs, in order.
+  Each entry on an epic also carries
   `lane` with the same effective lane as its text row (`"routine"`,
   `"standard"`, `"assured"` or null when unset). Subtask entries have
   their existing fields.
+- All issue objects and references carry the current `summary` string, or
+  null when absent.
 
 An unknown ID, including an ID of another kind of record, such as an
 acceptance criterion's, is `issue-not-found` (exit 3), as for `issue get`.
@@ -1592,7 +1618,7 @@ The loop-facing subset is declared and versioned in
  "hold": {"id": "HLD-4c1e9a", "task_id": "FID-9f13aa", "actor": "agent:claude-builder", "model": "claude/opus-5.5",
           "since": "2026-11-10T09:02:11Z", "expires_at": "2026-11-10T10:02:11Z", "replaces": null},
  "task": <task>,
- "epic": {"id": "FID-e3a1c0", "title": "Operating experience", "progress": {"done": 0, "total": 3}},
+ "epic": {"id": "FID-e3a1c0", "title": "Operating experience", "summary": null, "progress": {"done": 0, "total": 3}},
  "queue": [<task> + {"reason": "held-elsewhere", "after": null,
                      "working": {"hold_id": "HLD-77b2c0", "worktree": "/home/mark/projects/fid-wt2",
                                  "here": false, "actor": "agent:claude-builder",
@@ -1607,8 +1633,9 @@ The loop-facing subset is declared and versioned in
   `.error.retryable`.
 - `worktree` is this worktree's root path. `task` is the served task in
   `fid status`'s task shape (section 3), or null for `none`. `epic` is the
-  served task's epic, with its progress as `fid status` gives it, or null
-  when the task has no epic and for `none` (Mark, 12 November 2026).
+  served task's epic, `{id, title, summary, progress}`, with its progress
+  as `fid status` gives it, or null when the task has no epic and for `none`
+  (Mark, 12 November 2026).
 - Holds in `hold`, `working` and `kept` JSON include `model` (a string,
   empty for manual or historical unknown attribution).
 - `hold` is the hold `--claim` took or kept; it is null for `next.get` and
@@ -1622,6 +1649,9 @@ The loop-facing subset is declared and versioned in
   task's epic, `[]` when there are none). After `--claim`, `working` shows
   the holds as the Event left them. Task 1.4b reuses these fields, `epic`
   included, for READY in `fid status`.
+- The served task, its epic and each queue entry include `summary`, the
+  current issue summary as a string or null when absent, including in the
+  `<task>` shapes above.
 
 Text output is `status`'s box at the terminal's width (floor 53, no upper
 cap; default 72 without a known terminal size), headed `fid next` and today's

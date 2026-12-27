@@ -1,0 +1,30 @@
+╭ FID-e3a1c0 ──────────────────────────────────────── epic ╮
+
+  ◆ Recipes                                          to do
+
+  Dates       created unknown
+  Approval    missing
+
+  VALIDATIONS
+  V1   [current]  Confirm the first result · human ·
+                  docs/recipe.md ·
+                  0123456789abcdef0123456789abcdef01234567
+
+  V2   [missing]  Confirm the second result · human ·
+                  docs/recipe.md
+
+  V3   [missing]  Inspect another result · human ·
+                  other.md
+                  other.md: recipe unavailable: not readable as text
+
+  V4   [missing]  Review complete · review:code · rounds
+                  REV-123456
+
+  V5   [stale]    The full test suite passes after the
+                  work in this epic is merged · check:test
+                  ·
+                  0123456789abcdef0123456789abcdef01234567
+
+  V10  [failed]   The binary builds · check:build ·
+                  0123456789abcdef0123456789abcdef01234567
+╰──────────────────────────────────────────────────────────╯
