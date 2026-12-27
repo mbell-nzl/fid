@@ -5,7 +5,9 @@ package integration
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -70,8 +72,7 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 			}
 			newHead := p21PathString(t, after, "result", "handoff", "head")
 			branch, _ := closureRun(t, j.root, "git", "branch", "--show-current")
-			local, _ := closureRun(t, j.root, "git", "remote", "get-url", "--push", "origin")
-			remote, _ := closureRun(t, j.root, "git", "ls-remote", strings.TrimSpace(local), "refs/heads/"+strings.TrimSpace(branch))
+			remote, _ := closureRun(t, j.root, "git", "ls-remote", firstLoopPushTarget(t, j), "refs/heads/"+strings.TrimSpace(branch))
 			if refs := strings.Fields(remote); len(refs) != 2 || refs[0] != newHead {
 				t.Fatalf("updated hand-off differs from pushed head: %v", refs)
 			}
@@ -237,8 +238,35 @@ func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
 func firstLoopGitHubOrigin(t *testing.T, j firstLoop) {
 	t.Helper()
 	local, _ := closureRun(t, j.root, "git", "remote", "get-url", "origin")
-	behindGit(t, j.root, "remote", "set-url", "--push", "origin", strings.TrimSpace(local))
+	p22Write(t, j.state, "local-push-target", strings.TrimSpace(local))
 	behindGit(t, j.root, "remote", "set-url", "origin", "https://github.com/mbell-nzl/fid.git")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The child sees the canonical configuration. All its pushes go to our
+	// fixture bare repository, and network fetches are forbidden.
+	script := `#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args[0] == "fetch":
+    sys.exit("network fetch forbidden")
+if args[0] == "push":
+    if args.count("origin") != 1:
+        sys.exit("fixture push requires origin")
+    target = (Path(os.environ["FIRST_LOOP_STATE"]) / "local-push-target").read_text()
+    args = [target if a == "origin" else a for a in args]
+os.execv(` + strconv.Quote(realGit) + `, [` + strconv.Quote(realGit) + `, *args])
+`
+	if err := os.WriteFile(filepath.Join(j.state, "bin", "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func firstLoopPushTarget(t *testing.T, j firstLoop) string {
+	t.Helper()
+	return string(readP21File(t, filepath.Join(j.state, "local-push-target")))
 }
 
 func firstLoopMergeReviewedHead(t *testing.T, j firstLoop, head, strategy string) {

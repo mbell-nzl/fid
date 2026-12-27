@@ -157,8 +157,10 @@ Assured update. An Assured hand-off at the current default tip stays available
 for the person's approval or merge. Assured merges still require the person.
 For a reviewed Assured task, `next --claim` also needs GitHub to confirm
 that the hand-off's PR is OPEN at the recorded head, in the origin repository
-and targeting its default branch. This applies to `default-behind` and
-`default-conflict` returns, including when the task has a current waiver.
+and targeting its default branch. The PR source must be the local task branch
+in that same repository, and origin must have one push URL for that
+repository. This applies to `default-behind` and `default-conflict` returns,
+including when the task has a current waiver.
 The loop leaves the hand-off in review for `done` if confirmation is missing,
 unavailable, or the PR has closed, merged or changed head. A later claim
 tries again. The request runs before the ledger write lock, bound to the same
@@ -188,20 +190,29 @@ For a served in-progress task with a default-behind receipt, `next` can add
 HEAD against its current default merge-base using fid's fingerprint algorithm,
 and requires that base to equal the returned default commit. Missing local
 evidence yields false; absence also cannot authorize the loop's shortcut.
-On `resume`, the same pending receipt supplies the `rework` object, including
-its original default ref, commit and hand-off ID, through linked replacement
-holds. The loop can retry a clean update interrupted before or after its merge
-or checks without starting another builder. An ordinary new hand-off ends this
+On `resume`, the same pending default-return receipt supplies the `rework`
+object, including its original default ref, commit and hand-off ID, through
+linked replacement holds. The loop can retry a clean update interrupted
+before or after its merge or checks without starting another builder. An ordinary new hand-off ends this
 pending provenance.
 After a clean merge, the loop uses this observation to run `fid check` and
 hand off again under its kept builder hold, with a heartbeat throughout the
 merge, checks and push. It retains the existing PR and report. A conflict,
 changed/unknown fingerprint or unsuccessful/unqualified check starts a builder
-session; command/protocol/environment failures stop loudly. The updated head
-needs new check receipts and GitHub CI before merging. A review still due or
-missing local comparison never produces either return. `rework_unavailable`, when present, explains a
-missing local comparison; `--explain` shows that problem in text. Reads never
-fetch. Review and person-approval currency still follows the new hand-off's
+session; command/protocol/environment failures stop loudly. For an Assured
+default return, the loop confirms the same open PR and source ref before
+resuming, before a builder fallback, and immediately before publishing. It
+pushes the exact checked commit to that ref and confirms the open PR has
+that head before handing off. On an interrupted successful push, an open PR
+at the exact local commit descended from the original hand-off can resume.
+Unavailable or changed PR confirmation parks the update for another pass,
+preserving its original immutable hand-off. If `done` confirms a merge of
+that hand-off while the update is parked, it restores the original review
+reservation and reconciles it through the ordinary completion gates. The
+updated head needs new check receipts and GitHub CI before merging. A review
+still due or missing local comparison never produces either return.
+`rework_unavailable`, when present, explains missing local comparison or
+PR confirmation; `--explain` shows that problem in text. Reads never fetch. Review and person-approval currency still follows the new hand-off's
 fingerprint. A clean `default-behind` update also retains the judge's call;
 an edited fingerprint needs review and a new judge call. This inheritance
 follows the linked update receipts, including repeated clean updates and

@@ -29,25 +29,36 @@ func prepareConflicts(options Options) (Options, error) {
 	// Bind remote observations to the immutable hand-off and the same default
 	// tip as the local preview. Only the pre-lock pass can contact GitHub.
 	type prKey struct{ handoff, url, head, ref, commit string }
-	confirmations := map[prKey]error{}
+	type confirmation struct {
+		target updateTarget
+		err    error
+	}
+	confirmations := map[prKey]confirmation{}
 	prIdentity := func(h handoffrecord.Record, e defaultconflict.Evidence) prKey {
 		return prKey{h.ID, h.PR, h.Head, e.DefaultRef, e.DefaultCommit}
 	}
 	read.confirmPR = func(h handoffrecord.Record, e defaultconflict.Evidence) error {
 		k := prIdentity(h, e)
-		if err, ok := confirmations[k]; ok {
-			return err
+		if c, ok := confirmations[k]; ok {
+			return c.err
 		}
-		err := confirmOpenPR(options.WorkspaceRoot, h, e, options.GitHubRunner)
-		confirmations[k] = err
+		target, err := confirmOpenPR(options.WorkspaceRoot, h, e, options.GitHubRunner)
+		confirmations[k] = confirmation{target, err}
 		return err
 	}
 	options.confirmPR = func(h handoffrecord.Record, e defaultconflict.Evidence) error {
-		err, ok := confirmations[prIdentity(h, e)]
+		c, ok := confirmations[prIdentity(h, e)]
 		if !ok {
 			return fmt.Errorf("PR open state was not confirmed before claiming; retry next")
 		}
-		return err
+		if c.err != nil {
+			return c.err
+		}
+		target, err := readUpdateTarget(options.WorkspaceRoot)
+		if err != nil || target != c.target {
+			return fmt.Errorf("local PR source changed during confirmation; retry next")
+		}
+		return nil
 	}
 	if _, err := journal.EnsureProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
 		return options, err

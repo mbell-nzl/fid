@@ -98,15 +98,15 @@ func validateReworkHold(tx *sql.Tx, event Event) error {
 	return nil
 }
 
-// Rework metadata belongs only to the returning round. New build holds may
-// explicitly record null, as older inserts do implicitly through the default.
+// Only validated review/default returns and restoration after a recorded merge
+// change rework metadata. New build holds may explicitly record null.
 func validReworkColumn(event Event, effect Effect, value any) bool {
 	if !event.IsV2() {
 		return false
 	}
 	switch effect.Op {
 	case "update":
-		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict"
+		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict" || event.EventType == "task.default-update-restored"
 	case "insert":
 		return currentEventValue(value) == nil && (event.EventType == "hold.taken" || event.EventType == "task.taken-over")
 	}

@@ -41,30 +41,67 @@ func (c *reviewCandidate) confirmAssuredUpdate(conn reviewrecord.Queryer, option
 	return nil
 }
 
-func confirmOpenPR(root string, h handoffrecord.Record, e defaultconflict.Evidence, run github.Runner) error {
+type updateTarget struct {
+	repo   github.Repository
+	branch string
+}
+
+func readUpdateTarget(root string) (updateTarget, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), github.DefaultTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "remote", "get-url", "origin")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
-	origin, err := cmd.Output()
-	if err != nil {
-		return fmt.Errorf("PR open state unavailable: read origin URL: %w", err)
+	git := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
 	}
-	repo, err := github.ParseOrigin(strings.TrimSpace(string(origin)))
+	origin, err := git("remote", "get-url", "origin")
 	if err != nil {
-		return fmt.Errorf("PR open state unavailable: %w", err)
+		return updateTarget{}, fmt.Errorf("read origin URL: %w", err)
 	}
-	client, err := github.New(repo, strings.TrimPrefix(e.DefaultRef, "origin/"), run)
+	repo, err := github.ParseOrigin(origin)
 	if err != nil {
-		return fmt.Errorf("PR open state unavailable: %w", err)
+		return updateTarget{}, err
+	}
+	push, err := git("remote", "get-url", "--push", "--all", "origin")
+	if err != nil {
+		return updateTarget{}, fmt.Errorf("read origin push URL: %w", err)
+	}
+	pushRepo, err := github.ParseOrigin(push)
+	if err != nil || !repo.Equal(pushRepo) {
+		return updateTarget{}, fmt.Errorf("origin must have one push URL in the PR repository")
+	}
+	branch, err := git("branch", "--show-current")
+	if err != nil {
+		return updateTarget{}, fmt.Errorf("read task branch: %w", err)
+	}
+	if branch == "" {
+		return updateTarget{}, fmt.Errorf("task branch is detached")
+	}
+	return updateTarget{repo, branch}, nil
+}
+
+func confirmOpenPR(root string, h handoffrecord.Record, e defaultconflict.Evidence, run github.Runner) (updateTarget, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), github.DefaultTimeout)
+	defer cancel()
+	target, err := readUpdateTarget(root)
+	if err != nil {
+		return updateTarget{}, fmt.Errorf("PR open state unavailable: %w", err)
+	}
+	client, err := github.New(target.repo, strings.TrimPrefix(e.DefaultRef, "origin/"), run)
+	if err != nil {
+		return updateTarget{}, fmt.Errorf("PR open state unavailable: %w", err)
 	}
 	pr, err := client.PR(ctx, h.PR)
 	if err != nil {
-		return fmt.Errorf("PR open state unavailable: %w", err)
+		return updateTarget{}, fmt.Errorf("PR open state unavailable: %w", err)
 	}
 	if pr.State != "OPEN" || pr.HeadSHA != h.Head {
-		return fmt.Errorf("PR %s is %s at head %s; need OPEN at hand-off head %s", h.PR, pr.State, pr.HeadSHA, h.Head)
+		return updateTarget{}, fmt.Errorf("PR %s is %s at head %s; need OPEN at hand-off head %s", h.PR, pr.State, pr.HeadSHA, h.Head)
 	}
-	return nil
+	if pr.CrossRepository || pr.HeadRef != target.branch || pr.HeadRef == pr.BaseRef {
+		return updateTarget{}, fmt.Errorf("PR %s source branch must be the local task branch %s in origin", h.PR, target.branch)
+	}
+	return target, nil
 }

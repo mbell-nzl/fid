@@ -2,7 +2,7 @@
 import contextlib, hashlib, json, os, re, shlex, signal, sys, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
-from loop_merge import merge_if_ready
+from loop_merge import AssuredUpdate, DefaultUpdateUnavailable, merge_if_ready
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -444,11 +444,8 @@ def update_heartbeat(cwd, hold):
         thread.join()
     if errors: raise RuntimeError(f"default update heartbeat failed: {errors}")
 
-def clean_default_update(cwd, actor, model, work, hold, output, branch):
+def clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update=None):
     if run(cwd, "git", "status", "--porcelain"): return False
-    prior = fid(cwd, "show", work["task"]["id"])["handoff"]
-    if not prior or prior["id"] != work["rework"]["handoff_id"]:
-        raise RuntimeError("default update hand-off changed")
     with update_heartbeat(cwd, hold):
         merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
         if merged.returncode not in (0, 1):
@@ -467,7 +464,10 @@ def clean_default_update(cwd, actor, model, work, hold, output, branch):
         if (run(cwd, "git", "status", "--porcelain") or run(cwd, "git", "rev-parse", "HEAD") != head or
                 run(cwd, "git", "branch", "--show-current") != branch):
             raise RuntimeError("default update checks changed the task branch or tree")
-        run(cwd, "git", "push", "-u", "origin", branch)
+        if update:
+            update.publish(head)
+        else:
+            run(cwd, "git", "push", "-u", "origin", branch)
     fid(cwd, "handoff", *hold, "--pr", prior["pr"], "--idempotency-key", output.name + "-update-handoff")
     print(f"updated {work['task']['id']} without a builder session", flush=True)
     return True
@@ -519,6 +519,7 @@ def main():
         output = Path(run(build, "git", "rev-parse", "--absolute-git-dir")) / "fid-loop/runs" / uuid.uuid4().hex
         output.mkdir(parents=True)
         print(f"{work['kind']}: {work['task']['id']} ({output})", flush=True)
+        update = None
         if is_review:
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError("review worktree has uncommitted changes")
             run(cwd, "git", "checkout", "--detach", work["review"]["handoff"]["head"])
@@ -531,13 +532,22 @@ def main():
             branch = run(cwd, "git", "branch", "--show-current")
             if branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
             cause = work.get("rework", {}).get("cause")
+            if cause in ("default-behind", "default-conflict"):
+                shown = fid(cwd, "show", work["task"]["id"])
+                prior = shown["handoff"]
+                if not prior or prior["id"] != work["rework"]["handoff_id"]:
+                    raise RuntimeError("default update hand-off changed")
+                if shown["issue"].get("lane") == "assured":
+                    update = AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run)
             if cause == "default-behind":
-                if clean_default_update(cwd, actor, model, work, hold, output, branch):
+                if clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update):
                     ACTIVE = None
                     print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
                     continue
-            elif cause == "default-conflict":
+            elif cause == "default-conflict" and work["kind"] == "rework":
                 run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
+            if update:
+                update.confirm([update.remote])
         context = agent(cwd, role, actor, model, work, output)
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
@@ -547,6 +557,7 @@ def main():
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError(f"agent left uncommitted changes; see {output}")
             if work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):
                 record_answers(cwd, actor, work["task"]["id"], output / "answers.json")
+            checked_head = run(cwd, "git", "rev-parse", "HEAD") if update else None
             checks = fid(cwd, "show", work["task"]["id"])["checks"]
             if all(c["satisfied"] is True for c in checks if c["required"] is True):
                 print(f"reusing required checks for {work['task']['id']} on the current tree", flush=True)
@@ -554,16 +565,32 @@ def main():
                 fid(cwd, "check", *hold, "--idempotency-key", output.name + "-check")
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
-            run(cwd, "git", "push", "-u", "origin", branch)
-            prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
-            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(body))
-            if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+            if update:
+                update.publish(checked_head)
+                pr = update.url
+                run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+                update.verify_published(checked_head)
+            else:
+                run(cwd, "git", "push", "-u", "origin", branch)
+                prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
+                pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(body))
+                if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
         ACTIVE = None
         print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
 
 if __name__ == "__main__":
     try: main()
+    except DefaultUpdateUnavailable as error:
+        print(f"default update unavailable: {error}", flush=True)
+        try:
+            cwd, hold, _ = ACTIVE
+            fid(cwd, "park", *hold, "--interrupted", "--reason", str(error)[:500], "--idempotency-key", uuid.uuid4().hex)
+            done(cwd, hold[hold.index("--actor") + 1])
+            print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
+        except Exception as park_error:
+            print(f"park/reconciliation failed: {park_error}", file=sys.stderr)
+            sys.exit(1)
     except (Exception, KeyboardInterrupt) as error:
         print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
         if ACTIVE:

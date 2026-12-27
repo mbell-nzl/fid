@@ -13,12 +13,10 @@ import (
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
-// Use a GitHub identity for the synthetic PR, while leaving pushes pointed at
-// the isolated bare fixture. The injected adapter never invokes real gh.
+// Use a GitHub identity for the synthetic PR. The injected adapter never
+// invokes real gh, and these tests perform no pushes.
 func stubOpenUpdatePR(t *testing.T, f *statusFixture, task string) {
 	t.Helper()
-	local := strings.TrimSpace(identityGit(t, f.workspace, "remote", "get-url", "origin"))
-	runGitForTest(t, f.workspace, "remote", "set-url", "--push", "origin", local)
 	runGitForTest(t, f.workspace, "remote", "set-url", "origin", "https://github.com/mbell-nzl/fid.git")
 	f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
 		conn, err := reviewwork.OpenProjection(f.workspace)
@@ -124,6 +122,16 @@ func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
 			if stale["kind"] != "none" || stale["rework_unavailable"] == nil || event != nil || startEventCount(t, f.workspace) != before {
 				t.Fatalf("stale merge preview used after PR confirmation and tree change: %v event=%v", stale, event)
 			}
+			f.nextRunner = func(ctx context.Context, args, env []string) github.Result {
+				response := openRunner(ctx, args, env)
+				runGitForTest(t, f.workspace, "branch", "-m", "renamed-during-confirmation")
+				return response
+			}
+			stale, event = lifecycleResult(t, f.run(claimArgs...), "next.claim")
+			if stale["kind"] != "none" || stale["rework_unavailable"] == nil || event != nil || startEventCount(t, f.workspace) != before {
+				t.Fatalf("stale branch used after PR confirmation: %v event=%v", stale, event)
+			}
+			runGitForTest(t, f.workspace, "branch", "-m", "task")
 			f.nextRunner = openRunner
 			got, _ := lifecycleResult(t, f.run(claimArgs...), "next.claim")
 			want := "default-behind"
