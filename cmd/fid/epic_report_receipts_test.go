@@ -144,6 +144,77 @@ func removeReportCommit(t *testing.T, f *statusFixture, head string) {
 	}
 }
 
+func TestEpicReportOfflineBinding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		waive, review bool
+	}{
+		{name: "waiver-only", waive: true},
+		{name: "review-only", review: true},
+		{name: "reviewed-and-waived", waive: true, review: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, epic := epicReportFixture(t)
+			path := filepath.Join(f.workspace, ".fid.toml")
+			raw := strings.Replace(string(mustReadCommandFile(t, path)), "[lanes.standard]\nchecks = ['unit']", "[lanes.standard]\nchecks = ['smoke']", 1)
+			raw += "\n[checks.smoke]\nrun=['true']\ntimeout='1m'\n"
+			writeBackupTestFile(t, path, raw)
+			base := policyCommit(t, f.workspace)
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", base)
+			task := epicReportTask(t, f, epic, "Offline hand-off")
+			approveTestEpic(t, f, epic)
+			hold := reportStart(t, f, epic, task)
+			head := reportCommit(t, f, "AGENTS.md")
+			check := reportCheckAndHandoff(t, f, task, hold)
+			var waiverID, roundID string
+			if tc.waive {
+				waiver := waiveSuccess(t, waiveForTest(f, task, task+"\n", true, "--lane", "standard"))["decision"].(map[string]any)
+				waiverID = waiver["decision_id"].(string)
+			}
+			if tc.review {
+				review, _ := lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
+				roundID = review["round"].(map[string]any)["id"].(string)
+			}
+			// Legacy hand-offs recorded no comparison fingerprint themselves.
+			startSQL(t, f, `UPDATE handoffs SET record_json=json_remove(record_json,'$.judge_binding')`)
+			removeReportCommit(t, f, head)
+			report := readEpicReport(t, f, epic)
+			reportFact(t, report, "CHECKS BY COMMIT", task, check, head, "unit", "passed")
+			if tc.waive {
+				reportFact(t, report, "WAIVERS", task, waiverID, "current for recorded hand-off", head)
+				reportFact(t, report, "CHECKS BY COMMIT", task, "smoke", "counting pass missing", "standard", head)
+				if strings.Contains(mustJSON(t, report), "separate review evidence missing") {
+					t.Fatal("waived hand-off reported a missing separate review")
+				}
+			}
+			if tc.review {
+				reportFact(t, report, "REVIEWS", task, roundID, head, "current for recorded hand-off")
+				if strings.Contains(mustJSON(t, report), "primary review evidence missing") {
+					t.Fatal("recorded primary review reported missing")
+				}
+			} else {
+				reportFact(t, report, "REVIEWS", task, "primary review evidence missing", head)
+			}
+
+			// Sharing a head is insufficient when the recorded comparison's
+			// base differs and Git cannot compute the new fingerprint.
+			olderBase := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", base+"^"))
+			startSQL(t, f, `UPDATE handoffs SET record_json=json_set(record_json,'$.base','`+olderBase+`')`)
+			report = readEpicReport(t, f, epic)
+			if tc.waive {
+				reportFact(t, report, "WAIVERS", task, waiverID, "not known", "fingerprint missing")
+			}
+			if tc.review {
+				reportFact(t, report, "REVIEWS", task, roundID, "currency not known", "fingerprint missing")
+			}
+			reportFact(t, report, "REVIEWS", task, "primary review evidence missing", head)
+			reportFact(t, report, "REVIEWS", task, "separate review evidence missing", head)
+		})
+	}
+}
+
 func TestEpicReportCompletedOffline(t *testing.T) {
 	t.Parallel()
 	f, epic := epicReportFixture(t)

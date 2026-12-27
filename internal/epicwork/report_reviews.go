@@ -69,10 +69,7 @@ func (r *reportReader) readReviews(t taskReport) error {
 	if err != nil {
 		return err
 	}
-	rounds, err := reviewrecord.Read(r.conn, t.ID)
-	if err != nil {
-		return err
-	}
+	rounds := t.rounds
 	open, ordinary, judge := 0, 0, false
 	ids := map[string]bool{}
 	for _, round := range rounds {

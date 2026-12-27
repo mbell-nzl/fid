@@ -287,6 +287,25 @@ func TestEpicReportRecordedEvidence(t *testing.T) {
 	}
 }
 
+func TestEpicReportSameFamily(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	task := epicReportTask(t, f, epic, "Review by a different model in the builder's family")
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	reportCommit(t, f, "AGENTS.md")
+	reportCheckAndHandoff(t, f, task, hold)
+	input := reviewInput()
+	input["reviewer"].(map[string]any)["model"] = "codex/gpt-6.3-astra"
+	result, _ := lifecycleResult(t, recordReviewTask(t, f, input, "primary", "human:courier", task), "review.record")
+	roundID := result["round"].(map[string]any)["id"].(string)
+	report := readEpicReport(t, f, epic)
+	fact := reportFact(t, report, "REVIEWS", task, roundID, "codex/gpt-6.3-astra", "same model family as builder (codex/gpt-6.1-sol)")
+	if strings.Contains(fact, "different from recorded builder model families") {
+		t.Fatalf("same-family review mislabeled: %s", fact)
+	}
+}
+
 func TestEpicReportPendingAndChangedJournal(t *testing.T) {
 	t.Parallel()
 	for _, edited := range []bool{false, true} {
