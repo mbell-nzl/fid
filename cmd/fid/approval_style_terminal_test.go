@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mbell-nzl/fid/internal/display"
 )
@@ -45,13 +44,9 @@ func runDecisionStyle(t *testing.T, f *statusFixture, action, answer, noColor st
 		args = append(args, "--lane", "routine")
 	}
 	cmd.SetArgs(append(args, extra...))
-	now := f.clock
-	if now == nil {
-		now = time.Now
-	}
 	cmd.SetContext(context.WithValue(cmd.Context(), displayEnvironmentKey{}, displayEnvironment{
 		environ: []string{"PAGER=/bin/sh " + pager, "PAGER_RECORD=" + record, "XDG_CONFIG_HOME=" + f.configHome, noColor},
-		now:     now, screen: display.TerminalScreen,
+		now:     f.commandEnvironment().now, screen: display.TerminalScreen,
 	}))
 	err := cmd.Execute()
 	if _, statErr := os.Stat(record); !os.IsNotExist(statErr) {

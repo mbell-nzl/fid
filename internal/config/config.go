@@ -45,7 +45,14 @@ type WorkspacePaths struct {
 // root has no .git entry it can read, it names root/.git/fid, where a main
 // worktree keeps the ledger.
 func LedgerDir(root string) string {
-	return filepath.Join(gitCommonDir(root), LedgerDirName)
+	common := gitCommonDir(root)
+	// Resolve Git's directory before forming the ledger path. Discovery
+	// verifies it against Git's own report, and the access guard can then
+	// distinguish a Git directory alias from a link in the ledger itself.
+	if resolved, err := filepath.EvalSymlinks(common); err == nil {
+		common = resolved
+	}
+	return filepath.Join(common, LedgerDirName)
 }
 
 func gitCommonDir(root string) string {

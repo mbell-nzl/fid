@@ -9,12 +9,14 @@ import (
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/next"
+	"github.com/mbell-nzl/fid/internal/questions"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
 type workingTask struct {
 	JudgeRounds []reviewrecord.RoundView `json:"judge_rounds,omitempty"`
 	issues.OverviewTask
+	Answer  *questions.Answer        `json:"answer,omitempty"`
 	Working *holds.Working           `json:"working"`
 	Kept    *holds.Kept              `json:"kept"`
 	Merge   *mergerecord.ReviewState `json:"merge,omitempty"`
@@ -74,10 +76,16 @@ func (result Result) readySection(source issues.OverviewSection) issues.Overview
 }
 
 func (result Result) readyFields() any {
-	listed := mapSection(result.Ready, func(task issues.OverviewTask) next.Entry { return result.entries[task.ID] })
+	type readyTask struct {
+		next.Entry
+		Answer *questions.Answer `json:"answer,omitempty"`
+	}
+	listed := mapSection(result.Ready, func(task issues.OverviewTask) readyTask {
+		return readyTask{Entry: result.entries[task.ID], Answer: result.answers[task.ID]}
+	})
 	return struct {
 		Next *string `json:"next"`
-		section[next.Entry]
+		section[readyTask]
 	}{Next: result.Next, section: listed}
 }
 
@@ -107,7 +115,8 @@ func (result Result) baseStartedVerdict(task issues.OverviewTask) string {
 	if merge := result.merges[task.ID]; merge != nil && merge.Summary() != "" {
 		return merge.Summary()
 	}
-	if kept := result.entries[task.ID].Kept; kept != nil {
+	entry := result.entries[task.ID]
+	if kept := entry.Kept; kept != nil {
 		if kept.Mode == "rework" {
 			return "rework in " + filepath.Base(kept.Worktree)
 		}
@@ -115,6 +124,9 @@ func (result Result) baseStartedVerdict(task issues.OverviewTask) string {
 			return "in review"
 		}
 		if kept.Mode == "waiting" {
+			if answer := result.answers[task.ID]; answer != nil {
+				return "ready to resume · answered by " + answer.Actor
+			}
 			return "waiting for you"
 		}
 		return "interrupted in " + filepath.Base(kept.Worktree)

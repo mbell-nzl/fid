@@ -81,8 +81,7 @@ func TestEpicDiscoveredBlockerExceptionLimits(t *testing.T) {
 func TestEpicUnapprovedLapsedUnstartedHoldFreesWorktree(t *testing.T) {
 	t.Parallel()
 	f, epic := newEpicCancellationFixture(t)
-	now := time.Now()
-	f.clock = func() time.Time { return now }
+	f.clock = time.Now
 	epicDoneChild(t, f, epic, "planned")
 	approveTestEpic(t, f, epic)
 	lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "human:mark"), "next.claim")
@@ -93,7 +92,8 @@ func TestEpicUnapprovedLapsedUnstartedHoldFreesWorktree(t *testing.T) {
 	if live["kind"] != "none" {
 		t.Fatalf("live hold abandoned: %v", live)
 	}
-	now = now.Add(holds.Lifetime + time.Minute)
+	now := f.clock().Add(holds.Lifetime + time.Minute)
+	f.clock = func() time.Time { return now }
 	lapsed, _ := lifecycleResult(t, f.run("--json", "next", "--actor", "human:mark"), "next.get")
 	if lapsed["kind"] != "new" || lapsed["task"].(map[string]any)["id"] != orphan {
 		t.Fatalf("expired unstarted hold occupied worktree: %v", lapsed)

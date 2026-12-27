@@ -34,8 +34,7 @@ func TestSeparateReviewPolicyFrozenAtHandoff(t *testing.T) {
 	for _, off := range []bool{false, true} {
 		t.Run(map[bool]string{false: "enabled then disabled", true: "disabled then enabled"}[off], func(t *testing.T) {
 			t.Parallel()
-			now := time.Now().Add(time.Minute)
-			f, task := canonicalReviewFixtureWithClock(t, "assured", false, func() time.Time { return now }, func(f *statusFixture) { setSeparateReviewPolicy(t, f, off) })
+			f, task := canonicalReviewFixtureWithClock(t, "assured", false, time.Now, func(f *statusFixture) { setSeparateReviewPolicy(t, f, off) })
 			lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")
 			setSeparateReviewPolicy(t, f, !off)
 			// Read today's policy and record its change through a policy-consuming

@@ -47,19 +47,51 @@ func Resolve(start string) (string, error) {
 // Discover refuses with ErrUnsafeLedger where fid could write outside <common>/fid or
 // where git could track the ledger: where LedgerDir names a different ledger
 // from git's, or where the common directory is inside the worktree but not
-// within a .git directory, or the worktree is inside the ledger.
+// within a .git directory, or the worktree is inside the ledger. Once the
+// location is verified, it checks build acceptance before inspecting the
+// ledger itself.
 func Discover(start string) (string, error) {
+	root, err := discoverLedgerLocation(start, false)
+	if err != nil {
+		return "", err
+	}
+	if err := config.CheckLedgerAccess(os.Getenv, config.LedgerDir(root)); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+// DiscoverForInstallation verifies a repository's ledger location without
+// opening the ledger or applying its current build acceptance. Only the
+// installation command needs to discover protected locations before acceptance.
+// The explicitly selected path owns discovery, even inside a Git hook.
+func DiscoverForInstallation(start string) (string, error) {
+	return discoverLedgerLocation(start, true)
+}
+
+type discoveryGitReader func(string, ...string) ([]byte, error)
+
+func discoverLedgerLocation(start string, installing bool) (string, error) {
 	directory, err := absoluteDirectory(start)
 	if err != nil {
 		return "", err
 	}
-	options, err := discoveryGitOptions()
-	if err != nil {
-		return "", notARepository(directory, err)
+	read := gitOutput
+	var options []string
+	if installing {
+		read = installationGitOutput
+	} else {
+		options, err = discoveryGitOptions()
+		if err != nil {
+			return "", notARepository(directory, err)
+		}
 	}
-	root, common, err := discoveryPaths(directory, options)
+	root, common, err := discoveryPaths(directory, options, read)
 	if err != nil {
 		return "", err
+	}
+	if installing && !within(root, directory) {
+		return "", unsafeLedger("the protected path %s is outside the discovered worktree %s", directory, root)
 	}
 	if err := checkLedgerLocation(root, common); err != nil {
 		return "", err
@@ -67,21 +99,38 @@ func Discover(start string) (string, error) {
 	return root, nil
 }
 
-func discoveryPaths(directory string, options []string) (string, string, error) {
-	lines := revParseLines(directory, options, 2, "--show-toplevel", "--path-format=absolute", "--git-common-dir")
+// Repository selectors and command-line config inherited from Git can pin
+// discovery to the installer's own repository. Drop them for installation
+// only, preserving normal hook discovery for all other fid commands.
+func installationGitOutput(directory string, arguments ...string) ([]byte, error) {
+	var environment []string
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		switch key {
+		case "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
+			"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS":
+			continue
+		}
+		environment = append(environment, entry)
+	}
+	return gitOutputWithEnvironment(directory, environment, arguments...)
+}
+
+func discoveryPaths(directory string, options []string, read discoveryGitReader) (string, string, error) {
+	lines := read.revParseLines(directory, options, 2, "--show-toplevel", "--path-format=absolute", "--git-common-dir")
 	if lines != nil && filepath.IsAbs(lines[0]) && filepath.IsAbs(lines[1]) {
 		return lines[0], lines[1], nil
 	}
-	root, err := gitPath(directory, options, "--show-toplevel")
+	root, err := read.gitPath(directory, options, "--show-toplevel")
 	if err != nil {
 		return "", "", notARepository(directory, err)
 	}
-	common, err := gitPath(directory, options, "--path-format=absolute", "--git-common-dir")
+	common, err := read.gitPath(directory, options, "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return "", "", notARepository(directory, err)
 	}
 	if strings.HasPrefix(common, "--path-format=absolute\n") || common == "--path-format=absolute" {
-		version, err := gitOutput(directory, "--version")
+		version, err := read(directory, "--version")
 		if err != nil {
 			return "", "", unsafeLedger("git does not support --path-format=absolute; fid needs git 2.31 or later (read git version: %v)", err)
 		}
@@ -93,23 +142,23 @@ func discoveryPaths(directory string, options []string) (string, string, error) 
 // gitPath returns the one path `git rev-parse` reports for arguments. Git
 // ends its output with a newline, and a path may end in one too, so exactly
 // one is stripped.
-func gitPath(directory string, options []string, arguments ...string) (string, error) {
-	output, err := revParse(directory, options, arguments...)
+func (read discoveryGitReader) gitPath(directory string, options []string, arguments ...string) (string, error) {
+	output, err := read.revParse(directory, options, arguments...)
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSuffix(string(output), "\n"), nil
 }
 
-func revParse(directory string, options []string, arguments ...string) ([]byte, error) {
+func (read discoveryGitReader) revParse(directory string, options []string, arguments ...string) ([]byte, error) {
 	args := append(append([]string(nil), options...), "rev-parse")
-	return gitOutput(directory, append(args, arguments...)...)
+	return read(directory, append(args, arguments...)...)
 }
 
 // A path can include a line feed. Require exactly one terminated, nonempty
 // line per question, or let the caller ask the original questions separately.
-func revParseLines(directory string, options []string, count int, arguments ...string) []string {
-	out, err := revParse(directory, options, arguments...)
+func (read discoveryGitReader) revParseLines(directory string, options []string, count int, arguments ...string) []string {
+	out, err := read.revParse(directory, options, arguments...)
 	if err != nil || len(out) == 0 || out[len(out)-1] != '\n' {
 		return nil
 	}
@@ -138,7 +187,7 @@ func discoveryGitOptions() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve GIT_DIR: %w", err)
 	}
-	root, err := gitPath(".", nil, "--show-toplevel")
+	root, err := discoveryGitReader(gitOutput).gitPath(".", nil, "--show-toplevel")
 	if err != nil {
 		return nil, fmt.Errorf("resolve hook worktree: %w", err)
 	}
@@ -150,9 +199,9 @@ func notARepository(directory string, err error) error {
 }
 
 // checkLedgerLocation refuses unless git and LedgerDir name the same ledger
-// for the worktree root, and git can't track it. LedgerDir reads paths
-// lexically while git resolves symlinks, so both sides are compared resolved:
-// a .git that is itself a symlink is no disagreement.
+// for the worktree root, and git can't track it. Both sides are compared
+// with the common directory resolved: a .git that is itself a symlink is
+// no disagreement. The ledger directory itself is still checked separately.
 func checkLedgerLocation(root, common string) error {
 	resolvedGitLedger, agree := agreedLedger(root, common)
 	if !agree {

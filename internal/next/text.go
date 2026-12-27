@@ -117,7 +117,7 @@ func (text textWriter) message(result Result, explain bool) []string {
 		}
 		return append(lines, text.step("fid show "+id)...)
 	case result.Kind == KindResume && result.Answer != nil:
-		return append(text.prose(indent, "Answer: "+result.Answer.Text), text.step("fid show "+id)...)
+		return append(text.prose(indent, "Answer by "+result.Answer.Actor+": "+result.Answer.Text), text.step("fid show "+id)...)
 	case result.Kind == KindResume && result.Interrupted != nil:
 		detail := "work stopped at " + text.clock(result.Interrupted.Since) + " without a park"
 		if result.Interrupted.Reason != nil {

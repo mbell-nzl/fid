@@ -56,10 +56,11 @@ var modelFlagDomain = flagDomain{[]string{modelid.Pattern}, "RESET 1.6d model at
 func newStringFlagDomains() (flagDomain, map[string]map[string]flagDomain) {
 	actor := patternDomain("P21 §2 standalone Actor", policy.ActorPattern)
 	return actor, map[string]map[string]flagDomain{
-		"next":         {"model": modelFlagDomain},
-		"takeover":     {"model": modelFlagDomain},
-		"init":         {"prefix": patternDomain("P21 §4.1 project.init", "^[A-Z][A-Z0-9]{0,15}$")},
-		"issue update": {"lane": enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured")},
+		"next":                     {"model": modelFlagDomain},
+		"takeover":                 {"model": modelFlagDomain},
+		"maintenance accept-build": {"protect": {[]string{"repository path"}, "FID-0bb80c accepted build", func(value string) bool { return value != "" && utf8.ValidString(value) }}},
+		"init":                     {"prefix": patternDomain("P21 §4.1 project.init", "^[A-Z][A-Z0-9]{0,15}$")},
+		"issue update":             {"lane": enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured")},
 		"issue create": {
 			"lane":       enumDomain("RESET 1.5a4 planning lane", "routine", "standard", "assured"),
 			"kind":       enumDomain("P21 §4.1 issue.create", "epic", "subtask", "task"),

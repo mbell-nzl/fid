@@ -6,6 +6,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/persondecision"
+	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/questions"
 )
 
@@ -28,6 +29,18 @@ func (ctx writeContext) parkWaiting(hold holds.Hold) (journal.Event, map[string]
 
 func Answer(options Options) (Result, error) {
 	return write(options, "task.answer", func(ctx writeContext) (journal.Event, map[string]any, error) {
+		var loaded policy.Loaded
+		human := policy.Allows(options.Actor, policy.PersonDecisions)
+		if !human {
+			var err error
+			loaded, err = policy.Load(options.WorkspaceRoot)
+			if err != nil {
+				return journal.Event{}, nil, err
+			}
+			if !loaded.Effective.AllowsDelegatedAnswer(options.Actor) {
+				return journal.Event{}, nil, &persondecision.DeniedError{Actor: options.Actor}
+			}
+		}
 		history, err := questions.Read(ctx.conn, options.TaskID)
 		if err != nil {
 			return journal.Event{}, nil, err
@@ -36,7 +49,13 @@ func Answer(options Options) (Result, error) {
 			if q.ResolvedAt != nil {
 				continue
 			}
-			id, effect, err := persondecision.Effect(ctx.conn, "answer", options.Actor, "task", options.TaskID, options.Answer, ctx.now)
+			var id string
+			var effect journal.Effect
+			if human {
+				id, effect, err = persondecision.Effect(ctx.conn, "answer", options.Actor, "task", options.TaskID, options.Answer, ctx.now)
+			} else {
+				id, effect, err = persondecision.DelegatedAnswerEffect(ctx.conn, ctx.lock, loaded, options.Actor, options.TaskID, options.Answer, ctx.now)
+			}
 			if err != nil {
 				return journal.Event{}, nil, err
 			}

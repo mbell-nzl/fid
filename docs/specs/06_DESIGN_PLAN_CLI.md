@@ -35,8 +35,10 @@ including explanations of descriptor input fields. Descriptor-backed
 
 - `--version` prints one line from the binary's embedded Go build information:
   `fid revision <12 hex characters>, commit <RFC3339 time>, modified=<true|false>`.
-  The time is the VCS commit time; `modified=true` means the build's source
-  had uncommitted changes. A build without complete VCS information, including
+  The time is the stamped VCS commit time, and `modified=true` reports
+  uncommitted changes in the checkout Go stamped. Go can stamp the enclosing
+  checkout's commit and modification state for a nested linked-worktree build.
+  A build without complete VCS information, including
   one built with `go build -buildvcs=false`, prints
   `fid VCS information unavailable`. The flag exits successfully without
   discovering a workspace, running git or writing files. `--json` does not
@@ -90,6 +92,25 @@ including explanations of descriptor input fields. Descriptor-backed
   may itself end in one. An older git echoes `--path-format=absolute` back
   in its report, so fid refuses with `unsafe-path`; the detail names the
   installed Git version and the required Git 2.31 or later.
+- A project whose ledger directory is registered in the user's
+  `accepted-build.json` requires an executable matching the currently or
+  previously accepted program file by SHA-256 digest (FID-0bb80c). All
+  project commands check before reading, locking or creating the ledger. A
+  mismatch gives `repository-unavailable` / 4 with `reason: unaccepted-build`, names both
+  the running and accepted builds by commit stamp and executable digest, and
+  includes the protected location in `detail`. An unreadable or malformed
+  acceptance or an unreadable running executable gives the same code with
+  `reason: accepted-build-unavailable`. Linked ledger members sharing a
+  protected location or file identity also cause a refusal, including links
+  to a journal stored outside the registered ledger and sidecars beside a
+  linked SQLite projection. Recorded linked locations remain protected even
+  when the registered ledger is unreadable. Ordinary independent files remain
+  available, and an alias whose independence cannot be established is refused
+  with `reason: accepted-build-unavailable`. Export commands check their
+  archive paths, and `artifact verify`, `review record` and `usage record`
+  check their explicit input file paths against protected ledger directories,
+  even when working with an unlisted project. Help and version remain
+  independent of the ledger.
 - Output names ledger files by absolute path, in Human text and in JSON, never
   relative to the project root, because a linked worktree's ledger is outside
   that worktree. That covers `init`'s `journal_path`
@@ -243,6 +264,30 @@ results stay on stdout; failures, including `--warn-as-error`, stay on stderr
 with exit 6. Success, warning and error roles apply on a terminal; `NO_COLOR`
 removes colour without changing the layout. These short diagnostics never page.
 
+`fid maintenance accept-build [--protect <repository> ...]` records this
+executable's acceptance in the user's settings. Always build an installation
+from a fresh standalone copy of `main` and run this command as the last step,
+after rehearsing replay on a copy. Each repeatable `--protect`
+adds the repository's shared ledger and project backup folder ID, requiring
+the worktree and ledger IDs to match when a ledger already exists. Existing
+protected projects and one previous accepted executable are retained. A first
+installation with no protected projects can use an empty list. The command
+works outside a Git repository and supports `--json`
+(`maintenance.accept-build`), with a result containing
+`acceptance: {current,previous,current_digest,previous_digest,ledgers,backup_folders}`
+with optional `linked_locations` (resolved protected locations outside the
+ledger folders) and a null Event. Acceptance requires a valid VCS commit
+stamp with `vcs.modified=false`. Go can give a build from a loop worktree
+nested inside the main checkout the enclosing checkout's commit and clean
+state, even with uncommitted changes in the worktree. The command checks
+Go's stamp and cannot detect this error. Whoever installs fid is responsible
+for building from the fresh copy of `main`.
+The current and previous commit stamps are for messages. Access is based on the digest of the
+running file. A different executable needs acceptance even if it carries
+the same commit. Repeating acceptance of the same executable preserves the
+rollback build. See
+`04_TRD_CONFIG.md` section 2.2 for recovery and storage details.
+
 `fid maintenance vacuum` remains unavailable. Its Human refusal explains
 `maintenance vacuum is unavailable; compacting the projection is not implemented`.
 The typed `capability-unavailable` reason, its capability/phase evidence, JSON
@@ -363,11 +408,13 @@ made no commit and pushed nothing. The `project.backup` JSON result is
 `{backup:<record line>,record_path}`: the attempt's line in the record, and
 the record file's absolute path. `event` is null.
 
-Every attempt that reaches the ledger is recorded, failed ones included, and
-every failure exits non-zero with a typed failure:
+Every attempt that reaches the ledger is recorded, failed ones included,
+except a build-acceptance refusal. Every failure exits non-zero with a typed
+failure:
 
 | Failure | Code / exit | Details | Recorded kind |
 |---|---|---|---|
+| Build refused for a protected ledger or backup folder | `repository-unavailable` / 4 | `reason: unaccepted-build` or `accepted-build-unavailable`; `detail`: protected location or settings error | No record |
 | No target set | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["[backup] target: a git URL or local path"]` | `no-target` |
 | Malformed or unreadable user config | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["valid project.backup configuration"]` | `user-config` |
 | `.fid.toml` missing, invalid, or naming a project other than the ledger's | `invalid-argument` / 2 | `argument`: absolute `.fid.toml` path; `allowed`: `["[project] id matching the ledger's project ID"]` | `project-identity` |
@@ -422,7 +469,8 @@ leaves no ledger where there was none:
 
 | Failure | Code / exit | Details |
 |---|---|---|
-| A ledger already exists, checked before config or the network; or one appeared while the restore fetched | `project-already-initialized` / 4 | subject the project root; `path`: the root |
+| Build refused for a protected destination ledger | `repository-unavailable` / 4 | `reason: unaccepted-build` or `accepted-build-unavailable`; `detail`: protected location or settings error |
+| A ledger already exists, checked after build protection and before backup config or the network; or one appeared while the restore fetched | `project-already-initialized` / 4 | subject the project root; `path`: the root |
 | Another import holds the target repository directory lock | `lock-unavailable` / 4 | null subject; `lock_path`: the absolute repository root; retryable |
 | `.fid.toml` missing or invalid | `invalid-argument` / 2 | `argument`: absolute `.fid.toml` path; `allowed`: `["[project] id naming the backup folder"]` |
 | No target set | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["[backup] target: a git URL or local path"]` |
@@ -1860,7 +1908,7 @@ fid issue transition <task|epic> --to cancelled --actor human:<name> --reason "<
 
 ```text
 fid park --hold <id> --actor <actor> --waiting "<question>" --idempotency-key <k>
-fid answer <task> "<text>" --actor human:<name> [--idempotency-key <k>]
+fid answer <task> "<text>" --actor <actor> [--idempotency-key <k>]
 ```
 
 Park requires exactly one of `--interrupted --reason <text>` or
@@ -1876,7 +1924,12 @@ key is required and a same-key repeat returns its original result.
 Answer binds to the task's one open question; there is no `--question`
 flag. It takes no hold and changes no workflow state. It records an
 `answer` decision (`PDN-` ID) whose subject is the task and whose binding
-is the question. Text: `✓ Answered FID-9f13aa · it resumes in /w/fid-wt2`.
+is the question. A person gives their own answer as `human:<name>`. Since
+FID-468230 a listed orchestrator may give a delegated answer as
+`agent:<name>`, using the trusted `[actors] orchestrators` on
+`origin/<default>`. The decision records the actual actor and, for a
+delegated answer, the policy snapshot authorizing that actor. Text:
+`✓ Answered FID-9f13aa · it resumes in /w/fid-wt2`.
 The receipt goes directly to stdout in the success role, with the task ID
 in the ID role. It wraps at stdout's resolved width with two-space
 continuations, keeping the full escaped resume worktree path together even
@@ -1887,7 +1940,10 @@ The `task.answer` JSON result has exactly
 text are nonempty, at most 4096 bytes, like the existing free-text reasons.
 A retry key is optional; with one, a repeat replays its original answer
 and Event, even after resume or cancellation. Without one, a second answer
-is refused as `not-waiting`. Agents and services get `authority-denied`.
+is refused as `not-waiting`. An unlisted agent or service gets
+`authority-denied`. A same-key retry of a recorded delegated answer
+returns its original receipt even if the current policy has revoked the
+actor's delegation.
 
 While the question is open, this worktree's next result is kind `none`,
 with null `task`, `hold` and `epic`, and a new `waiting` field:
@@ -1911,7 +1967,7 @@ under a new hold linked to the parked one. Next's new `answer` field is:
 
 ```json
 {"question_id": "QST-100001", "question": "Should retries include authentication failures?",
- "text": "Exclude authentication failures.", "decision_id": "PDN-100001"}
+ "text": "Exclude authentication failures.", "decision_id": "PDN-100001", "actor": "human:mark"}
 ```
 
 It stays on repeated next results, including the live hold returned after
@@ -1919,19 +1975,23 @@ resume, until the next question replaces it. `waiting` and `answer` are
 always present and null otherwise. `kept.mode` is `waiting` for a waiting
 reservation, with its `question` text; it remains kept after answering
 until resumed. The extra `kept.question` is omitted for interruptions.
-Text's resume message is `Answer: <text>`, then `fid show <task>`.
+Text's resume message is `Answer by <actor>: <text>`, then `fid show <task>`.
 
-Status adds a `waiting-for-you` NEEDS YOU item, subject `{type: "task",
-id: <task>}`, with summary `<task> is waiting for you: <question>` and
+While waiting, status adds a `waiting-for-you` NEEDS YOU item, subject
+`{type: "task", id: <task>}`, with summary `<task> is waiting for you: <question>` and
 next action `fid answer <task> "<answer>" --actor human:<name>`. It shows
-`waiting for you` in the task's row. Show adds a `Question` row for an open
-question and a `questions` JSON array (`[]` with none), in journal order:
+`waiting for you` in the task's row. After an answer, a started task kept
+waiting shows `ready to resume · answered by <actor>` until it resumes or
+leaves that state. Status includes an `answer` object in the open task's
+JSON row, with the shape above. Show adds a `Question` row for an
+open question, or the latest answer with its actor, and a `questions` JSON
+array (`[]` with none), in journal order:
 `{id, task_id, hold_id, question, asker, asked_at, resolved_at, resolution, answer}`.
 Unresolved times, resolution and answer are null. Resolution is `answered`
 or `cancelled`; an answer has the shape above. Questions and answers stay
 in history. Takeover retains the open question and gives the person a
-hold; the person may answer. Cancellation resolves the question in the
-same Event and releases its hold or kept reservation.
+hold; an authorized actor may answer. Cancellation resolves the question in
+the same Event and releases its hold or kept reservation.
 
 For every kept task, including a started task whose hold lapsed, status
 checks git's local worktree registration and the worktree's common
@@ -2871,8 +2931,14 @@ Pass and verification receipts use the recorded validation revision's claim,
 including on keyed retries after an edit or removal. Admission/execution
 errors use failure envelopes.
 
-A person's pass is only for `review:` and `human` validations. It records
-one person decision and validation result, with the local default-branch
+A person's pass is only for `review:` and `human` validations. Both standard
+input and standard error must be terminals, including keyed retries. The
+reason must be nonblank and contain no unfilled placeholder. A placeholder is
+text enclosed in angle brackets with a letter immediately after `<`, such as
+`<seconds>`. Ordinary text such as `5 < 10 seconds` and `<5 s` is accepted.
+The refusal names the placeholder and records nothing. Existing records
+replay unchanged. `verify` still runs named checks without a terminal. A pass
+records one person decision and validation result, with the local default-branch
 commit and completed-task merges. A human recipe must be a regular file in
 that commit. Review evidence lists the epic's recorded rounds containing
 that profile. A pass is current only for the same validation revision while

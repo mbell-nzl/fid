@@ -13,8 +13,7 @@ import (
 
 func TestSeparateReviewJudgeLifecycle(t *testing.T) {
 	t.Parallel()
-	now := time.Now().Add(time.Minute)
-	f, task := canonicalReviewFixtureWithClock(t, "assured", false, func() time.Time { return now }, func(f *statusFixture) {
+	f, task := canonicalReviewFixtureWithClock(t, "assured", false, time.Now, func(f *statusFixture) {
 		setSeparateReviewPolicy(t, f, true)
 	})
 	builder := f.workspace
@@ -58,8 +57,7 @@ func TestSeparateReviewJudgePolicyFrozenAtHandoff(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			now := time.Now().Add(time.Minute)
-			f, task := canonicalReviewFixtureWithClock(t, "assured", false, func() time.Time { return now }, func(f *statusFixture) {
+			f, task := canonicalReviewFixtureWithClock(t, "assured", false, time.Now, func(f *statusFixture) {
 				setJudgeSeparateReviewPolicy(t, f, tc.frozen)
 			})
 			lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "human:courier", task), "review.record")

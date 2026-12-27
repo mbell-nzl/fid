@@ -3,11 +3,13 @@ package journal
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 )
 
@@ -85,6 +87,33 @@ func TestEpicValidationEvidenceAdmission(t *testing.T) {
 				t.Fatalf("%s admission=%v", probe, err)
 			}
 		})
+	}
+}
+
+func TestHistoricalEpicValidationPlaceholderReplays(t *testing.T) {
+	t.Parallel()
+	const reason = "<tasks you checked and what you decided>"
+	change := epicValidationEvent("add")
+	prefix := append(stateMovePrefix(), change)
+	pass := epicplan.Pass{ID: "EVR-a1b2c3", EpicID: "FID-e", ValidationID: "V1", Generation: 1, Commit: strings.Repeat("a", 40), Merges: []string{}, Actor: "human:mark", At: admissionStamp(60), Outcome: "passed", DecisionID: "PDN-12a24b"}
+	binding := pass
+	binding.ID = ""
+	event := admissionEvent("EVT-20261110-000007", "epic.validation.pass", "epic", pass.EpicID, 2,
+		Effect{Op: "insert", Table: "person_decisions", PK: map[string]any{"id": pass.DecisionID}, Values: map[string]any{"kind": "pass-validation", "actor": pass.Actor, "subject_type": "epic", "subject_id": pass.EpicID, "reason": reason, "binding_id": pass.ValidationID, "binding_json": epicChangeJSON(binding), "decided_at": pass.At}},
+		Effect{Op: "insert", Table: "epic_validation_results", PK: map[string]any{"id": pass.ID}, Values: map[string]any{"epic_id": pass.EpicID, "ordinal": 1, "generation": 1, "record_json": epicChangeJSON(pass)}})
+	event.CommandName = event.EventType
+	w := newAdmissionWorkspace(t, prefix, "rebuild")
+	if err := w.admit(t, "rebuild", event); err != nil {
+		t.Fatalf("historical pass rebuild: %v", err)
+	}
+	conn := openReplayDB(t, filepath.Join(config.LedgerDir(w.root), "fid.sqlite"))
+	defer closeProjectDB(t, conn)
+	var gotReason, gotResult string
+	if err := conn.QueryRow(`SELECT reason FROM person_decisions WHERE id=?`, pass.DecisionID).Scan(&gotReason); err != nil || gotReason != reason {
+		t.Fatalf("rebuilt reason = %q, %v; want %q", gotReason, err, reason)
+	}
+	if err := conn.QueryRow(`SELECT record_json FROM epic_validation_results WHERE id=?`, pass.ID).Scan(&gotResult); err != nil || gotResult != epicChangeJSON(pass) {
+		t.Fatalf("rebuilt result = %q, %v; want %q", gotResult, err, epicChangeJSON(pass))
 	}
 }
 

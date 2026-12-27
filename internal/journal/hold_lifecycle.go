@@ -105,7 +105,12 @@ func validatePersonDecision(tx *sql.Tx, event Event, effect Effect) error {
 	if err := validateCurrentEffect(event, effect); err != nil {
 		return err
 	}
-	if effect.Op != "insert" || len(effect.PK) != 1 || len(effect.Values) != 7 {
+	delegated := event.EventType == "task.answered" && event.ActorV2.ActorType == "agent"
+	keys := "kind actor subject_type subject_id reason binding_id decided_at"
+	if delegated {
+		keys += " binding_json"
+	}
+	if effect.Op != "insert" || len(effect.PK) != 1 || !currentKeys(effect.Values, keys) {
 		return fmt.Errorf("person's decision requires a complete immutable record")
 	}
 	kind := ""
@@ -120,8 +125,13 @@ func validatePersonDecision(tx *sql.Tx, event Event, effect Effect) error {
 		return fmt.Errorf("unrelated person's decision Effect")
 	}
 	row := effect.Values
-	if event.ActorV2.ActorType != "human" || row["actor"] != "human:"+event.ActorV2.ActorID || row["kind"] != kind || row["subject_id"] != event.Aggregate.ID || (kind != "answer" && row["binding_id"] != event.Aggregate.ID) || row["decided_at"] != event.OccurredAt.UTC().Format(time.RFC3339) {
+	if (!delegated && event.ActorV2.ActorType != "human") || row["actor"] != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || row["kind"] != kind || row["subject_id"] != event.Aggregate.ID || (kind != "answer" && row["binding_id"] != event.Aggregate.ID) || row["decided_at"] != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("person's decision actor, subject or time differs from Event")
+	}
+	if delegated {
+		if err := validateDelegatedAnswer(tx, row); err != nil {
+			return err
+		}
 	}
 	if reason, ok := row["reason"].(string); !ok || strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("person's decision requires a reason")

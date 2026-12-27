@@ -126,7 +126,7 @@ func grammarClassRows(t *testing.T) []grammarRow {
 	t.Helper()
 	root := newRootCommandAt(t.TempDir())
 	leaves, groups := grammarCommands(root)
-	if len(leaves) != 58 || len(groups) != 18 {
+	if len(leaves) != 59 || len(groups) != 18 {
 		t.Fatalf("live registry = %d leaves / %d groups", len(leaves), len(groups))
 	}
 	rows := []grammarRow{
@@ -509,8 +509,8 @@ func grammarDomainRows(t *testing.T) []grammarRow {
 			}
 		})
 	}
-	if typed != 18 {
-		t.Fatalf("R18 corpus = %d want 18", typed)
+	if typed != 19 {
+		t.Fatalf("R18 corpus = %d want 19", typed)
 	}
 	return rows
 }

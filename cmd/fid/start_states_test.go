@@ -49,8 +49,7 @@ func TestTaskLanePlanning(t *testing.T) {
 func TestStartUsesCurrentHoldAndIsHarmlessToRepeat(t *testing.T) {
 	t.Parallel()
 	f := cloneLifecycleFixture(t)
-	now := time.Now().Add(time.Minute)
-	f.clock = func() time.Time { return now }
+	f.clock = time.Now
 	f.seed([]readyCommandRow{statusEpic("FID-e3a1c0", "Planned epic", "todo", nil), statusTask("FID-9f13aa", "Planned task", "todo", stringPointer("FID-e3a1c0"), nil, nil)}, nil)
 	lifecycleResult(t, f.run("--json", "issue", "update", "FID-9f13aa", "--lane", "standard", "--actor", "human:mark", "--idempotency-key", "lane"), "issue.update")
 	approveTestEpic(t, f, "FID-e3a1c0")

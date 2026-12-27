@@ -231,7 +231,7 @@ func reviewPolicy(t *testing.T, f *statusFixture, lane, paths string) {
 	if lane == "assured" {
 		// The fixture already configures Assured checks.
 		lifecycleResult(t, f.run("--json", "issue", "update", "FID-9f13aa", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "raise-lane"), "issue.update")
-		f.clock = func() time.Time { return time.Now().Add(time.Minute) }
+		f.clock = time.Now
 		lifecycleResult(t, f.run("--json", "takeover", "FID-9f13aa", "--actor", "human:policy-builder", "--reason", "Build at current fixture time"), "task.takeover")
 	}
 	writeBackupTestFile(t, config, text)

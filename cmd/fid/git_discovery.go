@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/spf13/cobra"
 )
@@ -27,17 +28,22 @@ func discoverWorkspaceRoot(cmd *cobra.Command) (string, error) {
 }
 
 // renderRepositoryRefusal writes the refusal for a project command whose
-// discovery refused, and returns its error: outside every git repository, or
-// where the ledger's location is unsafe. It returns nil for any other cause,
-// so each command's renderer handles those as before.
+// discovery or build protection refused, and returns its error. It returns
+// nil for other causes so each command's renderer can handle them.
 func renderRepositoryRefusal(cmd *cobra.Command, cause error) error {
 	message := repositoryRefusalMessage(cause)
+	var access *config.BuildAccessError
 	var unavailable *project.RepositoryUnavailableError
-	if message == "" || !errors.As(cause, &unavailable) {
+	var details map[string]any
+	switch {
+	case errors.As(cause, &access):
+		details = map[string]any{"reason": access.Reason, "detail": access.Detail}
+	case message != "" && errors.As(cause, &unavailable):
+		details = map[string]any{"reason": unavailable.Reason, "detail": unavailable.Detail}
+	default:
 		return nil
 	}
-	failure, err := cli.NewFailure(cli.CodeRepositoryUnavailable, message, nil,
-		map[string]any{"reason": unavailable.Reason, "detail": unavailable.Detail})
+	failure, err := cli.NewFailure(cli.CodeRepositoryUnavailable, cli.BoundedMessage(message), nil, details)
 	if err != nil {
 		return err
 	}
@@ -54,7 +60,10 @@ func renderRepositoryRefusal(cmd *cobra.Command, cause error) error {
 // repositoryRefusalMessage returns the message for a discovery refusal, or ""
 // when cause is not one.
 func repositoryRefusalMessage(cause error) string {
+	var access *config.BuildAccessError
 	switch {
+	case errors.As(cause, &access):
+		return access.Message
 	case errors.Is(cause, project.ErrNotARepository):
 		return "fid needs a git repository"
 	case errors.Is(cause, project.ErrUnsafeLedger):

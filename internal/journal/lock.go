@@ -126,6 +126,9 @@ func acquireLedgerLock(ledgerDir string, owner LockOwner, options lockOptions) (
 	if ledgerDir == "" {
 		return nil, fmt.Errorf("acquire lock: workspace root is required")
 	}
+	if err := config.CheckLedgerAccess(os.Getenv, ledgerDir); err != nil {
+		return nil, err
+	}
 	if options.now == nil {
 		options.now = time.Now
 	}

@@ -42,6 +42,9 @@ func Record(o Options) (Result, string, error) {
 	if o.IdempotencyKey == "" {
 		return Result{}, "", &InputError{"--idempotency-key", "usage record needs an idempotency key"}
 	}
+	if err := config.CheckBuildAccess(os.Getenv, o.Input, ""); err != nil {
+		return Result{}, "", err
+	}
 	raw, err := os.ReadFile(o.Input)
 	if err != nil {
 		return Result{}, "", &InputError{"--tool-output", fmt.Sprintf("read usage input: %v", err)}

@@ -7,16 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func approveForTest(f *statusFixture, task, answer string, terminal bool, extra ...string) commandExecutionResult {
 	root := newRootCommandAt(f.workspace)
-	now := f.clock
-	if now == nil {
-		now = time.Now
-	}
-	root.SetContext(context.WithValue(root.Context(), displayEnvironmentKey{}, displayEnvironment{now: now}))
+	root.SetContext(context.WithValue(root.Context(), displayEnvironmentKey{}, f.commandEnvironment()))
 	for _, c := range root.Commands() {
 		if c.Name() == "approve" {
 			root.RemoveCommand(c)

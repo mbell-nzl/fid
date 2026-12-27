@@ -25,6 +25,7 @@ func runDone(t *testing.T, f *statusFixture, run github.Runner, args ...string) 
 	}
 	root.RemoveCommand(old)
 	root.AddCommand(newDoneCommand(run))
+	root.SetContext(context.WithValue(root.Context(), displayEnvironmentKey{}, f.commandEnvironment()))
 	out, errout := &bytes.Buffer{}, &bytes.Buffer{}
 	root.SetOut(out)
 	root.SetErr(errout)

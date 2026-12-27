@@ -59,7 +59,8 @@ type folderHeader struct {
 // the ledger's path. It fetches into a private temporary repository that it
 // deletes afterwards, never fid's backup clone. Fetching takes no lock;
 // import locks the target directory while installing. Restore writes no backup
-// record: a restored ledger starts without one. A failed restore returns an *Error.
+// record: a restored ledger starts without one. A failed restore returns an
+// *Error, except a build refusal before the ledger is inspected.
 func Restore(options RestoreOptions) (Restored, string, error) {
 	return restore(options, importArchive)
 }
@@ -67,6 +68,10 @@ func Restore(options RestoreOptions) (Restored, string, error) {
 func restore(options RestoreOptions, install func(RestoreOptions, string, string, string, string) (export.ImportResult, error)) (Restored, string, error) {
 	root := options.WorkspaceRoot
 	ledgerPath := config.LedgerDir(root)
+	getenv := lookup(options.Environment)
+	if err := config.CheckBuildAccess(getenv, ledgerPath, ""); err != nil {
+		return Restored{}, ledgerPath, err
+	}
 	if err := noLedger(ledgerPath); err != nil {
 		return Restored{}, ledgerPath, err
 	}
@@ -74,7 +79,6 @@ func restore(options RestoreOptions, install func(RestoreOptions, string, string
 	if err != nil {
 		return Restored{}, ledgerPath, err
 	}
-	getenv := lookup(options.Environment)
 	target, err := configuredTarget(getenv)
 	if err != nil {
 		return Restored{}, ledgerPath, err

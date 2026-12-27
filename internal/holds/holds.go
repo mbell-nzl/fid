@@ -62,11 +62,12 @@ func New(id, taskID, worktreeID, root, actor string, since time.Time, replaces *
 }
 
 // Open reads current holds and ended holds that keep interrupted work, by ID.
-func Open(conn fiddb.Queryer) ([]Hold, error) {
+// It also returns each task's latest question, including tasks without a hold.
+func Open(conn fiddb.Queryer) ([]Hold, map[string]questions.Question, error) {
 	rows, err := conn.Query(`SELECT id, task_id, worktree_id, worktree_root, actor, since, expires_at, replaces_hold_id, COALESCE(last_heartbeat_at, since), ended_at, park_reason, kept, end_reason, model, rework_at
 		FROM holds WHERE ended_at IS NULL OR kept = 1 ORDER BY id`)
 	if err != nil {
-		return nil, fmt.Errorf("read open holds: %w", err)
+		return nil, nil, fmt.Errorf("read open holds: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	open := []Hold{}
@@ -79,16 +80,16 @@ func Open(conn fiddb.Queryer) ([]Hold, error) {
 			rework                             sql.NullString
 		)
 		if err := rows.Scan(&hold.ID, &hold.TaskID, &hold.WorktreeID, &hold.Worktree, &hold.Actor, &since, &expiresAt, &replaces, &heartbeat, &ended, &reason, &hold.Kept, &endReason, &hold.Model, &rework); err != nil {
-			return nil, fmt.Errorf("scan open hold: %w", err)
+			return nil, nil, fmt.Errorf("scan open hold: %w", err)
 		}
 		if hold.Since, err = time.Parse(time.RFC3339, since); err != nil {
-			return nil, fmt.Errorf("read hold %s: since: %w", hold.ID, err)
+			return nil, nil, fmt.Errorf("read hold %s: since: %w", hold.ID, err)
 		}
 		if hold.ExpiresAt, err = time.Parse(time.RFC3339, expiresAt); err != nil {
-			return nil, fmt.Errorf("read hold %s: expires_at: %w", hold.ID, err)
+			return nil, nil, fmt.Errorf("read hold %s: expires_at: %w", hold.ID, err)
 		}
 		if hold.LastHeartbeatAt, err = time.Parse(time.RFC3339, heartbeat); err != nil {
-			return nil, fmt.Errorf("read heartbeat: %w", err)
+			return nil, nil, fmt.Errorf("read heartbeat: %w", err)
 		}
 		if rework.Valid {
 			hold.ReworkAt = &rework.String
@@ -108,14 +109,14 @@ func Open(conn fiddb.Queryer) ([]Hold, error) {
 		open = append(open, hold)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate open holds: %w", err)
+		return nil, nil, fmt.Errorf("iterate open holds: %w", err)
 	}
 	if err := rows.Close(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	history, err := questions.Read(conn, "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	latest := map[string]questions.Question{}
 	for _, q := range history {
@@ -126,7 +127,7 @@ func Open(conn fiddb.Queryer) ([]Hold, error) {
 			open[i].Question = &q
 		}
 	}
-	return open, nil
+	return open, latest, nil
 }
 
 // NewID is an unused hold ID, such as HLD-4c1e9a.

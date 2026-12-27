@@ -64,10 +64,7 @@ type importMarker struct {
 // Import validates, stages, rebuilds and atomically installs a portable archive.
 // Publication is delivery metadata and does not append a domain Event.
 func Import(options ImportOptions) (ImportResult, error) {
-	if strings.TrimSpace(options.ArchivePath) == "" || strings.TrimSpace(options.RepositoryRoot) == "" || options.MigrationsFS == nil || strings.TrimSpace(options.IdempotencyKey) == "" {
-		return ImportResult{}, fmt.Errorf("import: archive, repository, migrations and idempotency key are required")
-	}
-	target, err := safeImportTarget(options.RepositoryRoot)
+	target, err := ResolveImportTarget(options)
 	if err != nil {
 		return ImportResult{}, err
 	}

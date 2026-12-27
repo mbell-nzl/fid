@@ -30,11 +30,21 @@ func ModuleRoot() string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 
-// Main guards git discovery and then runs the tests. A package's TestMain
-// passes its result to os.Exit.
+// Main guards git discovery and isolates installation settings before running
+// the tests. A package's TestMain passes its result to os.Exit.
 func Main(m interface{ Run() int }) int {
 	if err := Guard(); err != nil {
 		fmt.Fprintf(os.Stderr, "guard git discovery: %v\n", err)
+		return 1
+	}
+	configHome, err := os.MkdirTemp("", "fid-test-config-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create isolated user config: %v\n", err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(configHome) }()
+	if err := os.Setenv("XDG_CONFIG_HOME", configHome); err != nil {
+		fmt.Fprintf(os.Stderr, "isolate user config: %v\n", err)
 		return 1
 	}
 	return m.Run()

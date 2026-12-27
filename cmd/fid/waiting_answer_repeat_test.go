@@ -28,7 +28,7 @@ func TestWaitingAnswerSurvivesUnstartedInterruption(t *testing.T) {
 			parked := parkWaiting(t, f, "HLD-aaaaaa", waitingQuestion, "wait")
 			answered, _ := lifecycleResult(t, f.run("--json", "answer", "FID-aaaaaa", "Exclude authentication failures.", "--actor", "human:mark"), "task.answer")
 			want := map[string]any{"question_id": parked["question_id"], "question": waitingQuestion,
-				"text": answered["answer"], "decision_id": answered["decision_id"]}
+				"text": answered["answer"], "decision_id": answered["decision_id"], "actor": "human:mark"}
 			resumed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:claude-builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
 			if resumed["kind"] != "resume" || !reflect.DeepEqual(resumed["answer"], want) {
 				t.Fatalf("initial resume = %v, want answer %v", resumed, want)

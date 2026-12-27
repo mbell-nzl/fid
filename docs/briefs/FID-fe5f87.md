@@ -11,16 +11,19 @@ changed since.
 
 ## Why
 
-These are the gaps from the 2026-12-24 reviews, and faults found since, that
-pre-approval doesn't depend on. Today each loop fault needs someone to step in, and
+These are the gaps from the 2026-12-24 reviews, and faults found since, that aren't in
+[FID-8f65bb](FID-8f65bb.md). Today each loop fault needs someone to step in, and
 two of them could only be passed by recording a review nobody did. Answers the
 orchestrator gives for Mark are recorded as his.
 
-They follow [FID-8f65bb](FID-8f65bb.md), and may come after pre-approval.
+FID-468230 and FID-0146b6 must be done before pre-approval is built
+([ADR-0016](../adr/0016-pre-approve-an-epic-on-its-own-branch.md)). FID-11da41 waits for
+FID-64c269. The three loop faults, slices 1 to 3, wait for nothing, and nothing waits for
+them, so slices 4 and 5 may go first.
 
 ## Slices, in order
 
-One PR each, in sequence. The filed criteria stand. This brief settles what they
+One PR each, one at a time. The filed criteria stand. This brief settles what they
 leave open.
 
 ### 1. FID-16e560: an unchanged hand-off after CHANGES leaves the task stuck
@@ -120,5 +123,4 @@ unmet starting condition is blocked, not a pass.
 
 - Address all the gaps the reviews found: Mark, 2026-12-24.
 - Accepting a single task lapses when its criteria change: Mark, 2026-12-25.
-- Split these from FID-8f65bb, because pre-approval doesn't need them: Mark,
-  2026-12-25.
+- Split these from FID-8f65bb, so pre-approval waits for less: Mark, 2026-12-25.

@@ -2,8 +2,9 @@ You build the one task described below, in this worktree. Read AGENTS.md and
 the supplied approved brief, then the specs and code it names. For rework,
 fix the open review findings and consider the person's rework_allowance
 guidance and attribution. For resume, continue the kept work; read the
-person's answer (question and text) when supplied. Resolve any default-branch
-merge conflicts before continuing. Keep scope to this task.
+answer (question, text and the answering actor) when supplied. If an earlier
+fid binary omitted the actor, the answering actor is unknown. Resolve any
+default-branch merge conflicts before continuing. Keep scope to this task.
 
 Use TDD for behaviour changes: write the test, watch it fail, make it pass.
 While working, run targeted tests only: named tests with go test -run, or a
@@ -38,7 +39,7 @@ If an unsettled product, architecture, data-model or public-interface decision
 blocks you, park instead of guessing. Run the binary in LOOP_FID (default
 fid) with --json park --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR" --waiting
 "<question>" --idempotency-key "$LOOP_SESSION-waiting", then exit successfully.
-The loop will pass the person's answer when it resumes you. A usage limit or
+The loop will pass the attributed answer when it resumes you. A usage limit or
 other agent failure must exit nonzero so the loop parks the interruption.
 
 Every fid worktree shares the live ledger. Builders may run only the waiting

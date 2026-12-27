@@ -134,7 +134,7 @@ func LocalState(root string, commits ...string) (string, error) {
 }
 
 func localHeadAndGitDir(root string) ([]byte, string, error) {
-	lines := revParseLines(root, nil, 2, "--git-dir", "HEAD")
+	lines := discoveryGitReader(gitOutput).revParseLines(root, nil, 2, "--git-dir", "HEAD")
 	if lines != nil && gitObjectID(lines[1]) {
 		return []byte(lines[1] + "\n"), strings.TrimSuffix(lines[0], "\r"), nil
 	}

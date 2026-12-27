@@ -37,6 +37,7 @@ func newMaintenanceCommand() *cobra.Command {
 		Short: "Inspect and maintain the derived projection",
 	}
 	cmd.AddCommand(newMaintenanceCheckCommand())
+	cmd.AddCommand(newAcceptBuildCommand())
 	cmd.AddCommand(newMaintenanceVacuumCommand())
 	return cmd
 }

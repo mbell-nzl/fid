@@ -113,6 +113,7 @@
     "link list",
     "link remove",
     "maintenance",
+    "maintenance accept-build",
     "maintenance check",
     "maintenance vacuum",
     "merge",

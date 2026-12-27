@@ -9,6 +9,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
@@ -82,10 +83,14 @@ func canonicalReviewFixtureWithLane(t *testing.T, lane string) (*statusFixture, 
 	return canonicalReviewFixtureAt(t, lane, false)
 }
 
+// The midnight regressions replace the wall clock in serial tests so they
+// exercise the same default clock selection as ordinary review fixtures.
+var reviewFixtureWallClock = time.Now
+
 func canonicalReviewFixtureAt(t *testing.T, lane string, linked bool) (*statusFixture, string) {
 	t.Helper()
-	now := time.Now().Add(time.Minute)
-	return canonicalReviewFixtureWithClock(t, lane, linked, func() time.Time { return now })
+	// The callers also write through commands and subprocesses using real time.
+	return canonicalReviewFixtureWithClock(t, lane, linked, reviewFixtureWallClock)
 }
 
 func canonicalReviewFixtureWithClock(t *testing.T, lane string, linked bool, clock func() time.Time, prepare ...func(*statusFixture)) (*statusFixture, string) {
@@ -103,10 +108,23 @@ func canonicalReviewFixtureWithClock(t *testing.T, lane string, linked bool, clo
 			return strings.Replace(raw, "[lanes.routine]", "[lanes.routine]\npaths=['**/*.md']", 1)
 		})
 	}
-	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Review freshness", "--lane", lane, "--actor", "human:mark", "--idempotency-key", "create"), "issue.create")
-	task := created["issue"].(map[string]any)["id"].(string)
+	task := createReviewFixtureTask(t, f, "Review freshness", "create", &lane)
 	startCanonicalReview(t, f, task)
 	return f, task
+}
+
+// Issue creation at the CLI uses real time. For controlled fixture dates,
+// create through the same journal-backed operation with its injectable clock.
+func createReviewFixtureTask(t *testing.T, f *statusFixture, title, key string, lane *string) string {
+	t.Helper()
+	created, err := issues.Create(issues.CreateOptions{
+		WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Clock: f.clock,
+		Kind: "task", Lane: lane, Title: title, Actor: "human:mark", IdempotencyKey: key,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return created.ID
 }
 
 func startCanonicalReview(t *testing.T, f *statusFixture, task string) {

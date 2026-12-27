@@ -25,8 +25,7 @@ func TestMergedDigestEffectiveWaiverLane(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newLifecycleFixture(t)
-			now := time.Now().Add(time.Minute)
-			f.clock = func() time.Time { return now }
+			f.clock = time.Now
 			epic := moveCreate(t, f, "epic", "", "prioritised", "human:mark", 0)
 			created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--title", "Review freshness", "--lane", tc.planned, "--actor", "human:mark", "--idempotency-key", "create"), "issue.create")
 			task := created["issue"].(map[string]any)["id"].(string)
