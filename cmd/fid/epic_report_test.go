@@ -188,6 +188,23 @@ func reportCheckAndHandoff(t *testing.T, f *statusFixture, task, hold string) st
 	return checked["checks"].([]any)[0].(map[string]any)["id"].(string)
 }
 
+func TestEpicReportCheckPolicy(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	task := epicReportTask(t, f, epic, "Define a new check")
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	appendPolicy(t, f.workspace, `
+[checks.smoke]
+run = ['true']
+timeout = '1m'
+`)
+	policyCommit(t, f.workspace)
+	reportCheckAndHandoff(t, f, task, hold)
+	report := readEpicReport(t, f, epic)
+	reportFact(t, report, "RULES CHANGED", task, `".fid.toml" · Assured · check policy`)
+}
+
 func TestEpicReportRecordedEvidence(t *testing.T) {
 	t.Parallel()
 	f, epic := epicReportFixture(t)
