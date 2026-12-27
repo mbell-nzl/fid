@@ -1401,10 +1401,11 @@ then set once at the first qualifying link under that same approval.
 This records filing after approval independently of timestamps and moves.
 The exception grants the single recorded addition and link for that plan.
 `projection_legacy_blocker_starts` records the task, historical approval
-and start Event when an agent-created blocker starts under the old
-validation-only approval rule with an open target in the same epic.
-It preserves continuation across later moves, link removal and approval
-changes.
+and first qualifying Event when a started agent-created blocker has an
+open target in the same epic under the old validation-only approval rule.
+The qualifying Event can be the start, a later blocking link, or a move
+bringing the blocker and target into the same epic. It preserves
+continuation across later moves, link removal and approval changes.
 The tables are rebuilt from the journal. Caller-supplied Effects cannot write them. Prior closed epics and
 their historic validation-only close bindings retain their original
 admission rules. New snapshot approvals, starts and closures are evaluated

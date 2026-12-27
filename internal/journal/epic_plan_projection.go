@@ -57,28 +57,40 @@ func projectBlockerCandidate(tx *sql.Tx, event Event, id string) error {
 	return err
 }
 
-// Historical approvals did not record a frozen blocker plan. Preserve the
-// acceptance exception that applied when a blocker started, including when
-// the historical approval had become stale after its claim. Subsequent
-// approval, membership and link changes cannot revoke that continuation.
-func projectLegacyBlockerStart(tx *sql.Tx, event Event) error {
-	if !event.IsV2() || event.EventType != "task.started" {
+// A historical blocker can qualify at start or when a move brings it and
+// its open target into the same epic. A later link can also qualify it,
+// through recordEpicBlocker. None of these grant acceptance to an unstarted
+// task.
+func projectLegacyBlockerContinuation(tx *sql.Tx, event Event) error {
+	if !event.IsV2() || event.EventType != "task.started" && event.EventType != "issue.moved" {
 		return nil
 	}
 	installed, err := planProjectionInstalled(tx)
 	if err != nil || !installed {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO projection_legacy_blocker_starts(issue_id,decision_id,start_event_id)
+	target := ""
+	if event.EventType == "issue.moved" {
+		target = event.Aggregate.ID
+	}
+	return recordLegacyBlockerContinuation(tx, event.EventID, event.Aggregate.ID, target)
+}
+
+// The old rule accepted a started agent-created blocker under either a
+// current or a stale validation-only approval. Remember the first time that
+// rule applies, so later approval, membership or link changes cannot strand it.
+func recordLegacyBlockerContinuation(tx *sql.Tx, eventID, blocker, target string) error {
+	_, err := tx.Exec(`INSERT INTO projection_legacy_blocker_starts(issue_id,decision_id,qualification_event_id)
  SELECT b.id,d.id,? FROM issues b
  JOIN issue_creators c ON c.issue_id=b.id AND c.actor LIKE 'agent:%'
  JOIN person_decisions d ON d.id=(SELECT id FROM person_decisions WHERE kind='approve-epic' AND subject_id=b.parent_id ORDER BY rowid DESC LIMIT 1)
- WHERE b.id=? AND b.kind='task' AND json_extract(d.binding_json,'$.snapshot') IS NULL
- AND EXISTS(SELECT 1 FROM links l
+ JOIN links l ON ((l.from_id=b.id AND l.relation='blocks') OR (l.to_id=b.id AND l.relation='blocked_by'))
+ AND l.from_type='issue' AND l.to_type='issue'
  JOIN issues t ON t.id=CASE WHEN l.relation='blocks' THEN l.to_id ELSE l.from_id END
- WHERE ((l.from_id=b.id AND l.relation='blocks') OR (l.to_id=b.id AND l.relation='blocked_by'))
- AND l.from_type='issue' AND l.to_type='issue' AND t.kind='task'
- AND t.parent_id=b.parent_id AND t.status NOT IN ('done','cancelled'))`, event.EventID, event.Aggregate.ID)
+ WHERE (b.id=? OR t.id=?) AND b.kind='task' AND b.status IN ('in_progress','in_review')
+ AND json_extract(d.binding_json,'$.snapshot') IS NULL
+ AND t.kind='task' AND t.parent_id=b.parent_id AND t.status NOT IN ('done','cancelled')
+ ON CONFLICT(issue_id) DO NOTHING`, eventID, blocker, target)
 	return err
 }
 
@@ -131,8 +143,11 @@ func recordEpicBlocker(tx *sql.Tx, eventID, blocker, target string) error {
 		return err
 	}
 	a, err := epicplan.LatestApproval(tx, epic)
-	if err != nil || a.Binding.Snapshot == nil {
+	if err != nil || a.ID == "" {
 		return err
+	}
+	if a.Binding.Snapshot == nil {
+		return recordLegacyBlockerContinuation(tx, eventID, blocker, "")
 	}
 	if a.Binding.Snapshot.Task(blocker) != nil {
 		return nil

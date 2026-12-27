@@ -2965,9 +2965,10 @@ the approval, as do changes to tasks already in the approved plan.
 Re-linking the blocker cannot replace the exception's recorded plan.
 An unstarted blocker can use the acceptance exception only while the epic's
 approval is current. Started work continues after approval lapses.
-For historical validation-only approvals, replay records a blocker's
-eligibility at its start. Its continuation survives a later move or the
-removal of its blocking link.
+For historical validation-only approvals, replay records a started
+blocker's eligibility when it first blocks an open task in the same epic,
+including a link added after start or a move bringing the tasks together.
+Its continuation survives subsequent moves, link removal and re-approval.
 The exception affects subtasks' acceptance only: `next`, `start` and `check`
 remain task-only, subtasks get no lane and are never served (Mark's answer
 `PDN-8fdd14`).

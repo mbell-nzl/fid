@@ -18,10 +18,10 @@ CREATE TABLE epic_blocker_exceptions (
            (target_id IS NOT NULL AND link_event_id IS NOT NULL AND plan_json IS NOT NULL))
 );
 
--- Historical blocker starts preserve continuation, without granting a
--- new full-plan exception or accepting any unstarted work.
+-- The first qualifying Event for an already-started historical blocker
+-- preserves continuation without granting a new full-plan exception.
 CREATE TABLE projection_legacy_blocker_starts (
     issue_id TEXT PRIMARY KEY REFERENCES issues(id),
     decision_id TEXT NOT NULL REFERENCES person_decisions(id),
-    start_event_id TEXT NOT NULL
+    qualification_event_id TEXT NOT NULL
 );
