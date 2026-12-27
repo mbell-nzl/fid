@@ -24,6 +24,34 @@ func TestMergeAttemptWithoutEndingIsUnclear(t *testing.T) {
 	}
 }
 
+func TestMergeAttemptOtherHandoffSameHead(t *testing.T) {
+	t.Parallel()
+	f, task, h := automaticFixture(t)
+	recordAutomaticIntent(t, f, task, h)
+	second, other := secondReadyMergeFixture(t, f)
+	shown, _ := lifecycleResult(t, second.run("--json", "show", other), "issue.show")
+	oh := shown["handoff"].(map[string]any)
+	if h["id"] == oh["id"] || h["head"] != oh["head"] {
+		t.Fatalf("want distinct hand-offs at the same head, got %v and %v", h, oh)
+	}
+	options, m, pr := observeAutomaticFixture(t, second, other, oh, oh["head"].(string))
+	if m.Attribution != mergerecord.Manual || m.Automatic || m.IntentID != "" {
+		t.Errorf("merge=%+v, want manual attribution", m)
+	}
+	if _, err := mergework.RecordCI(options, m.ID, pr.BaseRepository, completedCI(pr)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := reviewwork.OpenProjection(f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	stop, err := mergerecord.ActiveStop(conn)
+	if err != nil || stop != "" {
+		t.Fatalf("manual merge stopped automatic merges: stop=%q, err=%v", stop, err)
+	}
+}
+
 func TestMergeAttemptEndings(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

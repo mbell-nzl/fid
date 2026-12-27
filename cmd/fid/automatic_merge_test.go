@@ -199,12 +199,10 @@ func TestAutomaticMergeAttribution(t *testing.T) {
 	}
 }
 
-func TestAutomaticMergeStopClearReplayBackup(t *testing.T) {
-	t.Parallel()
-	f, task, h := automaticFixture(t)
-	confirmAutomaticIntent(t, f, task, h)
-	// Keep a second ready task in a separate temporary repository's worktree.
-	// Sharing this fixture's ledger makes the stop project-wide.
+// secondReadyMergeFixture creates another ready task in a linked worktree
+// at the same head, sharing the first task's temporary ledger.
+func secondReadyMergeFixture(t *testing.T, f *statusFixture) (*statusFixture, string) {
+	t.Helper()
 	secondTree := gittest.AddWorktree(t, f.workspace)
 	secondCopy := *f
 	secondCopy.workspace = secondTree
@@ -219,6 +217,14 @@ func TestAutomaticMergeStopClearReplayBackup(t *testing.T) {
 	in := judgeInput("MERGE")
 	delete(in, "lane_raise")
 	lifecycleResult(t, recordReviewTask(t, second, in, "second-judge", "agent:sol-judge", other), "review.record")
+	return second, other
+}
+
+func TestAutomaticMergeStopClearReplayBackup(t *testing.T) {
+	t.Parallel()
+	f, task, h := automaticFixture(t)
+	confirmAutomaticIntent(t, f, task, h)
+	second, other := secondReadyMergeFixture(t, f)
 	options, m, pr := observeAutomaticFixture(t, f, task, h, h["head"].(string))
 	ci := completedCI(pr)
 	if _, err := mergework.RecordCI(options, m.ID, pr.BaseRepository, ci); err != nil {
