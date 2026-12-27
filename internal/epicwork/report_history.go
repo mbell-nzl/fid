@@ -35,7 +35,7 @@ func (r *reportReader) readConflicts(task string) error {
 		for _, path := range paths {
 			quoted = append(quoted, strconv.Quote(path))
 		}
-		r.add(reportConflicts, task, "%s · %s · %s %s · hand-off %s · head %s · %s", id, record.Cause, record.DefaultRef, record.DefaultCommit, record.HandoffID, record.Head, strings.Join(quoted, ", "))
+		r.add(reportConflicts, task, "%s · %s · %s %s · hand-off %s · head %s · %s", id, record.Cause, record.DefaultRef, record.DefaultCommit, record.HandoffID, record.Head, strings.Join(quoted, ", ")).Literals = quoted
 	}
 	if !found {
 		r.add(reportConflicts, task, "conflicts not known (no conflict observations recorded)")

@@ -3028,9 +3028,11 @@ The sections appear in the following order.
 - CHECKS BY COMMIT lists each recorded attempt, its starting commit, outcome
   and whether the receipt counts, with missing hand-off evidence named
   explicitly. It also names missing checks required by a current waiver,
-  using the hand-off's frozen policy and changed paths. Epic validation check
-  attempts include their original revision and verifier, even after a retry,
-  edit or removal. CI BY COMMIT lists observed merges and completed CI
+  using the hand-off's frozen policy and changed paths. For a completed task
+  this evaluation uses only results recorded before completion. Later
+  attempts still appear in the history. Epic validation check attempts
+  include their original revision and verifier, even after a retry, edit
+  or removal. CI BY COMMIT lists observed merges and completed CI
   attempts with commit, run, attempt and conclusion. Earlier or ignored
   attempts remain visible. PR-head CI is missing from the current ledger
   format.

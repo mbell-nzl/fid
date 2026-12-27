@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -203,6 +204,36 @@ timeout = '1m'
 	reportCheckAndHandoff(t, f, task, hold)
 	report := readEpicReport(t, f, epic)
 	reportFact(t, report, "RULES CHANGED", task, `".fid.toml" · Assured · check policy`)
+}
+
+func TestEpicReportRulePath(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	task := epicReportTask(t, f, epic, "Change a check with spaces in its path")
+	const recipe = "docs/recipes/verify production release configuration.md"
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Read the result", "--verifier", "human", "--recipe", recipe, "--actor", "human:mark", "--idempotency-key", "validation"), "epic.validation.add")
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	const path = "checks/verify production release configuration results.sh"
+	const quotedPath = `checks/verify "production" release configuration.sh`
+	reportCommit(t, f, path, quotedPath)
+	reportCheckAndHandoff(t, f, task, hold)
+	input := reviewInput()
+	finding := reviewFinding("minor")
+	finding["location"] = map[string]any{"file": path, "line": 1}
+	input["findings"] = []any{finding}
+	lifecycleResult(t, recordReviewTask(t, f, input, "review", "human:courier", task), "review.record")
+	report := readEpicReport(t, f, epic)
+	for _, name := range []string{path, quotedPath} {
+		reportFact(t, report, "RULES CHANGED", task, strconv.Quote(name)+" · Assured · check definition: unit")
+	}
+	got := f.run("epic", "report", epic)
+	if got.err != nil || !strings.Contains(got.stdout, "\n    "+strconv.Quote(path)) || !strings.Contains(got.stdout, strconv.Quote(quotedPath)) {
+		t.Fatalf("text report split or lost the check path: %#v", got)
+	}
+	if !strings.Contains(got.stdout, path+":1") || strings.Count(got.stdout, recipe) != 2 {
+		t.Fatalf("text report split or lost a finding location or recipe: %s", got.stdout)
+	}
 }
 
 func TestEpicReportRecordedEvidence(t *testing.T) {

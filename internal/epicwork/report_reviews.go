@@ -148,10 +148,13 @@ func (r *reportReader) openFindings(round reviewrecord.Round) (int, error) {
 		}
 		open++
 		location := ""
+		var literals []string
 		if f.Location != nil {
-			location = fmt.Sprintf(" · %s:%d", f.Location.File, f.Location.Line)
+			path := fmt.Sprintf("%s:%d", f.Location.File, f.Location.Line)
+			location = " · " + path
+			literals = []string{path}
 		}
-		r.add(reportFindings, round.TaskID, "%s · %s · %s · %s%s · %s", f.ID, f.Severity, f.Profile, round.ID, location, f.Summary)
+		r.add(reportFindings, round.TaskID, "%s · %s · %s · %s%s · %s", f.ID, f.Severity, f.Profile, round.ID, location, f.Summary).Literals = literals
 	}
 	return open, nil
 }

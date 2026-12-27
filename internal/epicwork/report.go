@@ -29,6 +29,8 @@ type ReportSection struct {
 type ReportFact struct {
 	TaskID string `json:"task_id,omitempty"`
 	Text   string `json:"text"`
+	// Literals preserve structured paths when wrapping the human output.
+	Literals []string `json:"-"`
 }
 
 const (
@@ -55,8 +57,10 @@ func newReport(id string) Report {
 	return r
 }
 
-func (r *Report) add(section int, task, format string, args ...any) {
-	r.Sections[section].Facts = append(r.Sections[section].Facts, ReportFact{TaskID: task, Text: fmt.Sprintf(format, args...)})
+func (r *Report) add(section int, task, format string, args ...any) *ReportFact {
+	s := &r.Sections[section]
+	s.Facts = append(s.Facts, ReportFact{TaskID: task, Text: fmt.Sprintf(format, args...)})
+	return &s.Facts[len(s.Facts)-1]
 }
 
 type reportReader struct {
@@ -173,7 +177,7 @@ func (r *reportReader) readPlan() error {
 			}
 			text += fmt.Sprintf(" · %s at %s · %s · %s", v.Pass.Outcome, v.Pass.Commit, v.Pass.Actor, v.Pass.ID)
 		}
-		r.add(reportValidations, "", "%s", text)
+		r.add(reportValidations, "", "%s", text).Literals = []string{v.Recipe}
 	}
 	return nil
 }
@@ -229,7 +233,7 @@ FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID)
 		if recipe != "" {
 			text += " · " + recipe
 		}
-		r.add(reportPlanChanges, "", "%s · %s", text, state)
+		r.add(reportPlanChanges, "", "%s · %s", text, state).Literals = []string{recipe}
 	}
 	return len(seen) > 0, rows.Err()
 }

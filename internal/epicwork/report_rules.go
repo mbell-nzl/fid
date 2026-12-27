@@ -60,7 +60,8 @@ func (r *reportReader) readRules(t taskReport) error {
 		if !pathglob.ValidPath(path) {
 			mark += " · check definition not known (unsupported path)"
 		}
-		r.add(reportRules, t.ID, "%s · %s", strconv.Quote(path), mark)
+		quoted := strconv.Quote(path)
+		r.add(reportRules, t.ID, "%s · %s", quoted, mark).Literals = []string{quoted}
 	}
 	if count == 0 {
 		r.add(reportRules, t.ID, "No Assured paths identified in recorded hand-off")

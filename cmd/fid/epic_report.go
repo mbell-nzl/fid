@@ -57,7 +57,11 @@ func writeEpicReport(w io.Writer, report epicwork.Report, renderer display.Rende
 			if fact.TaskID != "" {
 				line = fact.TaskID + " · " + line
 			}
-			for i, part := range display.Wrap(cli.EscapeControlText(line), width-4, width-6, fact.TaskID) {
+			keep := []string{fact.TaskID}
+			for _, literal := range fact.Literals {
+				keep = append(keep, cli.EscapeControlText(literal))
+			}
+			for i, part := range display.Wrap(cli.EscapeControlText(line), width-4, width-6, keep...) {
 				indent := "  "
 				if i > 0 {
 					indent = "    "
