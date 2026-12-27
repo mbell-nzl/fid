@@ -5588,7 +5588,8 @@ each, mostly cached input.
 The input limits matter. Both `HOF-a47b98` and `HOF-46c059` already had
 the target fault in an open minor review finding. In the first case the
 backup preceded the separate review by a minute, so that review
-(`RND-87634e`) was replayed into the copy as `RND-6f04fd`. The second
+(`RND-87634e`) was replayed into the Opus copy as `RND-6f04fd` (a3)
+and into the Astra copy as `RND-9e9da8` (b3). The second
 finding was `RND-ae828c-1`. The historical PR comments and review
 receipts were retained. Only `HOF-a06d7c` tested unprompted discovery of
 one of the original three known faults. Each run received one chance to
