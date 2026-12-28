@@ -161,6 +161,7 @@ else:
                 stub.chmod(0o700)
             operator_settings = {"permissions": {"deny": ["Bash(gh *)"], "additionalDirectories": ["/approved/extra"]},
                                  "claudeMdExcludes": ["/approved/excluded/**"], "env": {"GOFLAGS": "-mod=readonly"}}
+            operator_agents = {"test": {"description": "Operator agent", "prompt": "Operator instructions"}}
             operator_file = Path(tmp) / "operator-settings.json"
             operator_file.write_text(json.dumps(operator_settings))
             shown = {"issue": {"id": "FID-123abc", "spec_md_path": None}, "handoff": None}
@@ -208,13 +209,15 @@ else:
                             # Command arguments use str.format; literal JSON braces
                             # in the documented inline settings must be doubled.
                             inline = json.dumps(operator_settings).replace("{", "{{").replace("}", "}}")
-                            command += ["--settings", inline]
+                            definitions = json.dumps(operator_agents).replace("{", "{{").replace("}", "}}")
+                            command += ["--settings", inline, "--agents", definitions,
+                                        "--append-system-prompt-file", "{instructions}/AGENTS.md"]
                             base_settings = operator_settings
                         elif source == "operator":
                             command += ["--settings", str(operator_file)]
                             base_settings = operator_settings
                     elif provider == "codex":
-                        command += ["exec", "--json", "-"]
+                        command += ["exec", "--config", 'model_instructions_file="{instructions}/AGENTS.md"', "--json", "-"]
                     settings = {**env, "STUB_INSTRUCTION_PATHS": json.dumps([*trusted, *added, *ignored]),
                                 "STUB_BASE": base,
                                 "LOOP_" + role.upper() + "_COMMAND": shlex.join(command),
@@ -247,6 +250,8 @@ else:
                         self.assertIn("--add-dir", args)
                         self.assertIn(str(target), [args[i + 1] for i, flag in enumerate(args) if flag == "--add-dir"])
                         self.assertIn('projects={' + json.dumps(observed["cwd"]) + '={trust_level="trusted"}}', args)
+                        explicit = args[args.index("--config") + 1]
+                        self.assertEqual(explicit, "model_instructions_file=" + json.dumps(str(Path(observed["cwd"]) / "AGENTS.md")))
                     elif provider == "claude":
                         self.assertNotIn("--add-dir", args, "Claude discovers skills in directories added with this flag")
                         expected_settings = json.loads(json.dumps(base_settings))
@@ -255,6 +260,10 @@ else:
                         self.assertEqual(observed["settings"], expected_settings)
                         self.assertEqual(json.loads(operator_file.read_text()), operator_settings)
                         self.assertEqual(observed["claude_memory"], "0")
+                        if source == "inline":
+                            self.assertEqual(json.loads(args[args.index("--agents") + 1]), operator_agents)
+                            self.assertEqual(args[args.index("--append-system-prompt-file") + 1],
+                                             str(Path(observed["cwd"]) / "AGENTS.md"))
                     for path in changed.keys() | {removed}:
                         # The linked Claude skill's target is the tracked path.
                         if path != ".claude/skills/example/SKILL.md":
@@ -372,6 +381,78 @@ else:
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("through settings", result.stderr)
                 self.assertFalse(any(c[0] == "claude" for c in calls), "Claude must not reach either launch stage")
+
+    def test_explicit_agent_instruction_sources(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-agent-sources-") as tmp:
+            launch, build, review, alias, extra = (Path(tmp) / name for name in
+                                                 ("launch", "build", "review", "build alias", "operator"))
+            (launch / ".git").mkdir(parents=True)
+            for root in (build, review, extra):
+                root.mkdir()
+            alias.symlink_to(build, target_is_directory=True)
+            (build / "redirect").symlink_to(extra, target_is_directory=True)
+            env = {"LOOP_WORKTREE": str(review)}
+            worktrees = (build, review)
+            for root in (build, review, alias, alias / "redirect", Path("../review")):
+                path = str(root / "AGENTS.md")
+                config = "model_instructions_file=" + json.dumps(path)
+                for flag in (["-c", config], ["--config", config],
+                             ["--config=" + config], ["-c" + config],
+                             ["-c", "model_instructions_file=" + path],
+                             ["-c", "model_instructions_file='" + path + "'"]):
+                    with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "model_instructions_file"):
+                        loop.agent_command(["codex", "exec", *flag, "--json", "-"], "none", launch, env, worktrees)
+                for flag in ("--plugin-dir", "--agents", "--system-prompt-file", "--append-system-prompt-file"):
+                    for args in ([flag, path], [flag + "=" + path]):
+                        with self.subTest(args=args), self.assertRaisesRegex(ValueError, flag):
+                            loop.agent_command(["claude", "-p", *args], "none", launch, env, worktrees)
+                with self.subTest(plugin_dirs=root), self.assertRaisesRegex(ValueError, "--plugin-dir"):
+                    loop.agent_command(["claude", "-p", "--plugin-dir", str(extra), str(root)], "none", launch, env, worktrees)
+
+            # A quoted config value can contain escapes that are interpreted by
+            # the client before it opens the file.
+            escaped = json.dumps(str(build / "AGENTS.md")).replace("/", r"\u002f", 1)
+            with self.assertRaisesRegex(ValueError, "model_instructions_file"):
+                loop.agent_command(["codex", "exec", "-c", "model_instructions_file=" + escaped],
+                                   "none", launch, env, worktrees)
+            for value in ('"""' + str(build / "AGENTS.md") + '"""',
+                          "'''" + str(build / "AGENTS.md") + "'''"):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "model_instructions_file"):
+                    loop.agent_command(["codex", "exec", "-c", "model_instructions_file=" + value],
+                                       "none", launch, env, worktrees)
+
+            # Instructions from the pinned checkout and independent operator
+            # sources may still be selected explicitly.
+            for root in (launch, extra):
+                config = "model_instructions_file=" + json.dumps(str(root / "AGENTS.md"))
+                command = loop.agent_command(["codex", "exec", "--config", config, "--json", "-"],
+                                             "none", launch, env, worktrees)
+                self.assertEqual(command[-5:], ["exec", "--config", config, "--json", "-"])
+                args = ["--plugin-dir", str(root / "plugin"),
+                        "--agents", str(root / "agents.json"),
+                        "--system-prompt-file=" + str(root / "system.md"),
+                        "--append-system-prompt-file", str(root / "append.md")]
+                command = loop.agent_command(["claude", "-p", *args], "none", launch, env, worktrees)
+                self.assertEqual(command[2:-2], args)
+            inline = json.dumps({"test": {"description": "Operator agent", "prompt": "Operator instructions"}})
+            command = loop.agent_command(["claude", "-p", "--agents", inline], "none", launch, env, worktrees)
+            self.assertEqual(command[2:-2], ["--agents", inline])
+
+    def test_explicit_instruction_sources_stop_agent_launch(self):
+        for scenario, role, provider, args, diagnostic in (
+            ("answers-missing", "BUILDER", "codex", '-c \'model_instructions_file="{worktree}/AGENTS.md"\'', "model_instructions_file"),
+            ("review-held-primary", "REVIEWER", "codex", '--config \'model_instructions_file="{common_dir}/../AGENTS.md"\'', "model_instructions_file"),
+            ("review-held-separate", "SEPARATE_REVIEWER", "claude", "--plugin-dir {worktree}/plugin", "--plugin-dir"),
+            ("judge", "JUDGE", "claude", "--agents={common_dir}/../agents.json", "--agents"),
+        ):
+            with self.subTest(role=role, provider=provider):
+                result, calls = self.run_loop(scenario, usage="none", settings={
+                    "LOOP_" + role + "_COMMAND": provider + " " + args,
+                    "LOOP_" + role + "_USAGE": "none",
+                })
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(diagnostic + " must use", result.stderr)
+                self.assertFalse(any(c[0] == provider for c in calls), "agent must not reach either launch stage")
 
     def test_fixtures_ignore_callers_git_environment_and_config(self):
         with tempfile.TemporaryDirectory(prefix="fid-loop-caller-") as tmp:

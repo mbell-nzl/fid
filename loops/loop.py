@@ -489,9 +489,67 @@ def check_claude_added_dirs(command, launch, worktrees):
                 if not relative.parts or relative.parts[0] != ".git":
                     raise ValueError("Claude agent command must grant task worktree access through settings, not --add-dir")
 
+def check_instruction_path(value, option, launch, worktrees):
+    path = launch / Path(value).expanduser()
+    if next(worktree_relative_paths(path, worktrees), None) is not None:
+        raise ValueError(f"{option} must use an instruction source outside the task worktrees; "
+                         "use {instructions} for the approved copy")
+
+def check_codex_instruction_file(command, launch, worktrees):
+    for i, arg in enumerate(command[1:], 1):
+        if arg in ("-c", "--config"):
+            override = command[i + 1] if i + 1 < len(command) else ""
+        elif arg.startswith("--config="):
+            override = arg.split("=", 1)[1]
+        elif arg.startswith("-c"):
+            override = arg[2:].removeprefix("=")
+        else:
+            continue
+        key, _, value = override.partition("=")
+        if key.strip().strip("'\"") != "model_instructions_file":
+            continue
+        value = value.strip()
+        # Codex accepts TOML strings or falls back to the raw value. Decode
+        # ordinary quoted paths, including escapes, before checking them.
+        # Refuse other quoted forms rather than guessing their interpretation.
+        if value.startswith('"'):
+            try:
+                value = json.loads(value)
+            except ValueError as error:
+                raise ValueError("model_instructions_file needs a plain or JSON-quoted path") from error
+        elif value.startswith("'"):
+            if len(value) < 2 or not value.endswith("'") or "'" in value[1:-1]:
+                raise ValueError("model_instructions_file needs a plain or JSON-quoted path")
+            value = value[1:-1]
+        check_instruction_path(value, "model_instructions_file", launch, worktrees)
+
+def check_claude_instruction_sources(command, launch, worktrees):
+    sources = ("--plugin-dir", "--agents", "--system-prompt-file", "--append-system-prompt-file")
+    source = None
+    for arg in command[1:]:
+        if arg.startswith("-"):
+            option, equals, arg = arg.partition("=")
+            source = option if option in sources else None
+            if not equals:
+                continue
+        if source is None:
+            continue
+        # An inline agent definition comes directly from the operator. A
+        # file-based definition has the same trust boundary as a prompt file.
+        if source != "--agents" or not arg.lstrip().startswith("{"):
+            check_instruction_path(arg, source, launch, worktrees)
+        else:
+            json.loads(arg)
+        # --plugin-dir accepts multiple directories after the flag.
+        if source != "--plugin-dir":
+            source = None
+
 def agent_command(command, usage_format, launch, env, worktrees):
     target = Path(env["LOOP_WORKTREE"])
     executable = Path(command[0]).name
+    roots = []
+    for root in worktrees:
+        roots.extend((Path(os.path.abspath(root)), Path(root).resolve()))
     # The launch repository contains only the approved default checkout.
     # Use an invocation-local trust override so Codex loads its project config.
     # A table value also handles paths with dots in Codex's dotted-key parser.
@@ -499,16 +557,15 @@ def agent_command(command, usage_format, launch, env, worktrees):
     if executable == "codex":
         if any(arg.startswith(("--cd", "-C", "--worktree")) for arg in command[1:]):
             raise ValueError("Codex agent command must keep the trusted launch directory")
+        check_codex_instruction_file(command, launch, roots)
         command[1:1] = ["-c", env["LOOP_CODEX_TRUST"], "--add-dir", str(target)]
     if executable == "claude" or usage_format == "claude":
-        roots = []
-        for root in worktrees:
-            roots.extend((Path(os.path.abspath(root)), Path(root).resolve()))
         env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = "0"
         if executable == "claude":
             if any(arg == "-w" or arg.startswith("--worktree") for arg in command[1:]):
                 raise ValueError("Claude agent command must keep the trusted launch directory")
             check_claude_added_dirs(command, launch, roots)
+            check_claude_instruction_sources(command, launch, roots)
             settings = claude_session_settings(command, launch, target, roots)
             command.extend(["--settings", str(settings)])
         else:

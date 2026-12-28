@@ -393,7 +393,14 @@ The loop rejects discovery directories in either worktree, including aliases
 to those paths, while allowing Git metadata directories for session output.
 Task access uses settings. Keep both clients' session roots at the
 instructions checkout.
-For inline JSON settings, double literal braces (`{{` and `}}`) because the
+Explicit Codex `model_instructions_file` overrides (via `-c` or `--config`)
+and Claude `--plugin-dir`, file-based `--agents`, `--system-prompt-file` and
+`--append-system-prompt-file` must point outside both task worktrees.
+Use `{instructions}/...` for a file or directory from the approved checkout.
+Codex instruction-file paths can be plain, single-quoted literal or
+JSON-quoted paths; other quoted forms are refused. Independent operator paths
+and inline Claude agent definitions remain available.
+For inline JSON settings or agent definitions, double literal braces (`{{` and `}}`) because the
 loop formats each argument. The example below configures a deny rule.
 
 ```sh
