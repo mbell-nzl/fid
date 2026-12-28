@@ -42,16 +42,18 @@ func TestPreApprovalRehearsalReplacementPolicy(t *testing.T) {
 		t.Parallel()
 		f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml", "internal/epicrun/**"]`, "")
 		original := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk"))
-		if r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true); r.err != nil {
+		r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+		if r.err != nil {
 			t.Fatalf("pre-approve: %#v", r)
 		}
-		assertPreApprovalPermission(t, f, epic, "current")
+		runID := decodeCanonicalResult(t, r.stdout)["run"].(map[string]any)["id"].(string)
+		assertPreApprovalPermission(t, f, epic, runID, "current")
 		changed := changePreApprovalPaths(t, f, `[".fid.toml", "internal/epicrun/**"]`, `[".fid.toml", "internal/epicwork/**"]`)
 		identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", changed)
-		assertPreApprovalPermission(t, f, epic, "paused", "protected paths changed")
+		assertPreApprovalPermission(t, f, epic, runID, "paused", "protected paths changed")
 		// A replacement that makes the changed default look like the signed policy must not preserve permission.
 		identityGit(t, f.workspace, "replace", changed, original)
-		assertPreApprovalPermission(t, f, epic, "paused", "protected paths changed")
+		assertPreApprovalPermission(t, f, epic, runID, "paused", "protected paths changed")
 	})
 }
 
@@ -67,9 +69,9 @@ func TestPreApprovalRehearsalWithdrawnRunCannotRegainPermission(t *testing.T) {
 		return decodeCanonicalResult(t, r.stdout)["run"].(map[string]any)["id"].(string)
 	}
 	oldID := approve()
-	assertPreApprovalPermission(t, f, epic, "current")
+	assertPreApprovalPermission(t, f, epic, oldID, "current")
 	lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Stop the run"), "epic.withdraw")
-	assertPreApprovalPermission(t, f, epic, "withdrawn")
+	assertPreApprovalPermission(t, f, epic, oldID, "withdrawn")
 	newID := approve()
 	if newID == oldID {
 		t.Fatalf("re-approval reused withdrawn run ID %s", oldID)
@@ -117,4 +119,58 @@ func TestPreApprovalRehearsalUnreadableBrief(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPreApprovalRehearsalRepositoryChanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason string
+		change       func(*testing.T, *statusFixture, string)
+	}{
+		{"origin", "origin repository changed or unavailable", func(t *testing.T, f *statusFixture, _ string) {
+			identityGit(t, f.workspace, "remote", "set-url", "origin", "https://github.com/example/other.git")
+		}},
+		{"default branch", "default branch changed", func(t *testing.T, f *statusFixture, commit string) {
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/other", commit)
+			identityGit(t, f.workspace, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/other")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+			r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+			if r.err != nil {
+				t.Fatalf("pre-approve: %#v", r)
+			}
+			runID := decodeCanonicalResult(t, r.stdout)["run"].(map[string]any)["id"].(string)
+			assertPreApprovalPermission(t, f, epic, runID, "current")
+			commit := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/HEAD"))
+			tc.change(t, f, commit)
+			if got := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/HEAD")); got != commit {
+				t.Fatalf("fixture changed starting commit: %s != %s", got, commit)
+			}
+			assertPreApprovalPermission(t, f, epic, runID, "paused", tc.reason)
+		})
+	}
+}
+
+func TestPreApprovalRehearsalReviewRecipe(t *testing.T) {
+	t.Parallel()
+	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	const path = "docs/check.md"
+	const original = "Read the committed review recipe"
+	commitPlanDocument(t, f, path, original+"\n")
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Review the outcome", "--verifier", "review:code", "--recipe", path, "--actor", "human:mark", "--idempotency-key", "review-recipe"), "epic.validation.add")
+	r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if r.err != nil {
+		t.Fatalf("pre-approve: %#v", r)
+	}
+	preview, _, prompt := strings.Cut(r.stderr, "Type "+epic+" to pre-approve")
+	if !prompt || !strings.Contains(preview, original) {
+		t.Errorf("review recipe absent from preview before confirmation: %s", r.stderr)
+	}
+	runID := decodeCanonicalResult(t, r.stdout)["run"].(map[string]any)["id"].(string)
+	assertPreApprovalPermission(t, f, epic, runID, "current")
+	commitPlanDocument(t, f, path, "Changed committed review recipe\n")
+	assertPreApprovalPermission(t, f, epic, runID, "paused", "V2 "+path+" document changed")
 }

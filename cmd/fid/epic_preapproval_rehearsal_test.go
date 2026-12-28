@@ -73,7 +73,8 @@ func TestPreApprovalRehearsalLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.stdout), &receipt); err != nil {
 		t.Fatal(err)
 	}
-	if run := receipt.Result.Run; run.Branch != "epic/"+epic || run.Base.Commit != strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk")) || run.Actor != "human:mark" || !run.InstallIndependent || len(run.CI) != 1 {
+	run := receipt.Result.Run
+	if run.Branch != "epic/"+epic || run.Base.Commit != strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk")) || run.Actor != "human:mark" || !run.InstallIndependent || len(run.CI) != 1 {
 		t.Fatalf("run receipt = %+v", run)
 	}
 	for _, want := range []string{task, "Planned work", "Entire result works", "Needs installation", ".fid.toml", "internal/epicrun/**", "installed", "epic/" + epic} {
@@ -81,43 +82,59 @@ func TestPreApprovalRehearsalLifecycle(t *testing.T) {
 			t.Fatalf("preview missing %q: %s", want, r.stderr)
 		}
 	}
-	assertState := func(state string, changes ...string) {
-		t.Helper()
-		r, _ := lifecycleResult(t, f.run("--json", "show", epic), "issue.show")
-		p := r["pre_approval"].(map[string]any)
-		if p["state"] != state {
-			t.Fatalf("pre-approval = %v; want %s", p, state)
-		}
-		for _, change := range changes {
-			if !strings.Contains(fmt.Sprint(p["changes"]), change) {
-				t.Fatalf("pre-approval = %v, missing %s", p, change)
-			}
-		}
-	}
-	assertState("current")
+	assertPreApprovalPermission(t, f, epic, run.ID, "current")
+	assertPreApprovalReport(t, f, run, "current")
 	if r := runPreApproval(f, runner, "human:mark", epic, epic+"\n", true, true); r.err == nil {
 		t.Fatalf("second run accepted: %#v", r)
 	}
 	lifecycleResult(t, f.run("--json", "issue", "ac", "add", task, "--text", "Changed requirements", "--ordinal", "1", "--actor", "human:mark", "--idempotency-key", "criterion"), "issue.ac.add")
-	assertState("paused", task+" criteria changed")
+	assertPreApprovalPermission(t, f, epic, run.ID, "paused", task+" criteria changed")
 	if r := f.run("rebuild"); r.err != nil {
 		t.Fatalf("rebuild: %#v", r)
 	}
-	assertState("paused", task+" criteria changed")
+	assertPreApprovalPermission(t, f, epic, run.ID, "paused", task+" criteria changed")
+	report := assertPreApprovalReport(t, f, run, "paused")
+	reportFact(t, report, "PLAN CHANGES", "", task+" criteria changed", "under pre-approval "+run.ID)
 	before = startEventCount(t, f.workspace)
 	if refused := f.run("--json", "epic", "withdraw", epic, "--actor", "agent:builder", "--reason", "Stop the run"); refused.err == nil || startEventCount(t, f.workspace) != before {
 		t.Fatalf("agent withdrew approval: %#v", refused)
 	}
 	withdrawn, _ := lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Stop the run"), "epic.withdraw")
-	if withdrawn["withdrawal"].(map[string]any)["run_id"] != receipt.Result.Run.ID || len(withdrawn["merge_attempts"].([]any)) != 0 {
+	withdrawal := withdrawn["withdrawal"].(map[string]any)
+	if withdrawal["run_id"] != run.ID || withdrawal["actor"] != "human:mark" || withdrawal["reason"] != "Stop the run" || len(withdrawn["merge_attempts"].([]any)) != 0 {
 		t.Fatalf("withdrawal receipt = %v", withdrawn)
 	}
-	assertPreApprovalPermission(t, f, epic, "withdrawn")
-	assertState("withdrawn")
+	assertPreApprovalPermission(t, f, epic, run.ID, "withdrawn")
 	if r := f.run("rebuild"); r.err != nil {
 		t.Fatalf("rebuild: %#v", r)
 	}
-	assertState("withdrawn")
+	assertPreApprovalPermission(t, f, epic, run.ID, "withdrawn")
+	at := withdrawal["at"].(string)
+	report = assertPreApprovalReport(t, f, run, "withdrawn")
+	reportFact(t, report, "PLAN CHANGES", "", "withdrawn by human:mark", at, "Stop the run")
+	withdrawalTime, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock = func() time.Time { return withdrawalTime.Add(time.Minute) }
+	before = startEventCount(t, f.workspace)
+	again := f.run("--json", "epic", "withdraw", epic, "--actor", "human:other", "--reason", "Try again")
+	if again.err == nil || !strings.Contains(again.stderr, "pre-approval already withdrawn by human:mark at "+at) || startEventCount(t, f.workspace) != before {
+		t.Fatalf("repeat withdrawal: %#v", again)
+	}
+}
+
+func assertPreApprovalReport(t *testing.T, f *statusFixture, run epicrun.Record, state string) map[string]any {
+	t.Helper()
+	report, event := lifecycleResult(t, f.run("--json", "epic", "report", run.EpicID), "epic.report")
+	if event != nil {
+		t.Fatalf("epic report recorded an event: %v", event)
+	}
+	reportFact(t, report, "PLAN CHANGES", "", "pre-approval "+run.ID+" ("+state+")", run.Actor, run.At, run.Reason)
+	reportFact(t, report, "PLAN CHANGES", "", "epic branch "+run.Branch, "starting "+run.Base.Ref+" "+run.Base.Commit, "green push CI recorded")
+	reportFact(t, report, "RULES CHANGED", "", "Protected path .fid.toml")
+	reportFact(t, report, "RULES CHANGED", "", "Protected path internal/epicrun/**")
+	return report
 }
 
 func TestPreApprovalRehearsalRefusals(t *testing.T) {
@@ -159,26 +176,37 @@ func preApprovalRunner(t *testing.T, f *statusFixture, conclusion string) github
 	}
 }
 
-func assertPreApprovalPermission(t *testing.T, f *statusFixture, epic, state string, changes ...string) {
+func assertPreApprovalPermission(t *testing.T, f *statusFixture, epic, runID, state string, changes ...string) {
 	t.Helper()
-	shown, _ := lifecycleResult(t, f.run("--json", "show", epic), "issue.show")
-	v := shown["pre_approval"].(map[string]any)
-	if v["state"] != state {
-		t.Fatalf("pre-approval state=%v want %s", v, state)
-	}
-	for _, change := range changes {
-		if !strings.Contains(fmt.Sprint(v["changes"]), change) {
-			t.Fatalf("pre-approval missing %q: %v", change, v)
-		}
-	}
 	q, err := reviewwork.OpenProjection(f.workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = q.Close() }()
-	_, err = epicrun.RequireCurrent(q, f.workspace, epic, v["run"].(map[string]any)["id"].(string))
-	if (err == nil) != (state == "current") {
-		t.Fatalf("permission with state %s: %v", state, err)
+	got, err := epicrun.RequireCurrent(q, f.workspace, epic, runID)
+	if state == "current" {
+		if err != nil || got.ID != runID {
+			t.Fatalf("permission denied for current run %s: %+v, %v", runID, got, err)
+		}
+	} else {
+		if err == nil || !strings.Contains(err.Error(), "epic run is "+state) {
+			t.Fatalf("permission for %s run %s: %v", state, runID, err)
+		}
+		for _, change := range changes {
+			if !strings.Contains(err.Error(), change) {
+				t.Fatalf("permission refusal missing %q: %v", change, err)
+			}
+		}
+	}
+	shown, _ := lifecycleResult(t, f.run("--json", "show", epic), "issue.show")
+	v := shown["pre_approval"].(map[string]any)
+	if v["state"] != state || v["run"].(map[string]any)["id"] != runID {
+		t.Fatalf("pre-approval = %v; want run %s in state %s", v, runID, state)
+	}
+	for _, change := range changes {
+		if !strings.Contains(fmt.Sprint(v["changes"]), change) {
+			t.Fatalf("pre-approval missing %q: %v", change, v)
+		}
 	}
 }
 
@@ -230,11 +258,12 @@ func TestPreApprovalRehearsalPlanChanges(t *testing.T) {
 			if result.err != nil || !strings.Contains(result.stderr, "Original committed brief") || !strings.Contains(result.stderr, "Original committed recipe") {
 				t.Fatalf("pre-approve missing committed documents: %#v", result)
 			}
-			assertPreApprovalPermission(t, f, epic, "current")
+			runID := decodeCanonicalResult(t, result.stdout)["run"].(map[string]any)["id"].(string)
+			assertPreApprovalPermission(t, f, epic, runID, "current")
 			writeBackupTestFile(t, filepath.Join(f.workspace, "docs/brief.md"), "Local unapproved edit")
-			assertPreApprovalPermission(t, f, epic, "current")
+			assertPreApprovalPermission(t, f, epic, runID, "current")
 			change := tc.change(t, f, epic, task)
-			assertPreApprovalPermission(t, f, epic, "paused", change)
+			assertPreApprovalPermission(t, f, epic, runID, "paused", change)
 			if status := f.run("--json", "status"); status.err != nil || !strings.Contains(status.stdout, "pre-approval is paused") || !strings.Contains(status.stdout, change) {
 				t.Fatalf("status did not explain pause: %#v", status)
 			}
@@ -246,9 +275,11 @@ func TestPreApprovalRehearsalAutomaticLaneRaise(t *testing.T) {
 	t.Parallel()
 	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 	approveTestEpic(t, f, epic)
-	if r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true); r.err != nil {
+	r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if r.err != nil {
 		t.Fatalf("pre-approve: %#v", r)
 	}
+	runID := decodeCanonicalResult(t, r.stdout)["run"].(map[string]any)["id"].(string)
 	taken := selectionNext(t, f, "agent:builder")
 	hold := taken["hold"].(map[string]any)["id"].(string)
 	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
@@ -266,7 +297,7 @@ func TestPreApprovalRehearsalAutomaticLaneRaise(t *testing.T) {
 		if shown["issue"].(map[string]any)["lane"] != "standard" {
 			t.Fatalf("expected lane raise: %v", shown)
 		}
-		assertPreApprovalPermission(t, f, epic, "current")
+		assertPreApprovalPermission(t, f, epic, runID, "current")
 	}
 }
 
