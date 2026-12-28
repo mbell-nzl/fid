@@ -464,12 +464,15 @@ class Selftest(unittest.TestCase):
             root = Path(tmp)
             env = isolated_env(root)
             original = b"Original approved brief\r\n\n"
+            unreadable = {"nul.md": b"Approved brief\x00\n", "invalid-utf8.md": b"Approved brief\xff\n"}
             with mock.patch.dict(os.environ, env, clear=True):
                 loop.run(root, "git", "init", "-q", "--template=", "-b", "main")
                 (root / "brief.md").write_bytes(original)
-                loop.run(root, "git", "add", "brief.md")
+                for path, content in unreadable.items():
+                    (root / path).write_bytes(content)
+                loop.run(root, "git", "add", "brief.md", *unreadable)
                 loop.run(root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
-                         "commit", "-qm", "Approved brief")
+                         "-c", "commit.gpgsign=false", "commit", "-qm", "Approved brief")
                 commit = loop.run(root, "git", "rev-parse", "HEAD")
             (root / "brief.md").write_text("Newer unapproved brief")
             (root / "other.md").write_text("Replaced task link")
@@ -479,7 +482,7 @@ class Selftest(unittest.TestCase):
                              'else: pathlib.Path(os.environ["LOOP_REPORT"]).write_bytes(sys.stdin.buffer.read())\n')
             for role, kind in (("builder", "new"), ("builder", "resume"),
                                ("builder", "rework"), ("reviewer", "review")):
-                for fault in ("", "missing", "wrong-digest", "unreadable-commit"):
+                for fault in ("", "missing", "wrong-digest", "unreadable-commit", *unreadable):
                     with self.subTest(role=role, kind=kind, fault=fault):
                         brief = {"approval_id": "PDN-123abc", "commit": commit, "path": "brief.md",
                                  "digest": "sha256:" + hashlib.sha256(original).hexdigest()}
@@ -490,6 +493,9 @@ class Selftest(unittest.TestCase):
                             brief["digest"] = "sha256:" + "0" * 64
                         elif fault == "unreadable-commit":
                             brief["commit"] = "1" * 40
+                        elif fault in unreadable:
+                            brief["path"] = fault
+                            brief["digest"] = "sha256:" + hashlib.sha256(unreadable[fault]).hexdigest()
                         shown = {"issue": {"id": "FID-123abc", "spec_md_path": "other.md"},
                                  "approved_brief": brief, "handoff": None}
                         work = {"kind": kind, "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"},
@@ -503,9 +509,11 @@ class Selftest(unittest.TestCase):
                                     "LOOP_" + role.upper() + "_USAGE": "none"}
                         with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.dict(os.environ, settings, clear=True):
                             if fault:
-                                with self.assertRaisesRegex(RuntimeError, "approved brief"):
+                                diagnostic = "is not readable as text" if fault in unreadable else "approved brief"
+                                with self.assertRaisesRegex(RuntimeError, diagnostic):
                                     loop.agent(root, role, "agent:test", "openai/test", work, output)
                                 self.assertFalse((output / "report.md").exists())
+                                self.assertFalse((output / "agent.stdout").exists())
                             else:
                                 loop.agent(root, role, "agent:test", "openai/test", work, output)
                                 prompt = (output / "report.md").read_bytes()

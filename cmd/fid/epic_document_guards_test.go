@@ -201,7 +201,8 @@ func TestEpicDocumentRefusesCommittedSymlink(t *testing.T) {
 				t.Fatal(err)
 			}
 			identityGit(t, f.workspace, "add", "--", path)
-			identityGit(t, f.workspace, "commit", "-m", "Commit symlink")
+			identityGit(t, f.workspace, "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "-c", "commit.gpgsign=false",
+				"commit", "-m", "Commit symlink")
 			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", "HEAD")
 			if operation == "approve brief" {
 				lifecycleResult(t, f.run("--json", "issue", "update", epic, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "link"), "issue.update")

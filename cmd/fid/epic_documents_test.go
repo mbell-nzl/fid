@@ -27,7 +27,8 @@ func commitPlanDocument(t *testing.T, f *statusFixture, path, contents string) s
 		t.Fatal(err)
 	}
 	identityGit(t, f.workspace, "add", "--", path)
-	identityGit(t, f.workspace, "commit", "-m", "Change plan document")
+	identityGit(t, f.workspace, "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "-c", "commit.gpgsign=false",
+		"commit", "-m", "Change plan document")
 	commit := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
 	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", commit)
 	return commit
@@ -261,7 +262,8 @@ func TestEpicApprovalCannotCountUnavailableDocumentEvidence(t *testing.T) {
 		t.Fatalf("restored default: %+v", got)
 	}
 	identityGit(t, f.workspace, "rm", "brief.md")
-	identityGit(t, f.workspace, "commit", "-m", "Remove brief")
+	identityGit(t, f.workspace, "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "-c", "commit.gpgsign=false",
+		"commit", "-m", "Remove brief")
 	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", "HEAD")
 	if got := f.run("status"); got.err != nil || !strings.Contains(got.stdout, "plan approval is stale") || !strings.Contains(got.stdout, "brief.md") {
 		t.Fatalf("removed brief: %+v", got)
