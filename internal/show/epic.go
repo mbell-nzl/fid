@@ -105,6 +105,7 @@ func (text textWriter) validation(v Validation, idWidth int) []string {
 	if len(v.Rounds) > 0 {
 		value += " · rounds " + strings.Join(v.Rounds, ", ")
 	}
+	value += " · " + v.Timing()
 	lines := []string{}
 	width := text.rowWidth - claimIndent
 	for _, line := range display.Wrap(cli.EscapeControlText(value), width, width, text.paths...) {

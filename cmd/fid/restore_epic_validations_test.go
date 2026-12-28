@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,6 +26,9 @@ func addV8EpicValidations(t *testing.T, f *statusFixture, epic, child string) {
 	lifecycleResult(t, f.run("--json", "epic", "validation", "update", epic, "V4", "--claim", "Updated review claim", "--verifier", "review:code", "--actor", "agent:builder", "--idempotency-key", "v8-update-validation"), "epic.validation.update")
 	lifecycleResult(t, f.runWithEpicTerminals("--json", "epic", "validation", "pass", epic, "V4", "--actor", "human:mark", "--reason", "Inspected updated evidence", "--idempotency-key", "v8-pass-updated"), "epic.validation.pass")
 	lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "subtask", "--parent", child, "--title", "Accepted by epic plan", "--actor", "agent:builder", "--idempotency-key", "v8-plan-task"), "issue.create")
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Observe real use", "--verifier", "review:code", "--after-landing", "Needs installed work", "--actor", "agent:builder", "--idempotency-key", "v8-later"), "epic.validation.add")
+	approveTestEpic(t, f, epic)
+	lifecycleResult(t, f.run("--json", "epic", "validation", "remove", epic, "V5", "--actor", "agent:builder", "--idempotency-key", "v8-remove-later"), "epic.validation.remove")
 	approveTestEpic(t, f, epic)
 }
 
@@ -38,6 +42,9 @@ func captureV8EpicValidations(t *testing.T, root string, state *v8State) {
 		}
 		if r.stdout == "[]\n" {
 			t.Fatalf("V8 must retain %s", table)
+		}
+		if table == "epic_validation_changes" && !strings.Contains(r.stdout, "Needs installed work") {
+			t.Fatalf("V8 lost the after-landing reason: %s", r.stdout)
 		}
 		state.reads[table] = r.stdout
 	}

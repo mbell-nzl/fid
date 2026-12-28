@@ -43,7 +43,8 @@ func validateEpicRetry(event Event) error {
 				return fmt.Errorf("validation retry is missing its validation")
 			}
 			v := r.Validation
-			if !currentValuesEqual(e.PK["generation"], v.Generation) || !currentValuesEqual(e.Values["ordinal"], v.Ordinal) || v.ID != fmt.Sprintf("V%d", v.Ordinal) || e.Values["claim"] != v.Claim || e.Values["verifier"] != v.Verifier || e.Values["recipe"] != v.Recipe {
+			afterLanding, _ := e.Values["after_landing"].(string)
+			if !currentValuesEqual(e.PK["generation"], v.Generation) || !currentValuesEqual(e.Values["ordinal"], v.Ordinal) || v.ID != fmt.Sprintf("V%d", v.Ordinal) || e.Values["claim"] != v.Claim || e.Values["verifier"] != v.Verifier || e.Values["recipe"] != v.Recipe || afterLanding != v.AfterLanding {
 				return fmt.Errorf("validation retry differs from revision")
 			}
 		}

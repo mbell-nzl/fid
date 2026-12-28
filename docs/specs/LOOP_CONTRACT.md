@@ -463,7 +463,10 @@ success result contains `epic_id` and `checks[]`, including each result's
 `id`, `validation_id`, `outcome` (`passed` or `failed`) and full `commit`.
 A failed check is a recorded batch outcome; the caller must inspect it.
 Admission or execution errors use failure envelopes and retain loud failure
-behavior. The empty check list is valid. These are additive fields and
+behavior. The empty check list is valid. Validation definitions may include
+`after_landing`, a reason the validation must wait until landing. If absent,
+the validation is due before landing. A later validation needs landed work
+on the locally known default branch. These are additive fields and
 informational scheduling reasons; the version remains `fid-cli.v2`.
 
 ## Shadow merge judge (RESET 2.5b)

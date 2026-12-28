@@ -270,6 +270,13 @@ func validateCurrentEffect(event Event, effect Effect) error {
 				row["model"] = ""
 			}
 		}
+		// Historical validation revisions imply before landing. SQL supplies
+		// the same empty default when projecting those Events.
+		if effect.Table == "epic_validation_changes" {
+			if _, present := row["after_landing"]; !present {
+				row["after_landing"] = ""
+			}
+		}
 		if len(row) != len(table.columns) || len(effect.Prior) != 0 || len(effect.Preconditions) != 0 {
 			return fmt.Errorf("insert must contain complete row and no prior/precondition")
 		}
