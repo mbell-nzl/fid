@@ -76,7 +76,11 @@ def observe_required_failures(cwd, candidate, number, run, repo):
             continue
         check = max(checks, key=lambda c: (c["completed_at"], c["id"]))
         if check["conclusion"] == "failure":
-            failure = actions_failure(cwd, head, check, run, repo)
+            try:
+                failure = actions_failure(cwd, head, check, run, repo)
+            except (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError) as error:
+                print(f"CI check {name}: Actions run/job lookup failed: {error}", flush=True)
+                continue
             if failure is not None:
                 failures.append(failure)
     return failures

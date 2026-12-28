@@ -1788,6 +1788,8 @@ else:
             ("PR closed at confirmation", good, {**good, "pr": {**pr, "state": "closed"}}, False),
             ("different PR", {**good, "pr": {**pr, "number": 18}}, good, False),
             ("green at confirmation", good, {**good, "checks": [{**later, "conclusion": "success"}, check]}, False),
+            ("job running at confirmation", good, {**good, "jobs": [{**job, "status": "in_progress"}]}, False),
+            ("job cancelled at confirmation", good, {**good, "jobs": [{**job, "conclusion": "cancelled"}]}, False),
             ("rerun at confirmation", good, {**good, "workflow": {**workflow, "run_attempt": 3}, "jobs": []}, False),
             ("attempt changed at confirmation", good, {**good, "workflow": {**workflow, "run_attempt": 3}}, False),
         ]
@@ -1818,6 +1820,64 @@ else:
                     self.assertEqual(result, [{"check": "quality", "run_id": 123, "attempt": 2, "url": link, "check_run_id": 42}])
                 else:
                     self.assertEqual(result, [])
+
+    def test_ci_return_keeps_verified_failure_when_another_lookup_fails(self):
+        repo, head = "test/project", "a" * 40
+        pr = f"https://github.com/{repo}/pull/17"
+        candidate = {"task_id": "FID-123abc", "epic_id": None, "handoff_id": "HOF-123abc",
+                     "pr": pr, "head": head}
+        pr_endpoint = f"repos/{repo}/pulls/17"
+        checks_endpoint = f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100"
+        replies = {pr_endpoint: {"number": 17, "html_url": pr, "state": "open", "head": {"sha": head}}}
+        checks = []
+        for name, run_id, job_id, check_id in (("quality", 123, 456, 42), ("security", 124, 457, 43)):
+            endpoint = f"repos/{repo}/actions/runs/{run_id}"
+            link = f"https://github.com/{repo}/actions/runs/{run_id}/job/{job_id}"
+            if name == "security":
+                link = f"https://github.com/{repo}/runs/{job_id}"
+            checks.append({"id": check_id, "name": name, "head_sha": head, "status": "completed",
+                           "conclusion": "failure", "completed_at": "2026-12-28T08:00:00Z", "details_url": link})
+            job = {"id": job_id, "run_id": run_id, "head_sha": head, "name": name, "status": "completed",
+                   "conclusion": "failure", "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/{check_id}"}
+            replies[endpoint] = {"id": run_id, "head_sha": head, "run_attempt": 2}
+            replies[endpoint + "/attempts/2/jobs?per_page=100"] = [{"jobs": [job]}]
+            replies[f"repos/{repo}/actions/jobs/{job_id}"] = job
+        replies[checks_endpoint] = [{"check_runs": checks}]
+        quality_first = ["quality", "security"]
+        security_first = ["security", "quality"]
+        for endpoint, at, required, want_return in (
+                (f"repos/{repo}/actions/runs/124", 1, security_first, True),
+                (f"repos/{repo}/actions/runs/124", 2, quality_first, True),
+                (f"repos/{repo}/actions/runs/124/attempts/2/jobs?per_page=100", 2, security_first, True),
+                (f"repos/{repo}/actions/jobs/457", 2, security_first, True),
+                (pr_endpoint, 2, quality_first, False),
+                (checks_endpoint, 2, quality_first, False)):
+            with self.subTest(endpoint=endpoint, observation=at):
+                requests = 0
+                def gh(_cwd, *args):
+                    nonlocal requests
+                    if args[2] == endpoint:
+                        requests += 1
+                        if requests == at:
+                            raise RuntimeError("HTTP 404")
+                    return json.dumps(replies[args[2]])
+                with mock.patch.dict(os.environ, {"LOOP_EPIC": ""}), mock.patch.object(loop, "REPO", repo), \
+                        mock.patch.object(loop, "run", side_effect=gh), \
+                        mock.patch.object(loop, "fid", return_value={"returned": True}) as record, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [{**candidate, "required_checks": required}]})
+                self.assertGreaterEqual(requests, at)
+                self.assertIn("HTTP 404", output.getvalue())
+                if want_return:
+                    self.assertEqual(returned, {"FID-123abc"})
+                    self.assertIn("CI check security", output.getvalue())
+                    record.assert_called_once_with(None, "rework", "ci-failure", "FID-123abc", "--actor", "agent:loop",
+                                                   "--handoff", "HOF-123abc", "--head", head, "--check", "quality",
+                                                   "--run", "123", "--attempt", "2", "--url",
+                                                   f"https://github.com/{repo}/actions/runs/123/job/456")
+                else:
+                    self.assertEqual(returned, set())
+                    record.assert_not_called()
 
     def test_ci_observation_accepts_documented_legacy_job_link(self):
         repo, head = "test/project", "a" * 40

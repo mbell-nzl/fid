@@ -182,7 +182,7 @@ func TestCIFailureAndReviewChangesShareReworkCap(t *testing.T) {
 	h := commandResultFields(t, f, "show", task)["handoff"].(map[string]any)
 	lifecycleResult(t, f.run(ciFailureArgs(task, h, "agent:loop", "quality", "1", ciRunLink)...), "rework.ci-failure")
 	taken := commandResultFields(t, f, "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol")
-	if taken["kind"] != "rework" {
+	if taken["kind"] != "rework" || taken["ci_failure"] == nil {
 		t.Fatal(taken)
 	}
 	writeBackupTestFile(t, filepath.Join(f.workspace, "notes.md"), "Fix red CI\n")
@@ -196,6 +196,19 @@ func TestCIFailureAndReviewChangesShareReworkCap(t *testing.T) {
 	}
 	if item := selectionItem(t, f, "rework-cap"); !strings.Contains(fmt.Sprint(item), "rework count 2, 1 from CI, cap 1") {
 		t.Fatalf("mixed cap count = %v", item)
+	}
+	lifecycleResult(t, f.run("--json", "rework", "allow", task, "--rounds", "1", "--actor", "human:mark", "--reason", "Address the review finding"), "task.rework-allow")
+	for _, args := range [][]string{
+		{"next"},
+		{"next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"},
+	} {
+		result := commandResultFields(t, f, args...)
+		if result["kind"] != "rework" {
+			t.Fatalf("%v did not serve allowed review rework: %v", args, result)
+		}
+		if _, exists := result["ci_failure"]; exists {
+			t.Errorf("%v served stale CI guidance after new hand-off: %v", args, result)
+		}
 	}
 }
 

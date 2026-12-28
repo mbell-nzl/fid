@@ -302,7 +302,9 @@ must be linked to a failed GitHub Actions job in its workflow's current run
 attempt. The loop repeats the observation and requires the same result before
 calling `fid rework ci-failure`. A cancelled, skipped, missing or unfinished
 check provides no failure receipt. The check run and Actions job identities
-must agree; unavailable run/attempt evidence leaves the task in review.
+must agree. If an Actions run or job lookup fails, the loop reports the
+affected check and can still return another required failure that it verifies
+twice. An unavailable PR or check list prevents the observation.
 fid validates the receipt offline and returns the kept reservation atomically.
 The loop respects its epic scope; concurrent review, merge or hand-off
 changes can refuse the return.
