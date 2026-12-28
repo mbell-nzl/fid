@@ -101,7 +101,6 @@ func build(options Options, afterOverview func()) (Result, error) {
 		return Result{}, fmt.Errorf("read waiting checks: %w", err)
 	}
 	result.GeneratedAt, result.Backup = options.Now, describeBackup(health, options.Now)
-	result.Warnings = append(readPolicyWarnings(options.WorkspaceRoot), result.Warnings...)
 	result.InProgress, result.entries = overview.InProgress, map[string]next.Entry{}
 	result.lanes = planned.Lanes
 	for _, entry := range planned.Queue {

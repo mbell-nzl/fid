@@ -105,6 +105,8 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	if err := result.readMerged(tx, options); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
+	// CI candidates and policy warnings share the same trusted policy read.
+	result.Warnings = append(policyWarnings(loaded, policyErr), result.Warnings...)
 	return overview, planned, result, nil
 }
 
