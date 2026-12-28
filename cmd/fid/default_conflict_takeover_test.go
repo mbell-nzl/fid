@@ -79,7 +79,7 @@ func assertTakeoverConflictStatus(t *testing.T, f *statusFixture, task string, c
 		wantSummary = task + ": approve, then merge PR #63"
 	}
 	if conflict {
-		wantKind, wantAction = "default-conflict", "fid next --claim in the builder's worktree"
+		wantKind, wantAction = "default-conflict", "run the loop in the builder's worktree to make the PR a draft and claim the update"
 	}
 	items := 0
 	for _, value := range status["needs_you"].([]any) {
@@ -105,11 +105,12 @@ func assertTakeoverConflictStatus(t *testing.T, f *statusFixture, task string, c
 		t.Errorf("status text must name the task and title:\n%s", text.stdout)
 	}
 	if conflict {
-		command := "      → fid next --claim --actor <actor> --model <family>/<model>\n"
+		command := "      → run the loop in the builder's worktree to make the PR a draft\n        and claim the update\n"
 		if !strings.Contains(text.stdout, command) || !strings.Contains(text.stdout, subjectLine+"    PR no longer merges") {
-			t.Errorf("status text must name the builder's fid next --claim action:\n%s", text.stdout)
+			t.Errorf("status text must direct the builder to the loop and draft prerequisite:\n%s", text.stdout)
 		}
 	} else if strings.Contains(text.stdout, "PR no longer merges") || strings.Contains(text.stdout, "fid next --claim") ||
+		strings.Contains(text.stdout, "run the loop in the builder's worktree") ||
 		!strings.Contains(text.stdout, subjectLine+"    "+strings.TrimPrefix(wantSummary, task+": ")+"\n") ||
 		!strings.Contains(text.stdout, "      → "+wantAction+"\n") {
 		t.Errorf("status text must keep the existing %s action without a builder update:\n%s", wantKind, text.stdout)
