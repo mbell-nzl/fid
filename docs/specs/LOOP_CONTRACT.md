@@ -219,7 +219,9 @@ until a new hand-off. A fresh failed attempt consumes one rework round.
 The same task/head/check/run/attempt cannot consume another round even after
 an unchanged hand-off. If the cap is exceeded, the existing `rework-cap`
 wait applies and a person's allowance can release it. At idle, a successful
-CI return makes the loop select work again.
+CI return makes the loop select work again. Before exiting at idle, the loop
+also peeks in its scoped builder worktree and selects again if CI rework is
+available, including when another observer recorded the return first.
 
 When a served task has any rework allowance, both forms of `next` include
 the optional object `rework_allowance: {decision_id, rounds, reason, actor,

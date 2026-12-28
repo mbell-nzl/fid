@@ -881,7 +881,9 @@ else:
                 self.assertIn("agent:sol-" + ("reviewer" if role == "review" else "judge"), claims[0])
                 commands = [c[2][1] for c in calls if c[0] == "fid"]
                 self.assertEqual(commands.count("done"), 2)
-                self.assertEqual(commands[-2:], ["done", "status"])
+                self.assertEqual(commands[-3:], ["done", "status", "next"])
+                self.assertEqual(calls[-1][2], ["--json", "next", "--actor", "agent:sol-builder"])
+                self.assertTrue(calls[-1][1].endswith("/build"))
                 self.assertFalse(any(c[0] == "agent" for c in calls))
                 self.assertFalse(set(commands) & {"heartbeat", "usage", "review", "park", "backup"})
 
@@ -1945,7 +1947,7 @@ else:
             observe.assert_not_called()
 
     def test_failed_required_ci_returns_assured_builder_in_same_loop(self):
-        for scenario in ("ci-return", "ci-return-late"):
+        for scenario in ("ci-return", "ci-return-late", "ci-return-race"):
             with self.subTest(scenario=scenario):
                 result, calls = self.run_loop(scenario, usage="none")
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -1967,12 +1969,21 @@ else:
                     requests = [request for request in observed if request[1] == endpoint]
                     self.assertGreaterEqual(len(requests), 2)
                     self.assertTrue(all("--hostname" in request and request[request.index("--hostname") + 1] == "github.com" for request in requests))
-                self.assertTrue(any(c[0] == "agent-ci-fix" for c in calls))
+                self.assertEqual(sum(c[0] == "agent-ci-fix" for c in calls), 1, result.stdout + result.stderr)
                 handed = next(c for c in calls if c[0] == "fid" and c[2][1] == "handoff")
                 self.assertTrue(any(c[0] == "gh" and c[2][:1] == ["api"] and "/check-runs?" in c[2][1]
                                     and flags["--head"] not in c[2][1] for c in calls[calls.index(handed):]))
                 self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["review", "record"] for c in calls))
                 self.assertIn("rework: FID-123abc", result.stdout)
+
+    def test_duplicate_ci_return_stops_when_rework_unavailable(self):
+        for scenario in ("ci-return-duplicate", "ci-return-race-capped"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                returns = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["rework", "ci-failure"]]
+                self.assertEqual(len(returns), 1, result.stdout + result.stderr)
+                self.assertFalse(any(c[0] == "agent-ci-fix" or c[0] == "fid" and c[2][1] == "handoff" for c in calls))
 
     def test_automatic_merge_requires_merge_item_in_scope(self):
         for scenario, settings in (("merge-unlisted", {}), ("merge-approval", {}),
@@ -2249,7 +2260,7 @@ else:
         result, calls = self.run_loop("epic")
         self.assertEqual(result.returncode, 0, result.stderr)
         selections = [c for c in calls if c[0] == "fid" and c[2][1] == "next"]
-        self.assertEqual(len(selections), 4)
+        self.assertEqual(len(selections), 5)
         self.assertEqual(len({c[1] for c in selections}), 2)
         for _, _, args in selections:
             self.assertIn("--epic", args)

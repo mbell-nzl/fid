@@ -801,6 +801,11 @@ def main():
             print("none:", json.dumps(work["waiting"]), flush=True)
             if done(build, actors[0]):
                 continue
+            # Another observer may have returned this builder's work while
+            # done was reconciling CI. Let next decide if it can be claimed.
+            refreshed = next_work(build, actors[0], models[0])
+            if refreshed["kind"] == "rework" and refreshed.get("ci_failure"):
+                continue
             return
         if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:
             raise RuntimeError(f"work selection changed roles: {work!r}")

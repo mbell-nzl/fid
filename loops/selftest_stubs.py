@@ -212,7 +212,7 @@ def stub(name):
             elif args[:2] == ["api", "repos/test/project/pulls/17"]:
                 print(json.dumps({"number": 17, "html_url": JUDGE_PR["url"], "state": "open", "head": {"sha": head}}))
             elif args[:2] == ["api", f"repos/test/project/commits/{head}/check-runs?filter=all&per_page=100"]:
-                failed = not (root / "handed-off").exists() and (scenario != "ci-return-late" or (root / "none-claimed").exists())
+                failed = not (root / "handed-off").exists() and (scenario == "ci-return" or (root / "none-claimed").exists())
                 print(json.dumps([{"check_runs": [{"id": 42, "name": "quality", "head_sha": head, "status": "completed",
                                                    "conclusion": "failure" if failed else "success", "completed_at": "2026-12-28T08:00:00Z",
                                                    "details_url": "https://github.com/test/project/actions/runs/123/job/456"}]}]))
@@ -342,7 +342,7 @@ def stub(name):
     if command == "next":
         kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat") else "none"
         if scenario.startswith("ci-return") and Path.cwd().name == "build":
-            if (root / "ci-returned").exists() and not (root / "handed-off").exists():
+            if (root / "ci-returned").exists() and not (root / "handed-off").exists() and scenario != "ci-return-race-capped":
                 kind = "rework"
             elif "--claim" in args:
                 (root / "none-claimed").touch()
@@ -373,6 +373,8 @@ def stub(name):
             result["ci_failure"] = {"handoff_id": "HOF-123abc", "head": (root / "ci-head").read_text(),
                                     "check": "quality", "run_id": 123, "attempt": 2,
                                     "url": "https://github.com/test/project/actions/runs/123/job/456"}
+        if scenario == "ci-return-race-capped" and (root / "ci-returned").exists() and kind == "none":
+            result["waiting"] = {"kind": "rework-cap", "task_id": "FID-123abc"}
         if scenario == "default-behind-capped":
             result["waiting"] = {"kind": "default-behind-cap", "task_id": "FID-123abc"}
         if scenario.startswith("default-behind") and kind in ("rework", "resume"):
@@ -488,9 +490,13 @@ def stub(name):
                                    for task, (kind, _, _) in READY_TASKS.items()]
     if command == "rework":
         assert scenario.startswith("ci-return")
-        assert not (root / "ci-returned").exists(), "failure recorded twice"
-        (root / "ci-returned").touch()
-        result = {"task_id": "FID-123abc", "id": "CFR-123abc", "returned": True}
+        assert not (root / "ci-attempted").exists(), "retried an unchanged failure"
+        (root / "ci-attempted").touch()
+        # A competing observer commits the return just before this request.
+        # An unchanged hand-off can also have a duplicate without rework.
+        if scenario != "ci-return-duplicate":
+            (root / "ci-returned").touch()
+        result = {"task_id": "FID-123abc", "id": "CFR-123abc", "returned": scenario in ("ci-return", "ci-return-late")}
     if command == "merge":
         if args[1] == "record":
             if scenario == "merge-record-refused":
