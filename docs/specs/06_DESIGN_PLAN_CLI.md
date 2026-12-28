@@ -644,7 +644,9 @@ columns takes its own line under the existing rule. The box is headed
   Eligibility and the consecutive-update cap follow LOOP_CONTRACT.md.
   This is local evidence only: fid never fetches. An Assured return also
   requires the loop to convert a ready PR to draft and `next --claim`
-  to confirm it is open and draft at its recorded head.
+  to confirm it is open and draft at its recorded head. For either Assured
+  return, text and JSON direct the user to run the loop in the builder's
+  worktree to make the PR a draft and claim the update.
   A recorded merge suppresses both items; the existing offline CI states
   apply. Completed tasks have neither. Each IN PROGRESS task's JSON keeps
   the same `approval` and `no_other_model_review` fields as show (below),

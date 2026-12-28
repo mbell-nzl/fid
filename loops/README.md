@@ -96,6 +96,9 @@ A run proceeds as follows:
    approval. Before either type of Assured default-branch return, the loop
    converts a ready PR to draft. `next --claim` reads the PR back and checks
    that it is open and draft at the recorded head on the task's source branch.
+   A shared lock in the common Git directory serializes draft preparation
+   and claim with other loops marking PRs ready. A loop rechecks the current
+   hand-off, eligibility and PR head before marking a draft ready.
    If conversion or confirmation fails, the loop keeps the hand-off in review
    for `done` or a later pass. The PR becomes ready again when its required
    reviews approve. Mark still merges Assured work.

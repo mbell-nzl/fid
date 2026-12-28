@@ -59,8 +59,9 @@ if Path(sys.argv[0]).name == "gh":
         rounds = [r for r in fid("review", "list", os.environ["FIRST_LOOP_TASK"])["rounds"] if r["stream"] != "judge"]
         log(kind="ready", recorded=bool(rounds and rounds[-1]["verdict"] == "APPROVE"))
         (state / "ready").touch()
-    elif args[:2] == ["pr", "view"] and args[-1] in ("number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body", "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body,isDraft"):
-        assert args[2:6] == ["63", "--repo", "mbell-nzl/fid", "--json"], args
+    elif args[:2] == ["pr", "view"] and args[-1] in ("number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body", "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body,isDraft", "headRefOid,isDraft,state"):
+        pr_identifier = "https://github.com/mbell-nzl/fid/pull/63" if args[-1] == "headRefOid,isDraft,state" else "63"
+        assert args[2:6] == [pr_identifier, "--repo", "mbell-nzl/fid", "--json"], args
         if (state / "pr-unavailable").exists():
             print("offline fixture", file=sys.stderr)
             sys.exit(1)
@@ -83,8 +84,6 @@ if Path(sys.argv[0]).name == "gh":
         if merged.exists() and head != merged.read_text():
             pr.update(state="MERGED", mergedAt="2026-12-26T00:00:00Z", mergeCommit={"oid": "a" * 40}, headRefOid=merged.read_text())
         print(json.dumps(pr))
-    elif args[:2] == ["pr", "view"] and args[-1] == "isDraft":
-        print(json.dumps({"isDraft": not (state / "ready").exists()}))
     elif args[:2] == ["pr", "view"] and args[-1] == "url,title,body,comments,reviews,headRefName,headRefOid,baseRefName,baseRefOid":
         assert args[2:6] == ["https://github.com/mbell-nzl/fid/pull/63", "--repo", "mbell-nzl/fid", "--json"], args
         print(json.dumps({

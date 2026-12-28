@@ -13,6 +13,8 @@
     "checks[].satisfied": [
       false
     ],
+    "handoff.head": null,
+    "handoff.id": null,
     "handoff.pr": null,
     "issue.acceptance_criteria[].id": [],
     "issue.acceptance_criteria[].ordinal": [],
@@ -20,6 +22,7 @@
     "issue.id": "\u003cFID\u003e",
     "issue.parent_id": null,
     "issue.spec_md_path": null,
+    "issue.status": "todo",
     "issue.title": "Task with no brief or criteria",
     "judge_rounds?[].agrees?": null,
     "judge_rounds?[].person_call?.verdict": null,

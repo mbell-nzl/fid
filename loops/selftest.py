@@ -1393,7 +1393,7 @@ class Selftest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 batches = [[]]
                 for name, _, args in calls:
-                    if name == "fid" and args[1] == "status":
+                    if name == "fid" and args[1] == "done":
                         batches.append([])
                     elif name == "gh":
                         batches[-1].append(args)
@@ -1407,6 +1407,44 @@ class Selftest(unittest.TestCase):
                 readied = [args[2].rsplit("/", 1)[1] for args in batches[1] if args[:2] == ["pr", "ready"]]
                 self.assertCountEqual(readied, expected - {"FID-already-ready"})
                 self.assertFalse(any(args[:2] == ["pr", "ready"] for args in batches[2]), "idle must leave ready PRs alone")
+
+    def test_draft_readiness_rechecks_current_handoff(self):
+        item = {"kind": "approval", "subject": {"type": "task", "id": "FID-123abc"}}
+        shown = {"issue": {"id": "FID-123abc", "status": "in_review", "parent_id": None},
+                 "handoff": {"id": "HOF-123abc", "head": "a" * 40, "pr": JUDGE_PR["url"]}}
+        for scenario in ("current", "changed-pr-head", "changed-handoff", "claimed", "no-longer-eligible"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory(prefix="fid-ready-") as tmp:
+                current = json.loads(json.dumps(shown))
+                pr = {"isDraft": True, "state": "OPEN", "headRefOid": shown["handoff"]["head"]}
+                status = {"needs_you": [item]}
+                if scenario == "changed-pr-head":
+                    pr["headRefOid"] = "b" * 40
+                if scenario == "changed-handoff":
+                    current["handoff"]["id"] = "HOF-456abc"
+                if scenario == "claimed":
+                    current["issue"]["status"] = "in_progress"
+                if scenario == "no-longer-eligible":
+                    status = {"needs_you": [{**item, "kind": "default-behind"}]}
+                replies = {"done": iter([{"outcomes": []}]),
+                           "status": iter([{"needs_you": [item]}, status]),
+                           "show": iter([shown, current])}
+                readied = []
+
+                def run_reply(cwd, *args, **kwargs):
+                    if args[:2] == ("git", "rev-parse"):
+                        return tmp
+                    if args[:3] == ("gh", "pr", "view"):
+                        return json.dumps(pr)
+                    if args[:3] == ("gh", "pr", "ready"):
+                        readied.append(args[3])
+                        return ""
+                    raise AssertionError(args)
+
+                with mock.patch.dict(os.environ, {"LOOP_EPIC": ""}), \
+                     mock.patch.object(loop, "fid", side_effect=lambda cwd, command, *args: next(replies[command])), \
+                     mock.patch.object(loop, "run", side_effect=run_reply):
+                    loop.done(tmp, "agent:builder")
+                self.assertEqual(readied, [shown["handoff"]["pr"]] if scenario == "current" else [])
 
     def test_heartbeat_finishes_before_parking(self):
         result, calls = self.run_loop("slow-heartbeat")

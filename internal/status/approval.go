@@ -15,6 +15,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
+const defaultReturnClaimAction = "fid next --claim in the builder's worktree"
+
 func ApprovalUnavailableWarning(task string, cause error) Warning {
 	return NewWarning("approval-unavailable", task+" approval unavailable: "+cause.Error(),
 		"restore the hand-off's recorded base and head objects locally, then fid show "+task,
@@ -105,7 +107,10 @@ func (result *Result) addReviewAction(root string, conn reviewrecord.Queryer, ta
 			if conflict.Cause == "default-behind" {
 				summary = task + ": PR base is behind " + conflict.DefaultRef + "; its builder's worktree takes it back"
 			}
-			action := "fid next --claim in the builder's worktree"
+			action := defaultReturnClaimAction
+			if s.Task.Lane == "assured" || s.Handoff.Lane == "assured" {
+				action = "run the loop in the builder's worktree to make the PR a draft and claim the update"
+			}
 			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: conflict.Cause, Summary: summary, NextAction: &action, Subject: &Subject{Type: "task", ID: task}})
 			return nil
 		}

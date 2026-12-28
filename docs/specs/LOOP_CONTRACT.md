@@ -164,6 +164,13 @@ PR, recorded head, source branch and repository, targeting the known
 default branch. Origin must have one push URL in that repository. This
 applies to `default-behind` and `default-conflict`, including a task with
 a current waiver. A manual claimant must also convert the PR to draft first.
+The loops in linked worktrees serialize PR readiness transitions with one
+lock in the common Git directory, held from draft preparation through claim.
+Before marking a draft ready, a loop holds that same lock, checks the PR is
+open at the recorded hand-off head and re-reads the hand-off and its eligible
+`merge` or `approval` status item. A stale observation cannot make an update
+ready, including while its builder is interrupted. The lock is released before
+building, checking or merging; it is separate from the ledger write lock.
 If the conversion or confirmation fails, or the PR has closed, merged,
 changed head or source, the hand-off stays in review for `done` or a later
 pass. The confirmation request runs before the ledger write lock, bound
@@ -360,6 +367,10 @@ is restored. Unscoped selection is unchanged.
   mean fid has satisfied the current hand-off's required reviews and open
   major findings, including when no review is required. The loop may mark
   that hand-off's draft PR ready for CI; it never approves or merges it.
+  Under the shared PR transition lock, it confirms an unchanged
+  `show.handoff.id`, `show.handoff.head` and `show.handoff.pr`,
+  `show.issue.status` of `in_review`, the current status item and the PR's
+  matching open head before marking the draft ready.
   Reconcile this durable state at startup and when idle so a failed ready
   action can be retried on restart. With `LOOP_EPIC` set, mark ready only
   tasks whose `show.issue.parent_id` matches it; other epics' tasks and tasks
@@ -597,6 +608,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "issue.show": [
       "issue.id",
       "issue.parent_id",
+      "issue.status",
       "issue.title",
       "issue.spec_md_path",
       "issue.acceptance_criteria[].id",
@@ -605,6 +617,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "checks[].name",
       "checks[].required",
       "checks[].satisfied",
+      "handoff.id",
+      "handoff.head",
       "handoff.pr",
       "merge_readiness?.ready",
       "merge_readiness?.head",

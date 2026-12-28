@@ -59,6 +59,22 @@ func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
 				t.Fatalf("current base queried GitHub or returned for an update: %v calls=%d", current, calls)
 			}
 			moveConflictDefault(t, f, conflict)
+			status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+			guidance := "run the loop in the builder's worktree"
+			var action string
+			for _, raw := range status["needs_you"].([]any) {
+				item := raw.(map[string]any)
+				if item["kind"] == "default-behind" || item["kind"] == "default-conflict" {
+					action, _ = item["next_action"].(string)
+				}
+			}
+			if !strings.Contains(action, guidance) || !strings.Contains(action, "draft") {
+				t.Errorf("Assured update JSON guidance=%q, want loop and draft prerequisite", action)
+			}
+			statusText := f.run("status")
+			if statusText.err != nil || !strings.Contains(strings.Join(strings.Fields(statusText.stdout), " "), guidance) || !strings.Contains(statusText.stdout, "draft") {
+				t.Errorf("Assured update text guidance=%+v, want loop and draft prerequisite", statusText)
+			}
 			before := startEventCount(t, f.workspace)
 			for _, state := range []string{"unavailable", "MERGED", "CLOSED", "different head", "different repo", "different base branch", "malformed", "ready", "missing draft", "null draft", "malformed draft", "draft alias"} {
 				facts := doneFactsForOpenPR(h["pr"].(string), h["head"].(string), h["base"].(string))

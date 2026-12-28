@@ -117,6 +117,15 @@ func TestDefaultBehindSelection(t *testing.T) {
 			if !strings.Contains(fmt.Sprint(status["needs_you"]), "default-behind") || !strings.Contains(fmt.Sprint(status["needs_you"]), "PR base is behind origin/trunk") {
 				t.Fatalf("status did not describe builder update: %v", status)
 			}
+			if tc.lane != "assured" {
+				if !strings.Contains(fmt.Sprint(status["needs_you"]), "next_action:fid next --claim in the builder's worktree") {
+					t.Errorf("delegated update JSON guidance changed: %v", status["needs_you"])
+				}
+				statusText := f.run("status")
+				if statusText.err != nil || !strings.Contains(statusText.stdout, "fid next --claim --actor <actor> --model <family>/<model>") {
+					t.Errorf("delegated update text guidance changed: %+v", statusText)
+				}
+			}
 			original := f.workspace
 			f.workspace = gittest.AddWorktree(t, original)
 			other, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:other", "--model", "codex/gpt-6.1-sol"), "next.claim")

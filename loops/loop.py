@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import contextlib, hashlib, json, os, re, shlex, signal, sys, threading, time, unicodedata, uuid
+import contextlib, fcntl, hashlib, json, os, re, shlex, signal, sys, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
 from loop_merge import AssuredUpdate, DefaultUpdateUnavailable, merge_if_ready
@@ -9,8 +9,8 @@ CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().
 VERIFIED_EPICS = set()
 ACTIVE, REPO = None, os.getenv("LOOP_GH_REPO", "mbell-nzl/fid")
 OPERATIONS = dict(next="next.get", start="task.start", heartbeat="hold.heartbeat", park="hold.park", show="issue.show", status="project.status", backup="project.backup", done="task.done", check="check.execute", handoff="task.handoff", usage="usage.record")
-def run(cwd, *args, allowed=(0,)):
-    p = sp.run(args, cwd=cwd, capture_output=True, text=True)
+def run(cwd, *args, allowed=(0,), timeout=None):
+    p = sp.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
     if p.returncode not in allowed: raise RuntimeError(f"{args}: exit {p.returncode}; stdout={p.stdout!r}; stderr={p.stderr!r}")
     return p.stdout.strip()
 def required(value, path):
@@ -321,6 +321,46 @@ def verify_epics(cwd, actor, status):
         result = fid(cwd, "epic", "validation", "verify", epic, "--actor", actor, "--idempotency-key", "loop-validation-" + uuid.uuid4().hex)
         print("epic validation:", json.dumps(result), flush=True)
 
+@contextlib.contextmanager
+def pr_transition(cwd):
+    # All loop worktrees use the same file. The kernel releases the lock on
+    # exit, including interruption; keep its inode for subsequent callers.
+    directory = Path(run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")) / "fid-loop"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "pr-transition.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+def ready_reviewed_pr(cwd, item, shown):
+    handoff = shown["handoff"]
+    task = shown["issue"]["id"]
+    # A default return holds this same lock from draft conversion through
+    # claim. Once claimed, the task is no longer eligible to become ready.
+    with pr_transition(cwd):
+        try:
+            pr = json.loads(run(cwd, "gh", "pr", "view", handoff["pr"], "--repo", REPO,
+                                "--json", "headRefOid,isDraft,state", timeout=30))
+            if type(pr["isDraft"]) is not bool:
+                raise RuntimeError("PR draft state unavailable")
+            if pr["isDraft"] and (pr["state"] != "OPEN" or pr["headRefOid"] != handoff["head"]):
+                return False
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError, sp.SubprocessError) as error:
+            if item["kind"] != "merge": raise
+            print(f"merge: {task}: left for Mark; PR read: {error}", flush=True)
+            return False
+        if pr["isDraft"] is False:
+            return True
+        current = fid(cwd, "show", task)
+        if current["issue"]["status"] != "in_review" or not current["handoff"]:
+            return False
+        if any(current["handoff"][key] != handoff[key] for key in ("id", "head", "pr")):
+            return False
+        if not any(action["kind"] == item["kind"] and action["subject"] and action["subject"]["id"] == task
+                   for action in fid(cwd, "status")["needs_you"]):
+            return False
+        run(cwd, "gh", "pr", "ready", handoff["pr"], "--repo", REPO, timeout=30)
+        return True
+
 def done(cwd, actor):
     for outcome in fid(cwd, "done", "--actor", actor)["outcomes"]:
         if outcome["status"] not in ("completed", "waiting", "refused", "github-unavailable"): raise RuntimeError(f"unknown done outcome: {outcome!r}")
@@ -331,15 +371,8 @@ def done(cwd, actor):
         if item["kind"] in ("merge", "approval"):
             shown = fid(cwd, "show", item["subject"]["id"])
             if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
-            pr = shown["handoff"]["pr"]
-            try:
-                draft = json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]
-            except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
-                if item["kind"] != "merge": raise
-                print(f"merge: {shown['issue']['id']}: left for Mark; PR read: {error}", flush=True)
-                continue
-            if draft:
-                run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
+            if not shown["handoff"]: continue
+            if not ready_reviewed_pr(cwd, item, shown): continue
             if item["kind"] == "merge":
                 merge_if_ready(cwd, actor, shown, fid=fid, run=run, repo=REPO)
 def agent_settings(role):
@@ -514,13 +547,16 @@ def main():
         role = ("builder", "reviewer", "judge")[role_index]
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
         if role == "reviewer" and peek["review"]["stream"] == "separate": actor, model = separate_actor, separate_model
-        if not is_review:
+        if is_review:
+            work = next_work(cwd, actor, model, True)
+        else:
             try:
-                prepare_assured_update(cwd, actor, model)
+                with pr_transition(cwd):
+                    prepare_assured_update(cwd, actor, model)
+                    work = next_work(cwd, actor, model, True)
             except DefaultUpdateUnavailable as error:
                 print(f"default update unavailable: {error}", flush=True)
                 return
-        work = next_work(cwd, actor, model, True)
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
             if work.get("rework_unavailable"):
