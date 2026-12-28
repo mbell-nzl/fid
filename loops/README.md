@@ -78,7 +78,11 @@ A run proceeds as follows:
    outside git metadata. Each build worktree has its own review worktree
    and outputs. At startup and idle, make merge/approval PRs ready within
    `LOOP_EPIC`, when set. For a task listed for merge, attempt the automatic
-   merge described below.
+   merge described below. At startup, after each session and at idle, observe
+   the required GitHub checks on each unmerged hand-off in scope, including
+   Assured work. A confirmed failure returns the task to its kept builder
+   worktree. If the loop finds the failure at idle, it selects work again
+   in the same invocation.
 2. Peek in the review worktree as the reviewer. Claim primary reviews as the
    reviewer, separate reviews as the separate reviewer, and judge work as the
    judge. Claim other work in the build worktree as the builder. `LOOP_EPIC` scopes
@@ -101,6 +105,10 @@ A run proceeds as follows:
    Pass the task's ID, title,
    acceptance criteria and spec path from `show`, the brief's contents,
    earlier findings from `review list`, the answer and rework allowance.
+   For CI rework and its resumptions, the context includes `ci_failure`
+   with the failed check, hand-off, head, run, attempt and link. Fix the
+   failure and hand off again. Each recorded CI return counts towards the
+   review rework cap, along with `CHANGES` rounds.
    Consecutive clean updates are counted by fid from ledger receipts, including
    interrupted/resumed holds. Trusted `[merge] max_behind_updates` defaults to
    3; at the cap, `next` returns `none` with `waiting.kind: default-behind-cap`,
@@ -286,6 +294,18 @@ neutral or stale) still blocks merging. Any unfinished run blocks merging,
 and latest commit statuses must also finish green. A CI job that matters must
 be part of `quality` or named in `required_github_checks`. These checks apply
 with or without branch protection.
+
+For CI returns, the loop uses the current policy's required names from the
+`status.ci_candidates` list. It reads the open PR and the check runs for the
+exact hand-off head. A completed latest check with conclusion `failure`
+must be linked to a failed GitHub Actions job in its workflow's current run
+attempt. The loop repeats the observation and requires the same result before
+calling `fid rework ci-failure`. A cancelled, skipped, missing or unfinished
+check provides no failure receipt. The check run and Actions job identities
+must agree; unavailable run/attempt evidence leaves the task in review.
+fid validates the receipt offline and returns the kept reservation atomically.
+The loop respects its epic scope; concurrent review, merge or hand-off
+changes can refuse the return.
 
 Immediately before the attempt, the loop fetches the default branch and
 compares its tip to the hand-off base. A moved default tip leaves the merge

@@ -1,19 +1,21 @@
 package doneeval
 
 import (
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
 type ReworkLimit struct {
-	Count     int
-	Cap       int64
-	Allowance *workrecord.Allowance
+	Count      int
+	CIFailures int
+	Cap        int64
+	Allowance  *workrecord.Allowance
 }
 
 func (r ReworkLimit) Reached() bool { return int64(r.Count) > r.Cap }
 
-// ReadReworkLimit counts both streams over the task's whole history, against
+// ReadReworkLimit counts both review streams and CI returns over the task's whole history, against
 // the policy and raised lane frozen at its latest hand-off, plus every rework
 // allowance. No git is needed.
 func ReadReworkLimit(conn reviewrecord.Queryer, task string) (*ReworkLimit, error) {
@@ -30,6 +32,11 @@ func ReadReworkLimit(conn reviewrecord.Queryer, task string) (*ReworkLimit, erro
 	if err != nil {
 		return nil, err
 	}
+	r.CIFailures, err = mergerecord.CIFailureCount(conn, task)
+	if err != nil {
+		return nil, err
+	}
+	r.Count = r.CIFailures
 	for _, round := range rounds {
 		if round.Verdict == "CHANGES" {
 			r.Count++

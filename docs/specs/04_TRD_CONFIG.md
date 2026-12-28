@@ -187,7 +187,7 @@ test_adequacy = ["**/*_test.go", "**/testdata/**"]
 | `checks.<name>.when_changed` | Optional glob list restricting when the check is required |
 | `lanes.<lane>.paths` | Optional glob list for `routine` and `assured`; refused even when empty under `standard` |
 | `lanes.<lane>.checks` | Defined check names; missing means not set up, explicit `[]` means no checks required |
-| `lanes.<lane>.rework_cap` | Non-negative integer; default 3 |
+| `lanes.<lane>.rework_cap` | Non-negative integer; default 3. Counts CHANGES review rounds and recorded CI-failure returns across hand-offs |
 | `lanes.<lane>.token_budget` | Non-negative integer token count, default 0. Parsed and validated but not enforced |
 | `lanes.<lane>.auto_merge` | Boolean, default false; the key is refused even when false under `assured` |
 | `lanes.assured.separate_review` | Boolean, default true; refused under every other lane, even when true. False removes only the separate review requirement; the primary review, person's approval and `## Rollback` section remain required |

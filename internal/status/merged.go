@@ -140,6 +140,10 @@ func (task *MergedTask) readDetails(root string, q reviewrecord.Queryer, merge m
 	if err != nil {
 		return err
 	}
+	task.ReworkCount, err = mergerecord.CIFailureCount(q, task.ID)
+	if err != nil {
+		return err
+	}
 	for _, r := range rounds {
 		if r.Verdict == "CHANGES" {
 			task.ReworkCount++

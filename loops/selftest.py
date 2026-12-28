@@ -15,7 +15,7 @@ from unittest import mock
 import contextlib
 import io
 import loop
-from loop_merge import attempt_merge, github_checks
+from loop_merge import attempt_merge, github_checks, required_ci_failures
 from selftest_leftovers import LeftoversTest
 from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
@@ -1419,7 +1419,7 @@ else:
                 kept = Path(tmp) / "kept build"
                 subprocess.run(["git", "-C", str(root), "worktree", "add", "--detach", str(kept), "HEAD"], env=git_env, check=True, capture_output=True)
                 (Path(tmp) / "kept alias").symlink_to(kept, target_is_directory=True)
-            if scenario.startswith("merge-") or scenario.startswith("default-behind"):
+            if scenario.startswith(("merge-", "default-behind", "ci-return")):
                 base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip()
                 (root / ".git/base").write_text(base)
                 for key, value in (("user.name", "fid test"), ("user.email", "fid@example.test")):
@@ -1447,7 +1447,7 @@ else:
                 for name in ("agent-ready", "renewing", "agent-exit"):
                     os.mkfifo(root / ".git" / name)
             names = ("fid", "gh", "agent", "codex", "claude")
-            if scenario.startswith("merge-") or scenario.startswith("default-behind"): names += ("git",)
+            if scenario.startswith(("merge-", "default-behind", "ci-return")): names += ("git",)
             for name in names:
                 script = bin_dir / name
                 script.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(STUB_SOURCE), name]) + ' "$@"\n')
@@ -1759,6 +1759,160 @@ else:
                 self.assertEqual(bool(records), scenario in ("merge-record-refused", "merge-failed", "merge-head-race"))
                 self.assertEqual(bool(merges), scenario in ("merge-failed", "merge-head-race"))
                 self.assertNotIn("merged automatically", result.stdout)
+
+    def test_ci_observation_requires_current_failed_job_on_same_open_head(self):
+        head = "a" * 40
+        repo = "test/project"
+        link = f"https://github.com/{repo}/actions/runs/123/job/456"
+        candidate = {"pr": f"https://github.com/{repo}/pull/17", "head": head, "required_checks": ["quality"]}
+        check = {"id": 42, "name": "quality", "head_sha": head, "status": "completed", "conclusion": "failure",
+                 "completed_at": "2026-12-28T08:00:00Z", "details_url": link}
+        pr = {"number": 17, "html_url": candidate["pr"], "state": "open", "head": {"sha": head}}
+        workflow = {"id": 123, "head_sha": head, "run_attempt": 2}
+        job = {"id": 456, "run_id": 123, "head_sha": head, "name": "quality", "status": "completed",
+               "conclusion": "failure", "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/42"}
+        later = {**check, "id": 43, "completed_at": "2026-12-28T09:00:00Z"}
+        good = {"pr": pr, "checks": [check], "workflow": workflow, "jobs": [job]}
+        cases = [
+            ("failed", good, good, True),
+            ("missing", {**good, "checks": []}, good, False),
+            ("unrequired", {**good, "checks": [{**check, "name": "optional"}]}, good, False),
+            ("other head", {**good, "checks": [{**check, "head_sha": "b" * 40}]}, good, False),
+            ("stale failure", {**good, "checks": [{**later, "conclusion": "success"}, check]}, good, False),
+            ("new run unfinished", {**good, "checks": [check, {**later, "status": "queued", "completed_at": None}]}, good, False),
+            ("old attempt", {**good, "jobs": []}, good, False),
+            ("different job", {**good, "jobs": [{**job, "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/41"}]}, good, False),
+            ("wrong workflow head", {**good, "workflow": {**workflow, "head_sha": "b" * 40}}, good, False),
+            ("wrong job head", {**good, "jobs": [{**job, "head_sha": "b" * 40}]}, good, False),
+            ("head changed at confirmation", good, {**good, "pr": {**pr, "head": {"sha": "b" * 40}}}, False),
+            ("PR closed at confirmation", good, {**good, "pr": {**pr, "state": "closed"}}, False),
+            ("different PR", {**good, "pr": {**pr, "number": 18}}, good, False),
+            ("green at confirmation", good, {**good, "checks": [{**later, "conclusion": "success"}, check]}, False),
+            ("rerun at confirmation", good, {**good, "workflow": {**workflow, "run_attempt": 3}, "jobs": []}, False),
+            ("attempt changed at confirmation", good, {**good, "workflow": {**workflow, "run_attempt": 3}}, False),
+        ]
+        for conclusion in ("cancelled", "skipped", "neutral", "timed_out", "success"):
+            cases.append((conclusion, {**good, "checks": [{**check, "conclusion": conclusion}]}, good, False))
+        for name, first, second, want in cases:
+            with self.subTest(name=name):
+                snapshots = iter((first, second))
+                current = None
+                def gh(_cwd, *args):
+                    nonlocal current
+                    self.assertIn("--hostname", args)
+                    self.assertEqual(args[args.index("--hostname") + 1], "github.com")
+                    endpoint = args[2]
+                    if endpoint == f"repos/{repo}/pulls/17":
+                        current = next(snapshots)
+                        return json.dumps(current["pr"])
+                    if endpoint == f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100":
+                        # Latest results need not appear on the last page.
+                        return json.dumps([{"check_runs": [c]} for c in current["checks"]])
+                    if endpoint == f"repos/{repo}/actions/runs/123":
+                        return json.dumps(current["workflow"])
+                    if endpoint == f"repos/{repo}/actions/runs/123/attempts/{current['workflow']['run_attempt']}/jobs?per_page=100":
+                        return json.dumps([{"jobs": current["jobs"]}])
+                    self.fail(f"unexpected GH endpoint {endpoint}")
+                result = required_ci_failures(None, candidate, gh, repo)
+                if want:
+                    self.assertEqual(result, [{"check": "quality", "run_id": 123, "attempt": 2, "url": link, "check_run_id": 42}])
+                else:
+                    self.assertEqual(result, [])
+
+    def test_ci_observation_accepts_documented_legacy_job_link(self):
+        repo, head = "test/project", "a" * 40
+        pr = f"https://github.com/{repo}/pull/17"
+        candidate = {"pr": pr, "head": head, "required_checks": ["quality"]}
+        job = {"id": 456, "run_id": 123, "head_sha": head, "name": "quality", "status": "completed",
+               "conclusion": "failure", "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/42"}
+        for path, canonical in (
+                ("/runs/123/jobs/456?check_suite_focus=true", "/runs/123/jobs/456?check_suite_focus=true"),
+                ("/runs/456?check_suite_focus=true", "/actions/runs/123/job/456")):
+            with self.subTest(path=path):
+                link = f"https://github.com/{repo}{path}"
+                replies = {
+                    f"repos/{repo}/pulls/17": {"number": 17, "html_url": pr, "state": "open", "head": {"sha": head}},
+                    f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100": [{"check_runs": [
+                        {"id": 42, "name": "quality", "head_sha": head, "status": "completed", "conclusion": "failure",
+                         "completed_at": "2026-12-28T08:00:00Z", "details_url": link}]}],
+                    f"repos/{repo}/actions/jobs/456": job,
+                    f"repos/{repo}/actions/runs/123": {"id": 123, "head_sha": head, "run_attempt": 2},
+                    f"repos/{repo}/actions/runs/123/attempts/2/jobs?per_page=100": [{"jobs": [job]}],
+                }
+                def gh(_cwd, *args):
+                    return json.dumps(replies[args[2]])
+                self.assertEqual(required_ci_failures(None, candidate, gh, repo),
+                                 [{"check": "quality", "run_id": 123, "attempt": 2,
+                                   "url": f"https://github.com/{repo}{canonical}", "check_run_id": 42}])
+
+    def test_ci_return_tries_another_failed_check_after_duplicate(self):
+        head = "a" * 40
+        repo = "test/project"
+        pr = f"https://github.com/{repo}/pull/17"
+        candidate = {"task_id": "FID-123abc", "epic_id": None, "handoff_id": "HOF-123abc",
+                     "pr": pr, "head": head, "required_checks": ["quality", "security"]}
+        checks = [{"id": n, "name": name, "head_sha": head, "status": "completed",
+                   "conclusion": "failure", "completed_at": "2026-12-28T08:00:00Z",
+                   "details_url": f"https://github.com/{repo}/actions/runs/123/job/{n + 100}"}
+                  for n, name in ((42, "quality"), (43, "security"))]
+        jobs = [{"id": c["id"] + 100, "run_id": 123, "head_sha": head, "name": c["name"],
+                 "status": "completed", "conclusion": "failure",
+                 "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/{c['id']}"} for c in checks]
+        replies = {
+            f"repos/{repo}/pulls/17": {"number": 17, "html_url": pr, "state": "open", "head": {"sha": head}},
+            f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100": [{"check_runs": checks}],
+            f"repos/{repo}/actions/runs/123": {"id": 123, "head_sha": head, "run_attempt": 2},
+            f"repos/{repo}/actions/runs/123/attempts/2/jobs?per_page=100": [{"jobs": jobs}],
+        }
+        recorded = []
+        def record(_cwd, *args):
+            recorded.append(args[args.index("--check") + 1])
+            return {"task_id": candidate["task_id"], "id": "CFR-123abc", "returned": recorded[-1] == "security"}
+        with mock.patch.dict(os.environ, {"LOOP_EPIC": ""}), mock.patch.object(loop, "REPO", repo), \
+                mock.patch.object(loop, "run", side_effect=lambda _cwd, *args: json.dumps(replies[args[2]])), \
+                mock.patch.object(loop, "fid", side_effect=record):
+            returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [candidate]})
+        self.assertEqual(returned, {"FID-123abc"})
+        self.assertEqual(recorded, ["quality", "security"])
+
+    def test_ci_observation_respects_scope(self):
+        with mock.patch.dict(os.environ, {"LOOP_EPIC": "FID-selected"}), mock.patch.object(loop, "required_ci_failures") as observe:
+            returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [
+                {"task_id": "FID-other", "epic_id": "FID-unselected"},
+                {"task_id": "FID-no-epic", "epic_id": None},
+            ]})
+            self.assertEqual(returned, set())
+            observe.assert_not_called()
+
+    def test_failed_required_ci_returns_assured_builder_in_same_loop(self):
+        for scenario in ("ci-return", "ci-return-late"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                returns = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["rework", "ci-failure"]]
+                self.assertEqual(len(returns), 1, result.stdout + result.stderr)
+                args = returns[0][2]
+                self.assertEqual(args[3], "FID-123abc")
+                flags = dict(zip(args[4::2], args[5::2]))
+                self.assertEqual(flags["--handoff"], "HOF-123abc")
+                self.assertEqual(flags["--check"], "quality")
+                self.assertEqual(flags["--run"], "123")
+                self.assertEqual(flags["--attempt"], "2")
+                self.assertEqual(flags["--url"], "https://github.com/test/project/actions/runs/123/job/456")
+                self.assertEqual(flags["--actor"], "agent:sol-builder")
+                self.assertRegex(flags["--head"], r"^[0-9a-f]{40}$")
+                observed = [c[2] for c in calls[:calls.index(returns[0])] if c[0] == "gh" and c[2][:1] == ["api"]]
+                for endpoint in ("repos/test/project/pulls/17", f"repos/test/project/commits/{flags['--head']}/check-runs?filter=all&per_page=100",
+                                 "repos/test/project/actions/runs/123", "repos/test/project/actions/runs/123/attempts/2/jobs?per_page=100"):
+                    requests = [request for request in observed if request[1] == endpoint]
+                    self.assertGreaterEqual(len(requests), 2)
+                    self.assertTrue(all("--hostname" in request and request[request.index("--hostname") + 1] == "github.com" for request in requests))
+                self.assertTrue(any(c[0] == "agent-ci-fix" for c in calls))
+                handed = next(c for c in calls if c[0] == "fid" and c[2][1] == "handoff")
+                self.assertTrue(any(c[0] == "gh" and c[2][:1] == ["api"] and "/check-runs?" in c[2][1]
+                                    and flags["--head"] not in c[2][1] for c in calls[calls.index(handed):]))
+                self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["review", "record"] for c in calls))
+                self.assertIn("rework: FID-123abc", result.stdout)
 
     def test_automatic_merge_requires_merge_item_in_scope(self):
         for scenario, settings in (("merge-unlisted", {}), ("merge-approval", {}),

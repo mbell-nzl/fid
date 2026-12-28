@@ -126,7 +126,7 @@ func grammarClassRows(t *testing.T) []grammarRow {
 	t.Helper()
 	root := newRootCommandAt(t.TempDir())
 	leaves, groups := grammarCommands(root)
-	if len(leaves) != 61 || len(groups) != 18 {
+	if len(leaves) != 62 || len(groups) != 18 {
 		t.Fatalf("live registry = %d leaves / %d groups", len(leaves), len(groups))
 	}
 	rows := []grammarRow{
@@ -194,6 +194,8 @@ func grammarClassRows(t *testing.T) []grammarRow {
 			}
 		} else {
 			switch strings.Join(parts, " ") {
+			case "rework ci-failure":
+				required = []string{"actor", "handoff", "head", "check", "run", "attempt", "url"}
 			case "merge record":
 				required = []string{"actor", "head", "handoff", "attempt"}
 			case "merge finish":
@@ -259,8 +261,10 @@ func grammarClassRows(t *testing.T) []grammarRow {
 
 func grammarValidFlag(name string) string {
 	switch name {
-	case "ordinal", "version":
+	case "ordinal", "version", "run", "attempt":
 		return "1"
+	case "head":
+		return strings.Repeat("a", 40)
 	case "actor":
 		return "agent:test"
 	case "from-type", "to-type", "type":
@@ -514,8 +518,8 @@ func grammarDomainRows(t *testing.T) []grammarRow {
 			}
 		})
 	}
-	if typed != 19 {
-		t.Fatalf("R18 corpus = %d want 19", typed)
+	if typed != 21 {
+		t.Fatalf("R18 corpus = %d want 21", typed)
 	}
 	return rows
 }

@@ -57,7 +57,8 @@ var modelFlagDomain = flagDomain{[]string{modelid.Pattern}, "RESET 1.6d model at
 func newStringFlagDomains() (flagDomain, map[string]map[string]flagDomain) {
 	actor := patternDomain("P21 §2 standalone Actor", policy.ActorPattern)
 	return actor, map[string]map[string]flagDomain{
-		"merge record": {"attempt": patternDomain("FID-2c4cfb merge attempt key", mergerecord.AttemptKeyPattern)},
+		"rework ci-failure": {"head": patternDomain("FID-19e1f9 CI failure head", mergerecord.CommitSHAPattern)},
+		"merge record":      {"attempt": patternDomain("FID-2c4cfb merge attempt key", mergerecord.AttemptKeyPattern)},
 		"merge finish": {
 			"outcome":      enumDomain("FID-2c4cfb merge attempt outcome", mergerecord.Merged, mergerecord.Refused, mergerecord.Unknown),
 			"merge-commit": patternDomain("FID-2c4cfb merge commit", mergerecord.CommitSHAPattern),
@@ -97,6 +98,9 @@ func newStringFlagDomains() (flagDomain, map[string]map[string]flagDomain) {
 }
 
 var declaredIntegerDomains = map[string]map[string]flagDomain{
+	"rework ci-failure": {"run": integerDomain("FID-19e1f9 CI run", 1, 9223372036854775807),
+		"attempt": integerDomain("FID-19e1f9 CI attempt", 1, 9223372036854775807)},
+
 	"issue move":   {"sequence": integerDomain("FID-195870 move sequence", 1, 9223372036854775807)},
 	"rework allow": {"rounds": integerDomain("RESET 2.1b rework allowance", 1, 9223372036854775807)},
 	"issue create": {

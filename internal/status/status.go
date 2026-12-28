@@ -38,6 +38,7 @@ type Options struct {
 
 // Result is everything fid status shows, uncapped.
 type Result struct {
+	CICandidates  []CICandidate
 	WaitingChecks []checkslots.Waiting
 	GeneratedAt   time.Time
 	MergedSince   time.Time
@@ -135,6 +136,9 @@ func (result Result) Fields() map[string]any {
 		}),
 		"ready": result.readyFields(),
 		"hint":  result.Hint,
+	}
+	if len(result.CICandidates) > 0 {
+		fields["ci_candidates"] = result.CICandidates
 	}
 	if len(result.WaitingChecks) > 0 {
 		fields["waiting_checks"] = result.WaitingChecks

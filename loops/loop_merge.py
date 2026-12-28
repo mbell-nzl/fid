@@ -1,7 +1,8 @@
-"""The loop's online checks after fid grants permission for an exact head."""
+"""The loop's online CI observations and exact-head merge checks."""
 import json
 import re
 import uuid
+from urllib.parse import urlsplit
 
 
 def github_checks(cwd, head, required, run, repo):
@@ -44,6 +45,84 @@ def github_checks(cwd, head, required, run, repo):
     missing = sorted(set(required) - passed)
     if missing:
         raise RuntimeError("GitHub checks missing: " + ", ".join(missing))
+
+
+def required_ci_failures(cwd, candidate, run, repo):
+    """Confirm required Actions job failures twice on an open PR."""
+    match = re.fullmatch(r"https://github\.com/" + re.escape(repo) + r"/pull/([1-9][0-9]*)",
+                         candidate["pr"], flags=re.IGNORECASE)
+    if not match:
+        raise RuntimeError("CI observation PR identity differs from repository")
+    number = int(match[1])
+    first = observe_required_failures(cwd, candidate, number, run, repo)
+    if not first:
+        return []
+    confirmed = observe_required_failures(cwd, candidate, number, run, repo)
+    return [failure for failure in first if failure in confirmed]
+
+
+def observe_required_failures(cwd, candidate, number, run, repo):
+    head, required = candidate["head"], candidate["required_checks"]
+    pr = json.loads(run(cwd, "gh", "api", f"repos/{repo}/pulls/{number}", "--hostname", "github.com"))
+    if (pr["state"] != "open" or pr["number"] != number or pr["head"]["sha"] != head
+            or pr["html_url"].lower() != candidate["pr"].lower()):
+        return []
+    pages = json.loads(run(cwd, "gh", "api", f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100",
+                           "--hostname", "github.com", "--paginate", "--slurp"))
+    failures = []
+    for name in required:
+        checks = [check for page in pages for check in page["check_runs"] if check["name"] == name]
+        if not checks or any(c["head_sha"] != head or c["status"] != "completed" or not c["completed_at"] for c in checks):
+            continue
+        check = max(checks, key=lambda c: (c["completed_at"], c["id"]))
+        if check["conclusion"] == "failure":
+            failure = actions_failure(cwd, head, check, run, repo)
+            if failure is not None:
+                failures.append(failure)
+    return failures
+
+
+def actions_failure(cwd, head, check, run, repo):
+    # The check-run ID alone cannot identify a workflow rerun's attempt.
+    # Bind the check to an actual job in the workflow's current attempt.
+    link = check.get("details_url") or ""
+    parsed = urlsplit(link)
+    prefix = "/" + re.escape(repo)
+    if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
+        print(f"CI check {check['name']}: Actions run/job link unavailable", flush=True)
+        return None
+    match = (re.fullmatch(prefix + r"/actions/runs/([1-9][0-9]*)/jobs?/([1-9][0-9]*)", parsed.path, flags=re.IGNORECASE)
+             or re.fullmatch(prefix + r"/runs/([1-9][0-9]*)/jobs/([1-9][0-9]*)", parsed.path, flags=re.IGNORECASE))
+    check_url = f"https://api.github.com/repos/{repo}/check-runs/{check['id']}"
+    if match:
+        run_id, job_id = map(int, match.groups())
+    else:
+        # GitHub's short /runs/<job> link omits the workflow run ID.
+        # Resolve it through the Actions job API and verify the check-run URL.
+        short = re.fullmatch(prefix + r"/runs/([1-9][0-9]*)", parsed.path, flags=re.IGNORECASE)
+        if not short:
+            print(f"CI check {check['name']}: Actions run/job link unavailable", flush=True)
+            return None
+        job_id = int(short[1])
+        job = json.loads(run(cwd, "gh", "api", f"repos/{repo}/actions/jobs/{job_id}", "--hostname", "github.com"))
+        run_id = job["run_id"]
+        if job["id"] != job_id or job["head_sha"] != head or job["check_run_url"].lower() != check_url.lower() or type(run_id) is not int or run_id < 1:
+            return None
+        link = f"https://github.com/{repo}/actions/runs/{run_id}/job/{job_id}"
+    endpoint = f"repos/{repo}/actions/runs/{run_id}"
+    workflow = json.loads(run(cwd, "gh", "api", endpoint, "--hostname", "github.com"))
+    attempt = workflow["run_attempt"]
+    if workflow["id"] != run_id or workflow["head_sha"] != head or type(attempt) is not int or attempt < 1:
+        return None
+    pages = json.loads(run(cwd, "gh", "api", endpoint + f"/attempts/{attempt}/jobs?per_page=100",
+                           "--hostname", "github.com", "--paginate", "--slurp"))
+    for page in pages:
+        for job in page["jobs"]:
+            if (job["id"] == job_id and job["run_id"] == run_id and job["head_sha"] == head
+                    and job["name"] == check["name"] and job["status"] == "completed" and job["conclusion"] == "failure"
+                    and job["check_run_url"].lower() == check_url.lower()):
+                return {"check": check["name"], "run_id": run_id, "attempt": attempt, "url": link, "check_run_id": check["id"]}
+    return None
 
 
 def attempt_merge(cwd, repo, number, head, run):

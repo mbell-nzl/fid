@@ -2,7 +2,7 @@
 import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, sys, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
-from loop_merge import merge_if_ready
+from loop_merge import merge_if_ready, required_ci_failures
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -32,7 +32,7 @@ def fid(cwd, *args):
         try:
             if not raw.strip(): raise ValueError("empty output")
             reply = json.loads(raw)
-            expected = ".".join(args[:3]) if args[:2] == ("issue", "ac") else "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding", "issue", "link", "merge") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
+            expected = ".".join(args[:3]) if args[:2] == ("issue", "ac") else "epic.validation.verify" if args[0] == "epic" else args[0] + "." + args[1] if args[0] in ("review", "finding", "issue", "link", "merge", "rework") else "next.claim" if args[0] == "next" and "--claim" in args else OPERATIONS[args[0]]
             if reply["operation"] != expected: raise ValueError("unexpected operation")
             if p.returncode != 0 and reply["ok"] is False:
                 error = reply["error"]
@@ -321,14 +321,48 @@ def verify_epics(cwd, actor, status):
         result = fid(cwd, "epic", "validation", "verify", epic, "--actor", actor, "--idempotency-key", "loop-validation-" + uuid.uuid4().hex)
         print("epic validation:", json.dumps(result), flush=True)
 
+def return_failed_ci(cwd, actor, status):
+    returned = set()
+    for candidate in status.get("ci_candidates", []):
+        task = candidate["task_id"]
+        if os.getenv("LOOP_EPIC") and candidate["epic_id"] != os.environ["LOOP_EPIC"]:
+            continue
+        try:
+            failures = required_ci_failures(cwd, candidate, run, REPO)
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
+            print(f"CI observation: {task}: {error}", flush=True)
+            continue
+        for failure in failures:
+            try:
+                receipt = fid(cwd, "rework", "ci-failure", task, "--actor", actor,
+                              "--handoff", candidate["handoff_id"], "--head", candidate["head"],
+                              "--check", failure["check"], "--run", str(failure["run_id"]),
+                              "--attempt", str(failure["attempt"]), "--url", failure["url"])
+            except FidFailure as error:
+                # Another loop or a person could have changed the reservation
+                # since observation. Re-selection reads the current ledger.
+                if error.code != "transition-not-permitted":
+                    raise
+                print(f"CI return: {task}: {error}", flush=True)
+                break
+            if type(receipt["returned"]) is not bool:
+                raise RuntimeError("CI return receipt must contain a boolean returned field")
+            if receipt["returned"]:
+                returned.add(task)
+                print(f"CI return: {task}: {failure['check']} failed: {failure['url']} (attempt {failure['attempt']})", flush=True)
+                break
+    return returned
+
+
 def done(cwd, actor):
     for outcome in fid(cwd, "done", "--actor", actor)["outcomes"]:
         if outcome["status"] not in ("completed", "waiting", "refused", "github-unavailable"): raise RuntimeError(f"unknown done outcome: {outcome!r}")
         print("done:", json.dumps(outcome), flush=True)
     status = print_pending(cwd)
+    returned = return_failed_ci(cwd, actor, status)
     verify_epics(cwd, actor, status)
     for item in status["needs_you"]:
-        if item["kind"] in ("merge", "approval"):
+        if item["kind"] in ("merge", "approval") and item["subject"]["id"] not in returned:
             shown = fid(cwd, "show", item["subject"]["id"])
             if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
             pr = shown["handoff"]["pr"]
@@ -342,6 +376,7 @@ def done(cwd, actor):
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
             if item["kind"] == "merge":
                 merge_if_ready(cwd, actor, shown, fid=fid, run=run, repo=REPO)
+    return bool(returned)
 def agent_settings(role):
     prefix = "LOOP_" + role.upper()
     fallback = "LOOP_REVIEWER" if role == "separate_reviewer" else prefix
@@ -764,7 +799,8 @@ def main():
         work = next_work(cwd, actor, model, True)
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
-            done(build, actors[0])
+            if done(build, actors[0]):
+                continue
             return
         if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:
             raise RuntimeError(f"work selection changed roles: {work!r}")
@@ -793,6 +829,7 @@ def main():
             if cause == "default-behind":
                 if clean_default_update(cwd, actor, model, work, hold, output, branch):
                     ACTIVE = None
+                    return_failed_ci(build, actors[0], fid(build, "status"))
                     print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
                     continue
             elif cause == "default-conflict":
@@ -819,6 +856,7 @@ def main():
             if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
         ACTIVE = None
+        return_failed_ci(build, actors[0], fid(build, "status"))
         print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
 
 if __name__ == "__main__":

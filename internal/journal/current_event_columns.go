@@ -14,6 +14,7 @@ var currentEventTables = map[string]currentTable{
 	"usage_sessions":          currentTableColumns("id", "id:s task_id:s hold_id:s actor:s model:s role:s stream:s format:s input_digest:s parser_revision:s tool_version:s version_source:s uncached_input:i cache_read:i cache_write:i output:i reasoning:i total:i record_json:s recorded_at:s"),
 	"review_posts":            currentTableColumns("id", "id:s task_id:s handoff_id:s pr:s url:s render_version:i digest:s posted_at:s"),
 	"finding_responses":       currentTableColumns("id", "id:s finding_id:s deferred_task_id:s? record_json:s"),
+	"ci_rework_returns":       currentTableColumns("id", "id:s task_id:s handoff_id:s hold_id:s record_json:s"),
 	"default_conflicts":       currentTableColumns("id", "id:s task_id:s hold_id:s record_json:s"),
 	"review_claims":           currentTableColumns("id", "id:s task_id:s handoff_id:s stream:s worktree_id:s worktree_root:s actor:s model:s since:s last_heartbeat_at:s expires_at:s ended_at:s? binding_json:s"),
 	"completions":             currentTableColumns("id", "id:s task_id:s handoff_id:s merge_id:s record_json:s"),
