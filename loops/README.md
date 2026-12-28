@@ -93,10 +93,12 @@ A run proceeds as follows:
    reviews, approval and judge call; the new head gets fresh check receipts
    and must pass GitHub CI. Reviewed Assured work gets the same update when
    behind the default tip, with either judge verdict, before or after Mark's
-   approval. Before either type of Assured default-branch return,
-   `next --claim` checks that GitHub still reports the PR open at the recorded
-   head. If that cannot be confirmed, the loop keeps the hand-off for `done`
-   or a later pass. Mark still merges Assured work.
+   approval. Before either type of Assured default-branch return, the loop
+   converts a ready PR to draft. `next --claim` reads the PR back and checks
+   that it is open and draft at the recorded head on the task's source branch.
+   If conversion or confirmation fails, the loop keeps the hand-off in review
+   for `done` or a later pass. The PR becomes ready again when its required
+   reviews approve. Mark still merges Assured work.
    Conflicts, changed/unknown fingerprints and failed
    or unqualified checks start the builder. Other command failures stop loudly.
    Pass the task's ID, title,

@@ -155,16 +155,20 @@ the update, before or after the person's approval. Merge delegation, an
 automatic-merge stop and required GitHub check names do not govern this
 Assured update. An Assured hand-off at the current default tip stays available
 for the person's approval or merge. Assured merges still require the person.
-For a reviewed Assured task, `next --claim` also needs GitHub to confirm
-that the hand-off's PR is OPEN at the recorded head, in the origin repository
-and targeting its default branch. The PR source must be the local task branch
-in that same repository, and origin must have one push URL for that
-repository. This applies to `default-behind` and `default-conflict` returns,
-including when the task has a current waiver.
-The loop leaves the hand-off in review for `done` if confirmation is missing,
-unavailable, or the PR has closed, merged or changed head. A later claim
-tries again. The request runs before the ledger write lock, bound to the same
-hand-off and local default observation the locked selection rechecks.
+For a reviewed Assured task, the loop first previews the return in the
+builder's worktree. It confirms the PR is OPEN at the recorded head and on
+the local task branch in origin, then converts a ready PR to draft with
+`gh pr ready --undo`. GitHub will not merge a draft. Before taking the
+task, `next --claim` reads the PR back and requires the same open, draft
+PR, recorded head, source branch and repository, targeting the known
+default branch. Origin must have one push URL in that repository. This
+applies to `default-behind` and `default-conflict`, including a task with
+a current waiver. A manual claimant must also convert the PR to draft first.
+If the conversion or confirmation fails, or the PR has closed, merged,
+changed head or source, the hand-off stays in review for `done` or a later
+pass. The confirmation request runs before the ledger write lock, bound
+to the same hand-off and local default observation the locked selection
+rechecks.
 `next` without `--claim` and `status` remain offline previews of local
 eligibility. Git merge previews use the direction the builder actually merges.
 Its optional `rework` object contains `cause` (`default-conflict` or
@@ -193,24 +197,28 @@ evidence yields false; absence also cannot authorize the loop's shortcut.
 On `resume`, the same pending default-return receipt supplies the `rework`
 object, including its original default ref, commit and hand-off ID, through
 linked replacement holds. The loop can retry a clean update interrupted
-before or after its merge or checks without starting another builder. An ordinary new hand-off ends this
-pending provenance.
+before or after its merge or checks without starting another builder.
+For `default-conflict`, resume starts the missing merge if the worktree
+is clean at the original head and has no merge in progress. An active
+merge or a builder's existing resolution is kept. An ordinary new hand-off
+ends this pending provenance.
 After a clean merge, the loop uses this observation to run `fid check` and
 hand off again under its kept builder hold, with a heartbeat throughout the
 merge, checks and push. It retains the existing PR and report. A conflict,
 changed/unknown fingerprint or unsuccessful/unqualified check starts a builder
 session; command/protocol/environment failures stop loudly. For an Assured
-default return, the loop confirms the same open PR and source ref before
-resuming, before a builder fallback, and immediately before publishing. It
-pushes the exact checked commit to that ref and confirms the open PR has
-that head before handing off. On an interrupted successful push, an open PR
-at the exact local commit descended from the original hand-off can resume.
-Unavailable or changed PR confirmation parks the update for another pass,
-preserving its original immutable hand-off. If `done` confirms a merge of
-that hand-off while the update is parked, it restores the original review
-reservation and reconciles it through the ordinary completion gates. The
-updated head needs new check receipts and GitHub CI before merging. A review
-still due or missing local comparison never produces either return.
+default return, the loop confirms the same open draft PR and source ref
+before resuming, before a builder fallback, and immediately before
+publishing. It pushes the exact checked commit to that ref and confirms
+the open draft PR has that head before handing off. On an interrupted
+successful push, an open draft PR at the exact local commit descended
+from the original hand-off can resume. Unavailable or changed PR
+confirmation parks the update for another pass, preserving its original
+immutable hand-off. The normal review and completion rules apply. When
+the updated hand-off's required reviews approve, the loop marks the PR
+ready as usual. The updated head needs new check receipts and GitHub CI
+before merging. A review still due or missing local comparison never
+produces either return.
 `rework_unavailable`, when present, explains missing local comparison or
 PR confirmation; `--explain` shows that problem in text. Reads never fetch. Review and person-approval currency still follows the new hand-off's
 fingerprint. A clean `default-behind` update also retains the judge's call;

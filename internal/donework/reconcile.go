@@ -66,29 +66,16 @@ func reviewTasks(root string) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
-	rows, err := conn.Query(`SELECT id,status FROM issues WHERE kind='task'
- AND EXISTS(SELECT 1 FROM handoffs WHERE task_id=issues.id)
- AND (status='in_review' OR (status='in_progress' AND EXISTS
- (SELECT 1 FROM holds WHERE task_id=issues.id AND kept=1 AND end_reason='interrupted')))
- ORDER BY id`)
+	rows, err := conn.Query(`SELECT id FROM issues WHERE kind='task' AND status='in_review' AND EXISTS(SELECT 1 FROM handoffs WHERE task_id=issues.id) ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	tasks := []string{}
 	for rows.Next() {
-		var task, state string
-		if err := rows.Scan(&task, &state); err != nil {
+		var task string
+		if err := rows.Scan(&task); err != nil {
 			return nil, err
-		}
-		if state != "in_review" {
-			pending, err := journal.ReadPendingAssuredUpdate(conn, task)
-			if err != nil {
-				return nil, err
-			}
-			if pending == nil {
-				continue
-			}
 		}
 		tasks = append(tasks, task)
 	}

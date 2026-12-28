@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -34,7 +35,8 @@ func stubOpenUpdatePR(t *testing.T, f *statusFixture, task string) {
 }
 
 func doneFactsForOpenPR(url, head, base string) doneeval.GitHubFacts {
-	return doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: url, State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: "trunk", HeadRef: "task"}}
+	draft := true
+	return doneeval.GitHubFacts{PR: &github.PullRequest{Draft: &draft, Number: 63, URL: url, State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: "trunk", HeadRef: "task"}}
 }
 
 func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
@@ -58,7 +60,7 @@ func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
 			}
 			moveConflictDefault(t, f, conflict)
 			before := startEventCount(t, f.workspace)
-			for _, state := range []string{"unavailable", "MERGED", "CLOSED", "different head", "different repo", "different base branch", "malformed"} {
+			for _, state := range []string{"unavailable", "MERGED", "CLOSED", "different head", "different repo", "different base branch", "malformed", "ready", "missing draft", "null draft", "malformed draft", "draft alias"} {
 				facts := doneFactsForOpenPR(h["pr"].(string), h["head"].(string), h["base"].(string))
 				switch state {
 				case "MERGED":
@@ -83,7 +85,31 @@ func TestAssuredUpdateRequiresOpenPR(t *testing.T) {
 					if state == "malformed" {
 						return github.Result{Stdout: []byte(`{"state":"OPEN"}`)}
 					}
-					return doneRunner(t, facts, nil)(ctx, args, env)
+					response := doneRunner(t, facts, nil)(ctx, args, env)
+
+					var fields map[string]any
+					if err := json.Unmarshal(response.Stdout, &fields); err != nil {
+						t.Fatal(err)
+					}
+					fields["isDraft"] = true
+					switch state {
+					case "ready":
+						fields["isDraft"] = false
+					case "missing draft":
+						delete(fields, "isDraft")
+					case "null draft":
+						fields["isDraft"] = nil
+					case "malformed draft":
+						fields["isDraft"] = "true"
+					case "draft alias":
+						delete(fields, "isDraft")
+						fields["IsDraft"] = true
+					}
+					raw, err := json.Marshal(fields)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return github.Result{Stdout: raw}
 				}
 				previous := calls
 				// Read-only previews must remain usable offline.

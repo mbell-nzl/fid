@@ -322,15 +322,20 @@ func TestFirstLoopRefusesBuildingOnDefaultBranch(t *testing.T) {
 
 func TestFirstLoopDefaultConflict(t *testing.T) {
 	t.Parallel()
-	firstLoopDefaultConflict(t, "approve", 6)
+	firstLoopDefaultConflict(t, "approve", 6, false)
 }
 
 func TestFirstLoopAssuredDefaultConflict(t *testing.T) {
 	t.Parallel()
-	firstLoopDefaultConflict(t, "assured", 8)
+	firstLoopDefaultConflict(t, "assured", 8, false)
 }
 
-func firstLoopDefaultConflict(t *testing.T, scenario string, wantBackups int) {
+func TestFirstLoopAssuredDefaultConflictResume(t *testing.T) {
+	t.Parallel()
+	firstLoopDefaultConflict(t, "assured", 9, true)
+}
+
+func firstLoopDefaultConflict(t *testing.T, scenario string, wantBackups int, interrupted bool) {
 	t.Helper()
 	j := newFirstLoop(t, scenario)
 	if scenario == "assured" {
@@ -345,6 +350,31 @@ func firstLoopDefaultConflict(t *testing.T, scenario string, wantBackups int) {
 	if scenario == "assured" {
 		firstLoopGitHubOrigin(t, j)
 	}
+	expectedKind := "rework"
+	if interrupted {
+		// Simulate a previously converted draft and an outage after the
+		// claim, before the loop can start the local merge.
+		if err := os.Remove(filepath.Join(j.state, "ready")); err != nil {
+			t.Fatal(err)
+		}
+		firstLoopLogChecks(t, &j)
+		firstLoopReplaceStub(t, j, "agent", `    log(kind="build", context=context, prompt=prompt, merging=merging)`, `    if work["kind"] == "resume":
+        assert merging, "resumed builder must receive the missing default merge"
+    log(kind="build", context=context, prompt=prompt, merging=merging)`)
+		firstLoopReplaceStub(t, j, "fid-wrapper", "binary = os.environ", `if args[:2] == ["--json", "start"]:
+    marker = Path(os.environ["FIRST_LOOP_STATE"]) / "conflict-interrupted"
+    if not marker.exists():
+        marker.touch()
+        (marker.parent / "pr-unavailable").touch()
+binary = os.environ`)
+		if out := j.run(t, 0); !strings.Contains(out, "default update unavailable") {
+			t.Fatalf("fixture did not interrupt the update: %s", out)
+		}
+		if err := os.Remove(filepath.Join(j.state, "pr-unavailable")); err != nil {
+			t.Fatal(err)
+		}
+		expectedKind = "resume"
+	}
 	j.run(t, 0)
 	builds := 0
 	for _, call := range j.calls(t) {
@@ -354,11 +384,12 @@ func firstLoopDefaultConflict(t *testing.T, scenario string, wantBackups int) {
 		builds++
 		if builds == 2 {
 			work := call["context"].(map[string]any)["work"].(map[string]any)
-			if work["kind"] != "rework" || work["rework"].(map[string]any)["cause"] != "default-conflict" || call["merging"] != true {
+			if work["kind"] != expectedKind || work["rework"].(map[string]any)["cause"] != "default-conflict" || call["merging"] != true {
 				t.Fatalf("fixer did not receive the default-conflict merge: %v", call)
 			}
 		}
 	}
+	behindGit(t, j.root, "merge-base", "--is-ancestor", "origin/trunk", "HEAD")
 	if builds != 2 || len(backupJourneyOutcomes(t, j.root)) != wantBackups {
 		t.Fatalf("builds/backups = %d/%v", builds, backupJourneyOutcomes(t, j.root))
 	}

@@ -643,7 +643,8 @@ columns takes its own line under the existing rule. The box is headed
   a `default-behind` item, including for Assured work before or after approval.
   Eligibility and the consecutive-update cap follow LOOP_CONTRACT.md.
   This is local evidence only: fid never fetches. An Assured return also
-  requires `next --claim` to confirm the PR is still open at its recorded head.
+  requires the loop to convert a ready PR to draft and `next --claim`
+  to confirm it is open and draft at its recorded head.
   A recorded merge suppresses both items; the existing offline CI states
   apply. Completed tasks have neither. Each IN PROGRESS task's JSON keeps
   the same `approval` and `no_other_model_review` fields as show (below),
@@ -1535,12 +1536,15 @@ is the same satisfied review/majors gates as status's approve/merge action,
 including the existing V5 person-closure exception. A clean hand-off behind
 the known default tip can return as `default-behind` under the lane-specific
 rules in LOOP_CONTRACT.md, including Assured work with current reviews and
-judge. Before returning reviewed Assured work for either cause, `next --claim`
-confirms the PR is OPEN at the hand-off head via GitHub. Its source must
-match the local task branch in origin, and origin must have one push URL in
-that repository. Missing confirmation leaves the hand-off in review for
-`done` to reconcile or a later claim to retry. The request runs outside the
-write lock. Read-only previews remain offline.
+judge. Before returning reviewed Assured work for either cause, the loop
+converts a ready PR to draft with `gh pr ready --undo`. `next --claim`
+then confirms the PR is OPEN and draft at the hand-off head via GitHub.
+Its source must match the local task branch in origin, and origin must
+have one push URL in that repository. Manual claimants must also convert
+the PR to draft first. Failed conversion or missing confirmation leaves
+the hand-off in review for `done` to reconcile or a later claim to retry.
+The confirmation request runs outside the write lock. Read-only previews
+remain offline.
 An unavailable ref or commit is not a conflict:
 `--explain` describes why the local comparison is unavailable. Other worktrees
 cannot take it.
@@ -1549,13 +1553,13 @@ default_commit, handoff_id, head, conflicting_paths}`; non-UTF-8 paths also
 include base64 `conflicting_path_bytes`. `rework_unavailable`, when present,
 explains missing local evidence or PR confirmation. The `fid-cli.v2` contract is unchanged.
 The builder merges the default branch, checks and hands off again. For
-Assured default returns, the loop rechecks the open PR on resume and before
-and after publishing the exact new head (see LOOP_CONTRACT.md). It parks
-work with the prior hand-off when that confirmation fails. If `done` observes
-that the prior hand-off was merged while the update was parked, it restores
-the review reservation and evaluates completion as usual. This return adds
-no review round or cap charge. Earlier rounds and approval stay
-current exactly while the new hand-off's fingerprint matches. A clean
+Assured default returns, the loop rechecks the open draft PR on resume and
+before and after publishing the exact new head (see LOOP_CONTRACT.md). It
+parks work with the prior hand-off when that confirmation fails. The loop
+marks the PR ready again once the updated hand-off's required reviews
+approve. This return adds no review round or cap charge. Earlier rounds
+and approval stay current exactly while the new hand-off's fingerprint
+matches. A clean
 approved task cannot be taken back to fix an open minor; it needs an answer
 or deferral (2.1c).
 
@@ -2425,17 +2429,6 @@ latest hand-off/head, conflicting paths and the observed fingerprint.
 Admission verifies shape and ownership on append, replay and import; only
 the live planner tests git. The linked `hold.taken` then uses normal rework.
 An interruption between the Events preserves both the reservation and cause.
-
-When an Assured default update is parked as interrupted, `done` can
-reconcile a confirmed merge of its original hand-off. The
-`task.default-update-restored` Event-v2 family uses `task.done` and the
-task aggregate. Admission requires a recorded merge of the latest
-hand-off and its linked, interrupted update hold in the same worktree.
-Three atomic Effects release the interrupted hold, restore the original
-hand-off's kept review reservation and move the task back to `in_review`
-at its next revision. The original default-return receipt and hand-off
-stay in the journal. The ordinary merge and CI completion gates then
-apply. Live update holds remain owned by their builders.
 
 `review list` returns `{task_id, rounds: [...]}` in journal order and no
 Event. Each round contains its complete recorded fields, plus derived

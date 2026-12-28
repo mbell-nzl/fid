@@ -43,7 +43,6 @@ type observed struct {
 	snapshot    doneeval.Snapshot
 	sessions    string
 	reservation bool
-	pending     *journal.PendingAssuredUpdate
 }
 
 func Finish(ctx context.Context, o Options) (completionrecord.Result, error) {
@@ -73,12 +72,10 @@ func Finish(ctx context.Context, o Options) (completionrecord.Result, error) {
 	if s.Task.ID == "" {
 		return completionrecord.Result{}, &Refusal{Code: "issue-not-found", Message: "task not found", Details: map[string]any{"id": o.TaskID}}
 	}
-	if before.pending == nil {
-		if err := preflight(s); err != nil {
-			return completionrecord.Result{}, err
-		}
+	if err := preflight(s); err != nil {
+		return completionrecord.Result{}, err
 	}
-	if !before.reservation && before.pending == nil {
+	if !before.reservation {
 		return completionrecord.Result{}, refusal(doneeval.HandoffGate, string(doneeval.HandoffMismatch), nil)
 	}
 	// Current policy controls authority, while the hand-off freezes every gate.
@@ -146,21 +143,8 @@ func Finish(ctx context.Context, o Options) (completionrecord.Result, error) {
 				return err
 			}
 		}
-		if after.pending != nil && s.Merge != nil && s.Merge.HandoffID == s.Handoff.ID {
-			if err := restoreDefaultUpdate(lock, conn, o, now); err != nil {
-				return err
-			}
-			s.Task.State = "in_review"
-			s.Task.Revision++
-		}
 		if remoteErr != nil {
 			return observationFailure(remoteErr, s.Merge != nil && s.Merge.HandoffID == s.Handoff.ID)
-		}
-		if after.pending != nil && s.Task.State != "in_review" {
-			if remote.PR != nil && remote.PR.Merged {
-				return refusal(doneeval.TreeGate, "head-tree-mismatch", nil)
-			}
-			return refusal(doneeval.MergeGate, "not-merged", nil)
 		}
 		outcome := doneeval.Evaluate(s)
 		if outcome.Status != doneeval.Complete {
@@ -200,14 +184,7 @@ func readObserved(o Options, conn *sql.DB, target doneeval.Target) (observed, er
 	if s.Handoff != nil {
 		err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM holds WHERE id=? AND task_id=? AND kept=1 AND ended_at IS NOT NULL AND end_reason='review')`, s.Handoff.HoldID, o.TaskID).Scan(&reserved)
 	}
-	if err != nil {
-		return observed{}, err
-	}
-	var pending *journal.PendingAssuredUpdate
-	if s.Task.State == "in_progress" && s.Handoff != nil {
-		pending, err = journal.ReadPendingAssuredUpdate(tx, o.TaskID)
-	}
-	return observed{s, sessions, reserved, pending}, err
+	return observed{s, sessions, reserved}, err
 }
 
 func preflight(s doneeval.Snapshot) error {

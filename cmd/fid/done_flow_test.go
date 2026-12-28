@@ -72,7 +72,7 @@ func doneRunner(t *testing.T, facts doneeval.GitHubFacts, onPR func()) github.Ru
 				mergedAt = pr.MergedAt
 				merge = map[string]any{"oid": pr.MergeCommit}
 			}
-			response = map[string]any{"number": pr.Number, "url": pr.URL, "state": pr.State, "mergedAt": mergedAt, "mergeCommit": merge, "headRefOid": pr.HeadSHA, "headRefName": "task", "baseRefName": pr.BaseRef, "baseRefOid": pr.BaseSHA, "isCrossRepository": false, "body": pr.Body}
+			response = map[string]any{"number": pr.Number, "url": pr.URL, "state": pr.State, "mergedAt": mergedAt, "mergeCommit": merge, "headRefOid": pr.HeadSHA, "headRefName": "task", "baseRefName": pr.BaseRef, "baseRefOid": pr.BaseSHA, "isCrossRepository": pr.CrossRepository, "body": pr.Body, "isDraft": pr.Draft}
 		case len(args) > 5 && args[0] == "api" && strings.Contains(args[5], "git/commits/"):
 			response = map[string]any{"sha": facts.PR.HeadSHA, "tree": facts.HeadTree}
 		case len(args) > 5 && args[0] == "api" && strings.Contains(args[5], "actions/runs?"):

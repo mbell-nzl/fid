@@ -42,7 +42,7 @@ func prepareConflicts(options Options) (Options, error) {
 		if c, ok := confirmations[k]; ok {
 			return c.err
 		}
-		target, err := confirmOpenPR(options.WorkspaceRoot, h, e, options.GitHubRunner)
+		target, err := confirmDraftPR(options.WorkspaceRoot, h, e, options.GitHubRunner)
 		confirmations[k] = confirmation{target, err}
 		return err
 	}

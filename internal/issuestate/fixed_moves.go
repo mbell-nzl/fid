@@ -89,8 +89,8 @@ func FinishedCancellation(kind, from, to string) bool {
 
 const FinishedWorkMessage = "finished work stays done; undoing merged work is a new task that follows the original PR's ## Rollback section"
 
-// OwnsMove includes default returns and restoration of a merged hand-off.
+// OwnsMove includes the two admitted causes returning a task for rework.
 func OwnsMove(family, kind, from, to string) bool {
 	owner, ok := MoveOwner(kind, from, to)
-	return ok && (owner == FamilyEpicDone && family == "epic.validated-close" || owner == family || owner == FamilyRework && family == "task.default-conflict" || owner == FamilyHandoff && family == "task.default-update-restored")
+	return ok && (owner == FamilyEpicDone && family == "epic.validated-close" || owner == family || owner == FamilyRework && family == "task.default-conflict")
 }

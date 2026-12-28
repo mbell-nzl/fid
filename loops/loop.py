@@ -444,6 +444,20 @@ def update_heartbeat(cwd, hold):
         thread.join()
     if errors: raise RuntimeError(f"default update heartbeat failed: {errors}")
 
+def prepare_assured_update(cwd, actor, model):
+    work = next_work(cwd, actor, model)
+    if work["kind"] != "rework" or work.get("rework", {}).get("cause") not in ("default-behind", "default-conflict"):
+        return
+    shown = fid(cwd, "show", work["task"]["id"])
+    prior = shown["handoff"]
+    if shown["issue"].get("status") != "in_review":
+        return
+    if not prior or prior["id"] != work["rework"]["handoff_id"]:
+        raise DefaultUpdateUnavailable("default update hand-off changed")
+    if shown["issue"].get("lane") == "assured" or prior.get("lane") == "assured":
+        branch = run(cwd, "git", "branch", "--show-current")
+        AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run, prepare=True)
+
 def clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update=None):
     if run(cwd, "git", "status", "--porcelain"): return False
     with update_heartbeat(cwd, hold):
@@ -500,6 +514,12 @@ def main():
         role = ("builder", "reviewer", "judge")[role_index]
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
         if role == "reviewer" and peek["review"]["stream"] == "separate": actor, model = separate_actor, separate_model
+        if not is_review:
+            try:
+                prepare_assured_update(cwd, actor, model)
+            except DefaultUpdateUnavailable as error:
+                print(f"default update unavailable: {error}", flush=True)
+                return
         work = next_work(cwd, actor, model, True)
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
@@ -537,15 +557,21 @@ def main():
                 prior = shown["handoff"]
                 if not prior or prior["id"] != work["rework"]["handoff_id"]:
                     raise RuntimeError("default update hand-off changed")
-                if shown["issue"].get("lane") == "assured":
+                if shown["issue"].get("lane") == "assured" or prior.get("lane") == "assured":
                     update = AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run)
             if cause == "default-behind":
                 if clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update):
                     ACTIVE = None
                     print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
                     continue
-            elif cause == "default-conflict" and work["kind"] == "rework":
-                run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
+            elif cause == "default-conflict":
+                # A claim can be interrupted before the merge starts. Resume
+                # it only at the old head with no local changes or active merge.
+                if work["kind"] == "rework" or (
+                        work["kind"] == "resume" and run(cwd, "git", "rev-parse", "HEAD") == prior["head"]
+                        and not run(cwd, "git", "status", "--porcelain")
+                        and not run(cwd, "git", "rev-parse", "--quiet", "--verify", "MERGE_HEAD", allowed=(0, 1))):
+                    run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
             if update:
                 update.confirm([update.remote])
         context = agent(cwd, role, actor, model, work, output)
@@ -586,10 +612,9 @@ if __name__ == "__main__":
         try:
             cwd, hold, _ = ACTIVE
             fid(cwd, "park", *hold, "--interrupted", "--reason", str(error)[:500], "--idempotency-key", uuid.uuid4().hex)
-            done(cwd, hold[hold.index("--actor") + 1])
             print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
         except Exception as park_error:
-            print(f"park/reconciliation failed: {park_error}", file=sys.stderr)
+            print(f"park/backup failed: {park_error}", file=sys.stderr)
             sys.exit(1)
     except (Exception, KeyboardInterrupt) as error:
         print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)

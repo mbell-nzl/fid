@@ -124,7 +124,7 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
 
 
 class DefaultUpdateUnavailable(RuntimeError):
-    """Keep the current update for a later pass or merged-PR reconciliation."""
+    """The current PR observation cannot authorize an Assured update."""
 
 
 def github_repository(url):
@@ -144,7 +144,7 @@ def github_repository(url):
 
 
 class AssuredUpdate:
-    def __init__(self, cwd, prior, rework, branch, repo, run):
+    def __init__(self, cwd, prior, rework, branch, repo, run, *, prepare=False):
         self.cwd, self.branch, self.repo, self.run = cwd, branch, repo, run
         self.default = rework["default_ref"].removeprefix("origin/")
         self.url = prior["pr"]
@@ -152,10 +152,10 @@ class AssuredUpdate:
         # A successful push followed by an interrupted hand-off may leave the
         # open PR at this exact local commit. It must descend from the old head.
         allowed = [prior["head"]]
-        if local != prior["head"]:
+        if not prepare and local != prior["head"]:
             run(cwd, "git", "merge-base", "--is-ancestor", prior["head"], local)
             allowed.append(local)
-        self.remote = self.confirm(allowed)
+        self.remote = self.confirm(allowed, prepare=prepare)
 
     def verify_target(self):
         fetch = self.run(self.cwd, "git", "remote", "get-url", "origin")
@@ -168,10 +168,10 @@ class AssuredUpdate:
         if default != "origin/" + self.default:
             raise DefaultUpdateUnavailable("origin default branch changed during the Assured update")
 
-    def confirm(self, allowed):
+    def confirm(self, allowed, *, prepare=False):
         try:
             self.verify_target()
-            fields = "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body"
+            fields = "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body,isDraft"
             env = {**os.environ, "GH_HOST": "github.com", "GH_PROMPT_DISABLED": "1", "GH_PAGER": "cat"}
             result = subprocess.run(["gh", "pr", "view", self.url.rsplit("/", 1)[-1], "--repo", self.repo, "--json", fields],
                                     cwd=self.cwd, env=env, capture_output=True, text=True, timeout=30, check=True)
@@ -188,7 +188,16 @@ class AssuredUpdate:
             if (pr["state"] != "OPEN" or pr["mergedAt"] is not None or pr["mergeCommit"] is not None
                     or pr["headRefOid"] not in allowed):
                 raise DefaultUpdateUnavailable(f"PR {self.url} is {pr['state']} at {pr['headRefOid']}; need OPEN at the expected head")
+            if type(pr["isDraft"]) is not bool:
+                raise DefaultUpdateUnavailable("PR open state unavailable: invalid draft flag")
             self.verify_target()
+            if not pr["isDraft"]:
+                if not prepare:
+                    raise DefaultUpdateUnavailable("Assured update PR must remain a draft")
+                # The claim will read back the draft state, bound to the
+                # original hand-off and its source branch.
+                subprocess.run(["gh", "pr", "ready", str(number), "--repo", self.repo, "--undo"],
+                               cwd=self.cwd, env=env, capture_output=True, text=True, timeout=30, check=True)
             return pr["headRefOid"]
         except DefaultUpdateUnavailable:
             raise

@@ -66,6 +66,7 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 			}
 			out := j.run(t, 0)
 			firstLoopAssertBehindUpdate(t, j, before, out, 2, 2, approvalState)
+			assertAssuredDraftCycle(t, j)
 			after := w.call("show", j.task)
 			if p21Path(t, after, "result", "merge_readiness", "ready") != false {
 				t.Fatal("Assured hand-off became eligible for automatic merge")
@@ -100,6 +101,29 @@ func TestFirstLoopAssuredDefaultBehind(t *testing.T) {
 				t.Fatalf("approved Assured update admitted an automatic merge: %v %s", err, stderr)
 			}
 		})
+	}
+}
+
+func assertAssuredDraftCycle(t *testing.T, j firstLoop) {
+	t.Helper()
+	draft, checked, ready := -1, -1, -1
+	for i, call := range j.calls(t) {
+		switch call["kind"] {
+		case "draft":
+			if draft != -1 || call["task_status"] != "in_review" {
+				t.Fatalf("PR was not converted to draft before the claim: %v", call)
+			}
+			draft = i
+		case "check":
+			if strings.HasSuffix(call["key"].(string), "-update-check") {
+				checked = i
+			}
+		case "ready":
+			ready = i
+		}
+	}
+	if draft < 0 || checked <= draft || ready <= checked {
+		t.Fatalf("expected draft, update check and ready in that order, got %d, %d, %d", draft, checked, ready)
 	}
 }
 
@@ -218,6 +242,8 @@ func firstLoopAssuredAlreadyMerged(t *testing.T, strategy string) {
 	// When GitHub is available again, it reports the original reviewed head
 	// and successful merge CI. The retained hand-off must still admit done.
 	observation := newDoneObservation(t, j.root, j.binary, j.task, "", map[string]any{"result": p21Path(t, before, "result", "handoff")})
+	observation.pr["isDraft"] = false
+	observation.requests[donePRRequest+",isDraft"] = map[string]any{"body": observation.pr}
 	stdout, stderr, err := observation.run(t, "--json", "next", "--claim", "--actor", w.actor, "--model", "codex/gpt-6.1-sol")
 	if err != nil || stderr != "" || p21PathString(t, p23Envelope(t, stdout), "result", "kind") != "none" {
 		t.Fatalf("confirmed merged PR was returned to its builder: %v %s %s", err, stdout, stderr)

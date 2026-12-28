@@ -49,6 +49,9 @@ if Path(sys.argv[0]).name == "gh":
         print("https://github.com/mbell-nzl/fid/pull/63")
     elif args[:2] == ["pr", "edit"]:
         log(kind="edit", body=Path(args[args.index("--body-file") + 1]).read_text(), **pushed_head())
+    elif args[:2] == ["pr", "ready"] and "--undo" in args:
+        log(kind="draft", task_status=fid("show", os.environ["FIRST_LOOP_TASK"])["issue"]["status"])
+        (state / "ready").unlink()
     elif args[:2] == ["pr", "ready"]:
         if (state / "ready").exists():
             print("PR is already ready", file=sys.stderr)
@@ -56,7 +59,7 @@ if Path(sys.argv[0]).name == "gh":
         rounds = [r for r in fid("review", "list", os.environ["FIRST_LOOP_TASK"])["rounds"] if r["stream"] != "judge"]
         log(kind="ready", recorded=bool(rounds and rounds[-1]["verdict"] == "APPROVE"))
         (state / "ready").touch()
-    elif args[:2] == ["pr", "view"] and args[-1] == "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body":
+    elif args[:2] == ["pr", "view"] and args[-1] in ("number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body", "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body,isDraft"):
         assert args[2:6] == ["63", "--repo", "mbell-nzl/fid", "--json"], args
         if (state / "pr-unavailable").exists():
             print("offline fixture", file=sys.stderr)
@@ -73,7 +76,7 @@ if Path(sys.argv[0]).name == "gh":
                           "headRefOid": head,
                           "headRefName": branch,
                           "baseRefName": "trunk", "baseRefOid": subprocess.check_output(["git", "rev-parse", "origin/trunk"], text=True).strip(),
-                          "isCrossRepository": False, "body": "Fixture completion report"}
+                          "isCrossRepository": False, "body": "Fixture completion report", "isDraft": not (state / "ready").exists()}
         if (state / "pr-observation").exists():
             pr.update(json.loads((state / "pr-observation").read_text()))
         merged = state / "pr-merged-after-push"

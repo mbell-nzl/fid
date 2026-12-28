@@ -82,7 +82,7 @@ func readUpdateTarget(root string) (updateTarget, error) {
 	return updateTarget{repo, branch}, nil
 }
 
-func confirmOpenPR(root string, h handoffrecord.Record, e defaultconflict.Evidence, run github.Runner) (updateTarget, error) {
+func confirmDraftPR(root string, h handoffrecord.Record, e defaultconflict.Evidence, run github.Runner) (updateTarget, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), github.DefaultTimeout)
 	defer cancel()
 	target, err := readUpdateTarget(root)
@@ -93,12 +93,12 @@ func confirmOpenPR(root string, h handoffrecord.Record, e defaultconflict.Eviden
 	if err != nil {
 		return updateTarget{}, fmt.Errorf("PR open state unavailable: %w", err)
 	}
-	pr, err := client.PR(ctx, h.PR)
+	pr, err := client.PRWithDraft(ctx, h.PR)
 	if err != nil {
 		return updateTarget{}, fmt.Errorf("PR open state unavailable: %w", err)
 	}
-	if pr.State != "OPEN" || pr.HeadSHA != h.Head {
-		return updateTarget{}, fmt.Errorf("PR %s is %s at head %s; need OPEN at hand-off head %s", h.PR, pr.State, pr.HeadSHA, h.Head)
+	if pr.State != "OPEN" || !*pr.Draft || pr.HeadSHA != h.Head {
+		return updateTarget{}, fmt.Errorf("PR %s is %s at head %s; need OPEN and draft at hand-off head %s", h.PR, pr.State, pr.HeadSHA, h.Head)
 	}
 	if pr.CrossRepository || pr.HeadRef != target.branch || pr.HeadRef == pr.BaseRef {
 		return updateTarget{}, fmt.Errorf("PR %s source branch must be the local task branch %s in origin", h.PR, target.branch)

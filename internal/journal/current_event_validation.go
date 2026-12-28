@@ -137,9 +137,6 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if event.EventType == "finding.answered" || event.EventType == "finding.deferred" {
 		return validateFindingResponse(tx, event)
 	}
-	if event.EventType == "task.default-update-restored" {
-		return validateRestoredDefaultUpdate(tx, event)
-	}
 	if event.EventType == "task.default-conflict" {
 		return validateDefaultConflict(tx, event)
 	}

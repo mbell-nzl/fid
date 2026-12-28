@@ -1166,13 +1166,6 @@ hand-off hold's `rework_at` atomically. Shared admission validates the
 latest hand-off/head, completed review gates, exact state/reservation
 Effects and evidence shape without local git. No review round is created.
 The following `hold.taken` preserves the existing linked-rework semantics.
-An interrupted Assured default return whose original hand-off has a
-recorded merge can be restored to review through
-`task.default-update-restored`. It atomically releases the linked parked
-hold, restores the original hand-off hold's kept reservation and clears
-its `rework_at`, and moves the issue to `in_review` at its next revision.
-Admission requires the original immutable default-return and merge
-receipts. No new hand-off or review is inserted.
 The down migration drops the receipt table; journal history is unchanged.
 
 ### Reset 2.6 — session usage
