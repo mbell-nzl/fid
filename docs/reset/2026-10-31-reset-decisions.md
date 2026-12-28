@@ -5652,16 +5652,59 @@ saved Astra prompts removes the experiment from them too. The saved
 judge verdicts match the tables. The reported defect reproductions
 are the orchestrator's, as recorded in `BLIND.md` and `RESULTS.md`.
 
-### Mark's decisions still due
+### Astra on the same five hand-offs as Opus, 2026-12-28
 
-On 2026-12-26, after the first two sets of six calls, Mark decided
-"Ok, keep Opus as judge for now" (orchestrator decision log O1068).
-He agreed to the subsequent Astra-on-own-reviews test. The 2026-12-22
-approved model table lists Astra as the judge's fallback. Both decisions
-stand. Whether these blind results change the judge or its fallback,
-and what follows from the missed known faults, remain open for Mark
-to decide before any pre-approved merging is built.
+The blind runs above never gave both judges the same change, so on the
+evening of 2026-12-28 the orchestrator ran Astra blind, once each, on
+Opus's five hand-offs (f1 to f5 = d1 to d5), with the same scripts and
+inputs. f5 ran after fid was updated to `06d63375`; the loop's judge step
+and prompt had not changed.
 
-V4 remains Mark's human validation against
-`docs/recipes/opus-judge-test.md`, including his examination of the
-inputs and decision on the results.
+| Hand-off | Opus, blind | Astra, blind | Astra's reason | Named the known fault? |
+|---|---|---|---|---|
+| `HOF-a47b98` | MERGE. Named the known fault as a follow-up. | HOLD | The guardian keeps the check slot for ever if `/proc` cannot be read. True in the code, but very unlikely. | No |
+| `HOF-46c059` | MERGE | HOLD | The known fault, reproduced. | Yes |
+| `HOF-a06d7c` | MERGE | HOLD | An archive from 14 November is refused. Also the known fault. | Yes, second |
+| `HOF-d4f902` | HOLD (`FID-3f732f`) | HOLD | A damaged projection gives the refusal the brief retired. | No known fault |
+| `HOF-248be0` | MERGE | MERGE | None. | No known fault |
+
+Astra held all three deliberately faulty hand-offs and named the known
+fault in two. Opus held none and named one. They agreed on both intended
+controls. All three known faults are small. On real work the difference
+went the other way: as judge, Opus caught the serious nested-worktree
+fault in `FID-0bb80c` that Astra had missed as primary reviewer. GPT-6.1
+Sol reviewed these five, so the runs do not show what Astra adds as judge
+of work it reviewed itself.
+
+### Decided 2026-12-28: one judge, and for now it is Astra
+
+On 2026-12-26, after the first two sets of six calls, Mark decided "Ok,
+keep Opus as judge for now" (orchestrator decision log O1068). With the
+results above, on 2026-12-28, Mark decided (O1170):
+
+- **One judge**, in pre-approved epics too. The orchestrator had
+  recommended both judges there, with either HOLD counting. Mark chose
+  not to add another layer of review and its token cost.
+  `FID-75ea43` looks at this again after the first two pre-approved epics.
+- **Astra is the judge for now**, in place of Opus, because Claude usage
+  is the scarcer allowance (42% used that evening, resetting on
+  2027-01-02). This applies to fid's own loop.
+
+The 2026-12-22 model table already listed Astra as the judge's fallback.
+This accepts that some faults will get past the one judge, as known faults
+did in the runs above. `FID-3f732f` and `FID-ca267e`, both found by these
+runs, are filed as their own tasks.
+
+V4 of `FID-8f65bb` remains Mark's human validation against
+`docs/recipes/opus-judge-test.md`.
+
+## Decided 2026-12-26 (pre-approving an epic, FID-22686f)
+
+After the trial, Mark decided that the work of an epic, Assured tasks
+included, may be approved up front and accepted once, on the finished
+result. The loop builds it on a branch of its own, and nothing reaches
+`main` until Mark accepts it. The design, the evidence for it and which
+points are Mark's decisions are in
+[ADR-0016](../adr/0016-pre-approve-an-epic-on-its-own-branch.md).
+`FID-2ce33f` builds it. Until its last task turns it on, Mark approves and
+merges each Assured task as before.
