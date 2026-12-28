@@ -312,6 +312,46 @@ else:
                         self.assertEqual(loop.run(target, "git", "rev-parse", "HEAD"), head)
                         self.assertEqual(loop.run(target, "git", "status", "--porcelain"), "")
                     self.assertFalse(Path(observed["cwd"]).exists(), "launch checkout leaked")
+                    if (role, stream, provider, source) == ("reviewer", "primary", "claude", "cross-loop"):
+                        # The scheduler's two roots omit the kept build whose
+                        # --settings file differs from the approved copy. Lose
+                        # only Git's worktree listing, leaving the launchable
+                        # task, default ref and agent command intact.
+                        real_subprocess_run = subprocess.run
+                        for fault, result, diagnostic in (
+                            ("failed-list", subprocess.CompletedProcess(
+                                ["git", "worktree", "list", "--porcelain", "-z"], 1, b"", b"listing unavailable"),
+                             "cannot list project worktrees:.*listing unavailable"),
+                            ("malformed-list", subprocess.CompletedProcess(
+                                ["git", "worktree", "list", "--porcelain", "-z"], 0, b"unexpected record\0\0", b""),
+                             "invalid git worktree list record"),
+                        ):
+                            with self.subTest(fault=fault):
+                                rejected = output.with_name(output.name + "-" + fault)
+                                rejected.mkdir()
+                                def git_reply(args, *positional, **kwargs):
+                                    if args == ["git", "worktree", "list", "--porcelain", "-z"]:
+                                        return result
+                                    return real_subprocess_run(args, *positional, **kwargs)
+                                with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.object(subprocess, "run", side_effect=git_reply):
+                                    with self.assertRaisesRegex(RuntimeError, diagnostic):
+                                        loop.agent(target, role, "agent:test", "openai/test", work, rejected, worktrees=session_worktrees)
+                                self.assertFalse((rejected / "version-source.json").exists())
+                                self.assertFalse((rejected / "observed.json").exists())
+
+                        # Even the fallback directory may be inside a Git
+                        # checkout. Model /tmp resolving to another registered
+                        # worktree, without changing the machine's /tmp.
+                        rejected = output.with_name(output.name + "-unsafe-temp")
+                        rejected.mkdir()
+                        real_resolve = Path.resolve
+                        def resolve(path, *args, **kwargs):
+                            return second_build if path == Path("/tmp") else real_resolve(path, *args, **kwargs)
+                        with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.object(tempfile, "tempdir", str(target)), mock.patch.object(Path, "resolve", resolve):
+                            with self.assertRaisesRegex(RuntimeError, "temporary directory outside repository worktrees"):
+                                loop.agent(target, role, "agent:test", "openai/test", work, rejected, worktrees=session_worktrees)
+                        self.assertFalse((rejected / "version-source.json").exists())
+                        self.assertFalse((rejected / "observed.json").exists())
                     if source in ("other", "other-alias", "cross-loop", "cross-loop-alias", "nested", "nested-alias"):
                         # The same other checkout is forbidden as a Claude
                         # discovery directory, including through a symlink.
@@ -386,7 +426,9 @@ else:
             worktrees = (target, other)
             cases = ((["codex", "exec", "--cd", str(target), "--json"], "trusted launch directory"),
                      (["codex", "exec", "-C" + str(target), "--json"], "trusted launch directory"),
+                     (["codex", "exec", "--worktree", "--json"], "trusted launch directory"),
                      (["claude", "-p", "--worktree"], "trusted launch directory"),
+                     (["claude", "-p", "-w"], "trusted launch directory"),
                      (["claude", "-p", "--add-dir", str(extra), str(target)], "through settings"),
                      (["claude", "-p", "--add-dir=" + str(target / "subdir")], "through settings"),
                      (["claude", "-p", "--add-dir", str(target / "redirect")], "through settings"),
@@ -488,6 +530,10 @@ else:
             inline = json.dumps({"test": {"description": "Operator agent", "prompt": "Operator instructions"}})
             command = loop.agent_command(["claude", "-p", "--agents", inline], "none", launch, env, worktrees)
             self.assertEqual(command[2:-2], ["--agents", inline])
+            for option in ("--agents", "--mcp-config"):
+                for args in ([option, "{broken"], [option + "={broken"]):
+                    with self.subTest(args=args), self.assertRaisesRegex(json.JSONDecodeError, "Expecting property name"):
+                        loop.agent_command(["claude", "-p", *args], "none", launch, env, worktrees)
 
     def test_explicit_instruction_sources_stop_agent_launch(self):
         for scenario, role, provider, args, diagnostic in (
