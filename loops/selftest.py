@@ -73,6 +73,7 @@ class Selftest(unittest.TestCase):
             ".claude/skills/example/SKILL.md": "Approved skill\n",
             ".claude/settings.json": '{"env":{"INSTRUCTION_SOURCE":"approved"}}\n',
             ".claude/agents/reviewer.md": "Approved Claude reviewer\n",
+            ".mcp.json": '{"mcpServers":{}}\n',
             ".codex/config.toml": 'model_verbosity = "low"\n',
             ".codex/agents/reviewer.toml": 'description = "Approved reviewer"\n',
             "loops/prompts/builder.md": "Approved builder role prompt\n",
@@ -155,18 +156,20 @@ else:
         "args": args, "settings": settings, "claude_memory": os.getenv("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"),
         "git_dir": os.getenv("GIT_DIR")}))
 '''
-            for name in ("codex", "claude", "agent"):
+            for name in ("codex", "claude", "claude.exe", "agent"):
                 stub = Path(tmp) / name
                 stub.write_text(stub_source)
                 stub.chmod(0o700)
             operator_settings = {"permissions": {"deny": ["Bash(gh *)"], "additionalDirectories": ["/approved/extra"]},
                                  "claudeMdExcludes": ["/approved/excluded/**"], "env": {"GOFLAGS": "-mod=readonly"}}
             operator_agents = {"test": {"description": "Operator agent", "prompt": "Operator instructions"}}
+            operator_mcp = {"mcpServers": {"test": {"command": "operator-server"}}}
             operator_file = Path(tmp) / "operator-settings.json"
             operator_file.write_text(json.dumps(operator_settings))
             shown = {"issue": {"id": "FID-123abc", "spec_md_path": None}, "handoff": None}
             def fid_reply(cwd, command, *args):
                 return {"show": shown, "review": {"rounds": []},
+                        "usage": {},
                         "heartbeat": {"heartbeat_interval_seconds": 300}}[command]
             real_run = loop.run
             def run_reply(cwd, *args, **kwargs):
@@ -177,11 +180,13 @@ else:
             launches = (("builder", "primary", "resume", "codex", "none"),
                         ("reviewer", "primary", "review", "codex", "none"),
                         ("builder", "primary", "new", "claude", "own"),
+                        ("builder", "primary", "new", "claude.exe", "own"),
                         ("reviewer", "primary", "review", "claude", "none"),
                         ("reviewer", "separate", "review", "claude", "operator"),
                         ("judge", "judge", "judge", "claude", "inline"),
                         ("builder", "primary", "new", "claude", "other"),
                         ("reviewer", "primary", "review", "claude", "other"),
+                        ("reviewer", "primary", "review", "claude.exe", "other"),
                         ("reviewer", "separate", "review", "claude", "other-alias"),
                         ("judge", "judge", "judge", "claude", "other-alias"),
                         ("builder", "primary", "rework", "agent", "none"))
@@ -196,7 +201,7 @@ else:
                             "review": {"stream": stream, "handoff": {"head": head, "base": base, "pr": JUDGE_PR["url"]}}}
                     command = [str(Path(tmp) / provider)]
                     base_settings = {}
-                    if provider == "claude":
+                    if provider in ("claude", "claude.exe"):
                         command += ["-p"]
                         if source == "own":
                             command += ["--settings=" + str(target / ".claude/settings.json")]
@@ -210,8 +215,10 @@ else:
                             # in the documented inline settings must be doubled.
                             inline = json.dumps(operator_settings).replace("{", "{{").replace("}", "}}")
                             definitions = json.dumps(operator_agents).replace("{", "{{").replace("}", "}}")
+                            mcp = json.dumps(operator_mcp).replace("{", "{{").replace("}", "}}")
                             command += ["--settings", inline, "--agents", definitions,
-                                        "--append-system-prompt-file", "{instructions}/AGENTS.md"]
+                                        "--append-system-prompt-file", "{instructions}/AGENTS.md",
+                                        "--mcp-config", "{instructions}/.mcp.json", mcp]
                             base_settings = operator_settings
                         elif source == "operator":
                             command += ["--settings", str(operator_file)]
@@ -221,10 +228,13 @@ else:
                     settings = {**env, "STUB_INSTRUCTION_PATHS": json.dumps([*trusted, *added, *ignored]),
                                 "STUB_BASE": base,
                                 "LOOP_" + role.upper() + "_COMMAND": shlex.join(command),
-                                "LOOP_" + role.upper() + "_USAGE": "none", "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+                                "LOOP_" + role.upper() + "_USAGE": "claude" if provider == "claude.exe" else "none",
+                                "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
                     if kind == "rework":
                         settings.update(GIT_DIR=str(root / ".git"), GIT_WORK_TREE=str(root))
-                    temp_root = str(target) if kind == "rework" else tempfile.gettempdir()
+                    nested_temp = kind == "rework" or (role == "reviewer" and stream == "primary"
+                                                       and provider == "claude" and source == "none")
+                    temp_root = str(target) if nested_temp else tempfile.gettempdir()
                     with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.object(loop, "HERE", root / "loops"), mock.patch.object(tempfile, "tempdir", temp_root):
                         try:
                             loop.agent(target, role, "agent:test", "openai/test", work, output, worktrees=worktrees)
@@ -252,7 +262,7 @@ else:
                         self.assertIn('projects={' + json.dumps(observed["cwd"]) + '={trust_level="trusted"}}', args)
                         explicit = args[args.index("--config") + 1]
                         self.assertEqual(explicit, "model_instructions_file=" + json.dumps(str(Path(observed["cwd"]) / "AGENTS.md")))
-                    elif provider == "claude":
+                    elif provider in ("claude", "claude.exe"):
                         self.assertNotIn("--add-dir", args, "Claude discovers skills in directories added with this flag")
                         expected_settings = json.loads(json.dumps(base_settings))
                         expected_settings.setdefault("permissions", {}).setdefault("additionalDirectories", []).append(str(target))
@@ -264,6 +274,9 @@ else:
                             self.assertEqual(json.loads(args[args.index("--agents") + 1]), operator_agents)
                             self.assertEqual(args[args.index("--append-system-prompt-file") + 1],
                                              str(Path(observed["cwd"]) / "AGENTS.md"))
+                            mcp_index = args.index("--mcp-config")
+                            self.assertEqual(args[mcp_index + 1], str(Path(observed["cwd"]) / ".mcp.json"))
+                            self.assertEqual(json.loads(args[mcp_index + 2]), operator_mcp)
                     for path in changed.keys() | {removed}:
                         # The linked Claude skill's target is the tracked path.
                         if path != ".claude/skills/example/SKILL.md":
@@ -356,7 +369,11 @@ else:
                      (["claude", "-p", "--settings", str(operator_file), "--settings={}"], "more than one --settings"))
             for command, diagnostic in cases:
                 with self.subTest(command=command), self.assertRaisesRegex(ValueError, diagnostic):
-                    loop.agent_command(command, "none", launch, env, worktrees)
+                    loop.agent_command(command.copy(), "none", launch, env, worktrees)
+                if command[0] == "claude":
+                    native = [str(extra / "claude.exe"), *command[1:]]
+                    with self.subTest(command=native), self.assertRaisesRegex(ValueError, diagnostic):
+                        loop.agent_command(native, "claude", launch, env, worktrees)
             # An operator can still add an independent directory, for example
             # for a judge's temporary outputs.
             command = loop.agent_command(["claude", "-p", "--add-dir", str(extra)], "none", launch, env, worktrees)
@@ -384,16 +401,17 @@ else:
 
     def test_explicit_agent_instruction_sources(self):
         with tempfile.TemporaryDirectory(prefix="fid-loop-agent-sources-") as tmp:
-            launch, build, review, alias, extra = (Path(tmp) / name for name in
-                                                 ("launch", "build", "review", "build alias", "operator"))
+            launch, build, review, alias, review_alias, extra = (Path(tmp) / name for name in
+                ("launch", "build", "review", "build alias", "review alias", "operator"))
             (launch / ".git").mkdir(parents=True)
             for root in (build, review, extra):
                 root.mkdir()
             alias.symlink_to(build, target_is_directory=True)
+            review_alias.symlink_to(review, target_is_directory=True)
             (build / "redirect").symlink_to(extra, target_is_directory=True)
             env = {"LOOP_WORKTREE": str(review)}
             worktrees = (build, review)
-            for root in (build, review, alias, alias / "redirect", Path("../review")):
+            for root in (build, review, alias, review_alias, alias / "redirect", Path("../review")):
                 path = str(root / "AGENTS.md")
                 config = "model_instructions_file=" + json.dumps(path)
                 for flag in (["-c", config], ["--config", config],
@@ -402,12 +420,18 @@ else:
                              ["-c", "model_instructions_file='" + path + "'"]):
                     with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, "model_instructions_file"):
                         loop.agent_command(["codex", "exec", *flag, "--json", "-"], "none", launch, env, worktrees)
-                for flag in ("--plugin-dir", "--agents", "--system-prompt-file", "--append-system-prompt-file"):
-                    for args in ([flag, path], [flag + "=" + path]):
+                for flag in ("--plugin-dir", "--agents", "--system-prompt-file", "--append-system-prompt-file", "--mcp-config"):
+                    source_path = str(root / ".mcp.json") if flag == "--mcp-config" else path
+                    for args in ([flag, source_path], [flag + "=" + source_path]):
                         with self.subTest(args=args), self.assertRaisesRegex(ValueError, flag):
                             loop.agent_command(["claude", "-p", *args], "none", launch, env, worktrees)
                 with self.subTest(plugin_dirs=root), self.assertRaisesRegex(ValueError, "--plugin-dir"):
                     loop.agent_command(["claude", "-p", "--plugin-dir", str(extra), str(root)], "none", launch, env, worktrees)
+                for first in (str(extra / ".mcp.json"), '{"mcpServers":{}}'):
+                    for args in (["--mcp-config", first, str(root / ".mcp.json")],
+                                 ["--mcp-config=" + first, str(root / ".mcp.json")]):
+                        with self.subTest(args=args), self.assertRaisesRegex(ValueError, "--mcp-config"):
+                            loop.agent_command(["claude", "-p", *args], "none", launch, env, worktrees)
 
             # A quoted config value can contain escapes that are interpreted by
             # the client before it opens the file.
@@ -431,7 +455,8 @@ else:
                 args = ["--plugin-dir", str(root / "plugin"),
                         "--agents", str(root / "agents.json"),
                         "--system-prompt-file=" + str(root / "system.md"),
-                        "--append-system-prompt-file", str(root / "append.md")]
+                        "--append-system-prompt-file", str(root / "append.md"),
+                        "--mcp-config", str(root / ".mcp.json"), '{"mcpServers":{}}']
                 command = loop.agent_command(["claude", "-p", *args], "none", launch, env, worktrees)
                 self.assertEqual(command[2:-2], args)
             inline = json.dumps({"test": {"description": "Operator agent", "prompt": "Operator instructions"}})
@@ -444,6 +469,8 @@ else:
             ("review-held-primary", "REVIEWER", "codex", '--config \'model_instructions_file="{common_dir}/../AGENTS.md"\'', "model_instructions_file"),
             ("review-held-separate", "SEPARATE_REVIEWER", "claude", "--plugin-dir {worktree}/plugin", "--plugin-dir"),
             ("judge", "JUDGE", "claude", "--agents={common_dir}/../agents.json", "--agents"),
+            ("review-held-primary", "REVIEWER", "claude", "--mcp-config {worktree}/.mcp.json", "--mcp-config"),
+            ("judge", "JUDGE", "claude", "--mcp-config {instructions}/.mcp.json {common_dir}/../.mcp.json", "--mcp-config"),
         ):
             with self.subTest(role=role, provider=provider):
                 result, calls = self.run_loop(scenario, usage="none", settings={

@@ -524,7 +524,7 @@ def check_codex_instruction_file(command, launch, worktrees):
         check_instruction_path(value, "model_instructions_file", launch, worktrees)
 
 def check_claude_instruction_sources(command, launch, worktrees):
-    sources = ("--plugin-dir", "--agents", "--system-prompt-file", "--append-system-prompt-file")
+    sources = ("--plugin-dir", "--agents", "--system-prompt-file", "--append-system-prompt-file", "--mcp-config")
     source = None
     for arg in command[1:]:
         if arg.startswith("-"):
@@ -534,14 +534,14 @@ def check_claude_instruction_sources(command, launch, worktrees):
                 continue
         if source is None:
             continue
-        # An inline agent definition comes directly from the operator. A
-        # file-based definition has the same trust boundary as a prompt file.
-        if source != "--agents" or not arg.lstrip().startswith("{"):
-            check_instruction_path(arg, source, launch, worktrees)
-        else:
+        # Inline JSON comes directly from the operator. File-based agent and
+        # MCP definitions have the same trust boundary as prompt files.
+        if source in ("--agents", "--mcp-config") and arg.lstrip().startswith("{"):
             json.loads(arg)
-        # --plugin-dir accepts multiple directories after the flag.
-        if source != "--plugin-dir":
+        else:
+            check_instruction_path(arg, source, launch, worktrees)
+        # These options accept multiple arguments after the flag.
+        if source not in ("--plugin-dir", "--mcp-config"):
             source = None
 
 def agent_command(command, usage_format, launch, env, worktrees):
@@ -559,9 +559,10 @@ def agent_command(command, usage_format, launch, env, worktrees):
             raise ValueError("Codex agent command must keep the trusted launch directory")
         check_codex_instruction_file(command, launch, roots)
         command[1:1] = ["-c", env["LOOP_CODEX_TRUST"], "--add-dir", str(target)]
-    if executable == "claude" or usage_format == "claude":
+    direct_claude = executable in ("claude", "claude.exe")
+    if direct_claude or usage_format == "claude":
         env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = "0"
-        if executable == "claude":
+        if direct_claude:
             if any(arg == "-w" or arg.startswith("--worktree") for arg in command[1:]):
                 raise ValueError("Claude agent command must keep the trusted launch directory")
             check_claude_added_dirs(command, launch, roots)

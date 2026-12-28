@@ -383,8 +383,8 @@ are absolute paths. `{worktree}` names the actual task or review checkout;
 `{instructions}` names the temporary checkout from the default branch.
 Direct `codex` commands receive the invocation-local project trust setting
 for the instructions checkout and `--add-dir {worktree}` automatically.
-Direct `claude` commands receive session settings that grant access to the
-task checkout through `permissions.additionalDirectories` and exclude its
+Direct `claude` and `claude.exe` commands receive session settings that grant
+access to the task checkout through `permissions.additionalDirectories` and exclude its
 instruction files from memory discovery. The loop merges an explicit
 `--settings` file or JSON object with these settings, using the default
 checkout's copy for a settings file in either the build or detached review
@@ -394,14 +394,16 @@ to those paths, while allowing Git metadata directories for session output.
 Task access uses settings. Keep both clients' session roots at the
 instructions checkout.
 Explicit Codex `model_instructions_file` overrides (via `-c` or `--config`)
-and Claude `--plugin-dir`, file-based `--agents`, `--system-prompt-file` and
-`--append-system-prompt-file` must point outside both task worktrees.
+and Claude `--plugin-dir`, file-based `--agents`, `--system-prompt-file`,
+`--append-system-prompt-file` and file-based `--mcp-config` must point outside
+both task worktrees. This includes every file in a multi-file `--mcp-config`.
 Use `{instructions}/...` for a file or directory from the approved checkout.
 Codex instruction-file paths can be plain, single-quoted literal or
 JSON-quoted paths; other quoted forms are refused. Independent operator paths
-and inline Claude agent definitions remain available.
-For inline JSON settings or agent definitions, double literal braces (`{{` and `}}`) because the
-loop formats each argument. The example below configures a deny rule.
+and inline Claude agent and MCP definitions remain available.
+For inline JSON settings, agent definitions or MCP configurations, double
+literal braces (`{{` and `}}`) because the loop formats each argument. The
+example below configures a deny rule.
 
 ```sh
 export LOOP_BUILDER_COMMAND='claude -p --output-format json --settings '\''{{"permissions":{{"deny":["Bash(gh *)"]}}}}'\'''
