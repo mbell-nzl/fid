@@ -50,8 +50,8 @@ func coversMerges(p Pass, merges []string, closed CloseBinding, roots []string) 
 
 // CloseEvidence captures immutable result identities after the caller has
 // established their currency, using local Git ancestry where necessary.
-func CloseEvidence(q Queryer, epic string) (CloseBinding, error) {
-	a, err := Current(q, epic)
+func CloseEvidence(q Queryer, epic string, roots ...string) (CloseBinding, error) {
+	a, err := Current(q, epic, roots...)
 	if err != nil {
 		return CloseBinding{}, err
 	}
@@ -62,13 +62,13 @@ func CloseEvidence(q Queryer, epic string) (CloseBinding, error) {
 	if err != nil {
 		return CloseBinding{}, err
 	}
-	views, err := Views(q, epic)
+	views, err := Views(q, epic, roots...)
 	if err != nil {
 		return CloseBinding{}, err
 	}
 	b := CloseBinding{ApprovalID: a.ID, Results: []string{}, Merges: merges}
 	for _, v := range views {
-		if v.Pass == nil {
+		if v.Pass == nil || len(roots) != 0 && v.State != "current" {
 			return b, fmt.Errorf("epic close lacks %s result", v.ID)
 		}
 		b.Results = append(b.Results, v.Pass.ID)
@@ -105,6 +105,13 @@ func ValidateCloseEvidence(q Queryer, epic string, b CloseBinding) error {
 	for i, v := range views {
 		if v.Pass == nil || v.Pass.ID != b.Results[i] || v.Pass.Generation != v.Generation || v.Pass.Outcome != "passed" {
 			return fmt.Errorf("epic close requires a current passing result for %s", v.ID)
+		}
+		if v.Verifier == "human" && a.Binding.Snapshot != nil && a.Binding.Snapshot.Documents != nil {
+			if !slices.ContainsFunc(a.Binding.Snapshot.Documents.Files, func(d Document) bool {
+				return d.Subject == v.ID && d.Path == v.Recipe && !d.Missing && (v.Pass.RecipeDigest == "" || d.Digest == v.Pass.RecipeDigest)
+			}) {
+				return fmt.Errorf("epic close requires a passing result for the approved recipe %s", v.Recipe)
+			}
 		}
 	}
 	return nil

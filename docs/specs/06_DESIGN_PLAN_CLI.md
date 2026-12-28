@@ -2908,7 +2908,10 @@ Epic approval is person-only. Both input and error streams must be terminals,
 including keyed retries. The preview lists tasks and subtasks, states, their planned lanes, criteria,
 sequence, scheduling priorities, declared blocking links, the epic scheduling
 and blockers, validations and verifiers, recipes, and every agent-created issue
-that approval will accept. It names changed fields by issue and validation
+that approval will accept. A DOCUMENTS section lists the locally known
+default-branch commit and every linked brief and human recipe by owning issue
+or validation, path and SHA-256 digest of its exact committed bytes, or
+`missing` if absent. The preview names changed fields by issue and validation
 ID since the last approval. Human output puts the preview in a rounded
 `fid epic approve` box on stderr, with PLAN and VALIDATIONS sections. The
 PLAN lists every task and subtask, including cancelled ones. Task rows use
@@ -2928,9 +2931,10 @@ The person types the exact epic ID. A different
 line or EOF cancels with exit 0, no success envelope and no Event. There is
 no `--yes`. Cancellation prints muted `○ Epic approval cancelled; nothing
 recorded` on stderr. The journal write lock is taken only after confirmation. Under
-that lock fid refreshes and compares the complete preview; any changed plan
-refuses with a retry message and no approval or acceptance. A keyed identical
-retry returns the original decision and Event without prompting again.
+that lock fid refreshes and compares the complete preview, including the document
+versions from the default branch. A changed plan refuses with a retry message and
+no approval or acceptance. A keyed identical retry returns the original
+decision and Event without prompting again.
 
 Human write receipts use verbs and include the validation's ID and claim:
 
@@ -2952,8 +2956,14 @@ its digest. It includes the epic's scheduling and declared blockers, every
 task and subtask (including closed ones), their placement, planned lanes,
 sequence, priority where sequence does not determine order, acceptance
 criteria (IDs, ordinals and text), declared blocking links, and the validation
-list's IDs, claims, verifiers, recipe paths and generation. Approval accepts
-all then-unaccepted agent-created tasks and subtasks in the same Event.
+list's IDs, claims, verifiers, recipe paths and generation. The snapshot also
+binds the epic's and every task and subtask's linked brief and each human
+validation's recipe. It records their owning IDs, paths, a digest or missing
+state for each and the default-branch commit from which they were read. The
+commit is omitted when there are no linked files. Reads use local Git objects
+only. A missing file can be approved. An unreadable object or non-regular entry
+prevents approval. Approval accepts all then-unaccepted agent-created tasks
+and subtasks in the same Event.
 The empty plan may be approved.
 
 An addition, removal or edit to bound plan fields makes approval stale.
@@ -2968,8 +2978,16 @@ under the older validation-only rule require a new approval before another
 task starts or the epic closes. Their earlier decisions remain in history.
 Historical closes replay using the approval rule they relied on.
 Mark also decided that criteria changes should stale individual task
-acceptance, tracked separately as FID-11da41. The committed contents of
-linked briefs and recipes are tracked in FID-8b0954.
+acceptance, tracked separately as FID-11da41. Changing a linked file's bytes,
+adding a missing file, removing a file or editing a document link lapses an
+open epic's approval and names the path in status and the next preview.
+An unrelated default-branch commit whose linked file versions are identical
+leaves approval current. Working-tree or index edits do not affect currency.
+Unavailable committed document evidence leaves an open approval stale with a
+reason. Older full-plan approvals remain in the record. An open one with linked
+files needs approval of their versions before starting another task or closing.
+Replay checks the recorded links and digest structure against the ledger
+without accessing Git. Closed epics retain their recorded approval evidence.
 
 `next` skips an epic's unstarted tasks with `epic-not-approved` while approval
 is missing or stale. No served task means `kind: none` and `waiting: null`.
@@ -2977,7 +2995,13 @@ A kept hold or review reservation still occupies its worktree. Under the
 write lock, `start` requires current approval of the task's parent epic
 before moving a todo task and refuses missing or stale approval with
 `transition-not-permitted`, unsatisfied `epic-plan-current`. Started resume,
-rework, review and judge work continues. Tasks without epics are unaffected.
+rework, review and judge work continues. The first start receipt of a task under a
+full-plan approval records `approved_brief`, the approval ID, source commit
+and its linked brief's path and digest or missing state. An absent brief is
+recorded with no path. This binding is exposed in `fid show <task> --json`
+and remains the same through resume, rework, review and later epic approvals,
+even if the task's spec path is edited. An old start receipt without the binding
+continues to replay. Tasks without epics are unaffected.
 
 An agent-created task or subtask filed in the epic under its current plan
 approval receives a discovered-blocker exception when it first blocks
@@ -2985,8 +3009,10 @@ an open task in the same epic under that approval. The filing Event
 records which approval the new issue follows. The link Event records the
 exception in the derived projection with the blocker plan and exact target.
 An older task moved into the epic does not qualify. The recorded addition and
-link do not lapse the approval. Closing either task leaves the exception
-intact. Later changes to the blocker's criteria or other bound fields lapse
+link do not lapse the approval. A discovered blocker can refer to a brief
+already covered by the approval. A newly linked unapproved file needs approval.
+The exception records the blocker's brief link and a later edit to it lapses
+that approval. Closing either task leaves the exception intact. Later changes to the blocker's criteria or other bound fields lapse
 the approval, as do changes to tasks already in the approved plan.
 Re-linking the blocker cannot replace the exception's recorded plan.
 An unstarted blocker can use the acceptance exception only while the epic's
@@ -3034,8 +3060,13 @@ The refusal names the placeholder and records nothing. Existing records
 replay unchanged. `verify` still runs named checks without a terminal. A pass
 records one person decision and validation result, with the local default-branch
 commit and completed-task merges. A human recipe must be a regular file in
-that commit. Review evidence lists the epic's recorded rounds containing
-that profile. A pass is current only for the same validation revision while
+that commit. Its exact-byte SHA-256 digest is recorded in the pass and person
+decision. A changed or removed recipe on the locally known default branch
+makes the earlier pass stale, even when its validation revision is unchanged.
+For an older pass without a recorded digest, fid uses its recorded commit to compare
+the old recipe if that object is available and otherwise requires a new pass.
+Historical closed evidence replays without Git. Review evidence lists the
+epic's recorded rounds containing that profile. A pass is current only for the same validation revision while
 its commit contains every completed-task merge. Editing the validation, or
 recording a merge outside that commit, makes the pass stale. A completion
 recorded later does not stale a pass whose commit already contains its merge. A failed verification replaces earlier
@@ -3117,7 +3148,11 @@ The sections appear in the following order.
 - PLAN CHANGES lists the epic approval's plan and validation-list currency,
   differences between successive full-plan approvals with the confirming
   approval and actor, recorded blocker exceptions, and changes awaiting
-  approval. A first full-plan approval establishes the baseline. Changes
+  approval. These include changes to linked documents by path, using the
+  recorded document bindings for approval history and locally known default
+  branch versions for current approval currency. Unavailable Git evidence
+  is reported as such without preventing the report. A first full-plan
+  approval establishes the baseline. Changes
   before it or across validation-only approvals are not known. The section
   also lists recorded validation revisions across approvals, including
   removals. Each revision identifies the approval that confirmed it, whether

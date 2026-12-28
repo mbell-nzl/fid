@@ -102,20 +102,22 @@ func Pass(o Options) (Result, error) {
 		if err != nil {
 			return nil, Result{}, err
 		}
+		var recipeDigest string
 		if v.Verifier == "human" {
-			entry, err := git(o.WorkspaceRoot, "ls-tree", commit, "--", ":(literal)"+v.Recipe)
+			document, err := epicplan.ReadDocument(o.WorkspaceRoot, commit, v.Recipe)
 			if err != nil {
 				return nil, Result{}, err
 			}
-			if !strings.HasPrefix(entry, "100644 blob ") && !strings.HasPrefix(entry, "100755 blob ") {
+			if document.Missing {
 				return nil, Result{}, fmt.Errorf("recipe %s must exist as a regular file in %s", v.Recipe, commit)
 			}
+			recipeDigest = document.Digest
 		}
 		id, decision, err := persondecision.Effect(q, "pass-validation", o.Actor, "epic", o.EpicID, o.Reason, o.now())
 		if err != nil {
 			return nil, Result{}, err
 		}
-		pass := epicplan.Pass{EpicID: o.EpicID, ValidationID: v.ID, Generation: v.Generation, Commit: commit, Merges: merges, Actor: o.Actor, At: o.now().Format(time.RFC3339), Outcome: "passed", DecisionID: id}
+		pass := epicplan.Pass{EpicID: o.EpicID, ValidationID: v.ID, Generation: v.Generation, Commit: commit, Merges: merges, Actor: o.Actor, At: o.now().Format(time.RFC3339), Outcome: "passed", DecisionID: id, RecipeDigest: recipeDigest}
 		decision.Values["binding_id"] = v.ID
 		decision.Values["binding_json"] = encode(pass)
 		e, err := passEffect(o, q, v, pass)

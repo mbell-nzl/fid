@@ -45,7 +45,7 @@ type WorkTask struct {
 }
 
 // ReadWork reads the epics and open tasks from the projection on conn.
-func ReadWork(conn fiddb.Queryer) (Work, error) {
+func ReadWork(conn fiddb.Queryer, roots ...string) (Work, error) {
 	registry, err := issuestate.LoadFrom(conn)
 	if err != nil {
 		return Work{}, fmt.Errorf("read work: load workflow registry: %w", err)
@@ -64,7 +64,7 @@ func ReadWork(conn fiddb.Queryer) (Work, error) {
 	}
 	work := Work{Epics: map[string]WorkEpic{}, Tasks: []WorkTask{}}
 	for _, epic := range epics {
-		approval, err := epicplan.Current(conn, epic.ID)
+		approval, err := epicplan.Current(conn, epic.ID, roots...)
 		if err != nil {
 			return Work{}, err
 		}
@@ -88,7 +88,7 @@ func ReadWork(conn fiddb.Queryer) (Work, error) {
 			begun[epic.ID] = begun[epic.ID] || task.StatusCategory == "started" || task.StatusCategory == "completed"
 		}
 	}
-	unaccepted, err := workrecord.Unaccepted(conn)
+	unaccepted, err := workrecord.Unaccepted(conn, roots...)
 	if err != nil {
 		return Work{}, err
 	}

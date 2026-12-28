@@ -4,6 +4,11 @@
   "ok": true,
   "operation": "issue.show",
   "result": {
+    "approved_brief?.approval_id": null,
+    "approved_brief?.commit?": null,
+    "approved_brief?.digest?": null,
+    "approved_brief?.missing?": null,
+    "approved_brief?.path?": null,
     "checks[].name": [
       "test"
     ],

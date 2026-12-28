@@ -103,6 +103,9 @@ func (r *reportReader) read() error {
 	if kind != "epic" {
 		return fmt.Errorf("issue %s is a %s; report requires an epic", r.EpicID, kind)
 	}
+	// Enumerate tasks and the validation generation from the projection. Read
+	// live document currency in readPlan, where unavailable evidence is shown
+	// as a stale approval without preventing the report.
 	plan, err := epicplan.PreviewWithSummaries(r.conn, r.EpicID)
 	if err != nil {
 		return err
@@ -138,7 +141,7 @@ func (r *reportReader) read() error {
 }
 
 func (r *reportReader) readPlan(binding epicplan.Binding) error {
-	approval, err := epicplan.Current(r.conn, r.EpicID)
+	approval, err := epicplan.Current(r.conn, r.EpicID, r.root)
 	if err != nil {
 		return err
 	}

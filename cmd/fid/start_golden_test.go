@@ -32,7 +32,7 @@ func plannedStartFixtureFrom(t *testing.T, f *statusFixture, state string, lane 
 	if _, err := conn.Exec(`UPDATE issues SET lane=? WHERE id='FID-9f13aa'`, lane); err != nil {
 		t.Fatal(err)
 	}
-	approveReadyCommandRows(t, conn)
+	approveReadyCommandRows(t, conn, f.workspace)
 	f.hold("HLD-aaaaaa", "FID-9f13aa", "", time.Minute)
 	return f
 }
@@ -161,5 +161,5 @@ func seedPlanSQL(t *testing.T, f *statusFixture, query string) {
 	if _, err := conn.Exec(query); err != nil {
 		t.Fatal(err)
 	}
-	approveReadyCommandRows(t, conn)
+	approveReadyCommandRows(t, conn, f.workspace)
 }

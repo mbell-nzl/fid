@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -210,7 +212,7 @@ func (fixture *statusFixture) seed(rows []readyCommandRow, links [][3]string) {
 			fixture.t.Fatalf("seed link %v: %v", link, err)
 		}
 	}
-	approveReadyCommandRows(fixture.t, conn)
+	approveReadyCommandRows(fixture.t, conn, fixture.workspace)
 }
 
 // run runs fid with args in the fixture's environment.
@@ -250,7 +252,57 @@ func (fixture *statusFixture) golden(name string, args ...string) {
 	if result.err != nil || result.stderr != "" {
 		fixture.t.Fatalf("status %v = %v, stderr %q", args, result.err, result.stderr)
 	}
-	assertGolden(fixture.t, name, fixture.placeholders(result.stdout))
+	assertGolden(fixture.t, name, fixture.placeholders(fixture.approvalDocumentPlaceholders(result.stdout)))
+}
+
+// A document-bound plan digest includes the fixture's actual Git commit.
+// Assert both before masking these two variable values in JSON goldens.
+func (fixture *statusFixture) approvalDocumentPlaceholders(output string) string {
+	fixture.t.Helper()
+	if !strings.Contains(output, `"epic_approval"`) {
+		return output
+	}
+	var envelope struct {
+		Result struct {
+			EpicApproval struct {
+				Binding struct {
+					Digest   string          `json:"digest"`
+					Snapshot json.RawMessage `json:"snapshot"`
+				} `json:"binding"`
+			} `json:"epic_approval"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+		fixture.t.Fatal(err)
+	}
+	binding := envelope.Result.EpicApproval.Binding
+	if len(binding.Snapshot) == 0 {
+		return output
+	}
+	var snapshot struct {
+		Documents struct {
+			Commit string `json:"commit"`
+		} `json:"documents"`
+	}
+	if err := json.Unmarshal(binding.Snapshot, &snapshot); err != nil {
+		fixture.t.Fatal(err)
+	}
+	commit := snapshot.Documents.Commit
+	if commit == "" {
+		return output
+	}
+	if want := strings.TrimSpace(identityGit(fixture.t, fixture.workspace, "rev-parse", "refs/remotes/origin/HEAD")); commit != want {
+		fixture.t.Fatalf("approval document commit = %s, want %s", commit, want)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, binding.Snapshot); err != nil {
+		fixture.t.Fatal(err)
+	}
+	if want := fmt.Sprintf("sha256:%x", sha256.Sum256(compact.Bytes())); binding.Digest != want {
+		fixture.t.Fatalf("approval digest = %s, want %s", binding.Digest, want)
+	}
+	output = strings.ReplaceAll(output, commit, "<DEFAULT_COMMIT>")
+	return strings.ReplaceAll(output, binding.Digest, "sha256:<PLAN_DIGEST>")
 }
 
 // placeholders names the fixture's temp paths in output <ROOT>, <CONFIG>

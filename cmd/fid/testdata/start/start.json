@@ -7,6 +7,9 @@
   "ok": true,
   "operation": "task.start",
   "result": {
+    "approved_brief": {
+      "approval_id": "PDN-fixture-FID-e3a1c0"
+    },
     "hold_id": "HLD-aaaaaa",
     "lane": "standard",
     "status": "in_progress",

@@ -178,6 +178,17 @@ func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
 		for _, v := range p.Validations {
 			row(role(display.RoleID, v.ID)+" "+role(display.RoleNormal, v.Claim)+" · "+role(display.RoleNormal, v.Verifier)+" · "+role(display.RoleNormal, v.Recipe), cli.EscapeControlText(v.ID), cli.EscapeControlText(v.Recipe))
 		}
+		if snapshot := p.Binding.Snapshot; snapshot != nil && snapshot.Documents != nil && len(snapshot.Documents.Files) != 0 {
+			lines = append(lines, "", "  "+role(display.RoleHeader, "DOCUMENTS:"))
+			row("Default branch " + role(display.RoleNormal, snapshot.Documents.Commit))
+			for _, document := range snapshot.Documents.Files {
+				digest := document.Digest
+				if document.Missing {
+					digest = "missing"
+				}
+				row(role(display.RoleID, document.Subject)+" "+role(display.RoleNormal, document.Path)+" · "+role(display.RoleNormal, digest), cli.EscapeControlText(document.Path))
+			}
+		}
 		lines = append(lines, display.BottomBorder(width))
 		_, err = fmt.Fprintf(w, "%s\nType %s to approve: ", strings.Join(lines, "\n"), cli.EscapeControlText(p.EpicID))
 		return err

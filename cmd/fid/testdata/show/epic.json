@@ -120,7 +120,7 @@
       "at": "2026-10-31T01:00:00Z",
       "reason": "Approved fixture plan",
       "binding": {
-        "digest": "sha256:fc06428819a32d778cbc92e68f76689b69d5e9528f7d95c3d4ecb5cf9ac5cdd4",
+        "digest": "sha256:<PLAN_DIGEST>",
         "generation": 0,
         "snapshot": {
           "scheduling": "sequential",
@@ -262,7 +262,22 @@
               "blocks": []
             }
           ],
-          "validations": []
+          "validations": [],
+          "documents": {
+            "commit": "<DEFAULT_COMMIT>",
+            "files": [
+              {
+                "subject": "FID-71a0c2",
+                "path": "docs/specs/02_TRD.md",
+                "missing": true
+              },
+              {
+                "subject": "FID-e3a1c0",
+                "path": "docs/specs/07_DESIGN_PLAN_FLOWS.md",
+                "missing": true
+              }
+            ]
+          }
         }
       }
     },

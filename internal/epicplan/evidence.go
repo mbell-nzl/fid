@@ -37,7 +37,7 @@ func Views(q Queryer, epic string, roots ...string) ([]View, error) {
 			if p.Outcome == "passed" {
 				view.State = "current"
 			}
-			if p.Generation != v.Generation || mergeErr != nil || !coversMerges(p, merges, closed, roots) {
+			if p.Generation != v.Generation || mergeErr != nil || !coversMerges(p, merges, closed, roots) || !recipeCurrent(v, p, closed, roots) {
 				view.State = "stale"
 			}
 		} else if err != sql.ErrNoRows {
@@ -79,7 +79,7 @@ func Views(q Queryer, epic string, roots ...string) ([]View, error) {
 // BlockerExceptions gates acceptance using the link's recorded exception.
 // Started work carries on even when the original epic's approval has since
 // lapsed or been superseded. Unstarted work needs a current approval.
-func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
+func BlockerExceptions(q db.Queryer, roots ...string) (map[string]bool, error) {
 	rows, err := q.Query(`SELECT e.issue_id,d.subject_id,i.status IN ('in_progress','in_review')
  FROM epic_blocker_exceptions e JOIN person_decisions d ON d.id=e.decision_id
  JOIN issues i ON i.id=e.issue_id
@@ -119,7 +119,7 @@ func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
 		}
 		allowed, found := current[c.epic]
 		if !found {
-			a, err := Current(q, c.epic)
+			a, err := Current(q, c.epic, roots...)
 			if err != nil {
 				return nil, err
 			}
@@ -132,7 +132,7 @@ func BlockerExceptions(q db.Queryer) (map[string]bool, error) {
 }
 
 func Missing(q Queryer, epic string, roots ...string) ([]string, error) {
-	a, err := Current(q, epic)
+	a, err := Current(q, epic, roots...)
 	if err != nil {
 		return nil, err
 	}

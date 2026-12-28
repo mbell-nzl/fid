@@ -40,7 +40,7 @@ func (r *Result) readEpic(root string) error {
 	if err != nil {
 		return err
 	}
-	e.Approval, err = epicplan.Current(q, r.Issue.ID)
+	e.Approval, err = epicplan.Current(q, r.Issue.ID, root)
 	if err != nil {
 		return err
 	}

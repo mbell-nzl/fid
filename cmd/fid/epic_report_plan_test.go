@@ -10,6 +10,65 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 )
 
+func TestEpicReportDocumentCurrency(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	lifecycleResult(t, f.run("--json", "issue", "update", epic, "--spec-md", "brief.md", "--actor", "human:mark", "--idempotency-key", "link"), "issue.update")
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Inspect", "--verifier", "human", "--recipe", "recipe.md", "--actor", "human:mark", "--idempotency-key", "recipe"), "epic.validation.add")
+	commitPlanDocument(t, f, "brief.md", "Approved brief")
+	commitPlanDocument(t, f, "recipe.md", "Approved recipe")
+	approveTestEpic(t, f, epic)
+	approval := readPlanApproval(t, f, epic).ID
+	read := func() map[string]any {
+		t.Helper()
+		before := snapshotWorkspace(t, f.workspace)
+		result, event := lifecycleResult(t, f.run("--json", "epic", "report", epic), "epic.report")
+		if event != nil || !reflect.DeepEqual(before, snapshotWorkspace(t, f.workspace)) {
+			t.Fatal("report changed repository or ledger")
+		}
+		return result
+	}
+	commitPlanDocument(t, f, "unrelated.md", "Unrelated commit")
+	reportFact(t, read(), "PLAN CHANGES", "", approval, "full plan current")
+	commitPlanDocument(t, f, "brief.md", "Changed brief")
+	report := read()
+	reportFact(t, report, "PLAN CHANGES", "", approval, "full plan stale", "validation list current")
+	reportFact(t, report, "PLAN CHANGES", "", epic+" brief.md document changed", "awaiting approval (since "+approval+")")
+	commitPlanDocument(t, f, "recipe.md", "Changed recipe")
+	reportFact(t, read(), "PLAN CHANGES", "", "V1 recipe.md document changed", "awaiting approval (since "+approval+")")
+	identityGit(t, f.workspace, "update-ref", "-d", "refs/remotes/origin/trunk")
+	report = read()
+	reportFact(t, report, "PLAN CHANGES", "", approval, "full plan stale")
+	reportFact(t, report, "PLAN CHANGES", "", "plan documents unavailable")
+}
+
+func TestEpicReportDocumentApprovalHistory(t *testing.T) {
+	t.Parallel()
+	f, epic := epicReportFixture(t)
+	lifecycleResult(t, f.run("--json", "issue", "update", epic, "--spec-md", "brief.md", "--actor", "human:mark", "--idempotency-key", "link"), "issue.update")
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Inspect", "--verifier", "human", "--recipe", "recipe.md", "--actor", "human:mark", "--idempotency-key", "recipe"), "epic.validation.add")
+	commitPlanDocument(t, f, "brief.md", "Original brief")
+	approveTestEpic(t, f, epic)
+	first := readPlanApproval(t, f, epic).ID
+	commitPlanDocument(t, f, "brief.md", "Changed brief")
+	commitPlanDocument(t, f, "recipe.md", "Previously missing recipe")
+	approveTestEpic(t, f, epic)
+	second := readPlanApproval(t, f, epic).ID
+	for _, offline := range []bool{false, true} {
+		if offline {
+			identityGit(t, f.workspace, "update-ref", "-d", "refs/remotes/origin/trunk")
+		}
+		before := snapshotWorkspace(t, f.workspace)
+		report, event := lifecycleResult(t, f.run("--json", "epic", "report", epic), "epic.report")
+		if event != nil || !reflect.DeepEqual(before, snapshotWorkspace(t, f.workspace)) {
+			t.Fatal("report changed repository or ledger")
+		}
+		for _, document := range []string{epic + " brief.md", "V1 recipe.md"} {
+			reportFact(t, report, "PLAN CHANGES", "", document+" document changed", "confirmed by approval "+second, "human:mark", "(since "+first+")")
+		}
+	}
+}
+
 func TestEpicReportFullPlanHistory(t *testing.T) {
 	t.Parallel()
 	f, epic := epicReportFixture(t)

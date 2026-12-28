@@ -162,41 +162,64 @@ func TestEpicMovedDiscoveredBlockerSurvivesSourceReapproval(t *testing.T) {
 // Rebuild admits it as a historical start without calling today's start gate.
 func replayHistoricalBlockerApproval(t *testing.T, f *statusFixture) {
 	t.Helper()
+	found := false
 	for _, path := range mustJournalPaths(t, f.workspace) {
 		raw := mustReadCommandFile(t, path)
+		changed := false
 		for _, line := range splitJournalLines(raw) {
 			var event journal.Event
 			if err := json.Unmarshal([]byte(line), &event); err != nil {
 				t.Fatal(err)
 			}
-			if event.EventType != "epic.approve" {
+			switch event.EventType {
+			case "epic.approve":
+				decision := event.Effects[0].Values
+				var full epicplan.Binding
+				if err := json.Unmarshal([]byte(decision["binding_json"].(string)), &full); err != nil {
+					t.Fatal(err)
+				}
+				legacy := epicplan.ListBinding(full.Snapshot.Validations, full.Generation)
+				binding, err := json.Marshal(legacy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				decision["binding_id"], decision["binding_json"] = legacy.Digest, string(binding)
+				found = true
+			case "task.started":
+				// Historical starts could not record a document-bound approval.
+				last := event.Effects[len(event.Effects)-1].Values
+				var receipt map[string]any
+				if err := json.Unmarshal([]byte(last["result_json"].(string)), &receipt); err != nil {
+					t.Fatal(err)
+				}
+				delete(receipt["fields"].(map[string]any), "approved_brief")
+				encoded, err := journal.MarshalCanonicalJSON(receipt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				last["result_json"] = string(encoded)
+			default:
 				continue
 			}
-			decision := event.Effects[0].Values
-			var full epicplan.Binding
-			if err := json.Unmarshal([]byte(decision["binding_json"].(string)), &full); err != nil {
-				t.Fatal(err)
-			}
-			legacy := epicplan.ListBinding(full.Snapshot.Validations, full.Generation)
-			binding, err := json.Marshal(legacy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			decision["binding_id"], decision["binding_json"] = legacy.Digest, string(binding)
 			edited, err := journal.MarshalCanonicalJSON(event)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, bytes.Replace(raw, []byte(line), edited, 1), 0o600); err != nil {
+			raw = bytes.Replace(raw, []byte(line), edited, 1)
+			changed = true
+		}
+		if changed {
+			if err := os.WriteFile(path, raw, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if got := f.run("rebuild"); got.err != nil {
-				t.Fatalf("historical rebuild: %#v", got)
-			}
-			return
 		}
 	}
-	t.Fatal("fixture has no approval Event")
+	if !found {
+		t.Fatal("fixture has no approval Event")
+	}
+	if got := f.run("rebuild"); got.err != nil {
+		t.Fatalf("historical rebuild: %#v", got)
+	}
 }
 
 func TestEpicHistoricalStartedBlockerContinuation(t *testing.T) {

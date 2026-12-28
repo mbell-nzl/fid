@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ func ValidateTaskStartResult(raw string) error {
 	if err := unmarshalCurrentJSON(raw, &stored); err != nil {
 		return fmt.Errorf("decode task start result: %w", err)
 	}
-	if len(stored.Fields) != 4 || stored.Fields["status"] != "in_progress" || !validTaskLane(stored.Fields["lane"]) {
+	if stored.Fields["status"] != "in_progress" || !validTaskLane(stored.Fields["lane"]) {
 		return fmt.Errorf("invalid task start result: requires task_id, hold_id, in_progress status and a planned lane")
 	}
 	for _, field := range []string{"task_id", "hold_id"} {
@@ -28,6 +29,14 @@ func ValidateTaskStartResult(raw string) error {
 		if !ok || strings.TrimSpace(value) == "" {
 			return fmt.Errorf("invalid task start result: %s must be a nonempty string", field)
 		}
+	}
+	if value, ok := stored.Fields["approved_brief"]; ok {
+		var brief epicplan.ApprovedBrief
+		if len(stored.Fields) != 5 || decodeCheckJSON(epicChangeJSON(value), &brief) != nil || !brief.Valid() {
+			return fmt.Errorf("invalid task start result: invalid approved brief")
+		}
+	} else if len(stored.Fields) != 4 {
+		return fmt.Errorf("invalid task start result fields")
 	}
 	if _, err := time.Parse(time.RFC3339, stored.OccurredAt); err != nil {
 		return fmt.Errorf("invalid task start result time: %w", err)
@@ -65,7 +74,7 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if err := tx.QueryRow(`SELECT kind,status,lane,parent_id FROM issues WHERE id=?`, event.Aggregate.ID).Scan(&kind, &status, &lane, &parent); err != nil {
 		return fmt.Errorf("read starting task: %w", err)
 	}
-	if kind != "task" || status != "todo" || !lane.Valid || len(stored.Fields) != 4 || stored.Fields["task_id"] != event.Aggregate.ID || stored.Fields["status"] != "in_progress" || stored.Fields["lane"] != lane.String || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
+	if kind != "task" || status != "todo" || !lane.Valid || stored.Fields["task_id"] != event.Aggregate.ID || stored.Fields["status"] != "in_progress" || stored.Fields["lane"] != lane.String || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("task start result differs from planned task")
 	}
 	var task, actor, since, expires string
@@ -78,6 +87,7 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 		return fmt.Errorf("task start requires its actor's current hold")
 	}
 	ids := []string{event.Aggregate.ID}
+	var brief *epicplan.ApprovedBrief
 	if parent.Valid {
 		a, err := epicplan.LatestApproval(tx, parent.String)
 		if err != nil {
@@ -92,6 +102,12 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 				return fmt.Errorf("task start requires current epic plan approval")
 			}
 		}
+		if a.Binding.Snapshot != nil && (a.Binding.Snapshot.Documents != nil || stored.Fields["approved_brief"] != nil) {
+			brief, err = epicplan.BriefForStart(tx, event.Aggregate.ID, a)
+			if err != nil {
+				return err
+			}
+		}
 		var parentState string
 		if err := tx.QueryRow(`SELECT status FROM issues WHERE id=? AND kind='epic'`, parent.String).Scan(&parentState); err != nil {
 			return err
@@ -99,6 +115,13 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 		if parentState == "todo" {
 			ids = append(ids, parent.String)
 		}
+	}
+	var recorded *epicplan.ApprovedBrief
+	if err := json.Unmarshal([]byte(epicChangeJSON(stored.Fields["approved_brief"])), &recorded); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(recorded, brief) {
+		return fmt.Errorf("task start approved brief differs from epic approval")
 	}
 	if len(event.Effects) != len(ids)+1 {
 		return fmt.Errorf("task start must move exactly its task and unstarted epic")
