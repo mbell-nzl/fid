@@ -17,6 +17,7 @@ import (
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -68,6 +69,7 @@ type Result struct {
 	Worktree        string
 	Hold            *holds.Hold
 	Task            *issues.OverviewTask
+	Target          *epicrecord.TaskTarget
 	Queue           []Entry
 	Event           *Event
 	Now             time.Time
@@ -226,15 +228,16 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	if planned.served >= 0 {
 		task := result.Queue[result.Served].OverviewTask
 		result.Task = &task
+		result.Target = result.Queue[result.Served].Target
 		if c := reviews[task.ID].conflict; planned.kind == KindRework && c != nil {
 			result.Rework = &c.Evidence
-		} else if planned.kind == KindRework {
+		} else if planned.kind == KindRework && result.Target == nil {
 			result.Rework, err = readDefaultConflict(conn, planned.own.ID)
 			if err != nil {
 				return Result{}, order{}, err
 			}
 		}
-		if task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
+		if result.Target == nil && task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
 			var update *defaultconflict.Evidence
 			update, result.ReworkUnchanged, err = observeDefaultUpdate(options.WorkspaceRoot, conn, task.ID)
 			if err != nil {
@@ -361,6 +364,9 @@ func (result Result) Fields() map[string]any {
 		epic = map[string]any{"id": result.Epic.ID, "title": result.Epic.Title, "summary": result.Epic.Summary, "progress": result.Epic.Progress}
 	}
 	fields := map[string]any{"waiting": result.Waiting, "answer": result.Answer, "kind": result.Kind, "worktree": result.Worktree, "hold": hold, "task": result.Task, "epic": epic, "queue": result.Queue}
+	if result.Target != nil {
+		fields["target"] = result.Target
+	}
 	if result.ReworkUnchanged != nil {
 		fields["rework_fingerprint_unchanged"] = *result.ReworkUnchanged
 	}

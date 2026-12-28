@@ -7,16 +7,16 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/policysnapshot"
-	"github.com/mbell-nzl/fid/internal/project"
 )
 
 // Handoff records existing evidence and moves the task and its reservation in
-// one Event. No check or network process is started.
+// one Event. Only run work needs a PR target observation, made before the lock.
 func Handoff(options Options) (Result, error) {
 	if options.IdempotencyKey == "" {
 		return Result{}, fmt.Errorf("handoff requires an idempotency key")
@@ -27,12 +27,7 @@ func Handoff(options Options) (Result, error) {
 		if err != nil {
 			return journal.Event{}, nil, err
 		}
-		record, err := ctx.prepareHandoff(hold, func() (project.Observation, error) {
-			if observedErr != nil {
-				return project.Observation{}, observedErr
-			}
-			return preview.Recheck(options.WorkspaceRoot)
-		})
+		record, err := ctx.prepareHandoff(hold, preview, observedErr)
 		if err != nil {
 			return journal.Event{}, nil, err
 		}
@@ -62,23 +57,15 @@ func Handoff(options Options) (Result, error) {
 	})
 }
 
-func prepareHandoffObservation(options Options) (project.Preview, error) {
-	if !policy.Allows(options.Actor, policy.WorkSet) {
-		return project.Preview{}, nil // The writer owns the authority refusal.
-	}
-	request, err := idempotencyRequest(options, "task.handoff")
-	if err != nil {
-		return project.Preview{}, err
-	}
-	_, found, err := journal.ReadIdempotent(options.WorkspaceRoot, options.MigrationsFS, request)
-	if err != nil || found {
-		return project.Preview{}, err
-	}
-	return project.PrepareObservation(options.WorkspaceRoot, true)
-}
-
-func (ctx writeContext) prepareHandoff(hold holds.Hold, observe func() (project.Observation, error)) (handoffrecord.Record, error) {
+func (ctx writeContext) prepareHandoff(hold holds.Hold, preview handoffObservation, observedErr error) (handoffrecord.Record, error) {
 	var record handoffrecord.Record
+	run, err := epicrun.CurrentForTask(ctx.conn, ctx.options.WorkspaceRoot, hold.TaskID)
+	if err != nil {
+		if run != nil {
+			return record, handoffTargetRefusal(hold.TaskID, err.Error())
+		}
+		return record, err
+	}
 	loaded, err := policy.Load(ctx.options.WorkspaceRoot)
 	if err != nil {
 		return record, err
@@ -97,9 +84,18 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, observe func() (project.
 	if !loaded.Effective.TestAdequacySet {
 		return record, &checkrecord.Refusal{Code: "test-paths-not-configured", TaskID: hold.TaskID, Message: "no test paths set in .fid.toml", Details: map[string]any{}, Next: "add [review] test_adequacy, then merge .fid.toml and git fetch"}
 	}
-	observation, err := observe()
+	if observedErr != nil {
+		return record, observedErr
+	}
+	if err := preview.requireTarget(hold.TaskID, run); err != nil {
+		return record, err
+	}
+	observation, err := preview.project.Recheck(ctx.options.WorkspaceRoot)
 	if err != nil {
 		return record, err
+	}
+	if preview.pr != nil && preview.pr.HeadSHA != observation.HeadOID {
+		return record, handoffTargetRefusal(hold.TaskID, "PR head differs from the work being handed off to "+run.Branch)
 	}
 	if observation.Dirty {
 		return record, &checkrecord.Refusal{Code: "tree-dirty", TaskID: hold.TaskID, Message: hold.TaskID + " has uncommitted changes; commit them before hand-off", Details: map[string]any{"worktree": ctx.options.WorkspaceRoot}}
@@ -124,7 +120,7 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, observe func() (project.
 	if err != nil {
 		return record, err
 	}
-	evaluation := checkread.Evaluate(hold.TaskID, observation.TreeOID, required, loaded.Effective.Checks, records)
+	evaluation := checkread.EvaluateTarget(hold.TaskID, observation.TreeOID, preview.target, required, loaded.Effective.Checks, records)
 	if refusal := evaluation.Refusal(hold.TaskID); refusal != nil {
 		refusal.Next = "fid check --hold " + hold.ID + " --actor " + ctx.options.Actor + " --idempotency-key <key>"
 		return record, refusal
@@ -157,7 +153,7 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, observe func() (project.
 	if err := ctx.conn.QueryRow(`SELECT sequence FROM policy_snapshots ORDER BY sequence DESC LIMIT 1`).Scan(&record.PolicySnapshot); err != nil {
 		return record, err
 	}
-	record.View = handoffrecord.View{ID: id, PR: ctx.options.PR, Head: observation.HeadOID, Base: comparison.Base, RequiredChecks: required, ResultIDs: []string{}, At: holds.Timestamp(ctx.now)}
+	record.View = handoffrecord.View{Target: preview.target, ID: id, PR: ctx.options.PR, Head: observation.HeadOID, Base: comparison.Base, RequiredChecks: required, ResultIDs: []string{}, At: holds.Timestamp(ctx.now)}
 	record.TaskID, record.HoldID, record.Actor, record.Tree, record.Lane = hold.TaskID, hold.ID, ctx.options.Actor, observation.TreeOID, effectiveLane
 	record.Floor = &floor
 	if effectiveLane != lane.String {

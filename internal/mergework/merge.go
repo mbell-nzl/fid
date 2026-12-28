@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
@@ -19,6 +20,9 @@ func RecordMerge(options Options, handoff string, pr github.PullRequest, headTre
 		return result, fmt.Errorf("merge observation requires a confirmed merge")
 	}
 	err := withWrite(options, func(ctx writeContext) (journal.Event, error) {
+		if err := epicrun.RefuseOrdinary(ctx.conn, options.TaskID); err != nil {
+			return journal.Event{}, err
+		}
 		record := mergerecord.Merge{Attribution: mergerecord.Manual, TaskID: options.TaskID, HandoffID: handoff, PR: pr.URL, Number: pr.Number, Repository: pr.BaseRepository.String(), BaseBranch: pr.BaseRef, MergeCommit: pr.MergeCommit, HeadSHA: pr.HeadSHA, HeadTree: headTree, MergedAt: pr.MergedAt.UTC().Format(time.RFC3339), ObservedAt: ctx.at}
 		existing, err := readMerge(ctx.conn, `SELECT record_json FROM merge_observations WHERE handoff_id=? AND merge_commit=?`, handoff, pr.MergeCommit)
 		if err == nil {

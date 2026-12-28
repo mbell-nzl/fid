@@ -3148,6 +3148,35 @@ without the ordinary approval's discovered-blocker exception. Automatic lane
 raises retain the planned lane. A changed origin, default-branch identity or
 protected list also pauses permission.
 
+### Task targets in a pre-approved run
+
+All worktrees resolve a run task's branch from its recorded plan and run
+identity. A task added to the live epic, or moved out of the recorded plan,
+keeps the run's target while the changed plan awaits confirmation. A current
+pre-approval supplies the plan and committed brief for starting its tasks.
+Ordinary plan approval and individual acceptance cannot authorize a paused or
+disabled run. Work bound to a run by its start, check or hand-off receipt also
+retains that target after withdrawal, with its permission withdrawn.
+
+For run work, `next` includes `target` on queue entries and on the selected
+result, and `run_state` on queue entries. `start`, `check` and `handoff` include
+the same `target` object, with `run_id` and `branch` (the branch name, without
+`origin/`). Start, check and hand-off receipts retain it through replay and
+portable recovery. Checks count for a hand-off when their target, tree and
+check definition agree. `show` also names the target. Ordinary work omits
+these fields and follows its existing default-branch route.
+
+For a run task, `handoff` reads the PR from GitHub before taking the journal
+lock. It requires the recorded run repository, base branch and local head,
+then rechecks the run under the lock. A wrong base, including `main`, is
+refused with the expected epic branch. Ordinary hand-offs remain offline.
+The ordinary `merge record`, merge observation and `done` paths refuse run
+work with the expected branch in their message; ordinary merge readiness is
+false with `epic-run-target` in `missing`. The subsequent epic merge and
+landing tasks supply the distinct permission and completion records. Task
+comparison against the epic branch is introduced by FID-5f0d11; policy remains
+from the default branch.
+
 ### Epic evidence report (FID-6b87d5)
 
 ```text

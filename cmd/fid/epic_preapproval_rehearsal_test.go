@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/github"
@@ -317,7 +318,12 @@ func TestPreApprovalRehearsalAutomaticLaneRaise(t *testing.T) {
 	runGitForTest(t, f.workspace, "add", ".")
 	runGitForTest(t, f.workspace, "commit", "-m", "Standard change")
 	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
-	lifecycleResult(t, f.run("--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--pr", "https://github.com/example/practice/pull/1", "--idempotency-key", "handoff"), "task.handoff")
+	pr := doneeval.GitHubFacts{PR: &github.PullRequest{
+		Number: 1, URL: "https://github.com/example/practice/pull/1", State: "OPEN",
+		HeadSHA: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD")),
+		BaseSHA: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk")), BaseRef: "epic/" + epic,
+	}}
+	lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, pr, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--pr", pr.PR.URL, "--idempotency-key", "handoff"), "task.handoff")
 	for _, rebuild := range []bool{false, true} {
 		if rebuild {
 			runFIDCommand(t, f.workspace, "rebuild")

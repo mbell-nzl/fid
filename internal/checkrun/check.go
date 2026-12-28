@@ -15,6 +15,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -116,7 +118,14 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		if err != nil {
 			return err
 		}
-		ex.response.TaskID = hold.TaskID
+		target, err := taskTarget(db, hold.TaskID)
+		if err != nil {
+			return err
+		}
+		if ex.response.TaskID != "" && !target.Equal(ex.response.Target) {
+			return fmt.Errorf("task target changed while waiting for checks; retry check")
+		}
+		ex.response.TaskID, ex.response.Target = hold.TaskID, target
 		var comparison policy.Comparison
 		if len(options.Names) == 0 {
 			comparison, err = policy.Compare(options.WorkspaceRoot, hold.TaskID)
@@ -199,6 +208,13 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			stopped := false
 			err := options.writeObserved(false, func(db store, observe func() (project.Observation, error)) error {
 				admission := db.current()
+				if admission == nil {
+					target, err := taskTarget(db, ex.response.TaskID)
+					admission = err
+					if err == nil && !target.Equal(ex.response.Target) {
+						admission = fmt.Errorf("task target changed during checks; retry check")
+					}
+				}
 				if admission == nil {
 					admission = ex.previous(db, true)
 				}
@@ -291,6 +307,14 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		}
 	}
 	return ex.response, responseError(ex.response)
+}
+
+func taskTarget(db store, task string) (*epicrecord.TaskTarget, error) {
+	run, err := epicrun.CurrentForTask(db.conn, db.options.WorkspaceRoot, task)
+	if err != nil || run == nil {
+		return nil, err
+	}
+	return run.Target(), nil
 }
 
 func (ex *execution) validateTask(db store, paths []string) error {
@@ -387,7 +411,7 @@ func (ex *execution) start(db store, name string, observe func() (project.Observ
 	}
 	check := ex.policy.Effective.Checks[name]
 	definition := checkrecord.DefinitionFor(check)
-	start := checkrecord.Start{ChangedPathBytes: ex.response.ChangedPathBytes, ID: id, TaskID: ex.response.TaskID, HoldID: ex.options.HoldID, Actor: ex.options.Actor, Name: name, Definition: definition, DefinitionDigest: checkrecord.Digest(definition), EnvironmentDigest: checkrecord.Digest(ex.env), StartedAt: db.now.Format(time.RFC3339Nano), Tree: tree(observation), Owner: owner}
+	start := checkrecord.Start{Target: ex.response.Target, ChangedPathBytes: ex.response.ChangedPathBytes, ID: id, TaskID: ex.response.TaskID, HoldID: ex.options.HoldID, Actor: ex.options.Actor, Name: name, Definition: definition, DefinitionDigest: checkrecord.Digest(definition), EnvironmentDigest: checkrecord.Digest(ex.env), StartedAt: db.now.Format(time.RFC3339Nano), Tree: tree(observation), Owner: owner}
 	if err := db.conn.QueryRow(`SELECT sequence FROM policy_snapshots WHERE digest=? ORDER BY sequence DESC LIMIT 1`, ex.policy.Effective.Digest()).Scan(&start.PolicySnapshot); err != nil {
 		return start, err
 	}

@@ -60,7 +60,9 @@ func TestPreApprovalDisabledInNormalBuild(t *testing.T) {
 // actual export/import and backup/restore paths with the normal build.
 func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 	t.Parallel()
-	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
 	var original epicrun.Record
 	writeHistoricalBlockerEvent(t, f, "epic.pre-approve", "epic.pre-approve", "epic", epic, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
 		loaded, err := policy.Load(f.workspace)
@@ -100,12 +102,33 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 			t.Fatalf("recovered run granted permission: %v", err)
 		}
 		before := startEventCount(t, root)
+		planned, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "next", "--epic", epic), "next.get")
+		if planned["task"] != nil || planned["kind"] != "none" {
+			t.Fatalf("disabled run offered ordinary work: %v", planned)
+		}
+		entry := planned["queue"].([]any)[0].(map[string]any)
+		if entry["id"] != task || entry["run_state"] != "disabled" || entry["target"].(map[string]any)["branch"] != original.Branch {
+			t.Fatalf("disabled run target lost: %v", entry)
+		}
 		r := executeCommandForTest(root, "--json", "epic", "pre-approve", epic, "--actor", "human:mark", "--reason", "Try again")
 		if r.err == nil || !strings.Contains(r.stderr, "disabled") || startEventCount(t, root) != before {
 			t.Fatalf("recovered pre-approval allowed: %#v", r)
 		}
 	}
 	assertDisabled(f.workspace)
+	before := startEventCount(t, f.workspace)
+	for _, args := range [][]string{
+		{"start", "--idempotency-key", "disabled-start"},
+		{"check", "--idempotency-key", "disabled-check"},
+		{"handoff", "--idempotency-key", "disabled-handoff", "--pr", "https://github.com/example/practice/pull/63"},
+	} {
+		command := append([]string{"--json"}, args...)
+		command = append(command, "--hold", hold, "--actor", "agent:builder")
+		refused := f.run(command...)
+		if refused.err == nil || !strings.Contains(refused.stderr, "disabled") || !strings.Contains(refused.stderr, original.Branch) || startEventCount(t, f.workspace) != before {
+			t.Fatalf("disabled run %s escaped to ordinary work: %#v", args[0], refused)
+		}
+	}
 	archive := filepath.Join(t.TempDir(), "pre-approval.zip")
 	lifecycleResult(t, f.run("--json", "export", "create", archive), "export.create")
 	imported := gittest.NewWorkspace(t)

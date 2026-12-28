@@ -5,6 +5,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 )
 
 // Evaluation is the shared answer for hand-off and done. Required is the
@@ -23,13 +24,19 @@ type Evaluation struct {
 // Callers supply the current required set at hand-off or the recorded hand-off
 // policy's set at done, together with the tree being evaluated.
 func Evaluate(task, tree string, required []string, definitions map[string]config.Check, records []checkrecord.Record) Evaluation {
+	return EvaluateTarget(task, tree, nil, required, definitions, records)
+}
+
+// EvaluateTarget additionally binds counting check evidence to the task's
+// run. A pre-run check or a check from another run cannot qualify this hand-off.
+func EvaluateTarget(task, tree string, target *epicrecord.TaskTarget, required []string, definitions map[string]config.Check, records []checkrecord.Record) Evaluation {
 	result := Evaluation{Required: append([]string{}, required...), Missing: []string{}, LatestResultIDs: map[string]string{}, Latest: map[string]checkrecord.Record{}, passedBefore: map[string]bool{}}
 	slices.Sort(result.Required)
 	result.Required = slices.Compact(result.Required)
 	for _, record := range records {
 		start := record.Start
 		definition, exists := definitions[start.Name]
-		if record.Result == nil || start.TaskID != task || start.Tree.Tree != tree || !exists || start.DefinitionDigest != checkrecord.Digest(checkrecord.DefinitionFor(definition)) {
+		if record.Result == nil || start.TaskID != task || !start.Target.Equal(target) || start.Tree.Tree != tree || !exists || start.DefinitionDigest != checkrecord.Digest(checkrecord.DefinitionFor(definition)) {
 			continue
 		}
 		if previous, ok := result.Latest[start.Name]; ok && previous.Result.Counts {

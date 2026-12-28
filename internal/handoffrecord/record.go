@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
@@ -22,15 +23,16 @@ func ValidPR(pr string) bool { return prPattern.MatchString(pr) }
 func PRNumber(pr string) string { return pr[strings.LastIndex(pr, "/")+1:] }
 
 type View struct {
-	Floor          *policy.Floor `json:"floor,omitempty"`
-	RaisedFrom     *string       `json:"raised_from,omitempty"`
-	ID             string        `json:"id"`
-	PR             string        `json:"pr"`
-	Head           string        `json:"head"`
-	Base           string        `json:"base"`
-	RequiredChecks []string      `json:"required_checks"`
-	ResultIDs      []string      `json:"result_ids"`
-	At             string        `json:"at"`
+	Target         *epicrecord.TaskTarget `json:"target,omitempty"`
+	Floor          *policy.Floor          `json:"floor,omitempty"`
+	RaisedFrom     *string                `json:"raised_from,omitempty"`
+	ID             string                 `json:"id"`
+	PR             string                 `json:"pr"`
+	Head           string                 `json:"head"`
+	Base           string                 `json:"base"`
+	RequiredChecks []string               `json:"required_checks"`
+	ResultIDs      []string               `json:"result_ids"`
+	At             string                 `json:"at"`
 }
 
 type Record struct {
@@ -52,6 +54,9 @@ type Record struct {
 func (record Record) Validate() error {
 	if record.ID == "" || record.TaskID == "" || record.HoldID == "" || record.Actor == "" || !ValidPR(record.PR) || !oidPattern.MatchString(record.Head) || !oidPattern.MatchString(record.Tree) || !oidPattern.MatchString(record.Base) || record.PolicySnapshot < 1 {
 		return fmt.Errorf("incomplete hand-off identity, comparison or policy")
+	}
+	if record.Target != nil && !record.Target.Valid() {
+		return fmt.Errorf("invalid hand-off epic target")
 	}
 	if record.Lane != "routine" && record.Lane != "standard" && record.Lane != "assured" {
 		return fmt.Errorf("invalid hand-off lane")
@@ -108,5 +113,9 @@ func (record Record) Paths() []string {
 }
 
 func (record Record) Fields() map[string]any {
-	return map[string]any{"task_id": record.TaskID, "status": "in_review", "handoff_id": record.ID, "pr": record.PR, "head": record.Head, "base": record.Base, "required_checks": record.RequiredChecks, "result_ids": record.ResultIDs}
+	fields := map[string]any{"task_id": record.TaskID, "status": "in_review", "handoff_id": record.ID, "pr": record.PR, "head": record.Head, "base": record.Base, "required_checks": record.RequiredChecks, "result_ids": record.ResultIDs}
+	if record.Target != nil {
+		fields["target"] = map[string]any{"run_id": record.Target.RunID, "branch": record.Target.Branch}
+	}
+	return fields
 }

@@ -165,6 +165,10 @@ func read(q epicplan.Queryer, query string, args ...any) (*Record, error) {
 // Open includes paused runs. They continue to occupy the project's one slot
 // until withdrawal or a later recorded terminal run decision.
 func Open(q epicplan.Queryer) (*Record, error) {
+	installed, err := storageInstalled(q)
+	if err != nil || !installed {
+		return nil, err
+	}
 	return read(q, `SELECT r.record_json FROM epic_runs r LEFT JOIN epic_run_withdrawals w ON w.epic_run_id=r.id WHERE w.epic_run_id IS NULL ORDER BY r.rowid LIMIT 1`)
 }
 

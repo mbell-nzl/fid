@@ -10,7 +10,8 @@ import (
 )
 
 func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
-	if err := r.addOpenEpicRun(q, root); err != nil {
+	run, err := r.addOpenEpicRun(q, root)
+	if err != nil {
 		return err
 	}
 
@@ -38,6 +39,9 @@ func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
 	}
 	for _, epic := range epics {
 		id := epic.id
+		if run != nil && run.EpicID == id {
+			continue // This epic uses the separate run approval and landing path.
+		}
 		a, err := epicplan.Current(q, id, root)
 		if err != nil {
 			return err
@@ -77,19 +81,19 @@ func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
 	return nil
 }
 
-func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) error {
+func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.Record, error) {
 	open, err := epicrun.Open(q)
 	if err != nil || open == nil {
-		return err
+		return nil, err
 	}
 	run, err := epicrun.Current(q, root, open.EpicID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if run != nil && (run.State == "paused" || run.State == "disabled") {
 		summary := open.EpicID + " pre-approval is " + run.State + ". " + strings.Join(run.Changes, ". ")
 		action := fmt.Sprintf(`fid epic withdraw %s --actor human:<name> --reason "<why>"`, open.EpicID)
 		r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-pre-approval", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: summary, NextAction: &action})
 	}
-	return nil
+	return open, nil
 }

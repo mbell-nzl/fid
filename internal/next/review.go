@@ -100,7 +100,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 		if err != nil {
 			return nil, err
 		}
-		if awaiting {
+		if awaiting && task.Target == nil {
 			inspect := options.inspectConflict
 			if inspect == nil {
 				inspect = defaultconflict.Inspect

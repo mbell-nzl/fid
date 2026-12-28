@@ -74,7 +74,7 @@ func validateCheckResponse(tx *sql.Tx, event Event) error {
 	if response.TaskID != task || !slices.Equal(response.Names, names) || response.Replayed || response.CheckIDs == nil || response.Checks == nil || response.NotStarted == nil {
 		return fmt.Errorf("check retry response differs from its request")
 	}
-	rows, err := tx.Query(`SELECT s.id,s.name,r.result_json FROM check_starts s LEFT JOIN check_results r ON r.check_id=s.id WHERE s.request_id=? ORDER BY s.rowid`, requestID)
+	rows, err := tx.Query(`SELECT s.id,s.name,s.start_json,r.result_json FROM check_starts s LEFT JOIN check_results r ON r.check_id=s.id WHERE s.request_id=? ORDER BY s.rowid`, requestID)
 	if err != nil {
 		return err
 	}
@@ -82,10 +82,17 @@ func validateCheckResponse(tx *sql.Tx, event Event) error {
 	ids := []string{}
 	summaries := []checkrecord.Summary{}
 	for rows.Next() {
-		var id, name string
+		var id, name, startJSON string
 		var raw sql.NullString
-		if err := rows.Scan(&id, &name, &raw); err != nil {
+		if err := rows.Scan(&id, &name, &startJSON, &raw); err != nil {
 			return err
+		}
+		var start checkrecord.Start
+		if err := decodeCheckJSON(startJSON, &start); err != nil {
+			return err
+		}
+		if !response.Target.Equal(start.Target) {
+			return fmt.Errorf("check retry response differs from recorded target")
 		}
 		ids = append(ids, id)
 		if raw.Valid {

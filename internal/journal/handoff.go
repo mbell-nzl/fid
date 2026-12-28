@@ -9,6 +9,8 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
@@ -24,7 +26,11 @@ func ValidateHandoffResult(raw string) error {
 		return fmt.Errorf("decode hand-off response: %w", err)
 	}
 	fields := stored.Fields
-	if len(fields) != 8 || fields["status"] != "in_review" {
+	count := 8
+	if _, ok := fields["target"]; ok {
+		count++
+	}
+	if len(fields) != count || fields["status"] != "in_review" {
 		return fmt.Errorf("invalid hand-off response fields")
 	}
 	for _, name := range []string{"task_id", "handoff_id", "pr", "head", "base"} {
@@ -39,6 +45,9 @@ func ValidateHandoffResult(raw string) error {
 	}
 	if err := json.Unmarshal(encoded, &view); err != nil {
 		return err
+	}
+	if _, ok := fields["target"]; ok && (view.Target == nil || !view.Target.Valid()) {
+		return fmt.Errorf("invalid hand-off response target")
 	}
 	if !handoffrecord.ValidPR(view.PR) || !oidForHandoff(view.Head) || !oidForHandoff(view.Base) || view.RequiredChecks == nil || view.ResultIDs == nil || len(view.RequiredChecks) != len(view.ResultIDs) || !slices.IsSorted(view.RequiredChecks) {
 		return fmt.Errorf("invalid hand-off response evidence")
@@ -89,6 +98,16 @@ func validateHandoff(tx *sql.Tx, event Event) error {
 	}
 	if record.ID != insert.PK["id"] || record.TaskID != insert.Values["task_id"] || record.HoldID != insert.Values["hold_id"] || !currentValuesEqual(record.PolicySnapshot, insert.Values["policy_snapshot"]) || record.TaskID != event.Aggregate.ID || record.At != event.OccurredAt.UTC().Format(time.RFC3339) || record.Actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID {
 		return fmt.Errorf("hand-off receipt differs from Event")
+	}
+	run, err := epicrun.ValidateTaskTarget(tx, record.TaskID, record.Target)
+	if err != nil {
+		return err
+	}
+	if run != nil {
+		pr, err := github.ParsePRURL(record.PR)
+		if err != nil || pr.Repository.String() != run.Repository {
+			return fmt.Errorf("hand-off for run %s requires a PR targeting %s in %s", run.ID, run.Branch, run.Repository)
+		}
 	}
 	if err := validateHandoffEvidence(tx, record); err != nil {
 		return err
@@ -149,7 +168,7 @@ func validateHandoffEvidence(tx *sql.Tx, record handoffrecord.Record) error {
 	if err != nil {
 		return err
 	}
-	evaluation := checkread.Evaluate(record.TaskID, record.Tree, required, effective.Checks, records)
+	evaluation := checkread.EvaluateTarget(record.TaskID, record.Tree, record.Target, required, effective.Checks, records)
 	if len(evaluation.Missing) != 0 {
 		return fmt.Errorf("hand-off checks are unsatisfied")
 	}

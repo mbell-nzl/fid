@@ -153,6 +153,9 @@ func (text textWriter) rows(result Result) []string {
 			lane = strings.ToUpper(lane[:1]) + lane[1:]
 		}
 		lines = append(lines, text.value("Lane", result.laneText(lane))...)
+		if result.Target != nil {
+			lines = append(lines, text.value("Target", result.Target.Branch)...)
+		}
 		if !result.doneTask() {
 			lines = append(lines, text.approval(result)...)
 		}

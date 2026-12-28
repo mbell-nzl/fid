@@ -4,15 +4,17 @@ package mergeready
 
 import (
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
 type Result struct {
-	Ready                bool     `json:"ready"`
-	Head                 string   `json:"head"`
-	Missing              []string `json:"missing"`
-	RequiredGitHubChecks []string `json:"required_github_checks"`
+	Target               *epicrecord.TaskTarget `json:"target,omitempty"`
+	Ready                bool                   `json:"ready"`
+	Head                 string                 `json:"head"`
+	Missing              []string               `json:"missing"`
+	RequiredGitHubChecks []string               `json:"required_github_checks"`
 }
 
 // DefaultBehind means updating the base is the only missing ledger condition.

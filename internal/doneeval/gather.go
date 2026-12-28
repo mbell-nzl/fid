@@ -104,7 +104,7 @@ func gatherLocal(root string, conn reviewrecord.Queryer, s *Snapshot, recorded *
 			// evidence. Gathering must not bypass that single gate evaluator.
 			required, _ = policy.Required(*s.Policy, s.EffectiveLane(), s.Task.ID, s.Handoff.Paths())
 		}
-		checks := checkread.Evaluate(s.Task.ID, s.Handoff.Tree, required, s.Policy.Checks, s.Checks)
+		checks := checkread.EvaluateTarget(s.Task.ID, s.Handoff.Tree, s.Handoff.Target, required, s.Policy.Checks, s.Checks)
 		if recorded == nil {
 			s.ArtifactProblems, err = checkread.VerifyKept(root, checks)
 		}

@@ -54,7 +54,7 @@ func (result *Result) readChecks(root string) {
 			names = append(names, name)
 		}
 	}
-	evaluation := checkread.Evaluate(result.Issue.ID, tree, names, loaded.Effective.Checks, result.IssueView.Checks)
+	evaluation := checkread.EvaluateTarget(result.Issue.ID, tree, result.Target, names, loaded.Effective.Checks, result.IssueView.Checks)
 	result.selectChecks(loaded.Effective.Checks, required, configured, evaluation)
 }
 

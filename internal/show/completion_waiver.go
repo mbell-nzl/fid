@@ -58,7 +58,7 @@ func (c *Completion) readCheckRequirements(root string, conn reviewrecord.Querye
 	if err != nil {
 		return err
 	}
-	checks := checkread.Evaluate(c.TaskID, h.Tree, c.requiredChecks, p.Checks, records)
+	checks := checkread.EvaluateTarget(c.TaskID, h.Tree, h.Target, c.requiredChecks, p.Checks, records)
 	for name, id := range checks.LatestResultIDs {
 		if _, named := c.resultIDs[name]; !named {
 			c.resultIDs[name] = id

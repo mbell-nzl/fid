@@ -94,7 +94,7 @@ func evaluateLocal(o *Outcome, s Snapshot) {
 		return
 	}
 	o.set(PolicyGate, Satisfied, EvidenceSatisfied)
-	checks := checkread.Evaluate(s.Task.ID, h.Tree, required, p.Checks, s.Checks)
+	checks := checkread.EvaluateTarget(s.Task.ID, h.Tree, h.Target, required, p.Checks, s.Checks)
 	o.set(ChecksGate, Satisfied, EvidenceSatisfied)
 	if len(checks.Missing) > 0 {
 		o.set(ChecksGate, Missing, ChecksUnsatisfied, checks.Missing...)

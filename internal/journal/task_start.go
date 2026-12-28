@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 )
 
 // ValidateTaskStartResult checks every field consumed by the start renderer,
@@ -30,12 +32,22 @@ func ValidateTaskStartResult(raw string) error {
 			return fmt.Errorf("invalid task start result: %s must be a nonempty string", field)
 		}
 	}
+	count := 4
+	if value, ok := stored.Fields["target"]; ok {
+		var target epicrecord.TaskTarget
+		if decodeCheckJSON(epicChangeJSON(value), &target) != nil || !target.Valid() {
+			return fmt.Errorf("invalid task start result: invalid epic target")
+		}
+		count++
+	}
 	if value, ok := stored.Fields["approved_brief"]; ok {
 		var brief epicplan.ApprovedBrief
-		if len(stored.Fields) != 5 || decodeCheckJSON(epicChangeJSON(value), &brief) != nil || !brief.Valid() {
+		if decodeCheckJSON(epicChangeJSON(value), &brief) != nil || !brief.Valid() {
 			return fmt.Errorf("invalid task start result: invalid approved brief")
 		}
-	} else if len(stored.Fields) != 4 {
+		count++
+	}
+	if len(stored.Fields) != count {
 		return fmt.Errorf("invalid task start result fields")
 	}
 	if _, err := time.Parse(time.RFC3339, stored.OccurredAt); err != nil {
@@ -86,14 +98,27 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if task != event.Aggregate.ID || actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || ended.Valid || stamp < since || stamp >= expires {
 		return fmt.Errorf("task start requires its actor's current hold")
 	}
+	var target *epicrecord.TaskTarget
+	if err := json.Unmarshal([]byte(epicChangeJSON(stored.Fields["target"])), &target); err != nil {
+		return err
+	}
+	run, err := epicrun.ValidateTaskTarget(tx, event.Aggregate.ID, target)
+	if err != nil {
+		return err
+	}
 	ids := []string{event.Aggregate.ID}
 	var brief *epicplan.ApprovedBrief
 	if parent.Valid {
-		a, err := epicplan.LatestApproval(tx, parent.String)
-		if err != nil {
-			return err
+		var a epicplan.Approval
+		if run != nil {
+			a = epicplan.Approval{ID: run.ID, Binding: run.Plan}
+		} else {
+			a, err = epicplan.LatestApproval(tx, parent.String)
+			if err != nil {
+				return err
+			}
 		}
-		if a.Binding.Snapshot != nil {
+		if run == nil && a.Binding.Snapshot != nil {
 			current, err := epicplan.Current(tx, parent.String)
 			if err != nil {
 				return err

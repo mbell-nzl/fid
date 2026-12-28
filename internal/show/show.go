@@ -114,6 +114,9 @@ func (result Result) Fields() map[string]any {
 		"kept":                  result.Kept,
 		"scheduling":            result.Scheduling,
 	}
+	if result.Target != nil {
+		fields["target"] = result.Target
+	}
 	if len(result.Moves) > 0 {
 		fields["moves"] = result.Moves
 	}
