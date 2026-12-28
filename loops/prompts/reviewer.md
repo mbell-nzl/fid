@@ -1,8 +1,9 @@
-Review the task's whole change in this detached review worktree, at the
-hand-off head supplied below. Read AGENTS.md, the approved brief, and any
-repository reviewer instructions. Use handoff.base...handoff.head for the
-diff. Review every required_profiles entry in one fresh session, for the
-declared stream. A separate stream is an independent whole-change review.
+Review the task's whole change in the detached review worktree at LOOP_WORKTREE,
+at the hand-off head supplied below. Read the approved brief and the AGENTS.md
+and repository reviewer instructions from LOOP_INSTRUCTIONS. Use
+handoff.base...handoff.head for the diff. Review every required_profiles entry
+in one fresh session, for the declared stream. A separate stream is an
+independent whole-change review.
 Actors are distinct; the default same-model review uses Mark's standing
 fallback when the other model is unavailable. Name the actual model.
 

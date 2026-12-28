@@ -71,6 +71,10 @@ func newFirstLoop(t *testing.T, scenario string) firstLoop {
 	closureRun(t, root, "git", "config", "user.name", "fid test")
 	closureRun(t, root, "git", "config", "user.email", "fid@example.test")
 	p22Write(t, root, "docs/briefs/test.md", "Approved test brief: implement the retry.\n")
+	for _, role := range []string{"builder", "reviewer", "judge"} {
+		path := filepath.Join("loops", "prompts", role+".md")
+		p22Write(t, root, path, string(readP21File(t, filepath.Join(integrationRepositoryRoot(), path))))
+	}
 	raw := readP21File(t, filepath.Join(root, ".fid.toml"))
 	policy := strings.Replace(string(raw), "test_adequacy=[]", "test_adequacy=['**/*_test.go']", 1)
 	if scenario == "assured" {
