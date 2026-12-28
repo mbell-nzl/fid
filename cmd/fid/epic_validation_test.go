@@ -15,6 +15,10 @@ import (
 // Tests of pass receipts and validation state supply the terminal predicate;
 // TestEpicValidationPassTerminalBoundary exercises the actual stream types.
 func (f *statusFixture) runWithEpicTerminals(args ...string) commandExecutionResult {
+	return f.runWithEpicAnswer("", args...)
+}
+
+func (f *statusFixture) runWithEpicAnswer(answer string, args ...string) commandExecutionResult {
 	cmd := newRootCommandAt(f.workspace)
 	old, _, _ := cmd.Find([]string{"epic"})
 	cmd.RemoveCommand(old)
@@ -23,7 +27,7 @@ func (f *statusFixture) runWithEpicTerminals(args ...string) commandExecutionRes
 	var out, errout bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errout)
-	cmd.SetIn(strings.NewReader(""))
+	cmd.SetIn(strings.NewReader(answer))
 	cmd.SetArgs(args)
 	err := cmd.Execute()
 	return commandExecutionResult{stdout: out.String(), stderr: errout.String(), err: err}

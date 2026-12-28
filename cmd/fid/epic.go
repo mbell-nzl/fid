@@ -72,6 +72,7 @@ func newEpicValidationChange(action string) *cobra.Command {
 			o.ValidationID = args[1]
 		}
 		o.RecipeSet = cmd.Flags().Changed("recipe")
+		o.AfterLandingSet = cmd.Flags().Changed("after-landing")
 		r, err := epicwork.Change(o, action)
 		if err != nil {
 			return epicFailure(cmd, op, o.Actor, err)
@@ -84,6 +85,7 @@ func newEpicValidationChange(action string) *cobra.Command {
 		cmd.Flags().StringVar(&o.Validation.Claim, "claim", "", "Claim to validate")
 		cmd.Flags().StringVar(&o.Validation.Verifier, "verifier", "", "check:<name>, review:<profile> or human")
 		cmd.Flags().StringVar(&o.Validation.Recipe, "recipe", "", "Project-relative fixture recipe")
+		cmd.Flags().StringVar(&o.Validation.AfterLanding, "after-landing", "", "Reason the validation must wait until landing (omit for before landing)")
 	}
 	return cmd
 }
@@ -176,7 +178,12 @@ func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
 			lines = append(lines, "  "+strings.Join(r.Muted("No validations", width-4), "\n  "))
 		}
 		for _, v := range p.Validations {
-			row(role(display.RoleID, v.ID)+" "+role(display.RoleNormal, v.Claim)+" · "+role(display.RoleNormal, v.Verifier)+" · "+role(display.RoleNormal, v.Recipe), cli.EscapeControlText(v.ID), cli.EscapeControlText(v.Recipe))
+			parts := []string{role(display.RoleID, v.ID) + " " + role(display.RoleNormal, v.Claim), role(display.RoleNormal, v.Verifier)}
+			if v.Recipe != "" {
+				parts = append(parts, role(display.RoleNormal, v.Recipe))
+			}
+			parts = append(parts, role(display.RoleNormal, v.Timing()))
+			row(strings.Join(parts, " · "), cli.EscapeControlText(v.ID), cli.EscapeControlText(v.Recipe))
 		}
 		if snapshot := p.Binding.Snapshot; snapshot != nil && snapshot.Documents != nil && len(snapshot.Documents.Files) != 0 {
 			lines = append(lines, "", "  "+role(display.RoleHeader, "DOCUMENTS:"))
