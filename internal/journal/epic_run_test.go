@@ -12,7 +12,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
-func preApprovalAdmissionFixture(t *testing.T) ([]Event, epicrun.Record) {
+func preApprovalAdmissionFixture(t *testing.T, recipe ...string) ([]Event, epicrun.Record) {
 	t.Helper()
 	prefix := stateMovePrefix()
 	epic := &prefix[3]
@@ -20,6 +20,9 @@ func preApprovalAdmissionFixture(t *testing.T) ([]Event, epicrun.Record) {
 	validation := epicValidationEvent("add")
 	validation.Effects[0].Values["verifier"] = "review:code"
 	validation.Effects[0].Values["recipe"] = ""
+	if len(recipe) != 0 {
+		validation.Effects[0].Values["recipe"] = recipe[0]
+	}
 	prefix = append(prefix, validation)
 	w := newAdmissionWorkspace(t, prefix, "commit")
 	q := openReplayDB(t, filepath.Join(config.LedgerDir(w.root), "fid.sqlite"))
@@ -28,11 +31,16 @@ func preApprovalAdmissionFixture(t *testing.T) ([]Event, epicrun.Record) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err = epicplan.BoundRunDocuments(q, "FID-e", binding, &epicplan.Documents{Files: []epicplan.Document{}})
+	sha := strings.Repeat("a", 40)
+	docs := &epicplan.Documents{Files: []epicplan.Document{}}
+	if len(recipe) != 0 {
+		docs.Commit = sha
+		docs.Files = append(docs.Files, epicplan.Document{Subject: "V1", Path: recipe[0], Digest: "sha256:" + strings.Repeat("a", 64)})
+	}
+	binding, err = epicplan.BoundRunDocuments(q, "FID-e", binding, docs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sha := strings.Repeat("a", 40)
 	r := epicrun.Record{ID: "EPR-123", EpicID: "FID-e", Branch: "epic/FID-e", Base: policy.Source{Ref: "origin/main", Commit: sha}, Repository: "owner/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: []string{".fid.toml"}, CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: sha, HeadBranch: "main", Status: "completed", Conclusion: "success", URL: "https://github.com/owner/practice/actions/runs/1"}}, InstallIndependent: true, Actor: "human:mark", Reason: "Reviewed the plan", At: admissionStamp(60)}
 	return prefix, r
 }

@@ -50,3 +50,16 @@ func TestEpicProtectedPathsPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestEpicProtectedPathsRecordedPolicy(t *testing.T) {
+	t.Parallel()
+	file, err := config.DecodeProject([]byte("[epic]\nprotected_paths=['.fid.toml']"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	effective := Resolve(file)
+	effective.EpicProtectedPaths = []string{"../.fid.toml"}
+	if err := effective.ValidateRecorded(); err == nil || !strings.Contains(err.Error(), "epic_protected_paths") {
+		t.Fatalf("recorded protected-path refusal: %v", err)
+	}
+}

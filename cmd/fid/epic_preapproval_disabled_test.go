@@ -15,11 +15,13 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
+	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
 func TestPreApprovalDisabledInNormalBuild(t *testing.T) {
@@ -29,6 +31,24 @@ func TestPreApprovalDisabledInNormalBuild(t *testing.T) {
 	r := f.runWithEpicAnswer(epic+"\n", "--json", "epic", "pre-approve", epic, "--actor", "human:mark", "--reason", "Reviewed plan")
 	if r.err == nil || !strings.Contains(r.stderr, "pre-approval is disabled") {
 		t.Fatalf("pre-approve = %#v", r)
+	}
+	// Even with redirected input and output, the CLI must identify the
+	// disabled feature, and direct domain callers have the same restriction.
+	nonTerminal := f.run("--json", "epic", "pre-approve", epic, "--actor", "human:mark", "--reason", "Reviewed plan")
+	if nonTerminal.err == nil || !strings.Contains(nonTerminal.stderr, "pre-approval is disabled") {
+		t.Fatalf("disabled CLI with redirected streams: %#v", nonTerminal)
+	}
+	o := epicwork.PreApprovalOptions{Options: epicwork.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, EpicID: epic, Actor: "human:mark", Reason: "Reviewed plan"}}
+	if _, err := epicwork.PreApprove(t.Context(), o); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("disabled direct pre-approval: %v", err)
+	}
+	q, err := reviewwork.OpenProjection(f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	if _, err := epicrun.RequireCurrent(q, f.workspace, epic, "EPR-missing"); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("disabled direct permission: %v", err)
 	}
 	if startEventCount(t, f.workspace) != before {
 		t.Fatal("disabled pre-approval wrote to the ledger")

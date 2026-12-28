@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -68,5 +69,67 @@ func TestDefaultTipChecksResponseIdentity(t *testing.T) {
 				t.Fatalf("default tip = %q, %v", sha, err)
 			}
 		})
+	}
+}
+
+// Validate the recorded observation independently of the reader's filters.
+// A green run alongside a malformed run cannot make the observation valid.
+func TestDefaultGreenCIRecordedEvidence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		mutate func(*string, *string, *[]WorkflowRun)
+		valid  bool
+	}{
+		{"green", func(*string, *string, *[]WorkflowRun) {}, true},
+		{"empty branch", func(branch, _ *string, runs *[]WorkflowRun) {
+			*branch = ""
+			(*runs)[0].HeadBranch, (*runs)[1].HeadBranch = "", ""
+		}, false},
+		{"invalid commit", func(_, sha *string, _ *[]WorkflowRun) { *sha = "invalid" }, false},
+		{"invalid workflow", func(_, _ *string, runs *[]WorkflowRun) { (*runs)[1].Name = "" }, false},
+		{"other commit", func(_, _ *string, runs *[]WorkflowRun) { (*runs)[1].HeadSHA = headSHA }, false},
+		{"other branch", func(_, _ *string, runs *[]WorkflowRun) { (*runs)[1].HeadBranch = "feature" }, false},
+		{"other event", func(_, _ *string, runs *[]WorkflowRun) { (*runs)[1].Event = "pull_request" }, false},
+		{"other repository", func(_, _ *string, runs *[]WorkflowRun) {
+			(*runs)[1].URL = "https://github.com/other/fid/actions/runs/2"
+		}, false},
+		{"duplicate attempt", func(_, _ *string, runs *[]WorkflowRun) { (*runs)[1] = (*runs)[0] }, false},
+		{"inconsistent workflow ID", func(_, _ *string, runs *[]WorkflowRun) {
+			(*runs)[1].ID = 1
+			(*runs)[1].Attempt = 2
+			(*runs)[1].URL = (*runs)[0].URL
+		}, false},
+		{"red latest", func(_, _ *string, runs *[]WorkflowRun) { (*runs)[1].Conclusion = "failure" }, false},
+		{"no runs", func(_, _ *string, runs *[]WorkflowRun) { *runs = nil }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			branch, sha := "main", mergeSHA
+			first, second := sampleRun(1, 1, 1, "completed", "success"), sampleRun(2, 1, 2, "completed", "success")
+			first.HeadBranch, second.HeadBranch = branch, branch
+			runs := []WorkflowRun{first, second}
+			tc.mutate(&branch, &sha, &runs)
+			err := ValidateGreenCI(Repository{Owner: "mbell-nzl", Name: "fid"}, branch, sha, runs)
+			if (err == nil) != tc.valid {
+				t.Fatalf("recorded CI = %v; valid = %t", err, tc.valid)
+			}
+			if (tc.name == "empty branch" || tc.name == "invalid commit") && err.Error() != "invalid CI commit" {
+				t.Fatalf("recorded CI identity refusal = %v", err)
+			}
+		})
+	}
+}
+
+func TestDefaultTipRejectsIncompleteResponse(t *testing.T) {
+	t.Parallel()
+	client, err := New(Repository{Owner: "mbell-nzl", Name: "fid"}, "main", func(context.Context, []string, []string) Result {
+		return Result{Stdout: []byte(`{"ref":"refs/heads/main"}`)}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.DefaultTip(t.Context()); err == nil || !strings.Contains(err.Error(), "missing response field object") {
+		t.Fatalf("incomplete default ref response: %v", err)
 	}
 }

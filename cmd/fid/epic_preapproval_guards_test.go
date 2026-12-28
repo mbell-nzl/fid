@@ -100,6 +100,7 @@ func TestPreApprovalRehearsalWithdrawnRunCannotRegainPermission(t *testing.T) {
 func TestPreApprovalRehearsalUnreadableBrief(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, contents string }{
+		{"missing", ""},
 		{"NUL", "Plan\x00text\n"},
 		{"invalid UTF-8", "Plan\xfftext\n"},
 	} {
@@ -107,7 +108,9 @@ func TestPreApprovalRehearsalUnreadableBrief(t *testing.T) {
 			t.Parallel()
 			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 			path := "docs/brief.md"
-			commitPlanDocument(t, f, path, tc.contents)
+			if tc.name != "missing" {
+				commitPlanDocument(t, f, path, tc.contents)
+			}
 			lifecycleResult(t, f.run("--json", "issue", "update", task, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "brief"), "issue.update")
 			before := snapshotWorkspacePersistence(t, f.workspace)
 			r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
@@ -183,7 +186,7 @@ func TestPreApprovalRehearsalEpicCancellation(t *testing.T) {
 		lifecycleResult(t, f.run("--json", "issue", "transition", epic, "--to", "cancelled", "--actor", "human:mark", "--reason", "Cancel epic", "--idempotency-key", "cancel"), "issue.transition")
 		before := startEventCount(t, f.workspace)
 		r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
-		if r.err == nil || !strings.Contains(r.stderr, "pre-approval requires an open epic") || startEventCount(t, f.workspace) != before {
+		if r.err == nil || !strings.Contains(r.stderr, "pre-approval requires an open epic") || strings.Contains(r.stderr, "Type "+epic+" to pre-approve") || startEventCount(t, f.workspace) != before {
 			t.Fatalf("cancelled epic pre-approval: %#v", r)
 		}
 	})

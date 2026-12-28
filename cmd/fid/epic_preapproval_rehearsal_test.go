@@ -44,6 +44,10 @@ func TestPreApprovalRehearsalLifecycle(t *testing.T) {
 	t.Parallel()
 	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml", "internal/epicrun/**"]`, "")
 	runner := preApprovalRunner(t, f, "success")
+	addPlanCriterion(t, f, task, "First requirement", 1)
+	blocker, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Existing blocker", "--lane", "standard", "--actor", "human:mark", "--idempotency-key", "outside-blocker"), "issue.create")
+	blockerID := blocker["issue"].(map[string]any)["id"].(string)
+	linkPlanBlocker(t, f, blockerID, task)
 	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Installed usage", "--verifier", "review:code", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "later"), "epic.validation.add")
 	before := startEventCount(t, f.workspace)
 	for _, tt := range []struct {
@@ -51,11 +55,16 @@ func TestPreApprovalRehearsalLifecycle(t *testing.T) {
 		in, err bool
 	}{{"agent:builder", true, true}, {"human:mark", false, true}, {"human:mark", true, false}} {
 		r := runPreApproval(f, runner, tt.actor, epic, epic+"\n", tt.in, tt.err)
-		if r.err == nil || startEventCount(t, f.workspace) != before {
+		if r.err == nil || strings.Contains(r.stderr, "Type "+epic+" to pre-approve") || startEventCount(t, f.workspace) != before {
 			t.Fatalf("unauthorized pre-approval: %#v", r)
 		}
 	}
-	for _, answer := range []string{"", "no\n", epic} {
+	// The CLI rejects a non-person even when a later terminal check would
+	// also reject the request. The domain boundary is exercised separately.
+	if refused := runPreApproval(f, runner, "agent:builder", epic, epic+"\n", false, false); refused.err == nil || !strings.Contains(refused.stderr, "person") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("non-person pre-approval with redirected streams: %#v", refused)
+	}
+	for _, answer := range []string{"", "no\n", epic, epic + " \n", " " + epic + "\n"} {
 		r := runPreApproval(f, runner, "human:mark", epic, answer, true, true)
 		if r.err != nil || r.stdout != "" || !strings.Contains(r.stderr, "cancelled; nothing recorded") || startEventCount(t, f.workspace) != before {
 			t.Fatalf("cancelled confirmation wrote a run: %#v", r)
@@ -77,17 +86,22 @@ func TestPreApprovalRehearsalLifecycle(t *testing.T) {
 	if run.Branch != "epic/"+epic || run.Base.Commit != strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk")) || run.Actor != "human:mark" || !run.InstallIndependent || len(run.CI) != 1 {
 		t.Fatalf("run receipt = %+v", run)
 	}
-	for _, want := range []string{task, "Planned work", "Entire result works", "Needs installation", ".fid.toml", "internal/epicrun/**", "installed", "epic/" + epic} {
-		if !strings.Contains(strings.Join(strings.Fields(r.stderr), " "), want) {
+	preview, _, prompt := strings.Cut(strings.Join(strings.Fields(r.stderr), " "), "Type "+epic+" to pre-approve and confirm")
+	if !prompt {
+		t.Fatalf("pre-approval had no confirmation prompt: %s", r.stderr)
+	}
+	for _, want := range []string{task, "Planned work", "Entire result works", "Needs installation", ".fid.toml", "internal/epicrun/**", "no task needs an earlier task installed first", "epic/" + epic, "Starting commit push CI: green", "Sequence 1", "First requirement", "Blocked by " + blockerID, "[routine]", "before landing", "origin/trunk", run.Base.Commit, "example/practice"} {
+		if !strings.Contains(preview, want) {
 			t.Fatalf("preview missing %q: %s", want, r.stderr)
 		}
 	}
 	assertPreApprovalPermission(t, f, epic, run.ID, "current")
 	assertPreApprovalReport(t, f, run, "current")
-	if r := runPreApproval(f, runner, "human:mark", epic, epic+"\n", true, true); r.err == nil {
+	before = startEventCount(t, f.workspace)
+	if r := runPreApproval(f, runner, "human:mark", epic, epic+"\n", true, true); r.err == nil || !strings.Contains(r.stderr, "open epic run already exists") || strings.Contains(r.stderr, "Type "+epic+" to pre-approve") || startEventCount(t, f.workspace) != before {
 		t.Fatalf("second run accepted: %#v", r)
 	}
-	lifecycleResult(t, f.run("--json", "issue", "ac", "add", task, "--text", "Changed requirements", "--ordinal", "1", "--actor", "human:mark", "--idempotency-key", "criterion"), "issue.ac.add")
+	lifecycleResult(t, f.run("--json", "issue", "ac", "add", task, "--text", "Changed requirements", "--ordinal", "2", "--actor", "human:mark", "--idempotency-key", "criterion"), "issue.ac.add")
 	assertPreApprovalPermission(t, f, epic, run.ID, "paused", task+" criteria changed")
 	if r := f.run("rebuild"); r.err != nil {
 		t.Fatalf("rebuild: %#v", r)
@@ -144,14 +158,24 @@ func TestPreApprovalRehearsalRefusals(t *testing.T) {
 		{"late-only", "sequential", `[".fid.toml"]`, "Needs real use", "success", "before landing"},
 		{"unprotected", "sequential", `["internal/epicrun/**"]`, "", "success", ".fid.toml"},
 		{"red", "sequential", `[".fid.toml"]`, "", "failure", "CI is not green"},
+		{"moved", "sequential", `[".fid.toml"]`, "", "success", "default branch changed; fetch and preview the plan again"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f, epic, _ := preApprovalFixture(t, tt.scheduling, tt.protected, tt.timing)
 			before := startEventCount(t, f.workspace)
-			r := runPreApproval(f, preApprovalRunner(t, f, tt.ci), "human:mark", epic, epic+"\n", true, true)
+			runner := preApprovalRunner(t, f, tt.ci)
+			r := runPreApproval(f, func(ctx context.Context, args, env []string) github.Result {
+				if tt.name == "moved" && strings.Contains(strings.Join(args, " "), "git/ref/heads/") {
+					return github.Result{Stdout: []byte(`{"ref":"refs/heads/trunk","object":{"type":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`)}
+				}
+				return runner(ctx, args, env)
+			}, "human:mark", epic, epic+"\n", true, true)
 			if r.err == nil || !strings.Contains(r.stderr, tt.message) || startEventCount(t, f.workspace) != before {
 				t.Fatalf("pre-approval: %#v", r)
+			}
+			if strings.Contains(r.stderr, "Starting commit push CI: green") || strings.Contains(r.stderr, "Type "+epic+" to pre-approve") {
+				t.Fatalf("refused pre-approval reached confirmation: %s", r.stderr)
 			}
 		})
 	}
@@ -241,6 +265,11 @@ func TestPreApprovalRehearsalPlanChanges(t *testing.T) {
 			commitPlanDocument(t, f, "docs/recipe.md", "Changed recipe\n")
 			return "docs/recipe.md document changed"
 		}},
+		{"validation list restored", func(t *testing.T, f *statusFixture, epic, _ string) string {
+			lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Temporary validation", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "add-temporary"), "epic.validation.add")
+			lifecycleResult(t, f.run("--json", "epic", "validation", "remove", epic, "V3", "--actor", "human:mark", "--idempotency-key", "remove-temporary"), "epic.validation.remove")
+			return "validation list changed"
+		}},
 		{"validation timing", func(t *testing.T, f *statusFixture, epic, _ string) string {
 			lifecycleResult(t, f.run("--json", "epic", "validation", "update", epic, "V1", "--claim", "Entire result works", "--verifier", "review:code", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "timing"), "epic.validation.update")
 			return "V1 validation changed"
@@ -303,7 +332,7 @@ func TestPreApprovalRehearsalAutomaticLaneRaise(t *testing.T) {
 
 func TestPreApprovalRehearsalRechecksAfterConfirmation(t *testing.T) {
 	t.Parallel()
-	for _, tt := range []string{"plan", "CI", "second run", "default tip"} {
+	for _, tt := range []string{"plan", "CI", "second run", "default tip", "protected paths", "local tip"} {
 		t.Run(tt, func(t *testing.T) {
 			t.Parallel()
 			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
@@ -325,6 +354,11 @@ func TestPreApprovalRehearsalRechecksAfterConfirmation(t *testing.T) {
 				switch tt {
 				case "plan":
 					addPlanCriterion(t, f, task, "Changed during prompt", 1)
+				case "protected paths":
+					commit := changePreApprovalPaths(t, f, `[".fid.toml"]`, `[".fid.toml", "internal/epicrun/**"]`)
+					identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", commit)
+				case "local tip":
+					commitPlanDocument(t, f, "unrelated.txt", "A new local default tip\n")
 				case "second run":
 					if got := runPreApproval(f, green, "human:mark", otherID, otherID+"\n", true, true); got.err != nil {
 						t.Fatalf("second run during prompt: %#v", got)
@@ -333,8 +367,24 @@ func TestPreApprovalRehearsalRechecksAfterConfirmation(t *testing.T) {
 				confirmed = true
 				return true, nil
 			}}
-			if _, err := epicwork.PreApprove(t.Context(), o); err == nil {
-				t.Fatal("pre-approval recorded stale preview")
+			want := map[string]string{
+				"plan":            "epic plan changed after preview",
+				"CI":              "CI is not green",
+				"second run":      "open epic run already exists",
+				"default tip":     "default branch changed",
+				"protected paths": "epic plan changed after preview",
+				"local tip":       "epic plan changed after preview",
+			}[tt]
+			before := startEventCount(t, f.workspace)
+			if _, err := epicwork.PreApprove(t.Context(), o); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("pre-approval after confirmation = %v; want %q", err, want)
+			}
+			after := startEventCount(t, f.workspace)
+			if tt == "plan" || tt == "second run" {
+				before++
+			}
+			if after != before {
+				t.Fatalf("unexpected journal events after refusal: %d, want %d", after, before)
 			}
 			shown, _ := lifecycleResult(t, f.run("--json", "show", epic), "issue.show")
 			if shown["pre_approval"] != nil || !confirmed {
