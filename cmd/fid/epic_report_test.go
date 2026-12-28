@@ -459,7 +459,14 @@ func TestEpicReportConflictsAndBoundaries(t *testing.T) {
 	runGitForTest(t, other, "commit", "-qm", "Move default")
 	defaultCommit := strings.TrimSpace(identityGit(t, other, "rev-parse", "HEAD"))
 	identityGit(t, other, "update-ref", "refs/remotes/origin/trunk", defaultCommit)
+	// Claiming a reviewed Assured conflict now requires an open draft PR
+	// on the local task branch. Keep the report journey offline.
+	identityGit(t, f.workspace, "switch", "-c", "task")
+	origin := strings.TrimSpace(identityGit(t, f.workspace, "remote", "get-url", "origin"))
+	stubOpenUpdatePR(t, f, task)
 	claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol", "--epic", epic), "next.claim")
+	identityGit(t, f.workspace, "remote", "set-url", "origin", origin)
+	f.nextRunner = nil
 	if claimed["kind"] != "rework" {
 		t.Fatalf("expected a recorded conflict: %v", claimed)
 	}

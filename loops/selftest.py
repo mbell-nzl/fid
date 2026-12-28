@@ -1377,7 +1377,10 @@ class Selftest(unittest.TestCase):
         result, calls = self.run_loop("epic")
         self.assertEqual(result.returncode, 0, result.stderr)
         selections = [c for c in calls if c[0] == "fid" and c[2][1] == "next"]
-        self.assertEqual(len(selections), 4)
+        # The builder's read-only preview before a claim can prepare a draft
+        # Assured PR. Scope that preview just like every other selection.
+        self.assertEqual(len(selections), 5)
+        self.assertEqual(sum("--claim" in c[2] for c in selections), 1)
         self.assertEqual(len({c[1] for c in selections}), 2)
         for _, _, args in selections:
             self.assertIn("--epic", args)
