@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,8 +13,70 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicwork"
+	"github.com/mbell-nzl/fid/internal/journal"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
+
+func TestEpicApprovalReadsDefaultBranchDocuments(t *testing.T) {
+	t.Parallel()
+	f, epic := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	path := "brief.md"
+	lifecycleResult(t, f.run("--json", "issue", "update", epic, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "link"), "issue.update")
+	const original = "Original default brief\n"
+	approvedCommit := commitPlanDocument(t, f, path, original)
+	newDefault := commitPlanDocument(t, f, path, "Changed default brief\n")
+	identityGit(t, f.workspace, "checkout", "-b", "task-branch", approvedCommit)
+	commitPlanDocument(t, f, path, "Task branch brief\n")
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", approvedCommit)
+	approveTestEpic(t, f, epic)
+	approval := readPlanApproval(t, f, epic)
+	docs := approval.Binding.Snapshot.Documents
+	want := epicplan.Document{Subject: epic, Path: path, Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(original)))}
+	if docs == nil || docs.Commit != approvedCommit || len(docs.Files) != 1 || docs.Files[0] != want {
+		t.Fatalf("approval did not bind the default-branch commit and document: %+v, want %s and %+v", docs, approvedCommit, want)
+	}
+	if got := f.run("status"); got.err != nil || strings.Contains(got.stdout, "plan approval is stale") {
+		t.Fatalf("different task-branch brief lapsed approval: %+v", got)
+	}
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", newDefault)
+	if got := f.run("status"); got.err != nil || !strings.Contains(got.stdout, "plan approval is stale") || !strings.Contains(got.stdout, path) {
+		t.Fatalf("default-only change not named: %+v", got)
+	}
+}
+
+// Replay accepts the envelope's case-insensitive struct field names. A bound
+// receipt must still expose the original brief when its current link differs.
+func useAlternateStartFieldsKey(t *testing.T, workspace string) {
+	t.Helper()
+	for _, file := range mustJournalPaths(t, workspace) {
+		raw := mustReadCommandFile(t, file)
+		for _, line := range splitJournalLines(raw) {
+			var event journal.Event
+			if err := json.Unmarshal([]byte(line), &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.EventType != "task.started" {
+				continue
+			}
+			last := event.Effects[len(event.Effects)-1].Values
+			receipt := last["result_json"].(string)
+			if !strings.Contains(receipt, `"fields":`) {
+				t.Fatal("start receipt has no fields key")
+			}
+			last["result_json"] = strings.Replace(receipt, `"fields":`, `"Fields":`, 1)
+			edited, err := journal.MarshalCanonicalJSON(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, bytes.Replace(raw, []byte(line), edited, 1), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("fixture has no start receipt")
+}
 
 func TestEpicAddedBriefBlocksCloseWithLiteralPathspecs(t *testing.T) { //nolint:paralleltest // changes Git's environment
 	f, epic := newEpicCancellationFixture(t)

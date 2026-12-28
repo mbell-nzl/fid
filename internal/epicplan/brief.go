@@ -60,17 +60,29 @@ func BriefForStart(q Queryer, task string, a Approval) (*ApprovedBrief, error) {
 // StartedBrief reads the canonical start receipt. Resuming or approving a
 // newer plan never replaces it. Historical starts have no such binding.
 func StartedBrief(q Queryer, task string) (*ApprovedBrief, error) {
-	var raw sql.NullString
-	err := q.QueryRow(`SELECT json_extract(result_json,'$.fields.approved_brief') FROM idempotency_results
+	var raw string
+	err := q.QueryRow(`SELECT result_json FROM idempotency_results
  WHERE result_entity_id=? AND operation_scope LIKE 'task.start:%' ORDER BY aggregate_sequence LIMIT 1`, task).Scan(&raw)
-	if err == sql.ErrNoRows || err == nil && !raw.Valid {
+	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	// Admission decodes the envelope as a struct, whose field names match
+	// case-insensitively. Decode it the same way instead of using a JSON path.
+	var stored struct {
+		Fields map[string]json.RawMessage `json:"fields"`
+	}
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return nil, fmt.Errorf("read start receipt: %w", err)
+	}
+	value, ok := stored.Fields["approved_brief"]
+	if !ok {
+		return nil, nil
+	}
 	var b ApprovedBrief
-	if err := json.Unmarshal([]byte(raw.String), &b); err != nil {
+	if err := json.Unmarshal(value, &b); err != nil {
 		return nil, fmt.Errorf("read started brief: %w", err)
 	}
 	if !b.Valid() {

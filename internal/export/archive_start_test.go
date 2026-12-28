@@ -275,7 +275,7 @@ func TestArchiveLaneLoweringKeepsThePlanningAuthorityBoundary(t *testing.T) {
 
 func TestArchiveStartBindsApprovedBrief(t *testing.T) {
 	t.Parallel()
-	for _, probe := range []string{"valid", "missing", "wrong approval", "wrong digest", "wrong path"} {
+	for _, probe := range []string{"valid", "alternate fields key", "missing", "wrong approval", "wrong digest", "wrong path"} {
 		t.Run(probe, func(t *testing.T) {
 			t.Parallel()
 			validator := startArchiveValidatorAt(t, fiddb.ActiveMigrationVersion)
@@ -314,6 +314,10 @@ func TestArchiveStartBindsApprovedBrief(t *testing.T) {
 			if probe != "missing" {
 				receipt["fields"].(map[string]any)["approved_brief"] = brief
 			}
+			if probe == "alternate fields key" {
+				receipt["Fields"] = receipt["fields"]
+				delete(receipt, "fields")
+			}
 			raw, err := journal.MarshalCanonicalJSON(receipt)
 			if err != nil {
 				t.Fatal(err)
@@ -321,14 +325,18 @@ func TestArchiveStartBindsApprovedBrief(t *testing.T) {
 			last["result_json"] = string(raw)
 			before := handoffProjectionSnapshot(t, validator)
 			err = applyLeanEmptyEvent(validator, "import", start)
-			if (err == nil) != (probe == "valid") {
+			valid := probe == "valid" || probe == "alternate fields key"
+			if (err == nil) != valid {
 				t.Fatalf("start %s = %v", probe, err)
 			}
-			if probe != "valid" {
+			if !valid {
 				if before != handoffProjectionSnapshot(t, validator) {
 					t.Fatal("forged start changed projection")
 				}
 				return
+			}
+			if _, err := validator.conn.Exec(`UPDATE issues SET spec_md_path='other.md' WHERE id='FID-a'`); err != nil {
+				t.Fatal(err)
 			}
 			got, err := epicplan.StartedBrief(validator.conn, "FID-a")
 			if err != nil || got == nil || *got != brief {

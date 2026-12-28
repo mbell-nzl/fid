@@ -208,12 +208,17 @@ func TestStartedTaskKeepsApprovedBriefAcrossReapprovalAndReplay(t *testing.T) {
 	assertBrief()
 	// Replaying the stored bindings must not resolve the current default ref.
 	tip := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk"))
-	identityGit(t, f.workspace, "update-ref", "-d", "refs/remotes/origin/trunk")
-	if got := f.run("rebuild"); got.err != nil {
-		t.Fatalf("rebuild: %+v", got)
+	for _, alternate := range []bool{false, true} {
+		if alternate {
+			useAlternateStartFieldsKey(t, f.workspace)
+		}
+		identityGit(t, f.workspace, "update-ref", "-d", "refs/remotes/origin/trunk")
+		if got := f.run("rebuild"); got.err != nil {
+			t.Fatalf("rebuild: %+v", got)
+		}
+		identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", tip)
+		assertBrief()
 	}
-	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", tip)
-	assertBrief()
 }
 
 func TestDiscoveredBlockerCannotChangeItsApprovedBriefLink(t *testing.T) {
