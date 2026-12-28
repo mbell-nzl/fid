@@ -1545,8 +1545,10 @@ Its source must match the local task branch in origin, and origin must
 have one push URL in that repository. Manual claimants must also convert
 the PR to draft first. Failed conversion or missing confirmation leaves
 the hand-off in review for `done` to reconcile or a later claim to retry.
-The confirmation request runs outside the write lock. Read-only previews
-remain offline.
+The confirmation request runs outside the write lock. Both direct and loop
+claims hold the shared PR transition lock from confirmation through the
+claim write, excluding the loop's ready action. Read-only previews remain
+offline.
 An unavailable ref or commit is not a conflict:
 `--explain` describes why the local comparison is unavailable. Other worktrees
 cannot take it.

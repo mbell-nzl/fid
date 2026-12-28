@@ -164,8 +164,11 @@ PR, recorded head, source branch and repository, targeting the known
 default branch. Origin must have one push URL in that repository. This
 applies to `default-behind` and `default-conflict`, including a task with
 a current waiver. A manual claimant must also convert the PR to draft first.
-The loops in linked worktrees serialize PR readiness transitions with one
-lock in the common Git directory, held from draft preparation through claim.
+The loops and direct `next --claim` calls in linked worktrees serialize PR
+readiness transitions with one lock in the common Git directory. The loop
+holds it from draft preparation through claim, passing the open lock descriptor
+to fid. A direct claim acquires it before confirming the draft PR and holds it
+through the ledger write. fid locks the same file in both cases.
 Before marking a draft ready, a loop holds that same lock, checks the PR is
 open at the recorded hand-off head and re-reads the hand-off and its eligible
 `merge` or `approval` status item. A stale observation cannot make an update
@@ -204,7 +207,10 @@ evidence yields false; absence also cannot authorize the loop's shortcut.
 On `resume`, the same pending default-return receipt supplies the `rework`
 object, including its original default ref, commit and hand-off ID, through
 linked replacement holds. The loop can retry a clean update interrupted
-before or after its merge or checks without starting another builder.
+before or after its merge or checks without starting another builder. If the
+actual merge conflicts, an active `MERGE_HEAD` returns to the builder on
+resume, including when the index and worktree are clean after staging the
+resolution.
 For `default-conflict`, resume starts the missing merge if the worktree
 is clean at the original head and has no merge in progress. An active
 merge or a builder's existing resolution is kept. An ordinary new hand-off

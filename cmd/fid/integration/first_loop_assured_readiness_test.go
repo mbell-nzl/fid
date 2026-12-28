@@ -75,32 +75,7 @@ func TestFirstLoopAssuredReadinessSerializesClaim(t *testing.T) {
 	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
 	before := w.call("show", j.task)
 	other := gittest.AddWorktree(t, j.root)
-	// A ready action starts while the draft is eligible. Pause it just
-	// before the GitHub request, after the loop's ledger and PR reads.
-	if err := os.Remove(filepath.Join(j.state, "ready")); err != nil {
-		t.Fatal(err)
-	}
-	readyScript := `import os, sys, time
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-import loop
-real_run = loop.run
-
-def pause_before_ready(cwd, *args, **kwargs):
-    if args[:3] == ("gh", "pr", "ready"):
-        marker = Path(os.environ["FIRST_LOOP_STATE"]) / "ready-request"
-        marker.touch()
-        deadline = time.monotonic() + 120
-        while not (marker.parent / "release-ready-request").exists():
-            if time.monotonic() > deadline: sys.exit("ready request never released")
-            time.sleep(0.01)
-    return real_run(cwd, *args, **kwargs)
-
-loop.run = pause_before_ready
-loop.done('.', 'agent:other-loop')
-`
-	waitReady := startReadinessProcess(t, j, other, readyScript)
-	waitFile(t, filepath.Join(j.state, "ready-request"))
+	waitReady := startPausedReady(t, j, other)
 	firstLoopAdvanceBehind(t, j)
 	// A nonblocking first attempt observes contention deterministically.
 	// The real blocking call then lets the builder continue once ready
@@ -127,7 +102,7 @@ def observe_lock(file, operation):
         return
     return real_flock(file, operation)
 
-def claim_under_lock(cwd, actor, model, claim=False):
+def claim_under_lock(cwd, actor, model, claim=False, transition_lock=None):
     if claim:
         # A separate open file description must still be excluded when the
         # draft preparation has finished and the claim is about to start.
@@ -139,7 +114,7 @@ def claim_under_lock(cwd, actor, model, claim=False):
             pass
         finally:
             fcntl.flock = observe_lock
-    return real_next(cwd, actor, model, claim)
+    return real_next(cwd, actor, model, claim, transition_lock=transition_lock)
 
 fcntl.flock = observe_lock
 loop.next_work = claim_under_lock
@@ -158,6 +133,108 @@ loop.main()
 	waitReady()
 	firstLoopAssertBehindUpdate(t, j, before, waitBuild(), 2, 2, "current")
 	assertAssuredDraftCycle(t, j)
+}
+
+func TestFirstLoopAssuredReadinessSerializesDirectClaim(t *testing.T) {
+	t.Parallel()
+	j := newFirstLoop(t, "assured")
+	firstLoopLogChecks(t, &j)
+	j.run(t, 0)
+	firstLoopApproveBehind(t, j)
+	firstLoopGitHubOrigin(t, j)
+	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+	before := w.call("show", j.task)
+	waitReady := startPausedReady(t, j, gittest.AddWorktree(t, j.root))
+	firstLoopAdvanceBehind(t, j)
+
+	// The direct claimant has no Python lock. Signal when its local merge
+	// preview starts, then give it an opportunity to claim the still-draft PR
+	// while the other worktree is paused immediately before marking it ready.
+	firstLoopReplaceStub(t, j, "git", `if args[0] == "fetch":`, `if "merge-tree" in args and Path.cwd() == Path(os.environ.get("DIRECT_CLAIM_ROOT", "/")):
+    (Path(os.environ["FIRST_LOOP_STATE"]) / "direct-preview").touch()
+if args[0] == "fetch":`)
+	claimScript := `import os, subprocess
+os.environ["DIRECT_CLAIM_ROOT"] = os.getcwd()
+subprocess.run([os.environ["FIRST_LOOP_REAL_FID"], "--json", "next", "--claim",
+                "--actor", "agent:sol-builder", "--model", "openai/gpt-6.1-sol"], check=True)
+`
+	waitClaim := startReadinessProcess(t, j, j.root, claimScript)
+	waitFile(t, filepath.Join(j.state, "direct-preview"))
+	// Allow the competing claim to finish if it bypasses the lock. With the
+	// lock it must observe the new ready state once the action is released.
+	time.Sleep(3 * time.Second)
+	p22Write(t, j.state, "release-ready-request", "release")
+	waitReady()
+	claim := p23Envelope(t, waitClaim())
+	if p21PathString(t, claim, "result", "kind") != "none" {
+		t.Fatalf("direct claim exposed an update to the pending ready action: %v", claim)
+	}
+	after := w.call("show", j.task)
+	if p21PathString(t, after, "result", "issue", "status") != "in_review" ||
+		p21PathString(t, after, "result", "handoff", "id") != p21PathString(t, before, "result", "handoff", "id") {
+		t.Fatalf("direct claim replaced the reviewed hand-off: %v", after)
+	}
+	// Follow the manual draft route now that the competing action is done.
+	// Independently probe the lock during the local source recheck after
+	// GitHub confirmation. It must still be held during the ledger write.
+	cmd := exec.CommandContext(t.Context(), filepath.Join(j.state, "bin", "gh"), "pr", "ready", p21PathString(t, before, "result", "handoff", "pr"), "--repo", "mbell-nzl/fid", "--undo")
+	cmd.Dir, cmd.Env = j.root, j.env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("convert fixture PR to draft: %v: %s", err, out)
+	}
+	firstLoopReplaceStub(t, j, "gh", `        print(json.dumps(pr))`, `        if os.getenv("DIRECT_CLAIM_ROOT") and args[-1].endswith(",isDraft"):
+            (state / "direct-confirmed").touch()
+        print(json.dumps(pr))`)
+	firstLoopReplaceStub(t, j, "git", `if args[0] == "fetch":`, `state = Path(os.environ["FIRST_LOOP_STATE"])
+if args == ["branch", "--show-current"] and os.getenv("DIRECT_CLAIM_ROOT") and (state / "direct-confirmed").exists():
+    import fcntl
+    with (Path(os.environ["DIRECT_CLAIM_ROOT"]) / ".git/fid-loop/pr-transition.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            (state / "direct-locked-recheck").touch()
+        else:
+            sys.exit("direct claim released the PR transition lock before its local recheck")
+if args[0] == "fetch":`)
+	claim = p23Envelope(t, startReadinessProcess(t, j, j.root, claimScript)())
+	if p21PathString(t, claim, "result", "kind") != "rework" || p21PathString(t, claim, "result", "rework", "cause") != "default-behind" {
+		t.Fatalf("direct claim of the draft did not return the update: %v", claim)
+	}
+	waitFile(t, filepath.Join(j.state, "direct-locked-recheck"))
+	w.call("park", "--hold", p21PathString(t, claim, "result", "hold", "id"), "--actor", w.actor, "--interrupted", "--reason", "Interrupted direct claim", "--idempotency-key", "direct-interrupted")
+	firstLoopAssertBehindUpdate(t, j, before, j.run(t, 0), 2, 2, "current")
+	assertAssuredDraftCycle(t, j)
+}
+
+func startPausedReady(t *testing.T, j firstLoop, other string) func() string {
+	t.Helper()
+	// A ready action starts while the draft is eligible. Pause it just
+	// before the GitHub request, after the loop's ledger and PR reads.
+	if err := os.Remove(filepath.Join(j.state, "ready")); err != nil {
+		t.Fatal(err)
+	}
+	readyScript := `import os, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import loop
+real_run = loop.run
+
+def pause_before_ready(cwd, *args, **kwargs):
+    if args[:3] == ("gh", "pr", "ready"):
+        marker = Path(os.environ["FIRST_LOOP_STATE"]) / "ready-request"
+        marker.touch()
+        deadline = time.monotonic() + 120
+        while not (marker.parent / "release-ready-request").exists():
+            if time.monotonic() > deadline: sys.exit("ready request never released")
+            time.sleep(0.01)
+    return real_run(cwd, *args, **kwargs)
+
+loop.run = pause_before_ready
+loop.done('.', 'agent:other-loop')
+`
+	waitReady := startReadinessProcess(t, j, other, readyScript)
+	waitFile(t, filepath.Join(j.state, "ready-request"))
+	return waitReady
 }
 
 func startReadinessProcess(t *testing.T, j firstLoop, cwd, script string) func() string {

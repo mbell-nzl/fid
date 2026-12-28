@@ -10,7 +10,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
-func prepareConflicts(options Options) (Options, error) {
+func prepareConflicts(options Options, acquirePRTransition func() error) (Options, error) {
 	type key struct{ handoff, base, head string }
 	type captured struct {
 		preview mergePreview
@@ -41,6 +41,10 @@ func prepareConflicts(options Options) (Options, error) {
 		k := prIdentity(h, e)
 		if c, ok := confirmations[k]; ok {
 			return c.err
+		}
+		if err := acquirePRTransition(); err != nil {
+			confirmations[k] = confirmation{err: err}
+			return err
 		}
 		target, err := confirmDraftPR(options.WorkspaceRoot, h, e, options.GitHubRunner)
 		confirmations[k] = confirmation{target, err}

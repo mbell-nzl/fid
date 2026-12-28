@@ -144,7 +144,9 @@ func Claim(options Options) (Result, error) {
 		return Result{}, fmt.Errorf("a model as <family>/<model> is required for an agent taking work")
 	}
 	var err error
-	options, err = prepareConflicts(options)
+	transition := prTransition{root: options.WorkspaceRoot}
+	defer transition.close()
+	options, err = prepareConflicts(options, transition.acquire)
 	if err != nil {
 		return Result{}, err
 	}

@@ -1563,7 +1563,7 @@ class Selftest(unittest.TestCase):
                 release.set()
                 super().join()
 
-        def fid_reply(cwd, command, *args):
+        def fid_reply(cwd, command, *args, transition_lock=None):
             if command == "next":
                 return work
             if command == "done":

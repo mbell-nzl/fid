@@ -196,26 +196,58 @@ func TestFirstLoopAssuredDraftClaimRefusals(t *testing.T) {
 
 func TestFirstLoopAssuredResumesExistingConflictWork(t *testing.T) {
 	t.Parallel()
-	for _, resolved := range []bool{false, true} {
-		name := "merge-in-progress"
-		if resolved {
-			name = "resolved"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, scenario := range []struct {
+		name           string
+		resolved, late bool
+	}{
+		{"merge-in-progress", false, false},
+		{"resolved", true, false},
+		{"late-merge-in-progress", false, true},
+		{"late-resolved", true, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 			j := newFirstLoop(t, "assured")
 			firstLoopReplaceStub(t, j, "agent", ">= 6:", ">= 8:")
 			j.run(t, 0)
+			if scenario.late {
+				firstLoopAdvanceBehind(t, j)
+			}
 			other := gittest.AddWorktree(t, j.root)
 			behindGit(t, other, "checkout", "--detach", "origin/trunk")
+			if scenario.late {
+				behindGit(t, other, "rm", "unrelated.txt")
+			}
 			loopCommit(t, other, "Default branch adds the same file")
-			behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+			conflictHead, _ := closureRun(t, other, "git", "rev-parse", "HEAD")
+			if !scenario.late {
+				behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+			}
 			firstLoopGitHubOrigin(t, j)
+			cause := "default-conflict"
+			if scenario.late {
+				cause = "default-behind"
+				// Advance the default after the clean return has been claimed,
+				// but before the local merge. The real merge now conflicts.
+				firstLoopLogChecks(t, &j)
+				firstLoopReplaceStub(t, j, "fid-wrapper", "binary = os.environ", `if args[:2] == ["--json", "start"]:
+    marker = Path(os.environ["FIRST_LOOP_STATE"]) / "late-default"
+    if not marker.exists():
+        import subprocess
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/trunk", `+strconv.Quote(strings.TrimSpace(conflictHead))+`], check=True)
+        marker.touch()
+binary = os.environ`)
+				w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+				peek := w.wantNext("", false, "rework", j.task)
+				if p21PathString(t, peek, "result", "rework", "cause") != cause {
+					t.Fatalf("expected clean preview: %v", peek)
+				}
+			}
 
 			// Leave a clean index with MERGE_HEAD, or commit the resolution,
 			// then interrupt before handing the branch off.
 			resolve := ""
-			if resolved {
+			if scenario.resolved {
 				resolve = `        subprocess.run(["git", "commit", "-qm", "Resolve default conflict"], check=True)
 `
 			}
@@ -229,10 +261,12 @@ func TestFirstLoopAssuredResumesExistingConflictWork(t *testing.T) {
     if work["kind"] == "resume":
         assert marker.read_text() == subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     log(kind="build", context=context, prompt=prompt, merging=merging)`)
-			firstLoopReplaceStub(t, j, "git", `if args[0] == "fetch":`, `if args[:2] == ["merge", "--no-edit"] and (Path(os.environ["FIRST_LOOP_STATE"]) / "conflict-resolution").exists():
+			if !scenario.late {
+				firstLoopReplaceStub(t, j, "git", `if args[0] == "fetch":`, `if args[:2] == ["merge", "--no-edit"] and (Path(os.environ["FIRST_LOOP_STATE"]) / "conflict-resolution").exists():
     print("resume must preserve the existing merge or resolution", file=sys.stderr)
     sys.exit(97)
 if args[0] == "fetch":`)
+			}
 			j.run(t, 1)
 			marker := strings.TrimSpace(string(readP21File(t, filepath.Join(j.state, "conflict-resolution"))))
 			if status, _ := closureRun(t, j.root, "git", "status", "--porcelain"); status != "" {
@@ -250,7 +284,7 @@ if args[0] == "fetch":`)
 				builds++
 				if builds == 2 {
 					work := call["context"].(map[string]any)["work"].(map[string]any)
-					if work["kind"] != "resume" || call["merging"] != !resolved {
+					if work["kind"] != "resume" || call["merging"] != !scenario.resolved || work["rework"].(map[string]any)["cause"] != cause {
 						t.Fatalf("builder did not receive the kept resolution: %v", call)
 					}
 				}

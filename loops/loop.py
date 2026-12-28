@@ -24,10 +24,14 @@ class FidFailure(RuntimeError):
         self.code = reply["error"]["code"]
         super().__init__(f"fid {args}: {self.code}; reply={raw!r}")
 
-def fid(cwd, *args):
+def fid(cwd, *args, transition_lock=None):
     deadline, backoff = time.monotonic() + 180, 1
+    inherited = {}
+    if transition_lock is not None:
+        fd = transition_lock.fileno()
+        inherited = {"env": {**os.environ, "FID_PR_TRANSITION_FD": str(fd)}, "pass_fds": (fd,)}
     while True:
-        p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
+        p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True, **inherited)
         raw = p.stdout if p.returncode == 0 else p.stderr
         try:
             if not raw.strip(): raise ValueError("empty output")
@@ -66,9 +70,12 @@ def fid(cwd, *args):
         except (ValueError, KeyError, TypeError) as e:
             raise RuntimeError(f"fid {args}: {e}; reply={raw!r}; stdout={p.stdout!r}; stderr={p.stderr!r}") from e
 
-def next_work(cwd, actor, model, claim=False):
+def next_work(cwd, actor, model, claim=False, transition_lock=None):
     scope = ["--epic", os.environ["LOOP_EPIC"]] if os.getenv("LOOP_EPIC") else []
-    return fid(cwd, "next", *scope, "--actor", actor, *(["--claim", "--model", model] if claim else []))
+    args = ["next", *scope, "--actor", actor, *(["--claim", "--model", model] if claim else [])]
+    if transition_lock is not None:
+        return fid(cwd, *args, transition_lock=transition_lock)
+    return fid(cwd, *args)
 def task_stem(task):
     return Path(task["spec_md_path"]).stem if task["spec_md_path"] else task["id"]
 def task_branch(task):
@@ -329,7 +336,7 @@ def pr_transition(cwd):
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "pr-transition.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
+        yield lock
 
 def ready_reviewed_pr(cwd, item, shown):
     handoff = shown["handoff"]
@@ -521,7 +528,9 @@ def prepare_assured_update(cwd, actor, model):
         AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run, prepare=True)
 
 def clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update=None):
-    if run(cwd, "git", "status", "--porcelain"): return False
+    if (run(cwd, "git", "status", "--porcelain") or
+            run(cwd, "git", "rev-parse", "--quiet", "--verify", "MERGE_HEAD", allowed=(0, 1))):
+        return False
     with update_heartbeat(cwd, hold):
         merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
         if merged.returncode not in (0, 1):
@@ -580,9 +589,9 @@ def main():
             work = next_work(cwd, actor, model, True)
         else:
             try:
-                with pr_transition(cwd):
+                with pr_transition(cwd) as lock:
                     prepare_assured_update(cwd, actor, model)
-                    work = next_work(cwd, actor, model, True)
+                    work = next_work(cwd, actor, model, True, transition_lock=lock)
             except DefaultUpdateUnavailable as error:
                 print(f"default update unavailable: {error}", flush=True)
                 return
