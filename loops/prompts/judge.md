@@ -1,8 +1,8 @@
 Judge whether this hand-off should merge as it stands in this fresh session.
-Read AGENTS.md from LOOP_INSTRUCTIONS, the approved brief below, the whole
-diff in LOOP_WORKTREE from review.handoff.base to review.handoff.head, the
-PR snapshot in context.pr, and fid's receipts in context.receipts: checks, lane, review rounds and
-findings. Name the actual
+Read AGENTS.md from LOOP_INSTRUCTIONS and the approved brief below. Read the
+whole diff in LOOP_WORKTREE from review.handoff.base to review.handoff.head,
+the PR snapshot in context.pr, and fid's receipts in context.receipts:
+checks, lane, review rounds and findings. Name the actual
 model. Required reviews have approved; CI is a separate gate enforced by
 fid done, so do not wait for CI or rerun full suites. Run focused probes
 only when they help assess the evidence.
