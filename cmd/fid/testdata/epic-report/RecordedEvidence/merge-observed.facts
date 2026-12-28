@@ -1,0 +1,41 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-1"
+FID-2 | "hand-off HOF-1 at commit-2 · in_review · Recorded work"
+FID-2 | "\"AGENTS.md\" · Assured"
+FID-2 | "\"checks/unit.sh\" · Assured · check definition: unit"
+
+WAIVERS
+FID-2 | "PDN-3 · current for recorded hand-off · human:mark · <time> · lane standard · commit-2 · Reviewed risk"
+
+OPEN FINDINGS
+FID-2 | "RND-1-1 · minor · code · RND-1 · cmd/fid/merge_records_test.go:111 · Retry conflicts lack coverage"
+
+CHECKS BY COMMIT
+FID-2 | "unit · CHK-1 · commit-2 · passed · receipt counts: true"
+
+CI BY COMMIT
+FID-2 | "PR-head CI evidence missing for commit-2 (the ledger records merge CI)"
+FID-2 | "merge commit-4 · trunk · https://github.com/mbell-nzl/fid/pull/63 · hand-off HOF-1"
+FID-2 | "commit-4 · CI · run 101 attempt 1 · success · CIR-1"
+
+REVIEWS
+FID-2 | "builder agent:builder · codex/gpt-6.1-sol"
+FID-2 | "RND-1 · primary · APPROVE · code, test-adequacy · agent:reviewer · codex/gpt-6.1-sol · same model family as builder (codex/gpt-6.1-sol) · commit-2 · current for recorded hand-off"
+FID-2 | "RND-2 · judge · sealed · current for recorded hand-off"
+
+CONFLICTS
+FID-2 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-2 | "QST-1 · agent:builder · <time> · Which rule applies?"
+FID-2 | "QST-1 · PDN-2 · recorded answerer human:mark · actual answerer not known from legacy attribution · Keep the old rule."
+
+PLAN CHANGES
+ | "epic approval PDN-1 (full plan current, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+ | "V1 · added · revision 1 · Review the result · review:code · confirmed by approval PDN-1 · human:mark"
+
+VALIDATIONS
+ | "V1 · current · Review the result · review:code · passed at commit-1 · human:mark · EVR-1"

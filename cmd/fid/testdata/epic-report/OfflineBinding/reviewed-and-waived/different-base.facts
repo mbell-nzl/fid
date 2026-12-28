@@ -1,0 +1,39 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-1"
+FID-2 | "hand-off HOF-1 at commit-2 · in_review · Offline hand-off"
+FID-2 | "\"AGENTS.md\" · Assured"
+
+WAIVERS
+FID-2 | "PDN-2 · not known (fingerprint missing) · human:mark · <time> · lane standard · commit-2 · Reviewed risk"
+
+OPEN FINDINGS
+FID-2 | "No open findings recorded"
+
+CHECKS BY COMMIT
+FID-2 | "unit · CHK-1 · commit-2 · passed · receipt counts: true"
+
+CI BY COMMIT
+FID-2 | "PR-head CI evidence missing for commit-2 (the ledger records merge CI)"
+FID-2 | "CI evidence missing for hand-off HOF-1 at commit-2 (no matching merge observation)"
+
+REVIEWS
+FID-2 | "builder agent:builder · codex/gpt-6.1-sol"
+FID-2 | "RND-1 · primary · APPROVE · code, test-adequacy · agent:reviewer · claude/opus-5.5 · different from recorded builder model families · commit-2 · currency not known (fingerprint missing)"
+FID-2 | "judge evidence missing (hand-off HOF-1 at commit-2)"
+FID-2 | "primary review evidence missing for commit-2"
+FID-2 | "separate review evidence missing for commit-2"
+
+CONFLICTS
+FID-2 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-2 | "question history not known (no questions recorded)"
+
+PLAN CHANGES
+ | "epic approval PDN-1 (full plan current, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+
+VALIDATIONS
+ | "No validations recorded"

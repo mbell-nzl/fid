@@ -1,4 +1,4 @@
-package show
+package journal
 
 import (
 	"fmt"
@@ -6,18 +6,19 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/config"
-	"github.com/mbell-nzl/fid/internal/journal"
 )
 
-func (c *Completion) checksBeforeCompletion(root string, records []checkrecord.Record) ([]checkrecord.Record, error) {
+// ChecksBeforeCompletion selects the finished receipts available when the
+// completion was recorded, in canonical journal order.
+func ChecksBeforeCompletion(root, completionID string, records []checkrecord.Record) ([]checkrecord.Record, error) {
 	finished := map[string]bool{}
 	found := false
-	err := journal.Visit(filepath.Join(config.LedgerDir(root), config.JournalDirName), func(event journal.Event) (bool, error) {
+	err := Visit(filepath.Join(config.LedgerDir(root), config.JournalDirName), func(event Event) (bool, error) {
 		for _, e := range event.Effects {
 			if e.Op != "insert" {
 				continue
 			}
-			if e.Table == "completions" && e.PK["id"] == c.ID {
+			if e.Table == "completions" && e.PK["id"] == completionID {
 				found = true
 				return true, nil
 			}
@@ -32,7 +33,7 @@ func (c *Completion) checksBeforeCompletion(root string, records []checkrecord.R
 		return nil, fmt.Errorf("read completed check boundary: %w", err)
 	}
 	if !found {
-		return nil, fmt.Errorf("completion %s missing from journal", c.ID)
+		return nil, fmt.Errorf("completion %s missing from journal", completionID)
 	}
 	before := []checkrecord.Record{}
 	// checkread.Read already supplies finish journal order. Filter by result
