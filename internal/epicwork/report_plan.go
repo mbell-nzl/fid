@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 )
 
 func (r *reportReader) readPlanApprovals(current epicplan.Approval, binding epicplan.Binding) error {
@@ -87,4 +88,23 @@ func (r *reportReader) readPlanBlockerExceptions() error {
 		r.add(reportPlanChanges, task, "recorded blocker exception · blocks %s · under approval %s · link event %s", target, approval, event)
 	}
 	return rows.Err()
+}
+
+func (r *reportReader) readPreApproval() error {
+	run, err := epicrun.Current(r.conn, r.root, r.EpicID)
+	if err != nil || run == nil {
+		return err
+	}
+	r.add(reportPlanChanges, "", "pre-approval %s (%s) · %s · %s · %s", run.Run.ID, run.State, run.Run.Actor, run.Run.At, run.Run.Reason)
+	r.add(reportPlanChanges, "", "epic branch %s · starting %s %s · green push CI recorded", run.Run.Branch, run.Run.Base.Ref, run.Run.Base.Commit)
+	for _, pattern := range run.Run.ProtectedPaths {
+		r.add(reportRules, "", "Protected path %s", pattern)
+	}
+	for _, change := range run.Changes {
+		r.add(reportPlanChanges, "", "%s · under pre-approval %s", change, run.Run.ID)
+	}
+	if w := run.Withdrawal; w != nil {
+		r.add(reportPlanChanges, "", "withdrawn by %s · %s · %s", w.Actor, w.At, w.Reason)
+	}
+	return nil
 }

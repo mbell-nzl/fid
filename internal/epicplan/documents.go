@@ -27,7 +27,7 @@ type Document struct {
 	Missing bool   `json:"missing,omitempty"`
 }
 
-func documentLinks(q db.Queryer, epic string, snapshot *Snapshot) ([]Document, error) {
+func documentLinks(q db.Queryer, epic string, snapshot *Snapshot, allRecipes bool) ([]Document, error) {
 	rows, err := q.Query(`SELECT i.id,i.spec_md_path FROM issues i LEFT JOIN issues p ON p.id=i.parent_id
  WHERE i.spec_md_path IS NOT NULL AND (i.id=? OR (i.kind='task' AND i.parent_id=?) OR (i.kind='subtask' AND p.parent_id=?))
  ORDER BY i.id`, epic, epic, epic)
@@ -47,7 +47,7 @@ func documentLinks(q db.Queryer, epic string, snapshot *Snapshot) ([]Document, e
 		return nil, err
 	}
 	for _, v := range snapshot.Validations {
-		if v.Verifier == "human" {
+		if v.Verifier == "human" || allRecipes && v.Recipe != "" {
 			files = append(files, Document{Subject: v.ID, Path: v.Recipe})
 		}
 	}
@@ -121,7 +121,7 @@ type documentUnavailable struct{ error }
 func (e documentUnavailable) Unwrap() error { return e.error }
 
 func readDocuments(q db.Queryer, epic, root string, snapshot *Snapshot) (*Documents, error) {
-	files, err := documentLinks(q, epic, snapshot)
+	files, err := documentLinks(q, epic, snapshot, false)
 	if err != nil {
 		return nil, err
 	}
@@ -133,12 +133,21 @@ func readDocuments(q db.Queryer, epic, root string, snapshot *Snapshot) (*Docume
 	if err != nil {
 		return nil, documentUnavailable{err}
 	}
-	docs.Commit = source.Commit
+	return readDocumentsAt(root, source.Commit, files)
+}
+
+func readDocumentsAt(root, commit string, files []Document) (*Documents, error) {
+	docs := &Documents{Files: files}
+	if len(files) == 0 {
+		return docs, nil
+	}
+	docs.Commit = commit
+	var err error
 	byPath := map[string]Document{}
 	for i, link := range files {
 		d, found := byPath[link.Path]
 		if !found {
-			d, err = ReadDocument(root, source.Commit, link.Path)
+			d, err = ReadDocument(root, commit, link.Path)
 			if err != nil {
 				return nil, documentUnavailable{err}
 			}
@@ -166,7 +175,11 @@ func LiveBinding(q db.Queryer, epic, root string) (Binding, error) {
 // BoundDocuments validates an approval's attested links and digest grammar
 // against the ledger. Git is deliberately absent from journal admission.
 func BoundDocuments(q db.Queryer, epic string, b Binding, docs *Documents) (Binding, error) {
-	links, err := documentLinks(q, epic, b.Snapshot)
+	return boundDocuments(q, epic, b, docs, false)
+}
+
+func boundDocuments(q db.Queryer, epic string, b Binding, docs *Documents, allRecipes bool) (Binding, error) {
+	links, err := documentLinks(q, epic, b.Snapshot, allRecipes)
 	if err != nil {
 		return b, err
 	}
@@ -193,7 +206,7 @@ func BoundDocuments(q db.Queryer, epic string, b Binding, docs *Documents) (Bind
 // For replay, today's links are observable but file versions are not. Reuse
 // the attested bytes for matching paths, checking link changes independently.
 func replayDocuments(q db.Queryer, epic string, snapshot *Snapshot, prior *Documents) (*Documents, error) {
-	links, err := documentLinks(q, epic, snapshot)
+	links, err := documentLinks(q, epic, snapshot, false)
 	if err != nil {
 		return nil, err
 	}
@@ -266,4 +279,27 @@ func recipeCurrent(v Validation, p Pass, closed CloseBinding, roots []string) bo
 	}
 	current, err := ReadDocument(root, source.Commit, v.Recipe)
 	return err == nil && !current.Missing && current.Digest == digest
+}
+
+// RunBindingAt binds the full plan, including every linked recipe, at the
+// exact starting commit. Ordinary approvals retain their historical grammar.
+func RunBindingAt(q db.Queryer, epic, root, commit string) (Binding, error) {
+	b, err := FullBinding(q, epic)
+	if err != nil {
+		return b, err
+	}
+	files, err := documentLinks(q, epic, b.Snapshot, true)
+	if err != nil {
+		return b, err
+	}
+	b.Snapshot.Documents, err = readDocumentsAt(root, commit, files)
+	if err != nil {
+		return b, err
+	}
+	return snapshotBinding(*b.Snapshot, b.Generation)
+}
+
+// BoundRunDocuments checks the recorded links without reading Git during replay.
+func BoundRunDocuments(q db.Queryer, epic string, b Binding, docs *Documents) (Binding, error) {
+	return boundDocuments(q, epic, b, docs, true)
 }

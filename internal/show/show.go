@@ -125,6 +125,9 @@ func (result Result) Fields() map[string]any {
 	}
 	if result.EpicPlan != nil {
 		fields["epic_approval"] = result.EpicPlan.Approval
+		if result.EpicPlan.PreApproval != nil {
+			fields["pre_approval"] = result.EpicPlan.PreApproval
+		}
 		fields["plan"] = result.EpicPlan.Plan.Tasks
 		fields["validations"] = result.EpicPlan.Validations
 	}

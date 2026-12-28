@@ -4,16 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 const (
-	runsProjection       = "{total_count, runs: [.workflow_runs[] | {id, run_attempt, workflow_id, name, path, event, head_sha, status, conclusion, html_url}]}"
-	commitTreeProjection = "{sha, tree: .tree.sha}"
-	pageSize             = 100
-	maxCIPages           = 100
+	runsProjection        = "{total_count, runs: [.workflow_runs[] | {id, run_attempt, workflow_id, name, path, event, head_sha, status, conclusion, html_url}]}"
+	defaultRunsProjection = "{total_count, runs: [.workflow_runs[] | {id, run_attempt, workflow_id, name, path, event, head_sha, head_branch, status, conclusion, html_url}]}"
+	commitTreeProjection  = "{sha, tree: .tree.sha}"
+	pageSize              = 100
+	maxCIPages            = 100
 )
 
 // api names both host and repository explicitly. gh api has no --repo flag;
@@ -49,6 +51,22 @@ func (client *Client) CommitTree(ctx context.Context, sha string) (string, error
 // or oversized listing cannot produce even a partially green observation.
 // The timeout and output budget cover the whole observation, not just a page.
 func (client *Client) MergeCommitCI(ctx context.Context, sha string) (CI, error) {
+	return client.commitCI(ctx, sha, "", runsProjection)
+}
+
+// DefaultCommitCI restricts the observation to pushes on the default branch.
+func (client *Client) DefaultCommitCI(ctx context.Context, sha string) (CI, error) {
+	ci, err := client.commitCI(ctx, sha, "&branch="+url.QueryEscape(client.branch)+"&event=push", defaultRunsProjection)
+	if err != nil {
+		return CI{}, err
+	}
+	if err := ValidateGreenCI(client.repo, client.branch, sha, ci.Runs); err != nil {
+		return CI{}, err
+	}
+	return ci, nil
+}
+
+func (client *Client) commitCI(ctx context.Context, sha, query, projection string) (CI, error) {
 	if !oidPattern.MatchString(sha) {
 		return CI{}, fmt.Errorf("invalid commit SHA")
 	}
@@ -59,8 +77,8 @@ func (client *Client) MergeCommitCI(ctx context.Context, sha string) (CI, error)
 	seen := make(map[[2]int64]bool)
 	identities := make(map[int64]WorkflowRun)
 	for page := 1; page <= maxCIPages; page++ {
-		path := "actions/runs?head_sha=" + sha + "&per_page=" + strconv.Itoa(pageSize) + "&page=" + strconv.Itoa(page)
-		data, err := client.api(ctx, path, runsProjection)
+		path := "actions/runs?head_sha=" + sha + "&per_page=" + strconv.Itoa(pageSize) + "&page=" + strconv.Itoa(page) + query
+		data, err := client.api(ctx, path, projection)
 		if err != nil {
 			return CI{}, err
 		}
@@ -79,6 +97,10 @@ func (client *Client) MergeCommitCI(ctx context.Context, sha string) (CI, error)
 			return CI{}, unavailable(MalformedResponse, "incomplete or changing CI pagination", nil)
 		}
 		for _, run := range response.Runs {
+			if query == "" {
+				// The ordinary merge observation has no branch field in its wire format.
+				run.HeadBranch = ""
+			}
 			key := [2]int64{run.ID, run.Attempt}
 			previous, exists := identities[run.ID]
 			if seen[key] || exists && (previous.WorkflowID != run.WorkflowID || previous.HeadSHA != run.HeadSHA || previous.Event != run.Event) {

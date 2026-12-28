@@ -156,6 +156,10 @@ func reviewFailure(cmd *cobra.Command, operation string, cause error, actor stri
 	}
 	argument, allowed := "input", "an independent review of the latest hand-off"
 	switch operation {
+	case "epic.pre-approve":
+		argument, allowed = "epic", "a sequential epic with a before-landing validation, green default-branch CI, protected paths and a person on input and error terminals"
+	case "epic.withdraw":
+		argument, allowed = "epic", "an open epic run and a person withdrawing its approval"
 	case "merge.record":
 		argument, allowed = "task", "an agent recording a ready hand-off at its exact head"
 	case "merge.finish":

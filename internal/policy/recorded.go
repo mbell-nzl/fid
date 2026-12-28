@@ -17,6 +17,11 @@ func (effective Effective) ValidateRecorded() error {
 	if err := config.ValidateRequiredGitHubChecks(effective.RequiredGitHubChecks); err != nil {
 		return err
 	}
+	if effective.EpicProtectedPaths != nil {
+		if err := recordedGlobs("epic_protected_paths", effective.EpicProtectedPaths); err != nil {
+			return err
+		}
+	}
 	if err := config.ValidateOrchestrators(effective.Orchestrators); err != nil {
 		return err
 	}

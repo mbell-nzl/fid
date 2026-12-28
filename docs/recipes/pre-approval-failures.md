@@ -3,6 +3,15 @@
 The orchestrator rehearses each failure below on a practice repository, one at a time,
 and saves what fid and the loop said. fid's own ledger and `main` aren't touched.
 
+The pre-approval command and plan-currency journeys can be run now with the
+rehearsal build tag and a stub GitHub reader. The normal-build recovery journey
+proves the restored record cannot grant permission.
+
+```sh
+go test -tags fid_epic_rehearsal ./cmd/fid -run '^TestPreApprovalRehearsal' -count=1
+go test ./cmd/fid -run '^TestPreApprovalDisabled' -count=1
+```
+
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
 failure below, push the commit straight to the local repository's epic branch.

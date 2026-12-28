@@ -48,6 +48,7 @@ type Effective struct {
 	TestAdequacySet      bool                    `json:"test_adequacy_set"`
 	Orchestrators        []string                `json:"orchestrators,omitempty"`
 	RequiredGitHubChecks []string                `json:"required_github_checks,omitempty"`
+	EpicProtectedPaths   []string                `json:"epic_protected_paths,omitempty"`
 	// Zero preserves historical snapshot bytes and means the default of three.
 	MaxBehindUpdates int64 `json:"max_behind_updates,omitempty"`
 }
@@ -68,6 +69,9 @@ func Resolve(file config.ProjectFile) Effective {
 	}
 	result.Orchestrators = canonicalSet(file.Orchestrators)
 	result.RequiredGitHubChecks = canonicalSet(file.RequiredGitHubChecks)
+	if len(file.EpicProtectedPaths) != 0 {
+		result.EpicProtectedPaths = canonicalSet(file.EpicProtectedPaths)
+	}
 	if file.MaxBehindUpdates != 3 {
 		result.MaxBehindUpdates = file.MaxBehindUpdates
 	}
