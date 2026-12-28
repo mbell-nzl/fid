@@ -229,8 +229,11 @@ the open draft PR has that head before handing off. On an interrupted
 successful push, an open draft PR at the exact local commit descended
 from the original hand-off can resume. For a clean default-behind return,
 the loop checks and hands off that exact published head before merging a
-newer default tip. If it cannot safely finish the published update through
-the clean shortcut, it parks with instructions for manual reconciliation.
+newer default tip. On an Assured resume, a true
+`rework_fingerprint_unchanged` also skips the merge, even if GitHub still
+reports the original head. The publication checks still apply. If it cannot
+safely finish the published update through the clean shortcut, it parks with
+instructions for manual reconciliation.
 Unavailable or changed PR confirmation parks the update for another pass,
 preserving its original immutable hand-off. The normal review and completion rules apply. When
 the updated hand-off's required reviews approve, the loop marks the PR

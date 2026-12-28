@@ -539,7 +539,11 @@ def clean_default_update(cwd, actor, model, work, hold, output, branch, prior, u
         return False
     with update_heartbeat(cwd, hold):
         published = update is not None and update.already_published
-        if not published:
+        # GitHub may still report the old head after a successful push.
+        # Finish an unchanged pending Assured update before merging again.
+        resumed_unchanged = (update is not None and work["kind"] == "resume" and
+                             work.get("rework_fingerprint_unchanged") is True)
+        if not published and not resumed_unchanged:
             merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
             if merged.returncode not in (0, 1):
                 raise RuntimeError(f"default merge failed: {merged.stdout!r}; {merged.stderr!r}")

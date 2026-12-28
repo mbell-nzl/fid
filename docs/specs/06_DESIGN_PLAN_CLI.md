@@ -1560,10 +1560,12 @@ The builder merges the default branch, checks and hands off again. For
 Assured default returns, the loop rechecks the open draft PR on resume and
 before and after publishing the exact new head (see LOOP_CONTRACT.md). A
 resumed clean update hands off its already published head before merging a
-newer default tip. If that cannot be done safely, it parks for manual
-reconciliation. Failed confirmation parks work with the prior hand-off. The loop
-marks the PR ready again once the updated hand-off's required reviews
-approve. This return adds no review round or cap charge. Earlier rounds
+newer default tip. A resume with `rework_fingerprint_unchanged: true` also
+skips the merge if GitHub still reports the original head, with the same
+publication checks. If the published update cannot be finished safely, it
+parks for manual reconciliation. Failed confirmation parks work with the
+prior hand-off. The loop marks the PR ready again once the updated hand-off's
+required reviews approve. This return adds no review round or cap charge. Earlier rounds
 and approval stay current exactly while the new hand-off's fingerprint
 matches. A clean
 approved task cannot be taken back to fix an open minor; it needs an answer

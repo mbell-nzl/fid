@@ -123,7 +123,7 @@ binary = os.environ`)
 
 func TestFirstLoopAssuredPushedUpdateResume(t *testing.T) {
 	t.Parallel()
-	for _, timing := range []string{"before-confirmation", "after-confirmation"} {
+	for _, timing := range []string{"before-confirmation", "after-confirmation", "stale-confirmation"} {
 		t.Run(timing, func(t *testing.T) {
 			t.Parallel()
 			j := newFirstLoop(t, "assured")
@@ -134,10 +134,23 @@ func TestFirstLoopAssuredPushedUpdateResume(t *testing.T) {
 			before := w.call("show", j.task)
 			firstLoopAdvanceBehind(t, j)
 			firstLoopGitHubOrigin(t, j)
-			firstLoopInterruptBehind(t, j, "before-handoff")
+			if timing == "stale-confirmation" {
+				// GitHub reports the original head after the push and again
+				// when the loop resumes, despite the remote ref having moved.
+				head := p21PathString(t, before, "result", "handoff", "head")
+				p22Write(t, j.state, "pr-observation", `{"headRefOid":`+strconv.Quote(head)+`}`)
+				if out := j.run(t, 0); !strings.Contains(out, "need OPEN at the expected head") {
+					t.Fatalf("fixture did not interrupt after a stale confirmation: %s", out)
+				}
+			} else {
+				firstLoopInterruptBehind(t, j, "before-handoff")
+			}
 			pushed, _ := closureRun(t, j.root, "git", "rev-parse", "HEAD")
 			pushed = strings.TrimSpace(pushed)
 			refs := firstLoopRemoteRefs(t, j)
+			if pushed == p21PathString(t, before, "result", "handoff", "head") || !strings.Contains(refs, pushed+"\trefs/heads/") {
+				t.Fatalf("fixture did not publish the pending head %s: %s", pushed, refs)
+			}
 			other := gittest.AddWorktree(t, j.root)
 			behindGit(t, other, "checkout", "--detach", "origin/trunk")
 			p22Write(t, other, "later.txt", "Default advanced during the interruption\n")
@@ -177,6 +190,11 @@ binary = os.environ`)
 			if err := os.Remove(filepath.Join(j.state, "pr-unavailable")); err != nil {
 				t.Fatal(err)
 			}
+			if timing == "stale-confirmation" {
+				if err := os.Remove(filepath.Join(j.state, "pr-observation")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			// A different PR head or a dirty published worktree still stops
 			// the update. Neither may send a builder to merge a newer default.
 			if timing == "before-confirmation" {
@@ -201,7 +219,7 @@ binary = os.environ`)
 				}
 			}
 			checks := 4
-			if timing == "after-confirmation" {
+			if timing != "before-confirmation" {
 				checks++
 			}
 			firstLoopAssertBehindUpdate(t, j, before, j.run(t, 0), checks, 2, "current")
