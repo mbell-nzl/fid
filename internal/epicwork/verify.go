@@ -102,6 +102,11 @@ func Pass(o Options) (Result, error) {
 		if err != nil {
 			return nil, Result{}, err
 		}
+		if v.AfterLanding != "" {
+			if err := epicplan.RequireLanding(q, o.EpicID, merges); err != nil {
+				return nil, Result{}, err
+			}
+		}
 		var recipeDigest string
 		if v.Verifier == "human" {
 			document, err := epicplan.ReadDocument(o.WorkspaceRoot, commit, v.Recipe)
@@ -173,6 +178,13 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 	commit, merges, err := verifiedCommit(q, o)
 	if err != nil {
 		return Result{}, err
+	}
+	if slices.ContainsFunc(p.Validations, func(v epicplan.Validation) bool {
+		return v.AfterLanding != "" && strings.HasPrefix(v.Verifier, "check:")
+	}) {
+		if err := epicplan.RequireLanding(q, o.EpicID, merges); err != nil {
+			return Result{}, err
+		}
 	}
 	loaded, err := policy.Load(o.WorkspaceRoot)
 	if err != nil {

@@ -127,8 +127,9 @@ Avoid: treating an unchecked assertion as evidence or as an epic validation.
 **Validation**
 Definition: An epic-level claim with a verifier: `check:<name>`,
 `review:<profile>` or `human`. A human validation also names a project-relative
-fixture recipe. Its pass must remain current for the validation list and the
-epic's completed-task merges before the epic may close.
+fixture recipe. A validation is due before landing unless its plan records
+why it must wait until after landing. Its pass must remain current for the
+validation list and the epic's completed-task merges before the epic may close.
 Use when: defining how the epic's delivered outcome will be demonstrated.
 Avoid: confusing the claim with its pass or with a task acceptance criterion.
 

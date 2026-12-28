@@ -95,7 +95,7 @@ func (text textWriter) validation(v Validation, idWidth int) []string {
 		text.renderer.Colorize(role, state) + strings.Repeat(" ", max(len("[missing]")-display.VisibleWidth(state), 0)) + "  "
 	claimIndent := display.VisibleWidth(prefix)
 	continuation := strings.Repeat(" ", claimIndent)
-	value := v.Claim + " · " + v.Verifier
+	value := v.Claim + " · " + v.Verifier + " · " + v.Timing()
 	if v.Recipe != "" {
 		value += " · " + v.Recipe
 	}

@@ -101,7 +101,11 @@ func validateValidationChange(tx *sql.Tx, event Event, count int) error {
 		return fmt.Errorf("validation change requires exactly one revision")
 	}
 	e := event.Effects[0]
-	if !currentKeys(e.Values, "ordinal claim verifier recipe removed") || e.PK["epic_id"] != event.Aggregate.ID {
+	keys := "ordinal claim verifier recipe removed"
+	if _, present := e.Values["after_landing"]; present {
+		keys += " after_landing"
+	}
+	if !currentKeys(e.Values, keys) || e.PK["epic_id"] != event.Aggregate.ID {
 		return fmt.Errorf("validation change differs from epic")
 	}
 	list, generation, ordinal, err := epicplan.Read(tx, event.Aggregate.ID)
@@ -130,7 +134,7 @@ func validateValidationChange(tx *sql.Tx, event Event, count int) error {
 		for _, old := range list {
 			if old.Ordinal == v.Ordinal {
 				found = true
-				if event.EventType == "epic.validation.remove" && (v.Claim != old.Claim || v.Verifier != old.Verifier || v.Recipe != old.Recipe) {
+				if event.EventType == "epic.validation.remove" && (v.Claim != old.Claim || v.Verifier != old.Verifier || v.Recipe != old.Recipe || v.AfterLanding != old.AfterLanding) {
 					return fmt.Errorf("removal must retain validation identity")
 				}
 			}

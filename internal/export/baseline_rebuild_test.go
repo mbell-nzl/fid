@@ -41,6 +41,10 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	for index, row := range want["issues"] {
 		want["issues"][index] = strings.TrimSuffix(row, "]") + ",null]"
 	}
+	// Migration 55 adds a before-landing default to each historical revision.
+	for index, row := range want["epic_validation_changes"] {
+		want["epic_validation_changes"][index] = strings.TrimSuffix(row, "]") + `,""]`
+	}
 	root := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	result, err := Import(ImportOptions{ArchivePath: "testdata/real-shaped-45.zip", RepositoryRoot: root, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "baseline-journey"})
 	if err != nil || result.EventCount != 80 {

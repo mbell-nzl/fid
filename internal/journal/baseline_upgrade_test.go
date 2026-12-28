@@ -72,6 +72,12 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 					before[table] = []string{after[table][0]}
 				}
 			}
+			// Migration 55 appends a before-landing default. The legacy
+			// projection fixtures contain no validation rows.
+			if len(before["epic_validation_changes"]) != 1 || len(after["epic_validation_changes"]) != 1 {
+				t.Fatal("expected empty historical validation table")
+			}
+			before["epic_validation_changes"][0] = after["epic_validation_changes"][0]
 			// Migration 52 expands the answer CHECK constraints; retain every row.
 			before["person_decisions"][0] = after["person_decisions"][0]
 			// These historical Events predate automatic merges, hand-off lane
