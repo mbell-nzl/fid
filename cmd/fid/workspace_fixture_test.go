@@ -54,6 +54,7 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	exitCode := runCommandTestSuite(m)
+	gittest.CompactTestLog()
 	os.Exit(exitCode)
 }
 
@@ -71,7 +72,7 @@ func runCommandTestSuite(m interface{ Run() int }) int {
 		return 1
 	}
 	defer ghCleanup()
-	configHome, err := os.MkdirTemp("", "fid-test-config-")
+	configHome, err := gittest.MkdirTemp("", "fid-test-config-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create isolated user config: %v\n", err)
 		return 1
@@ -96,7 +97,7 @@ func runCommandTestSuite(m interface{ Run() int }) int {
 		fmt.Fprintf(os.Stderr, "keep the Go build cache: %v\n", err)
 		return 1
 	}
-	cacheHome, err := os.MkdirTemp("", "fid-test-cache-")
+	cacheHome, err := gittest.MkdirTemp("", "fid-test-cache-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create isolated user cache: %v\n", err)
 		return 1
@@ -107,7 +108,7 @@ func runCommandTestSuite(m interface{ Run() int }) int {
 		return 1
 	}
 
-	templateRoot, err := os.MkdirTemp("", "fid-pristine-workspace-")
+	templateRoot, err := gittest.MkdirTemp("", "fid-pristine-workspace-")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "create pristine workspace root: %v\n", err)
 		return 1
@@ -193,7 +194,7 @@ func commandRepositoryRoot() string {
 
 func clonePristineWorkspace(t *testing.T) string {
 	t.Helper()
-	destination := t.TempDir()
+	destination := gittest.TempDir(t)
 	clonePristineWorkspaceInto(t, destination)
 	return destination
 }
@@ -234,7 +235,7 @@ func cloneReusableWorkspaceFixtureInto(t *testing.T, key, destination string, bu
 		if err := gittest.CheckRepository(workspace); err != nil {
 			t.Fatalf("build reusable workspace fixture: %v", err)
 		}
-		templateRoot, err := os.MkdirTemp("", "fid-reusable-workspace-")
+		templateRoot, err := gittest.MkdirTemp("", "fid-reusable-workspace-")
 		if err != nil {
 			t.Fatalf("create reusable workspace fixture: %v", err)
 		}
@@ -250,7 +251,7 @@ func cloneReusableWorkspaceFixtureInto(t *testing.T, key, destination string, bu
 	}
 
 	if destination == "" {
-		destination = t.TempDir()
+		destination = gittest.TempDir(t)
 	} else if err := os.MkdirAll(destination, 0o755); err != nil {
 		t.Fatalf("create reusable workspace destination: %v", err)
 	}

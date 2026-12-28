@@ -1,0 +1,47 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk local-commit-1"
+FID-2 | "changed paths missing (no hand-off recorded) · todo · Original task"
+FID-3 | "changed paths missing (no hand-off recorded) · todo · Added task"
+
+WAIVERS
+FID-2 | "waivers: none recorded"
+FID-3 | "waivers: none recorded"
+
+OPEN FINDINGS
+FID-2 | "findings not known (no reviews recorded)"
+FID-3 | "findings not known (no reviews recorded)"
+
+CHECKS BY COMMIT
+FID-2 | "check evidence missing (no hand-off recorded)"
+FID-3 | "check evidence missing (no hand-off recorded)"
+
+CI BY COMMIT
+FID-2 | "CI evidence missing (no hand-off recorded)"
+FID-3 | "CI evidence missing (no hand-off recorded)"
+
+REVIEWS
+FID-2 | "builder model not known (no holds recorded)"
+FID-2 | "judge evidence missing (no hand-off recorded)"
+FID-2 | "review evidence missing (no hand-off recorded)"
+FID-3 | "builder model not known (no holds recorded)"
+FID-3 | "judge evidence missing (no hand-off recorded)"
+FID-3 | "review evidence missing (no hand-off recorded)"
+
+CONFLICTS
+FID-2 | "conflicts not known (no conflict observations recorded)"
+FID-3 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-2 | "question history not known (no questions recorded)"
+FID-3 | "question history not known (no questions recorded)"
+
+PLAN CHANGES
+ | "epic approval PDN-1 (full plan stale, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+ | "FID-2 criteria changed · awaiting approval (since PDN-1)"
+ | "FID-3 added to plan · awaiting approval (since PDN-1)"
+
+VALIDATIONS
+ | "No validations recorded"
