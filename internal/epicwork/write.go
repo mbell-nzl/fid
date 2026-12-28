@@ -254,7 +254,7 @@ func Approve(o Options) (Result, error) {
 			return r, err
 		}
 	}
-	preview, err := epicplan.Preview(q, o.EpicID)
+	preview, err := epicplan.Preview(q, o.EpicID, o.WorkspaceRoot)
 	_ = q.Close()
 	if err != nil {
 		return Result{}, err
@@ -271,7 +271,7 @@ func Approve(o Options) (Result, error) {
 	}
 	o = o.frozen()
 	return o.write("epic.approve", func(q *sql.DB) ([]journal.Effect, Result, error) {
-		p, err := epicplan.Preview(q, o.EpicID)
+		p, err := epicplan.Preview(q, o.EpicID, o.WorkspaceRoot)
 		if err != nil {
 			return nil, Result{}, err
 		}

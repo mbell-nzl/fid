@@ -7,8 +7,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
-func (result *Result) addUnaccepted(conn workrecord.Queryer) error {
-	tasks, err := workrecord.Unaccepted(conn)
+func (result *Result) addUnaccepted(conn workrecord.Queryer, root string) error {
+	tasks, err := workrecord.Unaccepted(conn, root)
 	if err != nil {
 		return err
 	}

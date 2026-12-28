@@ -50,7 +50,7 @@ func (fixture *statusFixture) detail(details ...showDetail) {
 				fmt.Sprintf("AC-%s-%d", detail.id, index+1), detail.id, index+1, text)
 		}
 	}
-	approveReadyCommandRows(fixture.t, conn)
+	approveReadyCommandRows(fixture.t, conn, fixture.workspace)
 }
 
 func showSubtask(id, title, status string, task *string) readyCommandRow {

@@ -1,8 +1,10 @@
 package export
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -266,6 +268,79 @@ func TestArchiveLaneLoweringKeepsThePlanningAuthorityBoundary(t *testing.T) {
 			}
 			if lane != want {
 				t.Fatalf("lane after import = %s, want %s", lane, want)
+			}
+		})
+	}
+}
+
+func TestArchiveStartBindsApprovedBrief(t *testing.T) {
+	t.Parallel()
+	for _, probe := range []string{"valid", "alternate fields key", "missing", "wrong approval", "wrong digest", "wrong path"} {
+		t.Run(probe, func(t *testing.T) {
+			t.Parallel()
+			validator := startArchiveValidatorAt(t, fiddb.ActiveMigrationVersion)
+			if _, err := validator.conn.Exec(`UPDATE issues SET spec_md_path='brief.md' WHERE id='FID-a'`); err != nil {
+				t.Fatal(err)
+			}
+			binding, err := epicplan.FullBinding(validator.conn, "FID-epic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			commit, digest := strings.Repeat("a", 40), "sha256:"+strings.Repeat("b", 64)
+			binding.Snapshot.Documents = &epicplan.Documents{Commit: commit, Files: []epicplan.Document{{Subject: "FID-a", Path: "brief.md", Digest: digest}}}
+			binding.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(encodedLean(binding.Snapshot))))
+			at := time.Date(2026, 11, 10, 9, 1, 0, 0, time.UTC)
+			approval := journal.Event{EventSchema: journal.EventSchemaV2, EventID: "EVT-20261110-000003", EventType: "epic.approve", CommandName: "epic.approve", OccurredAt: at, ActorV2: journal.EventActor{ActorID: "mark", ActorType: "human", Producer: "fid-standalone", ProvenanceRef: "project-local-attribution"}, Aggregate: journal.Aggregate{ID: "FID-epic", Type: "epic", Sequence: 1}, Effects: []journal.Effect{
+				{Op: "insert", Table: "person_decisions", PK: map[string]any{"id": "PDN-plan"}, Values: map[string]any{"kind": "approve-epic", "actor": "human:mark", "subject_type": "epic", "subject_id": "FID-epic", "binding_id": binding.Digest, "binding_json": encodedLean(binding), "reason": "Reviewed plan", "decided_at": at.Format(time.RFC3339)}},
+			}}
+			acceptMergeArchiveEvent(t, validator, approval)
+			start := archiveStartEvent(t)
+			start.EventID = "EVT-20261110-000004"
+			last := start.Effects[len(start.Effects)-1].Values
+			last["result_event_id"] = start.EventID
+			var receipt map[string]any
+			if err := json.Unmarshal([]byte(last["result_json"].(string)), &receipt); err != nil {
+				t.Fatal(err)
+			}
+			brief := epicplan.ApprovedBrief{ApprovalID: "PDN-plan", Commit: commit, Path: "brief.md", Digest: digest}
+			switch probe {
+			case "wrong approval":
+				brief.ApprovalID = "PDN-other"
+			case "wrong digest":
+				brief.Digest = "sha256:" + strings.Repeat("c", 64)
+			case "wrong path":
+				brief.Path = "other.md"
+			}
+			if probe != "missing" {
+				receipt["fields"].(map[string]any)["approved_brief"] = brief
+			}
+			if probe == "alternate fields key" {
+				receipt["Fields"] = receipt["fields"]
+				delete(receipt, "fields")
+			}
+			raw, err := journal.MarshalCanonicalJSON(receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			last["result_json"] = string(raw)
+			before := handoffProjectionSnapshot(t, validator)
+			err = applyLeanEmptyEvent(validator, "import", start)
+			valid := probe == "valid" || probe == "alternate fields key"
+			if (err == nil) != valid {
+				t.Fatalf("start %s = %v", probe, err)
+			}
+			if !valid {
+				if before != handoffProjectionSnapshot(t, validator) {
+					t.Fatal("forged start changed projection")
+				}
+				return
+			}
+			if _, err := validator.conn.Exec(`UPDATE issues SET spec_md_path='other.md' WHERE id='FID-a'`); err != nil {
+				t.Fatal(err)
+			}
+			got, err := epicplan.StartedBrief(validator.conn, "FID-a")
+			if err != nil || got == nil || *got != brief {
+				t.Fatalf("imported brief = %+v, %v", got, err)
 			}
 		})
 	}

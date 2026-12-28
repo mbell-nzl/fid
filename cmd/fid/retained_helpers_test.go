@@ -96,7 +96,7 @@ func seedReadyCommandRows(t *testing.T, conn *sql.DB, rows []readyCommandRow) {
 // approveReadyCommandRows binds the entire seeded plan after fixture setup.
 // These approvals exist only in the synthetic SQL projections used by the
 // display and scheduling tests.
-func approveReadyCommandRows(t *testing.T, conn *sql.DB) {
+func approveReadyCommandRows(t *testing.T, conn *sql.DB, root string) {
 	t.Helper()
 	rows, err := conn.Query(`SELECT id,created_at FROM issues WHERE kind='epic' ORDER BY id`)
 	if err != nil {
@@ -118,7 +118,7 @@ func approveReadyCommandRows(t *testing.T, conn *sql.DB) {
 		t.Fatal(err)
 	}
 	for _, e := range epics {
-		plan, err := epicplan.FullBinding(conn, e.id)
+		plan, err := epicplan.LiveBinding(conn, e.id, root)
 		if err != nil {
 			t.Fatal(err)
 		}

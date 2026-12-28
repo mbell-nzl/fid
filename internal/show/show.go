@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/decisionview"
+	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/mergeready"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
+	"github.com/mbell-nzl/fid/internal/reviewwork"
 	"github.com/mbell-nzl/fid/internal/status"
 )
 
@@ -40,6 +42,7 @@ type Result struct {
 	Completion     *Completion
 	JudgeRounds    []reviewrecord.RoundView
 	EpicPlan       *EpicPlan
+	ApprovedBrief  *epicplan.ApprovedBrief
 	Usage          *Usage
 	Moves          []Move
 	MergeReadiness *mergeready.Result
@@ -57,6 +60,9 @@ func Build(options Options) (Result, error) {
 	}
 	if err := result.readEpic(options.WorkspaceRoot); err != nil {
 		return Result{}, fmt.Errorf("read epic plan: %w", err)
+	}
+	if err := result.readApprovedBrief(options.WorkspaceRoot); err != nil {
+		return Result{}, fmt.Errorf("read approved brief: %w", err)
 	}
 	if err := result.readUsage(options.WorkspaceRoot); err != nil {
 		return Result{}, fmt.Errorf("read show usage: %w", err)
@@ -114,6 +120,9 @@ func (result Result) Fields() map[string]any {
 	if result.MergeReadiness != nil {
 		fields["merge_readiness"] = result.MergeReadiness
 	}
+	if result.ApprovedBrief != nil {
+		fields["approved_brief"] = result.ApprovedBrief
+	}
 	if result.EpicPlan != nil {
 		fields["epic_approval"] = result.EpicPlan.Approval
 		fields["plan"] = result.EpicPlan.Plan.Tasks
@@ -151,4 +160,17 @@ func (result Result) childrenFields() any {
 		children = append(children, taskChild{ChildIssue: child, Lane: child.Lane})
 	}
 	return children
+}
+
+func (r *Result) readApprovedBrief(root string) error {
+	if r.Issue.Kind != "task" {
+		return nil
+	}
+	q, err := reviewwork.OpenProjection(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = q.Close() }()
+	r.ApprovedBrief, err = epicplan.StartedBrief(q, r.Issue.ID)
+	return err
 }

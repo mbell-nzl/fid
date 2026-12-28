@@ -231,8 +231,17 @@ is restored. Unscoped selection is unchanged.
 - `show`: `issue.id`, `issue.title`, `issue.spec_md_path` (a repo-relative
   path or null), `issue.parent_id` (the epic ID for a task, or null without
   an epic), and `issue.acceptance_criteria[]` with `id`, `ordinal`,
-  `text`. The loop passes these to the agent and reads the brief at the spec
-  path. Briefs use `docs/briefs/<RESET row ID, else fid ID>.md`.
+  `text`. The loop passes these to the agent. An optional `approved_brief`
+  records the approval ID and, when a brief was linked at first start, its
+  committed path, source commit and SHA-256 digest (or missing state). The
+  loop supplies the exact bytes decoded as UTF-8 from that commit, checking
+  the digest for builder, resume, rework, reviewer and judge sessions even
+  after a later approval. An approved missing or unreadable brief, or a digest
+  mismatch, stops the loop with a diagnostic. An object without a path records
+  that the task had no brief at start. Tasks without this binding (including
+  historical starts and tasks outside epics) use the linked worktree brief,
+  with an explicit message that no approved version was recorded.
+  Briefs use `docs/briefs/<RESET row ID, else fid ID>.md`.
   `handoff` is null before hand-off; otherwise `handoff.pr` is the latest
   recorded hand-off's PR URL.
   `checks[]` carries `name` (string), `required` and `satisfied` (each boolean
@@ -560,6 +569,11 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "issue.parent_id",
       "issue.title",
       "issue.spec_md_path",
+      "approved_brief?.approval_id",
+      "approved_brief?.commit?",
+      "approved_brief?.path?",
+      "approved_brief?.digest?",
+      "approved_brief?.missing?",
       "issue.acceptance_criteria[].id",
       "issue.acceptance_criteria[].ordinal",
       "issue.acceptance_criteria[].text",

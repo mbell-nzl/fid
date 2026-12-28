@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import contextlib, hashlib, json, os, re, shlex, signal, sys, threading, time, unicodedata, uuid
+import contextlib, hashlib, json, os, posixpath, re, shlex, signal, sys, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
 from loop_merge import merge_if_ready
@@ -355,6 +355,34 @@ def agent_settings(role):
         raise ValueError(f"{prefix}_COMMAND must include --json when {prefix}_USAGE=codex")
     return command, usage_format
 
+def task_brief(cwd, shown):
+    brief = shown.get("approved_brief")
+    if brief is None:
+        spec = shown["issue"]["spec_md_path"]
+        if not spec:
+            return ""
+        print(f"brief {spec}: no approved version was recorded at start; using the linked worktree file", flush=True)
+        return (Path(cwd) / spec).read_text()
+    path = brief.get("path")
+    if not path:
+        return ""
+    commit = brief["commit"]
+    description = f"approved brief {path} at {commit} ({brief['approval_id']})"
+    if brief.get("missing"):
+        raise RuntimeError(f"{description} was missing at approval")
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
+    result = sp.run(["git", "cat-file", "blob", f"{commit}:{posixpath.normpath(path)}"], cwd=cwd, env=env, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(f"{description} cannot be read: {result.stderr.decode('utf-8', errors='replace').strip()}")
+    if "sha256:" + hashlib.sha256(result.stdout).hexdigest() != brief.get("digest"):
+        raise RuntimeError(f"{description} does not match its recorded digest")
+    if b"\x00" in result.stdout:
+        raise RuntimeError(f"{description} is not readable as text")
+    try:
+        return result.stdout.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise RuntimeError(f"{description} is not readable as text") from error
+
 def agent(cwd, role, actor, model, work, output):
     settings_role = "separate_reviewer" if role == "reviewer" and work["review"]["stream"] == "separate" else role
     command, usage_format = agent_settings(settings_role)
@@ -373,9 +401,10 @@ def agent(cwd, role, actor, model, work, output):
                     if f["id"].rsplit("-", 1)[0] in own_rounds or f["open"] and f["severity"] == "major"]
         context["work"] = {**work, "review": {**work["review"], "findings": findings}}
         context["reviews"]["rounds"] = rounds
+    if shown.get("approved_brief") is not None:
+        context["approved_brief"] = shown["approved_brief"]
     (output / "context.json").write_text(json.dumps(context))
-    spec = context["task"]["spec_md_path"]
-    prompt = (HERE / "prompts" / (role + ".md")).read_text() + "\n" + json.dumps(context) + "\n" + ((Path(cwd) / spec).read_text() if spec else "")
+    prompt = (HERE / "prompts" / (role + ".md")).read_text() + "\n" + json.dumps(context) + "\n" + task_brief(cwd, shown)
     (output / "prompt.md").write_text(prompt)
     env = {**os.environ, **{"LOOP_" + k: str(v) for k, v in {"FID": os.getenv("LOOP_FID", "fid"), "ACTOR": actor, "MODEL": model, "HOLD": hold, "SESSION": session, "CONTEXT": output / "context.json", "REPORT": output / "report.md", "REVIEW": output / "review.json", "ANSWERS": output / "answers.json"}.items()}}
     interval = fid(cwd, "heartbeat", "--hold", hold, "--actor", actor)["heartbeat_interval_seconds"]
