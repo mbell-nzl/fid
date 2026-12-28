@@ -1946,6 +1946,34 @@ else:
             self.assertEqual(returned, set())
             observe.assert_not_called()
 
+    def test_ci_return_skips_unrelated_candidates_before_selected(self):
+        repo, head = "test/project", "a" * 40
+        pr = f"https://github.com/{repo}/pull/17"
+        link = f"https://github.com/{repo}/actions/runs/123/job/456"
+        selected = {"task_id": "FID-123abc", "epic_id": "FID-selected", "handoff_id": "HOF-123abc",
+                    "pr": pr, "head": head, "required_checks": ["quality"]}
+        unrelated = {**selected, "task_id": "FID-other", "epic_id": "FID-unselected", "handoff_id": "HOF-aaaaaa",
+                     "pr": f"https://github.com/{repo}/pull/18", "head": "b" * 40}
+        replies = {
+            f"repos/{repo}/pulls/17": {"number": 17, "html_url": pr, "state": "open", "head": {"sha": head}},
+            f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100": [{"check_runs": [
+                {"id": 42, "name": "quality", "head_sha": head, "status": "completed", "conclusion": "failure",
+                 "completed_at": "2026-12-28T08:00:00Z", "details_url": link}]}],
+            f"repos/{repo}/actions/runs/123": {"id": 123, "head_sha": head, "run_attempt": 2},
+            f"repos/{repo}/actions/runs/123/attempts/2/jobs?per_page=100": [{"jobs": [
+                {"id": 456, "run_id": 123, "head_sha": head, "name": "quality", "status": "completed",
+                 "conclusion": "failure", "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/42"}]}],
+        }
+        with mock.patch.dict(os.environ, {"LOOP_EPIC": "FID-selected"}), mock.patch.object(loop, "REPO", repo), \
+                mock.patch.object(loop, "run", side_effect=lambda _cwd, *args: json.dumps(replies[args[2]])) as gh, \
+                mock.patch.object(loop, "fid", return_value={"returned": True}) as record:
+            returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [unrelated, selected]})
+        self.assertEqual(returned, {"FID-123abc"})
+        self.assertCountEqual([call.args[3] for call in gh.call_args_list], list(replies) * 2)
+        record.assert_called_once_with(None, "rework", "ci-failure", "FID-123abc", "--actor", "agent:loop",
+                                       "--handoff", "HOF-123abc", "--head", head, "--check", "quality",
+                                       "--run", "123", "--attempt", "2", "--url", link)
+
     def test_failed_required_ci_returns_assured_builder_in_same_loop(self):
         for scenario in ("ci-return", "ci-return-late", "ci-return-race"):
             with self.subTest(scenario=scenario):

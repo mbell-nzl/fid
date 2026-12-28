@@ -40,9 +40,9 @@ func CIFailureTarget(conn reviewrecord.Queryer, task string, f mergerecord.CIFai
 	stamp := at.UTC().Format(time.RFC3339)
 	if err := conn.QueryRow(`SELECT
  (SELECT count(*) FROM merge_observations WHERE task_id=?),
- (SELECT count(*) FROM review_claims WHERE task_id=? AND ended_at IS NULL AND expires_at>?),
+ (SELECT count(*) FROM review_claims WHERE task_id=? AND handoff_id=? AND ended_at IS NULL AND expires_at>?),
  (SELECT count(*) FROM holds WHERE id=? AND task_id=? AND kept=1 AND end_reason='review' AND ended_at IS NOT NULL AND rework_at IS NULL)`,
-		task, task, stamp, h.HoldID, task).Scan(&merged, &reviewing, &kept); err != nil {
+		task, task, h.ID, stamp, h.HoldID, task).Scan(&merged, &reviewing, &kept); err != nil {
 		return state, "", err
 	}
 	if merged != 0 {

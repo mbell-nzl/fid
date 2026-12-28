@@ -78,6 +78,54 @@ func TestCIFailureReturnRefusesWrongEvidenceAndActiveReview(t *testing.T) {
 	}
 }
 
+func TestCIFailureReturnIgnoresSupersededReviewClaim(t *testing.T) {
+	t.Parallel()
+	f, task := mergePolicyFixture(t, "assured")
+	old := commandResultFields(t, f, "show", task)["handoff"].(map[string]any)
+	now := f.clock()
+	f.clock = func() time.Time { return now }
+	builder := f.workspace
+	f.workspace = gittest.AddWorktree(t, builder)
+	review := commandResultFields(t, f, "next", "--claim", "--actor", "agent:reviewer", "--model", "claude/opus-5.5")
+	if review["kind"] != "review" || review["review"].(map[string]any)["stream"] != "primary" {
+		t.Fatalf("primary review claim = %v", review)
+	}
+	claim := review["hold"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "heartbeat", "--hold", claim, "--actor", "agent:reviewer"), "hold.heartbeat")
+
+	// A couriered separate review sends the task back while the primary
+	// reservation is still unexpired. The builder changes the hand-off.
+	f.workspace = builder
+	input := changesInput("separate")
+	input["reviewer"].(map[string]any)["actor"] = "agent:separate"
+	lifecycleResult(t, recordReviewTask(t, f, input, "separate-changes", "human:courier", task), "review.record")
+	rework := commandResultFields(t, f, "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol")
+	if rework["kind"] != "rework" {
+		t.Fatalf("separate review did not return builder: %v", rework)
+	}
+	writeBackupTestFile(t, filepath.Join(builder, "notes.md"), "Address separate review\n")
+	runGitForTest(t, builder, "add", "notes.md")
+	runGitForTest(t, builder, "commit", "-m", "Address review")
+	now = now.Add(time.Minute)
+	reviewHandoffTask(t, f, "new-head", task)
+	current := commandResultFields(t, f, "show", task)["handoff"].(map[string]any)
+	if current["id"] == old["id"] || current["head"] == old["head"] {
+		t.Fatalf("need a new hand-off and head: %v and %v", old, current)
+	}
+
+	result, _ := lifecycleResult(t, f.run(ciFailureArgs(task, current, "agent:loop", "quality", "1", ciRunLink)...), "rework.ci-failure")
+	if result["returned"] != true {
+		t.Fatalf("superseded review blocked CI return: %v", result)
+	}
+	if _, err := journal.RebuildWorkspace(builder, fidmigrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	next := commandResultFields(t, f, "next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol")
+	if next["kind"] != "rework" || next["ci_failure"].(map[string]any)["handoff_id"] != current["id"] {
+		t.Fatalf("CI return did not survive replay with the new hand-off: %v", next)
+	}
+}
+
 func assertCIReturnRefused(t *testing.T, f *statusFixture, args []string, code, reason string) {
 	t.Helper()
 	before := startEventCount(t, f.workspace)
