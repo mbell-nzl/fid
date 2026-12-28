@@ -86,5 +86,7 @@ that a pre-approved epic may change any rule, so it is only for now.
 ## Decision index
 
 - The design, with Mark's decisions of 24 to 26 December 2026: ADR-0016.
-- Opus stays the only judge for now: Mark, 2026-12-26. FID-5c83aa also tries Astra as
-  judge on work it reviewed itself, before pre-approving is built.
+- One judge, in pre-approved epics too, and for now it is Astra: Mark, 2026-12-28. The
+  evidence is in the [decisions record](../reset/2026-10-31-reset-decisions.md)
+  under "Judge evaluation". FID-75ea43 looks at a second judge after two
+  pre-approved epics.
