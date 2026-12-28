@@ -18,6 +18,8 @@
     "checks[].satisfied": [
       false
     ],
+    "handoff.head": "\u003ccommit\u003e",
+    "handoff.id": "\u003cHOF\u003e",
     "handoff.pr": "https://github.com/mbell-nzl/fid/pull/63",
     "issue.acceptance_criteria[].id": [
       "\u003cAC\u003e"
@@ -29,8 +31,10 @@
       "The first loop runs"
     ],
     "issue.id": "\u003cFID\u003e",
+    "issue.lane": "standard",
     "issue.parent_id": null,
     "issue.spec_md_path": "docs/briefs/2.5.md",
+    "issue.status": "in_progress",
     "issue.title": "Build from the approved brief",
     "judge_rounds?[].agrees?": null,
     "judge_rounds?[].person_call?.verdict": null,

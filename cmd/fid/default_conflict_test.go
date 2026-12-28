@@ -144,6 +144,7 @@ func TestApprovedDefaultConflictClaimAndFreshness(t *testing.T) {
 		t.Run(fmt.Sprint("unchanged=", unchanged), func(t *testing.T) {
 			t.Parallel()
 			f, task := canonicalReviewFixtureWithLane(t, "assured")
+			stubOpenUpdatePR(t, f, task)
 			approveConflictReviews(t, f, task, "assured")
 			if got := approveForTest(f, task, task+"\n", true); got.err != nil {
 				t.Fatal(got)

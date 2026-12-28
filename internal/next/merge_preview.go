@@ -12,10 +12,9 @@ import (
 // lock. The locked planner rechecks the default ref and all local inputs, and
 // looks up this preview only for the same immutable hand-off and head.
 type mergePreview struct {
-	evidence *defaultconflict.Evidence
-	source   policy.Source
-	head     string
-	state    string
+	inspection defaultconflict.Inspection
+	head       string
+	state      string
 }
 
 func prepareConflict(root, handoff, head string) (mergePreview, error) {
@@ -27,32 +26,32 @@ func prepareConflict(root, handoff, head string) (mergePreview, error) {
 	if err != nil {
 		return mergePreview{}, err
 	}
-	evidence, err := defaultconflict.Inspect(root, handoff, head)
+	inspection, err := defaultconflict.InspectMerge(root, handoff, head)
 	if err != nil {
 		return mergePreview{}, err
 	}
-	if evidence != nil && (evidence.DefaultCommit != source.Commit || evidence.DefaultRef != source.Ref) {
+	if inspection.Source != source {
 		return mergePreview{}, fmt.Errorf("default branch changed during merge inspection; retry next")
 	}
-	p := mergePreview{evidence: evidence, source: source, head: head, state: state}
+	p := mergePreview{inspection: inspection, head: head, state: state}
 	_, err = p.Recheck(root)
 	return p, err
 }
 
-func (p mergePreview) Recheck(root string) (*defaultconflict.Evidence, error) {
+func (p mergePreview) Recheck(root string) (defaultconflict.Inspection, error) {
 	source, err := policy.DefaultSource(root)
 	if err != nil {
-		return nil, err
+		return defaultconflict.Inspection{}, err
 	}
-	if source != p.source {
-		return nil, fmt.Errorf("default branch changed during merge inspection; retry next")
+	if source != p.inspection.Source {
+		return defaultconflict.Inspection{}, fmt.Errorf("default branch changed during merge inspection; retry next")
 	}
-	state, err := project.LocalState(root, p.source.Commit, p.head)
+	state, err := project.LocalState(root, p.inspection.Source.Commit, p.head)
 	if err != nil {
-		return nil, err
+		return defaultconflict.Inspection{}, err
 	}
 	if state != p.state {
-		return nil, fmt.Errorf("repository evidence changed during merge inspection; retry next")
+		return defaultconflict.Inspection{}, fmt.Errorf("repository evidence changed during merge inspection; retry next")
 	}
-	return p.evidence, nil
+	return p.inspection, nil
 }

@@ -28,25 +28,33 @@ func Acquire(ctx context.Context, root, key string) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("open operation lock: %w", err)
 	}
+	if err := Wait(ctx, file); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return func() { _ = file.Close() }, nil
+}
+
+// Wait acquires an exclusive lock on an open file. The caller owns the
+// descriptor, including when a lock acquisition fails. An inherited open
+// file description can already own the lock.
+func Wait(ctx context.Context, file *os.File) error {
 	for {
 		if err := ctx.Err(); err != nil {
-			_ = file.Close()
-			return nil, err
+			return err
 		}
-		err = unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
-			return func() { _ = file.Close() }, nil
+			return nil
 		}
 		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
-			_ = file.Close()
-			return nil, fmt.Errorf("acquire operation lock: %w", err)
+			return fmt.Errorf("acquire operation lock: %w", err)
 		}
 		timer := time.NewTimer(10 * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			_ = file.Close()
-			return nil, ctx.Err()
+			return ctx.Err()
 		case <-timer.C:
 		}
 	}

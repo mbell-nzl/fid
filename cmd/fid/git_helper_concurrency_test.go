@@ -15,7 +15,7 @@ import (
 func TestGitHelpersAllowConcurrentWriters(t *testing.T) {
 	for _, row := range []struct{ operation, change string }{
 		{"check", ""}, {"handoff", ""}, {"merge", ""}, {"merge", "resolved"},
-		{"check", "bytes"}, {"handoff", "index"}, {"merge", "default"}, {"merge", "attributes"}, {"merge", "config"}, {"merge", "ledger"},
+		{"check", "bytes"}, {"handoff", "index"}, {"merge", "default"}, {"merge", "attributes"}, {"merge", "config"}, {"merge", "ledger"}, {"merge", "lane raised"},
 	} {
 		t.Run(row.operation+"/"+row.change, func(t *testing.T) {
 			operation := row.operation
@@ -92,6 +92,11 @@ func TestGitHelpersAllowConcurrentWriters(t *testing.T) {
 				runGitForTest(t, f.workspace, "config", "merge.fidprobe.driver", "true")
 			case "ledger":
 				lifecycleResult(t, recordReviewTask(t, f, changesInput("primary"), "concurrent-changes", "human:courier", task), "review.record")
+			case "lane raised":
+				// Preflight saw Standard work, so it did not query GitHub.
+				// A person's lane raise makes confirmation mandatory for the
+				// same conflict when the planner re-reads under the lock.
+				lifecycleResult(t, f.run("--json", "issue", "update", task, "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "raise-lane"), "issue.update")
 			}
 			before := startEventCount(t, f.workspace)
 			probe.release()
@@ -109,6 +114,15 @@ func TestGitHelpersAllowConcurrentWriters(t *testing.T) {
 				var conflicts int
 				if err := conn.QueryRow(`SELECT count(*) FROM default_conflicts`).Scan(&conflicts); err != nil || conflicts != 0 {
 					t.Fatalf("stale default-conflict receipts=%d: %v", conflicts, err)
+				}
+			} else if row.change == "lane raised" {
+				got, event := lifecycleResult(t, result, "next.claim")
+				if got["kind"] != "none" || got["rework_unavailable"] != "PR open state was not confirmed before claiming; retry next" || event != nil || startEventCount(t, f.workspace) != before {
+					t.Fatalf("claim used unconfirmed PR after the lane raise: %v event=%v", got, event)
+				}
+				shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+				if shown["issue"].(map[string]any)["status"] != "in_review" {
+					t.Fatalf("unconfirmed claim changed task: %v", shown)
 				}
 			} else if row.change != "" && row.change != "resolved" {
 				if operation == "merge" {

@@ -17,6 +17,8 @@ import (
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -41,8 +43,11 @@ type Options struct {
 	Actor string
 	Model string
 	// Epic limits every kind of work to tasks in this epic; empty is unscoped.
-	Epic            string
-	inspectConflict func(root, handoff, head string) (*defaultconflict.Evidence, error)
+	Epic string
+	// GitHubRunner supplies the live PR observation for an Assured return.
+	GitHubRunner github.Runner
+	inspectMerge func(root, handoff, base, head string) (defaultconflict.Inspection, error)
+	confirmPR    func(handoffrecord.Record, defaultconflict.Evidence) error
 }
 
 // Result is what fid next shows. Hold and Event are set only when --claim
@@ -139,7 +144,9 @@ func Claim(options Options) (Result, error) {
 		return Result{}, fmt.Errorf("a model as <family>/<model> is required for an agent taking work")
 	}
 	var err error
-	options, err = prepareConflicts(options)
+	transition := prTransition{root: options.WorkspaceRoot}
+	defer transition.close()
+	options, err = prepareConflicts(options, transition.acquire)
 	if err != nil {
 		return Result{}, err
 	}

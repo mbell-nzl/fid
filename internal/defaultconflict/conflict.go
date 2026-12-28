@@ -32,27 +32,46 @@ type Evidence struct {
 type Record struct {
 	Evidence
 	Binding fingerprint.Result `json:"binding"`
-	// Policy records current delegation for a default-behind return. Conflict
-	// returns predate automatic merging and need no delegation.
+	// Policy records the trusted merge policy and update cap for a
+	// default-behind return. Conflict returns need no policy snapshot here.
 	Policy *policy.Effective `json:"policy,omitempty"`
+}
+
+// Inspection binds the local conflict preview to the observed default tip.
+// Git history and clean previews do not establish a pull request's state.
+type Inspection struct {
+	Source   policy.Source
+	Conflict *Evidence
 }
 
 // Inspect uses the same origin/HEAD resolution as policy. A missing ref or
 // object is unavailable evidence, never proof of a conflict.
 func Inspect(root, handoff, head string) (*Evidence, error) {
+	result, err := InspectMerge(root, handoff, head)
+	return result.Conflict, err
+}
+
+// InspectMerge previews the same direction as the builder's actual update.
+func InspectMerge(root, handoff, head string) (Inspection, error) {
 	if err := lockguard.Check("Git merge inspection"); err != nil {
-		return nil, err
+		return Inspection{}, err
 	}
 	source, err := policy.DefaultSource(root)
 	if err != nil {
-		return nil, err
+		return Inspection{}, err
 	}
-	return inspect(root, handoff, head, source)
+	evidence, err := inspect(root, handoff, head, source)
+	return Inspection{Source: source, Conflict: evidence}, err
+}
+
+func localGit(root string, args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
+	return cmd
 }
 
 func inspect(root, handoff, head string, source policy.Source) (*Evidence, error) {
-	cmd := exec.Command("git", "-C", root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", source.Commit, head)
-	cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_OPTIONAL_LOCKS=0")
+	cmd := localGit(root, "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", head, source.Commit)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

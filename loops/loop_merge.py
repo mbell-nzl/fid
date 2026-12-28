@@ -1,7 +1,10 @@
 """The loop's online checks after fid grants permission for an exact head."""
 import json
+import os
 import re
+import subprocess
 import uuid
+from urllib.parse import urlsplit
 
 
 def github_checks(cwd, head, required, run, repo):
@@ -118,3 +121,105 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
         print(f"merge: {task}: merged automatically at head {head} as {commit} (attempt {intent['id']})", flush=True)
     except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
         print(f"merge: {task}: left for Mark; GitHub/ledger merge verification: {error}", flush=True)
+
+
+class DefaultUpdateUnavailable(RuntimeError):
+    """The current PR observation cannot authorize an Assured update."""
+
+
+def github_repository(url):
+    if any(c.isspace() for c in url):
+        return None
+    if url.lower().startswith("git@github.com:"):
+        url = "ssh://git@github.com/" + url[len("git@github.com:"):]
+    parsed = urlsplit(url)
+    path = parsed.path.removeprefix("/")
+    if path.lower().endswith(".git"):
+        path = path[:-4]
+    if (parsed.scheme not in ("https", "ssh") or parsed.netloc.rsplit("@", 1)[-1].lower() != "github.com"
+            or "?" in url or "#" in url or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9_.-]+", path)
+            or path.rsplit("/", 1)[-1] in (".", "..")):
+        return None
+    return path.lower()
+
+
+class AssuredUpdate:
+    def __init__(self, cwd, prior, rework, branch, repo, run, *, prepare=False):
+        self.cwd, self.branch, self.repo, self.run = cwd, branch, repo, run
+        self.default = rework["default_ref"].removeprefix("origin/")
+        self.url = prior["pr"]
+        local = run(cwd, "git", "rev-parse", "HEAD")
+        # A successful push followed by an interrupted hand-off may leave the
+        # open PR at this exact local commit. It must descend from the old head.
+        allowed = [prior["head"]]
+        if not prepare and local != prior["head"]:
+            run(cwd, "git", "merge-base", "--is-ancestor", prior["head"], local)
+            allowed.append(local)
+        self.remote = self.confirm(allowed, prepare=prepare)
+        self.already_published = self.remote != prior["head"]
+
+    def verify_target(self):
+        fetch = self.run(self.cwd, "git", "remote", "get-url", "origin")
+        push = self.run(self.cwd, "git", "remote", "get-url", "--push", "--all", "origin")
+        if github_repository(fetch) != self.repo.lower() or github_repository(push) != self.repo.lower():
+            raise DefaultUpdateUnavailable("origin must have one push URL in the PR repository")
+        if self.run(self.cwd, "git", "branch", "--show-current") != self.branch or self.branch == self.default:
+            raise DefaultUpdateUnavailable("local task branch changed during the Assured update")
+        default = self.run(self.cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+        if default != "origin/" + self.default:
+            raise DefaultUpdateUnavailable("origin default branch changed during the Assured update")
+
+    def confirm(self, allowed, *, prepare=False):
+        try:
+            self.verify_target()
+            fields = "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body,isDraft"
+            env = {**os.environ, "GH_HOST": "github.com", "GH_PROMPT_DISABLED": "1", "GH_PAGER": "cat"}
+            result = subprocess.run(["gh", "pr", "view", self.url.rsplit("/", 1)[-1], "--repo", self.repo, "--json", fields],
+                                    cwd=self.cwd, env=env, capture_output=True, text=True, timeout=30, check=True)
+            pr = json.loads(result.stdout)
+            number = pr["number"]
+            if (type(number) is not int or number <= 0
+                    or self.url.lower() != f"https://github.com/{self.repo}/pull/{number}".lower()
+                    or pr["url"].lower() != self.url.lower()
+                    or pr["isCrossRepository"] is not False or pr["headRefName"] != self.branch
+                    or pr["baseRefName"] != self.default or not re.fullmatch(r"[0-9a-f]{40}", pr["baseRefOid"])):
+                raise DefaultUpdateUnavailable("PR source, repository or default branch differs from the Assured update")
+            if pr["state"] not in ("OPEN", "CLOSED", "MERGED") or not re.fullmatch(r"[0-9a-f]{40}", pr["headRefOid"]):
+                raise DefaultUpdateUnavailable("PR open state unavailable: invalid state or head")
+            if (pr["state"] != "OPEN" or pr["mergedAt"] is not None or pr["mergeCommit"] is not None
+                    or pr["headRefOid"] not in allowed):
+                raise DefaultUpdateUnavailable(
+                    f"PR {self.url} is {pr['state']} at {pr['headRefOid']}; need OPEN at the expected head. "
+                    "Compare the PR head and kept worktree with the recorded hand-off before retrying")
+            if type(pr["isDraft"]) is not bool:
+                raise DefaultUpdateUnavailable("PR open state unavailable: invalid draft flag")
+            self.verify_target()
+            if not pr["isDraft"]:
+                if not prepare:
+                    raise DefaultUpdateUnavailable("Assured update PR must remain a draft")
+                # The claim will read back the draft state, bound to the
+                # original hand-off and its source branch.
+                subprocess.run(["gh", "pr", "ready", str(number), "--repo", self.repo, "--undo"],
+                               cwd=self.cwd, env=env, capture_output=True, text=True, timeout=30, check=True)
+            return pr["headRefOid"]
+        except DefaultUpdateUnavailable:
+            raise
+        except (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
+            raise DefaultUpdateUnavailable(f"PR open state unavailable: {error}") from error
+
+    def verify_head(self, head):
+        if self.run(self.cwd, "git", "rev-parse", "HEAD") != head or self.run(self.cwd, "git", "status", "--porcelain"):
+            raise DefaultUpdateUnavailable("local head or tree changed while publishing the Assured update")
+
+    def verify_published(self, head):
+        self.confirm([head])
+        self.verify_head(head)
+
+    def publish(self, head):
+        remote = self.confirm([self.remote, head])
+        self.verify_head(head)
+        if remote != head:
+            # An explicit refspec prevents a local rename or push.default
+            # configuration from choosing another destination. No force push.
+            self.run(self.cwd, "git", "push", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{head}:refs/heads/{self.branch}")
+        self.verify_published(head)

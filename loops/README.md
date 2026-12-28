@@ -91,8 +91,28 @@ A run proceeds as follows:
    builder session: the loop renews its hold, runs `fid check`, pushes the
    branch and hands off again to the existing PR. It keeps the PR report,
    reviews, approval and judge call; the new head gets fresh check receipts
-   and must pass GitHub CI. Conflicts, changed/unknown fingerprints and failed
-   or unqualified checks start the builder. Other command failures stop loudly.
+   and must pass GitHub CI. Reviewed Assured work gets the same update when
+   behind the default tip, with either judge verdict, before or after Mark's
+   approval. Before either type of Assured default-branch return, the loop
+   converts a ready PR to draft. `next --claim` reads the PR back and checks
+   that it is open and draft at the recorded head on the task's source branch.
+   A shared lock in the common Git directory serializes draft preparation
+   and claim with other loops marking PRs ready. Direct `next --claim`
+   calls also hold it from draft confirmation through the claim write.
+   A loop rechecks the current hand-off, eligibility and PR head before
+   marking a draft ready.
+   If conversion or confirmation fails, the loop keeps the hand-off in review
+   for `done` or a later pass. The PR becomes ready again when its required
+   reviews approve. Mark still merges Assured work.
+   When the loop resumes a clean Assured update that has already pushed its
+   head, it finishes checking and handing off that head before merging any
+   newer default tip. It parks for manual reconciliation if the published
+   version cannot safely use the clean-update path. Default returns require
+   a known recorded task lane from `fid show`.
+   For an unpublished update, conflicts, changed/unknown fingerprints and failed
+   or unqualified checks start the builder. On resume, a merge still in
+   progress goes back to the builder even if its resolution is staged and
+   the index and worktree are clean. Other command failures stop loudly.
    Pass the task's ID, title,
    acceptance criteria and spec path from `show`, the brief's contents,
    earlier findings from `review list`, the answer and rework allowance.
@@ -307,7 +327,7 @@ and retained outputs before restarting. It does not blindly retry commands.
 
 | Environment setting | Default / meaning |
 |---|---|
-| `LOOP_FID` | `fid`; a single executable path |
+| `LOOP_FID` | `fid`; a single executable path. A wrapper must preserve the inherited PR transition lock descriptor on `next --claim`. |
 | `LOOP_GH_REPO` | `mbell-nzl/fid`; the explicit owner/repository passed to gh |
 | `LOOP_EPIC` | Unset; scope both worktrees' `next` calls, draft PR readiness and epic validation checks to this epic when set |
 | `LOOP_BACKLOG_EPIC` | `FID-383e4e` (fid's Later epic); destination for builder leftovers, independent of `LOOP_EPIC`; set this to the project's backlog epic in another project |

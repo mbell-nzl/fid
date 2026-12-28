@@ -10,6 +10,51 @@ import (
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
+func TestAssuredDefaultBehindEditedEvidence(t *testing.T) {
+	t.Parallel()
+	f, task, judge := behindJudgeFixtureForLane(t, "assured")
+	approveSuccess(t, approveForTest(f, task, task+"\n", true))
+	before, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	originalCall := before["handoff"].(map[string]any)["id"].(string)
+	behindJudgeUpdate(t, f, task, 0, true)
+	if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	if shown["approval"].(map[string]any)["state"] != "stale" || shown["merge_readiness"].(map[string]any)["ready"] != false {
+		t.Fatalf("edited update retained approval or allowed automatic merging: %v", shown)
+	}
+	listed, _ := lifecycleResult(t, f.run("--json", "review", "list", task), "review.list")
+	rounds := listed["rounds"].([]any)
+	if len(rounds) != 3 {
+		t.Fatalf("edit added or lost review rounds: %v", rounds)
+	}
+	for _, raw := range rounds {
+		round := raw.(map[string]any)
+		if round["current"] != false {
+			t.Fatalf("edited update retained round currency: %v", round)
+		}
+	}
+	// The earlier person's call still reveals the stale judge. A new judge
+	// is due after both new reviews, just as for the original hand-off.
+	assertEditedJudge(t, f, task, judge, false, originalCall)
+	f.workspace = gittest.AddWorktree(t, f.workspace)
+	for _, stream := range []string{"primary", "separate"} {
+		peek, _ := lifecycleResult(t, f.run("--json", "next", "--actor", "agent:reviewer"), "next.get")
+		if peek["kind"] != "review" || peek["review"].(map[string]any)["stream"] != stream {
+			t.Fatalf("expected new %s review: %v", stream, peek)
+		}
+		in := reviewInput()
+		in["stream"] = stream
+		in["reviewer"].(map[string]any)["session_id"] = "updated-" + stream
+		lifecycleResult(t, recordReviewTask(t, f, in, "updated-"+stream, "human:courier", task), "review.record")
+	}
+	peek, _ := lifecycleResult(t, f.run("--json", "next", "--actor", "agent:other-judge"), "next.get")
+	if peek["kind"] != "judge" {
+		t.Fatalf("edited update did not require a new judge: %v", peek)
+	}
+}
+
 func TestDefaultBehindEditedJudgeStaysSealed(t *testing.T) {
 	t.Parallel()
 	for _, trigger := range []string{"approve", "hold", "merge"} {

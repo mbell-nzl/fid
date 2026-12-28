@@ -35,6 +35,9 @@ func observeDefaultUpdate(root string, conn reviewrecord.Queryer, task string) (
 	if err := json.Unmarshal([]byte(raw), &r); err != nil {
 		return nil, nil, err
 	}
+	if r.Cause == "default-conflict" {
+		return &r.Evidence, nil, nil
+	}
 	if r.Cause != "default-behind" {
 		return nil, nil, nil
 	}

@@ -639,7 +639,14 @@ columns takes its own line under the existing rule. The box is headed
   names the builder's worktree as the place to run it. A person's
   takeover releases that reservation, so the existing approval or merge
   item applies again.
-  This is local evidence only: fid never fetches.
+  A reviewed clean hand-off behind the known default tip may produce
+  a `default-behind` item, including for Assured work before or after approval.
+  Eligibility and the consecutive-update cap follow LOOP_CONTRACT.md.
+  This is local evidence only: fid never fetches. An Assured return also
+  requires the loop to convert a ready PR to draft and `next --claim`
+  to confirm it is open and draft at its recorded head. For either Assured
+  return, text and JSON direct the user to run the loop in the builder's
+  worktree to make the PR a draft and claim the update.
   A recorded merge suppresses both items; the existing offline CI states
   apply. Completed tasks have neither. Each IN PROGRESS task's JSON keeps
   the same `approval` and `no_other_model_review` fields as show (below),
@@ -1528,16 +1535,39 @@ nothing stops:
 An approved task also returns to its kept builder worktree as `rework` when
 its latest hand-off head conflicts with local `origin/<default>`. Eligibility
 is the same satisfied review/majors gates as status's approve/merge action,
-including the existing V5 person-closure exception. A clean merge is never
-served. An unavailable ref or commit is not a conflict: `--explain` describes
-why the local comparison is unavailable. Other worktrees cannot take it.
+including the existing V5 person-closure exception. A clean hand-off behind
+the known default tip can return as `default-behind` under the lane-specific
+rules in LOOP_CONTRACT.md, including Assured work with current reviews and
+judge. Before returning reviewed Assured work for either cause, the loop
+converts a ready PR to draft with `gh pr ready --undo`. `next --claim`
+then confirms the PR is OPEN and draft at the hand-off head via GitHub.
+Its source must match the local task branch in origin, and origin must
+have one push URL in that repository. Manual claimants must also convert
+the PR to draft first. Failed conversion or missing confirmation leaves
+the hand-off in review for `done` to reconcile or a later claim to retry.
+The confirmation request runs outside the write lock. Both direct and loop
+claims hold the shared PR transition lock from confirmation through the
+claim write, excluding the loop's ready action. Read-only previews remain
+offline.
+An unavailable ref or commit is not a conflict:
+`--explain` describes why the local comparison is unavailable. Other worktrees
+cannot take it.
 Optional `rework` JSON names `{cause: "default-conflict", default_ref,
 default_commit, handoff_id, head, conflicting_paths}`; non-UTF-8 paths also
 include base64 `conflicting_path_bytes`. `rework_unavailable`, when present,
-explains missing local evidence. The `fid-cli.v2` contract is unchanged.
-The builder merges the default branch, checks and hands off again. This
-return adds no review round or cap charge. Earlier rounds and approval stay
-current exactly while the new hand-off's fingerprint matches. A clean
+explains missing local evidence or PR confirmation. The `fid-cli.v2` contract is unchanged.
+The builder merges the default branch, checks and hands off again. For
+Assured default returns, the loop rechecks the open draft PR on resume and
+before and after publishing the exact new head (see LOOP_CONTRACT.md). A
+resumed clean update hands off its already published head before merging a
+newer default tip. A resume with `rework_fingerprint_unchanged: true` also
+skips the merge if GitHub still reports the original head, with the same
+publication checks. If the published update cannot be finished safely, it
+parks for manual reconciliation. Failed confirmation parks work with the
+prior hand-off. The loop marks the PR ready again once the updated hand-off's
+required reviews approve. This return adds no review round or cap charge. Earlier rounds
+and approval stay current exactly while the new hand-off's fingerprint
+matches. A clean
 approved task cannot be taken back to fix an open minor; it needs an answer
 or deferral (2.1c).
 
@@ -2627,7 +2657,8 @@ groups them into one warning with the number of affected rounds and the retry
 command for the oldest round in journal recording order. Pending responses
 count toward their round even when the round's own comment has been posted.
 These are warnings, never NEEDS YOU.
-Status/show/next/review-list use no network. Live append, replay and import
+Status, show, next without `--claim`, and review-list use no network.
+Live append, replay and import
 validate response authority, single closure, exact deferral rows, creator
 attribution and receipts against the same canonical evidence. New records and
 receipts survive export, rebuild and restore.

@@ -12,13 +12,17 @@
     "checks[].name": [],
     "checks[].required": [],
     "checks[].satisfied": [],
+    "handoff.head": "\u003ccommit\u003e",
+    "handoff.id": "\u003cHOF\u003e",
     "handoff.pr": "https://github.com/mbell-nzl/fid/pull/63",
     "issue.acceptance_criteria[].id": [],
     "issue.acceptance_criteria[].ordinal": [],
     "issue.acceptance_criteria[].text": [],
     "issue.id": "\u003cFID\u003e",
+    "issue.lane": "standard",
     "issue.parent_id": null,
     "issue.spec_md_path": null,
+    "issue.status": "in_review",
     "issue.title": "Delegated merge",
     "judge_rounds?[].agrees?": [
       null

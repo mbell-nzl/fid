@@ -18,6 +18,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
@@ -37,6 +38,7 @@ type statusFixture struct {
 	screen     *display.Screen
 	environ    []string
 	clock      func() time.Time
+	nextRunner github.Runner
 }
 
 func newStatusFixture(t *testing.T, started time.Duration) *statusFixture {
@@ -216,6 +218,14 @@ func (fixture *statusFixture) seed(rows []readyCommandRow, links [][3]string) {
 // run runs fid with args in the fixture's environment.
 func (fixture *statusFixture) run(args ...string) commandExecutionResult {
 	root := newRootCommandAt(fixture.workspace)
+	if fixture.nextRunner != nil {
+		old, _, err := root.Find([]string{"next"})
+		if err != nil {
+			fixture.t.Fatal(err)
+		}
+		root.RemoveCommand(old)
+		root.AddCommand(newNextCommand(fixture.nextRunner))
+	}
 	root.SetContext(context.WithValue(root.Context(), displayEnvironmentKey{}, fixture.commandEnvironment()))
 	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	root.SetOut(stdout)

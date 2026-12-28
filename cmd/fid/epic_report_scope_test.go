@@ -98,7 +98,14 @@ func recordScopedTask(t *testing.T, f *statusFixture, epic, task, label, model s
 	handoff("-initial")
 	if conflict {
 		moveConflictDefault(t, f, true)
+		// Even a waived Assured hand-off requires a confirmed draft before
+		// returning to its builder. Supply the fixture's source ref and PR.
+		identityGit(t, f.workspace, "switch", "-c", "task")
+		origin := strings.TrimSpace(identityGit(t, f.workspace, "remote", "get-url", "origin"))
+		stubOpenUpdatePR(t, f, task)
 		hold = claim("rework")
+		identityGit(t, f.workspace, "remote", "set-url", "origin", origin)
+		f.nextRunner = nil
 		runGitForTest(t, f.workspace, "merge", "-s", "ours", "--no-edit", "origin/trunk")
 		handoff("-resolved")
 	}

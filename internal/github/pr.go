@@ -18,6 +18,7 @@ type PullRequest struct {
 	HeadSHA, HeadRef, BaseRef, BaseSHA string
 	BaseRepository                     Repository
 	CrossRepository                    bool
+	Draft                              *bool
 	Body                               string
 }
 
@@ -34,10 +35,21 @@ type prResponse struct {
 	BaseRef         string `json:"baseRefName"`
 	BaseSHA         string `json:"baseRefOid"`
 	CrossRepository bool   `json:"isCrossRepository"`
+	Draft           *bool  `json:"isDraft"`
 	Body            string `json:"body"`
 }
 
 func (client *Client) PR(ctx context.Context, value string) (PullRequest, error) {
+	return client.readPR(ctx, value, false)
+}
+
+// PRWithDraft observes the draft flag alongside the immutable PR identity and
+// head in one response. A missing or null draft flag cannot authorize an update.
+func (client *Client) PRWithDraft(ctx context.Context, value string) (PullRequest, error) {
+	return client.readPR(ctx, value, true)
+}
+
+func (client *Client) readPR(ctx context.Context, value string, withDraft bool) (PullRequest, error) {
 	identity, err := ParsePRURL(value)
 	if err != nil {
 		return PullRequest{}, err
@@ -45,16 +57,24 @@ func (client *Client) PR(ctx context.Context, value string) (PullRequest, error)
 	if !identity.Repository.Equal(client.repo) {
 		return PullRequest{}, client.repoMismatch(identity.Repository)
 	}
-	data, err := client.request(ctx, []string{"pr", "view", strconv.FormatInt(identity.Number, 10), "--repo", client.repo.String(), "--json", prJSONFields}, true)
+	fields := prJSONFields
+	if withDraft {
+		fields += ",isDraft"
+	}
+	data, err := client.request(ctx, []string{"pr", "view", strconv.FormatInt(identity.Number, 10), "--repo", client.repo.String(), "--json", fields}, true)
 	if err != nil {
 		return PullRequest{}, err
 	}
-	return client.decodePR(data, identity)
+	return client.decodePR(data, identity, withDraft)
 }
 
-func (client *Client) decodePR(data []byte, identity PRIdentity) (PullRequest, error) {
+func (client *Client) decodePR(data []byte, identity PRIdentity, withDraft bool) (PullRequest, error) {
 	var response prResponse
-	err := requiredObject(data, &response, "number", "url", "state", "headRefOid", "headRefName", "baseRefName", "baseRefOid", "isCrossRepository", "body")
+	required := []string{"number", "url", "state", "headRefOid", "headRefName", "baseRefName", "baseRefOid", "isCrossRepository", "body"}
+	if withDraft {
+		required = append(required, "isDraft")
+	}
+	err := requiredObject(data, &response, required...)
 	if err != nil {
 		return PullRequest{}, err
 	}
@@ -77,7 +97,7 @@ func (client *Client) decodePR(data []byte, identity PRIdentity) (PullRequest, e
 		return PullRequest{}, err
 	}
 	facts := PullRequest{Number: response.Number, URL: response.URL, State: response.State, Merged: response.State == "MERGED", MergedAt: response.MergedAt,
-		HeadSHA: response.HeadSHA, HeadRef: response.HeadRef, BaseRef: response.BaseRef, BaseSHA: response.BaseSHA, BaseRepository: base.Repository, CrossRepository: response.CrossRepository, Body: response.Body}
+		HeadSHA: response.HeadSHA, HeadRef: response.HeadRef, BaseRef: response.BaseRef, BaseSHA: response.BaseSHA, BaseRepository: base.Repository, CrossRepository: response.CrossRepository, Draft: response.Draft, Body: response.Body}
 	if response.MergeCommit != nil {
 		facts.MergeCommit = response.MergeCommit.OID
 	}

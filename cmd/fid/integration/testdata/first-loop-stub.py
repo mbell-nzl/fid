@@ -20,9 +20,17 @@ def fid(*argv):
     return json.loads(subprocess.check_output([os.environ["LOOP_FID"], "--json", *argv], text=True))["result"]
 
 
+def push_target():
+    local = state / "local-push-target"
+    if local.exists():
+        return local.read_text()
+    return subprocess.check_output(["git", "remote", "get-url", "--push", "origin"], text=True).strip()
+
+
 def pushed_head():
     branch = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
-    refs = subprocess.check_output(["git", "ls-remote", "origin", "refs/heads/" + branch], text=True).split()
+    target = push_target()
+    refs = subprocess.check_output(["git", "ls-remote", target, "refs/heads/" + branch], text=True).split()
     return {"head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
             "remote_head": refs[0] if refs else None}
 
@@ -37,10 +45,13 @@ if Path(sys.argv[0]).name == "gh":
             (state / "create-failed").touch()
             print("PR create failed after leftovers were filed", file=sys.stderr)
             sys.exit(1)
-        (state / "pr").touch()
+        (state / "pr").write_text(args[args.index("--head") + 1])
         print("https://github.com/mbell-nzl/fid/pull/63")
     elif args[:2] == ["pr", "edit"]:
         log(kind="edit", body=Path(args[args.index("--body-file") + 1]).read_text(), **pushed_head())
+    elif args[:2] == ["pr", "ready"] and "--undo" in args:
+        log(kind="draft", task_status=fid("show", os.environ["FIRST_LOOP_TASK"])["issue"]["status"])
+        (state / "ready").unlink()
     elif args[:2] == ["pr", "ready"]:
         if (state / "ready").exists():
             print("PR is already ready", file=sys.stderr)
@@ -48,8 +59,31 @@ if Path(sys.argv[0]).name == "gh":
         rounds = [r for r in fid("review", "list", os.environ["FIRST_LOOP_TASK"])["rounds"] if r["stream"] != "judge"]
         log(kind="ready", recorded=bool(rounds and rounds[-1]["verdict"] == "APPROVE"))
         (state / "ready").touch()
-    elif args[:2] == ["pr", "view"] and args[-1] == "isDraft":
-        print(json.dumps({"isDraft": not (state / "ready").exists()}))
+    elif args[:2] == ["pr", "view"] and args[-1] in ("number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body", "number,url,state,mergedAt,mergeCommit,headRefOid,headRefName,baseRefName,baseRefOid,isCrossRepository,body,isDraft", "headRefOid,isDraft,state"):
+        pr_identifier = "https://github.com/mbell-nzl/fid/pull/63" if args[-1] == "headRefOid,isDraft,state" else "63"
+        assert args[2:6] == [pr_identifier, "--repo", "mbell-nzl/fid", "--json"], args
+        if (state / "pr-unavailable").exists():
+            print("offline fixture", file=sys.stderr)
+            sys.exit(1)
+        branch = (state / "pr").read_text()
+        target = push_target()
+        refs = subprocess.check_output(["git", "ls-remote", target, "refs/heads/" + branch], text=True).split()
+        head = refs[0] if refs else None
+        if (state / "pr-unavailable-after-push").exists() and head != (state / "pr-unavailable-after-push").read_text():
+            print("offline after push", file=sys.stderr)
+            sys.exit(1)
+        pr = {"number": 63, "url": "https://github.com/mbell-nzl/fid/pull/63",
+                          "state": "OPEN", "mergedAt": None, "mergeCommit": None,
+                          "headRefOid": head,
+                          "headRefName": branch,
+                          "baseRefName": "trunk", "baseRefOid": subprocess.check_output(["git", "rev-parse", "origin/trunk"], text=True).strip(),
+                          "isCrossRepository": False, "body": "Fixture completion report", "isDraft": not (state / "ready").exists()}
+        if (state / "pr-observation").exists():
+            pr.update(json.loads((state / "pr-observation").read_text()))
+        merged = state / "pr-merged-after-push"
+        if merged.exists() and head != merged.read_text():
+            pr.update(state="MERGED", mergedAt="2026-12-26T00:00:00Z", mergeCommit={"oid": "a" * 40}, headRefOid=merged.read_text())
+        print(json.dumps(pr))
     elif args[:2] == ["pr", "view"] and args[-1] == "url,title,body,comments,reviews,headRefName,headRefOid,baseRefName,baseRefOid":
         assert args[2:6] == ["https://github.com/mbell-nzl/fid/pull/63", "--repo", "mbell-nzl/fid", "--json"], args
         print(json.dumps({

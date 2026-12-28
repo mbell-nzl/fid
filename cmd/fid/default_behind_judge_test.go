@@ -123,8 +123,16 @@ func postBehindJudge(t *testing.T, root, judge string, sealed bool) {
 
 func behindJudgeFixture(t *testing.T) (*statusFixture, string, string) {
 	t.Helper()
-	f, task := mergePolicyFixture(t, "standard")
-	approveMergeFixture(t, f, task, "standard")
+	return behindJudgeFixtureForLane(t, "standard")
+}
+
+func behindJudgeFixtureForLane(t *testing.T, lane string) (*statusFixture, string, string) {
+	t.Helper()
+	f, task := mergePolicyFixture(t, lane)
+	if lane == "assured" {
+		stubOpenUpdatePR(t, f, task)
+	}
+	approveMergeFixture(t, f, task, lane)
 	in := judgeInput("MERGE")
 	delete(in, "lane_raise")
 	r, _ := lifecycleResult(t, recordReviewTask(t, f, in, "judge", "agent:sol-judge", task), "review.record")

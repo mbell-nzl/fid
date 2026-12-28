@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-import contextlib, hashlib, json, os, posixpath, re, shlex, signal, sys, threading, time, unicodedata, uuid
+import contextlib, fcntl, hashlib, json, os, posixpath, re, shlex, signal, sys, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
-from loop_merge import merge_if_ready
+from loop_merge import AssuredUpdate, DefaultUpdateUnavailable, merge_if_ready
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
 VERIFIED_EPICS = set()
 ACTIVE, REPO = None, os.getenv("LOOP_GH_REPO", "mbell-nzl/fid")
 OPERATIONS = dict(next="next.get", start="task.start", heartbeat="hold.heartbeat", park="hold.park", show="issue.show", status="project.status", backup="project.backup", done="task.done", check="check.execute", handoff="task.handoff", usage="usage.record")
-def run(cwd, *args, allowed=(0,)):
-    p = sp.run(args, cwd=cwd, capture_output=True, text=True)
+def run(cwd, *args, allowed=(0,), timeout=None):
+    p = sp.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
     if p.returncode not in allowed: raise RuntimeError(f"{args}: exit {p.returncode}; stdout={p.stdout!r}; stderr={p.stderr!r}")
     return p.stdout.strip()
 def required(value, path):
@@ -24,10 +24,14 @@ class FidFailure(RuntimeError):
         self.code = reply["error"]["code"]
         super().__init__(f"fid {args}: {self.code}; reply={raw!r}")
 
-def fid(cwd, *args):
+def fid(cwd, *args, transition_lock=None):
     deadline, backoff = time.monotonic() + 180, 1
+    inherited = {}
+    if transition_lock is not None:
+        fd = transition_lock.fileno()
+        inherited = {"env": {**os.environ, "FID_PR_TRANSITION_FD": str(fd)}, "pass_fds": (fd,)}
     while True:
-        p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
+        p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True, **inherited)
         raw = p.stdout if p.returncode == 0 else p.stderr
         try:
             if not raw.strip(): raise ValueError("empty output")
@@ -66,9 +70,12 @@ def fid(cwd, *args):
         except (ValueError, KeyError, TypeError) as e:
             raise RuntimeError(f"fid {args}: {e}; reply={raw!r}; stdout={p.stdout!r}; stderr={p.stderr!r}") from e
 
-def next_work(cwd, actor, model, claim=False):
+def next_work(cwd, actor, model, claim=False, transition_lock=None):
     scope = ["--epic", os.environ["LOOP_EPIC"]] if os.getenv("LOOP_EPIC") else []
-    return fid(cwd, "next", *scope, "--actor", actor, *(["--claim", "--model", model] if claim else []))
+    args = ["next", *scope, "--actor", actor, *(["--claim", "--model", model] if claim else [])]
+    if transition_lock is not None:
+        return fid(cwd, *args, transition_lock=transition_lock)
+    return fid(cwd, *args)
 def task_stem(task):
     return Path(task["spec_md_path"]).stem if task["spec_md_path"] else task["id"]
 def task_branch(task):
@@ -321,6 +328,46 @@ def verify_epics(cwd, actor, status):
         result = fid(cwd, "epic", "validation", "verify", epic, "--actor", actor, "--idempotency-key", "loop-validation-" + uuid.uuid4().hex)
         print("epic validation:", json.dumps(result), flush=True)
 
+@contextlib.contextmanager
+def pr_transition(cwd):
+    # All loop worktrees use the same file. The kernel releases the lock on
+    # exit, including interruption; keep its inode for subsequent callers.
+    directory = Path(run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")) / "fid-loop"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "pr-transition.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield lock
+
+def ready_reviewed_pr(cwd, item, shown):
+    handoff = shown["handoff"]
+    task = shown["issue"]["id"]
+    # A default return holds this same lock from draft conversion through
+    # claim. Once claimed, the task is no longer eligible to become ready.
+    with pr_transition(cwd):
+        try:
+            pr = json.loads(run(cwd, "gh", "pr", "view", handoff["pr"], "--repo", REPO,
+                                "--json", "headRefOid,isDraft,state", timeout=30))
+            if type(pr["isDraft"]) is not bool:
+                raise RuntimeError("PR draft state unavailable")
+            if pr["isDraft"] and (pr["state"] != "OPEN" or pr["headRefOid"] != handoff["head"]):
+                return False
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError, sp.SubprocessError) as error:
+            if item["kind"] != "merge": raise
+            print(f"merge: {task}: left for Mark; PR read: {error}", flush=True)
+            return False
+        if pr["isDraft"] is False:
+            return True
+        current = fid(cwd, "show", task)
+        if current["issue"]["status"] != "in_review" or not current["handoff"]:
+            return False
+        if any(current["handoff"][key] != handoff[key] for key in ("id", "head", "pr")):
+            return False
+        if not any(action["kind"] == item["kind"] and action["subject"] and action["subject"]["id"] == task
+                   for action in fid(cwd, "status")["needs_you"]):
+            return False
+        run(cwd, "gh", "pr", "ready", handoff["pr"], "--repo", REPO, timeout=30)
+        return True
+
 def done(cwd, actor):
     for outcome in fid(cwd, "done", "--actor", actor)["outcomes"]:
         if outcome["status"] not in ("completed", "waiting", "refused", "github-unavailable"): raise RuntimeError(f"unknown done outcome: {outcome!r}")
@@ -331,15 +378,8 @@ def done(cwd, actor):
         if item["kind"] in ("merge", "approval"):
             shown = fid(cwd, "show", item["subject"]["id"])
             if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
-            pr = shown["handoff"]["pr"]
-            try:
-                draft = json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]
-            except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
-                if item["kind"] != "merge": raise
-                print(f"merge: {shown['issue']['id']}: left for Mark; PR read: {error}", flush=True)
-                continue
-            if draft:
-                run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
+            if not shown["handoff"]: continue
+            if not ready_reviewed_pr(cwd, item, shown): continue
             if item["kind"] == "merge":
                 merge_if_ready(cwd, actor, shown, fid=fid, run=run, repo=REPO)
 def agent_settings(role):
@@ -473,30 +513,62 @@ def update_heartbeat(cwd, hold):
         thread.join()
     if errors: raise RuntimeError(f"default update heartbeat failed: {errors}")
 
-def clean_default_update(cwd, actor, model, work, hold, output, branch):
-    if run(cwd, "git", "status", "--porcelain"): return False
-    prior = fid(cwd, "show", work["task"]["id"])["handoff"]
+def default_update_lane(shown):
+    lane = shown["issue"].get("lane")
+    if lane not in ("routine", "standard", "assured"):
+        raise RuntimeError(f"default update requires a recorded task lane; got {lane!r}")
+    return lane
+
+def prepare_assured_update(cwd, actor, model):
+    work = next_work(cwd, actor, model)
+    if work["kind"] != "rework" or work.get("rework", {}).get("cause") not in ("default-behind", "default-conflict"):
+        return
+    shown = fid(cwd, "show", work["task"]["id"])
+    prior = shown["handoff"]
+    if shown["issue"].get("status") != "in_review":
+        return
     if not prior or prior["id"] != work["rework"]["handoff_id"]:
-        raise RuntimeError("default update hand-off changed")
+        raise DefaultUpdateUnavailable("default update hand-off changed")
+    if default_update_lane(shown) == "assured":
+        branch = run(cwd, "git", "branch", "--show-current")
+        AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run, prepare=True)
+
+def clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update=None):
+    if (run(cwd, "git", "status", "--porcelain") or
+            run(cwd, "git", "rev-parse", "--quiet", "--verify", "MERGE_HEAD", allowed=(0, 1))):
+        return False
     with update_heartbeat(cwd, hold):
-        merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
-        if merged.returncode not in (0, 1):
-            raise RuntimeError(f"default merge failed: {merged.stdout!r}; {merged.stderr!r}")
-        if merged.returncode or run(cwd, "git", "status", "--porcelain"): return False
+        published = update is not None and update.already_published
+        # GitHub may still report the old head after a successful push.
+        # Finish an unchanged pending Assured update before merging again.
+        resumed_unchanged = (update is not None and work["kind"] == "resume" and
+                             work.get("rework_fingerprint_unchanged") is True)
+        if not published and not resumed_unchanged:
+            merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
+            if merged.returncode not in (0, 1):
+                raise RuntimeError(f"default merge failed: {merged.stdout!r}; {merged.stderr!r}")
+            if merged.returncode or run(cwd, "git", "status", "--porcelain"): return False
         observed = next_work(cwd, actor, model)
         if observed.get("rework_fingerprint_unchanged") is not True: return False
-        head = run(cwd, "git", "rev-parse", "HEAD")
+        # Finish the confirmed, already pushed version on its own hand-off.
+        # A newer default tip can be merged after this reservation is replaced.
+        head = update.remote if published else run(cwd, "git", "rev-parse", "HEAD")
+        if published:
+            update.verify_head(head)
         try:
             checked = fid(cwd, "check", *hold, "--idempotency-key", output.name + "-update-check")
         except FidFailure as error:
             if error.code not in ("check-unsuccessful", "check-not-qualified"): raise
-            print(f"default update check failed; starting builder: {error}", flush=True)
+            print(f"default update check failed: {error}", flush=True)
             return False
         print("default update checks:", json.dumps(checked), flush=True)
         if (run(cwd, "git", "status", "--porcelain") or run(cwd, "git", "rev-parse", "HEAD") != head or
                 run(cwd, "git", "branch", "--show-current") != branch):
             raise RuntimeError("default update checks changed the task branch or tree")
-        run(cwd, "git", "push", "-u", "origin", branch)
+        if update:
+            update.publish(head)
+        else:
+            run(cwd, "git", "push", "-u", "origin", branch)
     fid(cwd, "handoff", *hold, "--pr", prior["pr"], "--idempotency-key", output.name + "-update-handoff")
     print(f"updated {work['task']['id']} without a builder session", flush=True)
     return True
@@ -529,9 +601,20 @@ def main():
         role = ("builder", "reviewer", "judge")[role_index]
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
         if role == "reviewer" and peek["review"]["stream"] == "separate": actor, model = separate_actor, separate_model
-        work = next_work(cwd, actor, model, True)
+        if is_review:
+            work = next_work(cwd, actor, model, True)
+        else:
+            try:
+                with pr_transition(cwd) as lock:
+                    prepare_assured_update(cwd, actor, model)
+                    work = next_work(cwd, actor, model, True, transition_lock=lock)
+            except DefaultUpdateUnavailable as error:
+                print(f"default update unavailable: {error}", flush=True)
+                return
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
+            if work.get("rework_unavailable"):
+                print("default update unavailable:", work["rework_unavailable"], flush=True)
             done(build, actors[0])
             return
         if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:
@@ -546,6 +629,7 @@ def main():
         output = Path(run(build, "git", "rev-parse", "--absolute-git-dir")) / "fid-loop/runs" / uuid.uuid4().hex
         output.mkdir(parents=True)
         print(f"{work['kind']}: {work['task']['id']} ({output})", flush=True)
+        update = None
         if is_review:
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError("review worktree has uncommitted changes")
             run(cwd, "git", "checkout", "--detach", work["review"]["handoff"]["head"])
@@ -558,13 +642,33 @@ def main():
             branch = run(cwd, "git", "branch", "--show-current")
             if branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
             cause = work.get("rework", {}).get("cause")
+            if cause in ("default-behind", "default-conflict"):
+                shown = fid(cwd, "show", work["task"]["id"])
+                prior = shown["handoff"]
+                if not prior or prior["id"] != work["rework"]["handoff_id"]:
+                    raise RuntimeError("default update hand-off changed")
+                if default_update_lane(shown) == "assured":
+                    update = AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run)
             if cause == "default-behind":
-                if clean_default_update(cwd, actor, model, work, hold, output, branch):
+                if clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update):
                     ACTIVE = None
                     print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
                     continue
-            elif cause == "default-conflict":
-                run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
+            if update and update.already_published:
+                raise DefaultUpdateUnavailable(
+                    f"cannot safely finish the published Assured update at {update.remote}; "
+                    "keep the PR draft and reconcile the kept worktree with that head. "
+                    "Resume the hold and finish its hand-off manually with fid check and fid handoff before merging a newer default")
+            if cause == "default-conflict":
+                # A claim can be interrupted before the merge starts. Resume
+                # it only at the old head with no local changes or active merge.
+                if work["kind"] == "rework" or (
+                        work["kind"] == "resume" and run(cwd, "git", "rev-parse", "HEAD") == prior["head"]
+                        and not run(cwd, "git", "status", "--porcelain")
+                        and not run(cwd, "git", "rev-parse", "--quiet", "--verify", "MERGE_HEAD", allowed=(0, 1))):
+                    run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
+            if update:
+                update.confirm([update.remote])
         context = agent(cwd, role, actor, model, work, output)
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
@@ -574,6 +678,7 @@ def main():
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError(f"agent left uncommitted changes; see {output}")
             if work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):
                 record_answers(cwd, actor, work["task"]["id"], output / "answers.json")
+            checked_head = run(cwd, "git", "rev-parse", "HEAD") if update else None
             checks = fid(cwd, "show", work["task"]["id"])["checks"]
             if all(c["satisfied"] is True for c in checks if c["required"] is True):
                 print(f"reusing required checks for {work['task']['id']} on the current tree", flush=True)
@@ -581,16 +686,31 @@ def main():
                 fid(cwd, "check", *hold, "--idempotency-key", output.name + "-check")
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
-            run(cwd, "git", "push", "-u", "origin", branch)
-            prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
-            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(body))
-            if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+            if update:
+                update.publish(checked_head)
+                pr = update.url
+                run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+                update.verify_published(checked_head)
+            else:
+                run(cwd, "git", "push", "-u", "origin", branch)
+                prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
+                pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(body))
+                if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
         ACTIVE = None
         print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
 
 if __name__ == "__main__":
     try: main()
+    except DefaultUpdateUnavailable as error:
+        print(f"default update unavailable: {error}", flush=True)
+        try:
+            cwd, hold, _ = ACTIVE
+            fid(cwd, "park", *hold, "--interrupted", "--reason", str(error)[:500], "--idempotency-key", uuid.uuid4().hex)
+            print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
+        except Exception as park_error:
+            print(f"park/backup failed: {park_error}", file=sys.stderr)
+            sys.exit(1)
     except (Exception, KeyboardInterrupt) as error:
         print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
         if ACTIVE:

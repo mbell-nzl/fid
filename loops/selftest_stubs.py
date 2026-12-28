@@ -269,7 +269,7 @@ def stub(name):
             task = args[2].rsplit("/", 1)[1]
             marker = root / ("ready-" + task)
             if args[:2] == ["pr", "view"]:
-                print(json.dumps({"isDraft": READY_TASKS[task][2] and not marker.exists()}))
+                print(json.dumps({"isDraft": READY_TASKS[task][2] and not marker.exists(), "state": "OPEN", "headRefOid": "a" * 40}))
             elif args[:2] == ["pr", "ready"]:
                 assert READY_TASKS[task][2] and not marker.exists(), "PR is already ready"
                 marker.touch()
@@ -401,14 +401,14 @@ def stub(name):
         if scenario == "unknown-done":
             result["outcomes"][0]["status"] = "future-outcome"
     if command == "show":
-        result = {"issue": {"id": "FID-123abc", "parent_id": None, "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
+        result = {"issue": {"id": "FID-123abc", "parent_id": None, "status": "in_progress", "lane": "standard", "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
         if scenario.startswith("default-behind"):
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}
         if scenario.startswith("merge-"):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
-                                   "routine" if scenario == "merge-routine" else "standard", parent_id="FID-epic")
+                                   "routine" if scenario == "merge-routine" else "standard", parent_id="FID-epic", status="in_review")
             pr = "https://github.com/test/other/pull/17" if scenario == "merge-wrong-repo" else JUDGE_PR["url"]
             result["handoff"] = {"id": "HOF-123abc", "head": "b" * 40 if scenario == "merge-handoff-moved" else head,
                                  "base": (root / "base").read_text(), "pr": pr}
@@ -419,8 +419,8 @@ def stub(name):
                 if scenario == "merge-missing-second": result["merge_readiness"]["required_github_checks"].append("security")
         if scenario.startswith("ready-"):
             task = args[1]
-            result["issue"].update(id=task, parent_id=READY_TASKS[task][1])
-            result["handoff"] = {"pr": "https://github.com/test/project/pull/" + task}
+            result["issue"].update(id=task, parent_id=READY_TASKS[task][1], status="in_review")
+            result["handoff"] = {"id": "HOF-" + task, "head": "a" * 40, "pr": "https://github.com/test/project/pull/" + task}
     if command == "status":
         result = {"needs_you": []}
         if scenario.startswith("merge-") and scenario != "merge-unlisted" and not (root / "merged").exists():

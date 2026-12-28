@@ -143,10 +143,46 @@ Approved work whose latest hand-off no longer merges into the locally known
 `origin/<default>` returns only to its kept builder worktree as `rework`.
 When current trusted policy enables `auto_merge` for the task's lane, a
 hand-off that is merge-ready except for `base-not-current` also returns there,
-with cause `default-behind`. With `auto_merge` off, clean merges stay reserved
-for review as before. Missing reviews, a missing or HOLD judge call, a merge
-hold, an automatic-merge stop, missing required GitHub check names, a changed
-lane or Assured work cannot produce a `default-behind` return.
+with cause `default-behind`. For Routine and Standard, missing reviews, a
+missing or HOLD judge call, a merge hold, an automatic-merge stop, disabled
+`auto_merge`, missing required GitHub check names or a changed lane prevent
+this return.
+Assured work also returns as `default-behind` when its hand-off is behind the
+known default tip, its task and hand-off lanes agree, all required reviews are
+current, no major finding is open, and the current judge has finished. A
+person's merge hold prevents the clean return. Either judge verdict permits
+the update, before or after the person's approval. Merge delegation, an
+automatic-merge stop and required GitHub check names do not govern this
+Assured update. An Assured hand-off at the current default tip stays available
+for the person's approval or merge. Assured merges still require the person.
+The loop uses the recorded task lane (`issue.lane` in `show`) when preparing
+and publishing a default return. A missing or unknown lane stops the loop.
+For a reviewed Assured task, the loop first previews the return in the
+builder's worktree. It confirms the PR is OPEN at the recorded head and on
+the local task branch in origin, then converts a ready PR to draft with
+`gh pr ready --undo`. GitHub will not merge a draft. Before taking the
+task, `next --claim` reads the PR back and requires the same open, draft
+PR, recorded head, source branch and repository, targeting the known
+default branch. Origin must have one push URL in that repository. This
+applies to `default-behind` and `default-conflict`, including a task with
+a current waiver. A manual claimant must also convert the PR to draft first.
+The loops and direct `next --claim` calls in linked worktrees serialize PR
+readiness transitions with one lock in the common Git directory. The loop
+holds it from draft preparation through claim, passing the open lock descriptor
+to fid. A direct claim acquires it before confirming the draft PR and holds it
+through the ledger write. fid locks the same file in both cases.
+Before marking a draft ready, a loop holds that same lock, checks the PR is
+open at the recorded hand-off head and re-reads the hand-off and its eligible
+`merge` or `approval` status item. A stale observation cannot make an update
+ready, including while its builder is interrupted. The lock is released before
+building, checking or merging; it is separate from the ledger write lock.
+If the conversion or confirmation fails, or the PR has closed, merged,
+changed head or source, the hand-off stays in review for `done` or a later
+pass. The confirmation request runs before the ledger write lock, bound
+to the same hand-off and local default observation the locked selection
+rechecks.
+`next` without `--claim` and `status` remain offline previews of local
+eligibility. Git merge previews use the direction the builder actually merges.
 Its optional `rework` object contains `cause` (`default-conflict` or
 `default-behind`), `default_ref`,
 `default_commit`, `handoff_id`, `head` and `conflicting_paths` (an array).
@@ -170,20 +206,42 @@ For a served in-progress task with a default-behind receipt, `next` can add
 HEAD against its current default merge-base using fid's fingerprint algorithm,
 and requires that base to equal the returned default commit. Missing local
 evidence yields false; absence also cannot authorize the loop's shortcut.
-On `resume`, the same pending receipt supplies the `rework` object, including
-its original default ref, commit and hand-off ID, through linked replacement
-holds. The loop can retry a clean update interrupted before or after its merge
-or checks without starting another builder. An ordinary new hand-off ends this
-pending provenance.
+On `resume`, the same pending default-return receipt supplies the `rework`
+object, including its original default ref, commit and hand-off ID, through
+linked replacement holds. The loop can retry a clean update interrupted
+before or after its merge or checks without starting another builder. If the
+actual merge conflicts, an active `MERGE_HEAD` returns to the builder on
+resume, including when the index and worktree are clean after staging the
+resolution.
+For `default-conflict`, resume starts the missing merge if the worktree
+is clean at the original head and has no merge in progress. An active
+merge or a builder's existing resolution is kept. An ordinary new hand-off
+ends this pending provenance.
 After a clean merge, the loop uses this observation to run `fid check` and
 hand off again under its kept builder hold, with a heartbeat throughout the
 merge, checks and push. It retains the existing PR and report. A conflict,
 changed/unknown fingerprint or unsuccessful/unqualified check starts a builder
-session; command/protocol/environment failures stop loudly. The updated head
-needs new check receipts and GitHub CI before merging. A review still due or
-missing local comparison never produces either return. `rework_unavailable`, when present, explains a
-missing local comparison; `--explain` shows that problem in text. Reads never
-fetch. Review and person-approval currency still follows the new hand-off's
+session; command/protocol/environment failures stop loudly. For an Assured
+default return, the loop confirms the same open draft PR and source ref
+before resuming, before a builder fallback, and immediately before
+publishing. It pushes the exact checked commit to that ref and confirms
+the open draft PR has that head before handing off. On an interrupted
+successful push, an open draft PR at the exact local commit descended
+from the original hand-off can resume. For a clean default-behind return,
+the loop checks and hands off that exact published head before merging a
+newer default tip. On an Assured resume, a true
+`rework_fingerprint_unchanged` also skips the merge, even if GitHub still
+reports the original head. The publication checks still apply. If it cannot
+safely finish the published update through the clean shortcut, it parks with
+instructions for manual reconciliation.
+Unavailable or changed PR confirmation parks the update for another pass,
+preserving its original immutable hand-off. The normal review and completion rules apply. When
+the updated hand-off's required reviews approve, the loop marks the PR
+ready as usual. The updated head needs new check receipts and GitHub CI
+before merging. A review still due or missing local comparison never
+produces either return.
+`rework_unavailable`, when present, explains missing local comparison or
+PR confirmation; `--explain` shows that problem in text. Reads never fetch. Review and person-approval currency still follows the new hand-off's
 fingerprint. A clean `default-behind` update also retains the judge's call;
 an edited fingerprint needs review and a new judge call. This inheritance
 follows the linked update receipts, including repeated clean updates and
@@ -267,8 +325,10 @@ is restored. Unscoped selection is unchanged.
   MERGE, no merge hold exists on it, and its base equals locally known
   `origin/<default>`. Reviews use the hand-off's frozen policy; delegation and
   GitHub check names use current trusted policy. Judge payloads remain sealed
-  until the person's call; readiness uses the recorded call regardless of
-  sealing. A lane change after hand-off reports `lane-changed`; readiness
+  until the person's call. Internal readiness uses the recorded call regardless
+  of sealing. When the task or hand-off lane is Assured, `show` omits
+  `judge-not-merge` while the current round is sealed, regardless of its
+  verdict. A lane change after hand-off reports `lane-changed`; readiness
   requires a new hand-off at the current lane and its required review approvals.
   The missing condition names, in output order, are `automatic-merges-stopped`,
   `assured-lane`, `lane-changed`,
@@ -330,6 +390,10 @@ is restored. Unscoped selection is unchanged.
   mean fid has satisfied the current hand-off's required reviews and open
   major findings, including when no review is required. The loop may mark
   that hand-off's draft PR ready for CI; it never approves or merges it.
+  Under the shared PR transition lock, it confirms an unchanged
+  `show.handoff.id`, `show.handoff.head` and `show.handoff.pr`,
+  `show.issue.status` of `in_review`, the current status item and the PR's
+  matching open head before marking the draft ready.
   Reconcile this durable state at startup and when idle so a failed ready
   action can be retried on restart. With `LOOP_EPIC` set, mark ready only
   tasks whose `show.issue.parent_id` matches it; other epics' tasks and tasks
@@ -570,6 +634,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "issue.show": [
       "issue.id",
       "issue.parent_id",
+      "issue.status",
+      "issue.lane",
       "issue.title",
       "issue.spec_md_path",
       "approved_brief?.approval_id",
@@ -583,6 +649,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "checks[].name",
       "checks[].required",
       "checks[].satisfied",
+      "handoff.id",
+      "handoff.head",
       "handoff.pr",
       "merge_readiness?.ready",
       "merge_readiness?.head",
