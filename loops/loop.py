@@ -513,6 +513,12 @@ def update_heartbeat(cwd, hold):
         thread.join()
     if errors: raise RuntimeError(f"default update heartbeat failed: {errors}")
 
+def default_update_lane(shown):
+    lane = shown["issue"].get("lane")
+    if lane not in ("routine", "standard", "assured"):
+        raise RuntimeError(f"default update requires a recorded task lane; got {lane!r}")
+    return lane
+
 def prepare_assured_update(cwd, actor, model):
     work = next_work(cwd, actor, model)
     if work["kind"] != "rework" or work.get("rework", {}).get("cause") not in ("default-behind", "default-conflict"):
@@ -523,7 +529,7 @@ def prepare_assured_update(cwd, actor, model):
         return
     if not prior or prior["id"] != work["rework"]["handoff_id"]:
         raise DefaultUpdateUnavailable("default update hand-off changed")
-    if shown["issue"].get("lane") == "assured" or prior.get("lane") == "assured":
+    if default_update_lane(shown) == "assured":
         branch = run(cwd, "git", "branch", "--show-current")
         AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run, prepare=True)
 
@@ -532,18 +538,24 @@ def clean_default_update(cwd, actor, model, work, hold, output, branch, prior, u
             run(cwd, "git", "rev-parse", "--quiet", "--verify", "MERGE_HEAD", allowed=(0, 1))):
         return False
     with update_heartbeat(cwd, hold):
-        merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
-        if merged.returncode not in (0, 1):
-            raise RuntimeError(f"default merge failed: {merged.stdout!r}; {merged.stderr!r}")
-        if merged.returncode or run(cwd, "git", "status", "--porcelain"): return False
+        published = update is not None and update.already_published
+        if not published:
+            merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
+            if merged.returncode not in (0, 1):
+                raise RuntimeError(f"default merge failed: {merged.stdout!r}; {merged.stderr!r}")
+            if merged.returncode or run(cwd, "git", "status", "--porcelain"): return False
         observed = next_work(cwd, actor, model)
         if observed.get("rework_fingerprint_unchanged") is not True: return False
-        head = run(cwd, "git", "rev-parse", "HEAD")
+        # Finish the confirmed, already pushed version on its own hand-off.
+        # A newer default tip can be merged after this reservation is replaced.
+        head = update.remote if published else run(cwd, "git", "rev-parse", "HEAD")
+        if published:
+            update.verify_head(head)
         try:
             checked = fid(cwd, "check", *hold, "--idempotency-key", output.name + "-update-check")
         except FidFailure as error:
             if error.code not in ("check-unsuccessful", "check-not-qualified"): raise
-            print(f"default update check failed; starting builder: {error}", flush=True)
+            print(f"default update check failed: {error}", flush=True)
             return False
         print("default update checks:", json.dumps(checked), flush=True)
         if (run(cwd, "git", "status", "--porcelain") or run(cwd, "git", "rev-parse", "HEAD") != head or
@@ -631,14 +643,19 @@ def main():
                 prior = shown["handoff"]
                 if not prior or prior["id"] != work["rework"]["handoff_id"]:
                     raise RuntimeError("default update hand-off changed")
-                if shown["issue"].get("lane") == "assured" or prior.get("lane") == "assured":
+                if default_update_lane(shown) == "assured":
                     update = AssuredUpdate(cwd, prior, work["rework"], branch, REPO, run)
             if cause == "default-behind":
                 if clean_default_update(cwd, actor, model, work, hold, output, branch, prior, update):
                     ACTIVE = None
                     print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
                     continue
-            elif cause == "default-conflict":
+            if update and update.already_published:
+                raise DefaultUpdateUnavailable(
+                    f"cannot safely finish the published Assured update at {update.remote}; "
+                    "keep the PR draft and reconcile the kept worktree with that head. "
+                    "Resume the hold and finish its hand-off manually with fid check and fid handoff before merging a newer default")
+            if cause == "default-conflict":
                 # A claim can be interrupted before the merge starts. Resume
                 # it only at the old head with no local changes or active merge.
                 if work["kind"] == "rework" or (

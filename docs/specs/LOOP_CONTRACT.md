@@ -155,6 +155,8 @@ the update, before or after the person's approval. Merge delegation, an
 automatic-merge stop and required GitHub check names do not govern this
 Assured update. An Assured hand-off at the current default tip stays available
 for the person's approval or merge. Assured merges still require the person.
+The loop uses the recorded task lane (`issue.lane` in `show`) when preparing
+and publishing a default return. A missing or unknown lane stops the loop.
 For a reviewed Assured task, the loop first previews the return in the
 builder's worktree. It confirms the PR is OPEN at the recorded head and on
 the local task branch in origin, then converts a ready PR to draft with
@@ -225,9 +227,12 @@ before resuming, before a builder fallback, and immediately before
 publishing. It pushes the exact checked commit to that ref and confirms
 the open draft PR has that head before handing off. On an interrupted
 successful push, an open draft PR at the exact local commit descended
-from the original hand-off can resume. Unavailable or changed PR
-confirmation parks the update for another pass, preserving its original
-immutable hand-off. The normal review and completion rules apply. When
+from the original hand-off can resume. For a clean default-behind return,
+the loop checks and hands off that exact published head before merging a
+newer default tip. If it cannot safely finish the published update through
+the clean shortcut, it parks with instructions for manual reconciliation.
+Unavailable or changed PR confirmation parks the update for another pass,
+preserving its original immutable hand-off. The normal review and completion rules apply. When
 the updated hand-off's required reviews approve, the loop marks the PR
 ready as usual. The updated head needs new check receipts and GitHub CI
 before merging. A review still due or missing local comparison never
@@ -627,6 +632,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "issue.id",
       "issue.parent_id",
       "issue.status",
+      "issue.lane",
       "issue.title",
       "issue.spec_md_path",
       "approved_brief?.approval_id",

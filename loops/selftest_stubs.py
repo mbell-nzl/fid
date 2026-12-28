@@ -401,7 +401,7 @@ def stub(name):
         if scenario == "unknown-done":
             result["outcomes"][0]["status"] = "future-outcome"
     if command == "show":
-        result = {"issue": {"id": "FID-123abc", "parent_id": None, "status": "in_progress", "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
+        result = {"issue": {"id": "FID-123abc", "parent_id": None, "status": "in_progress", "lane": "standard", "title": "Test task", "spec_md_path": None, "acceptance_criteria": []}, "handoff": None,
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
         if scenario.startswith("default-behind"):
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}

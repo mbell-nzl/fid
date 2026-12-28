@@ -156,6 +156,7 @@ class AssuredUpdate:
             run(cwd, "git", "merge-base", "--is-ancestor", prior["head"], local)
             allowed.append(local)
         self.remote = self.confirm(allowed, prepare=prepare)
+        self.already_published = self.remote != prior["head"]
 
     def verify_target(self):
         fetch = self.run(self.cwd, "git", "remote", "get-url", "origin")
@@ -187,7 +188,9 @@ class AssuredUpdate:
                 raise DefaultUpdateUnavailable("PR open state unavailable: invalid state or head")
             if (pr["state"] != "OPEN" or pr["mergedAt"] is not None or pr["mergeCommit"] is not None
                     or pr["headRefOid"] not in allowed):
-                raise DefaultUpdateUnavailable(f"PR {self.url} is {pr['state']} at {pr['headRefOid']}; need OPEN at the expected head")
+                raise DefaultUpdateUnavailable(
+                    f"PR {self.url} is {pr['state']} at {pr['headRefOid']}; need OPEN at the expected head. "
+                    "Compare the PR head and kept worktree with the recorded hand-off before retrying")
             if type(pr["isDraft"]) is not bool:
                 raise DefaultUpdateUnavailable("PR open state unavailable: invalid draft flag")
             self.verify_target()

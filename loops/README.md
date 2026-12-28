@@ -104,7 +104,12 @@ A run proceeds as follows:
    If conversion or confirmation fails, the loop keeps the hand-off in review
    for `done` or a later pass. The PR becomes ready again when its required
    reviews approve. Mark still merges Assured work.
-   Conflicts, changed/unknown fingerprints and failed
+   When the loop resumes a clean Assured update that has already pushed its
+   head, it finishes checking and handing off that head before merging any
+   newer default tip. It parks for manual reconciliation if the published
+   version cannot safely use the clean-update path. Default returns require
+   a known recorded task lane from `fid show`.
+   For an unpublished update, conflicts, changed/unknown fingerprints and failed
    or unqualified checks start the builder. On resume, a merge still in
    progress goes back to the builder even if its resolution is staged and
    the index and worktree are clean. Other command failures stop loudly.

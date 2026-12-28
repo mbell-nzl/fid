@@ -176,7 +176,7 @@ func TestLoopContractDeclaration(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"issue.parent_id", "issue.status", "handoff.id", "handoff.head", "checks[].name", "checks[].required", "checks[].satisfied", "merge_readiness?.ready", "merge_readiness?.head", "merge_readiness?.missing[]", "merge_readiness?.required_github_checks[]"} {
+	for _, path := range []string{"issue.parent_id", "issue.status", "issue.lane", "handoff.id", "handoff.head", "checks[].name", "checks[].required", "checks[].satisfied", "merge_readiness?.ready", "merge_readiness?.head", "merge_readiness?.missing[]", "merge_readiness?.required_github_checks[]"} {
 		if !slices.Contains(d.Fields["issue.show"], path) {
 			t.Errorf("issue.show missing declared field %s", path)
 		}

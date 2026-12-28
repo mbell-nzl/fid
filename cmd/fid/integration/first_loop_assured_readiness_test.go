@@ -147,9 +147,9 @@ func TestFirstLoopAssuredReadinessSerializesDirectClaim(t *testing.T) {
 	waitReady := startPausedReady(t, j, gittest.AddWorktree(t, j.root))
 	firstLoopAdvanceBehind(t, j)
 
-	// The direct claimant has no Python lock. Signal when its local merge
-	// preview starts, then give it an opportunity to claim the still-draft PR
-	// while the other worktree is paused immediately before marking it ready.
+	// The direct claimant has no Python lock. Start its local merge preview
+	// while another worktree is paused immediately before marking the PR ready.
+	// Lock ownership during confirmation and the local recheck is tested below.
 	firstLoopReplaceStub(t, j, "git", `if args[0] == "fetch":`, `if "merge-tree" in args and Path.cwd() == Path(os.environ.get("DIRECT_CLAIM_ROOT", "/")):
     (Path(os.environ["FIRST_LOOP_STATE"]) / "direct-preview").touch()
 if args[0] == "fetch":`)
@@ -160,9 +160,6 @@ subprocess.run([os.environ["FIRST_LOOP_REAL_FID"], "--json", "next", "--claim",
 `
 	waitClaim := startReadinessProcess(t, j, j.root, claimScript)
 	waitFile(t, filepath.Join(j.state, "direct-preview"))
-	// Allow the competing claim to finish if it bypasses the lock. With the
-	// lock it must observe the new ready state once the action is released.
-	time.Sleep(3 * time.Second)
 	p22Write(t, j.state, "release-ready-request", "release")
 	waitReady()
 	claim := p23Envelope(t, waitClaim())
@@ -175,15 +172,22 @@ subprocess.run([os.environ["FIRST_LOOP_REAL_FID"], "--json", "next", "--claim",
 		t.Fatalf("direct claim replaced the reviewed hand-off: %v", after)
 	}
 	// Follow the manual draft route now that the competing action is done.
-	// Independently probe the lock during the local source recheck after
-	// GitHub confirmation. It must still be held during the ledger write.
+	// Independently probe the lock during GitHub confirmation and the local
+	// source recheck. It must span both, independently of claimant speed.
 	cmd := exec.CommandContext(t.Context(), filepath.Join(j.state, "bin", "gh"), "pr", "ready", p21PathString(t, before, "result", "handoff", "pr"), "--repo", "mbell-nzl/fid", "--undo")
 	cmd.Dir, cmd.Env = j.root, j.env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("convert fixture PR to draft: %v: %s", err, out)
 	}
 	firstLoopReplaceStub(t, j, "gh", `        print(json.dumps(pr))`, `        if os.getenv("DIRECT_CLAIM_ROOT") and args[-1].endswith(",isDraft"):
-            (state / "direct-confirmed").touch()
+            import fcntl
+            with (Path(os.environ["DIRECT_CLAIM_ROOT"]) / ".git/fid-loop/pr-transition.lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    (state / "direct-confirmed").touch()
+                else:
+                    sys.exit("direct claim confirmed PR before acquiring the transition lock")
         print(json.dumps(pr))`)
 	firstLoopReplaceStub(t, j, "git", `if args[0] == "fetch":`, `state = Path(os.environ["FIRST_LOOP_STATE"])
 if args == ["branch", "--show-current"] and os.getenv("DIRECT_CLAIM_ROOT") and (state / "direct-confirmed").exists():
@@ -200,6 +204,7 @@ if args[0] == "fetch":`)
 	if p21PathString(t, claim, "result", "kind") != "rework" || p21PathString(t, claim, "result", "rework", "cause") != "default-behind" {
 		t.Fatalf("direct claim of the draft did not return the update: %v", claim)
 	}
+	waitFile(t, filepath.Join(j.state, "direct-confirmed"))
 	waitFile(t, filepath.Join(j.state, "direct-locked-recheck"))
 	w.call("park", "--hold", p21PathString(t, claim, "result", "hold", "id"), "--actor", w.actor, "--interrupted", "--reason", "Interrupted direct claim", "--idempotency-key", "direct-interrupted")
 	firstLoopAssertBehindUpdate(t, j, before, j.run(t, 0), 2, 2, "current")

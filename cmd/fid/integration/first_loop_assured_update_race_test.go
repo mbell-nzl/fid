@@ -121,6 +121,147 @@ binary = os.environ`)
 	}
 }
 
+func TestFirstLoopAssuredPushedUpdateResume(t *testing.T) {
+	t.Parallel()
+	for _, timing := range []string{"before-confirmation", "after-confirmation"} {
+		t.Run(timing, func(t *testing.T) {
+			t.Parallel()
+			j := newFirstLoop(t, "assured")
+			firstLoopLogChecks(t, &j)
+			j.run(t, 0)
+			firstLoopApproveBehind(t, j)
+			w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+			before := w.call("show", j.task)
+			firstLoopAdvanceBehind(t, j)
+			firstLoopGitHubOrigin(t, j)
+			firstLoopInterruptBehind(t, j, "before-handoff")
+			pushed, _ := closureRun(t, j.root, "git", "rev-parse", "HEAD")
+			pushed = strings.TrimSpace(pushed)
+			refs := firstLoopRemoteRefs(t, j)
+			other := gittest.AddWorktree(t, j.root)
+			behindGit(t, other, "checkout", "--detach", "origin/trunk")
+			p22Write(t, other, "later.txt", "Default advanced during the interruption\n")
+			behindGit(t, other, "add", "later.txt")
+			behindGit(t, other, "commit", "-qm", "Advance default again")
+			behindGit(t, other, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+			// Log the actual hand-off heads to verify that the already pushed
+			// version is handed off before the next default merge.
+			firstLoopReplaceStub(t, j, "fid-wrapper", "binary = os.environ", `if args[:2] == ["--json", "handoff"]:
+    import subprocess
+    with (Path(os.environ["FIRST_LOOP_STATE"]) / "resumed-handoffs").open("a") as log:
+        log.write(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
+binary = os.environ`)
+			if timing == "before-confirmation" {
+				p22Write(t, j.state, "pr-unavailable", "offline")
+			} else {
+				// The first PR observation succeeds, then confirmation is lost
+				// again before the loop can finish handing off its pushed head.
+				firstLoopReplaceStub(t, j, "gh", `        print(json.dumps(pr))`, `        if args[-1].endswith(",isDraft") and not (state / "second-outage").exists():
+            (state / "second-outage").touch()
+            (state / "pr-unavailable").touch()
+        print(json.dumps(pr))`)
+			}
+			assertParked := func(out string) {
+				t.Helper()
+				parked := w.call("show", j.task)
+				if p21PathString(t, parked, "result", "kept", "mode") != "interrupted" ||
+					p21PathString(t, parked, "result", "handoff", "id") != p21PathString(t, before, "result", "handoff", "id") ||
+					firstLoopRemoteRefs(t, j) != refs {
+					t.Fatalf("interruption changed the original reservation or remote ref: %s", out)
+				}
+				if local, _ := closureRun(t, j.root, "git", "rev-parse", "HEAD"); strings.TrimSpace(local) != pushed {
+					t.Fatalf("merged a newer default before handing off the pushed head: %s", out)
+				}
+			}
+			assertParked(j.run(t, 0))
+			if err := os.Remove(filepath.Join(j.state, "pr-unavailable")); err != nil {
+				t.Fatal(err)
+			}
+			// A different PR head or a dirty published worktree still stops
+			// the update. Neither may send a builder to merge a newer default.
+			if timing == "before-confirmation" {
+				p22Write(t, j.state, "pr-observation", `{"headRefOid":"`+strings.Repeat("b", 40)+`"}`)
+				out := j.run(t, 0)
+				assertParked(out)
+				if !strings.Contains(out, "need OPEN at the expected head") {
+					t.Fatalf("wrong remote head was not diagnosed: %s", out)
+				}
+				if err := os.Remove(filepath.Join(j.state, "pr-observation")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				p22Write(t, j.root, "local-edit.txt", "Keep this local edit\n")
+				out := j.run(t, 0)
+				assertParked(out)
+				if !strings.Contains(out, "finish its hand-off manually") {
+					t.Fatalf("unsafe published update did not give recovery guidance: %s", out)
+				}
+				if err := os.Remove(filepath.Join(j.root, "local-edit.txt")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			checks := 4
+			if timing == "after-confirmation" {
+				checks++
+			}
+			firstLoopAssertBehindUpdate(t, j, before, j.run(t, 0), checks, 2, "current")
+			heads := strings.Fields(string(readP21File(t, filepath.Join(j.state, "resumed-handoffs"))))
+			final := p21PathString(t, w.call("show", j.task), "result", "handoff", "head")
+			if len(heads) != 2 || heads[0] != pushed || heads[1] != final || final == pushed {
+				t.Fatalf("expected hand-offs of the pushed head and then the newer update: %v", heads)
+			}
+			behindGit(t, j.root, "merge-base", "--is-ancestor", "origin/trunk", final)
+		})
+	}
+}
+
+func TestFirstLoopAssuredDefaultUpdateRequiresLane(t *testing.T) {
+	t.Parallel()
+	for _, lane := range []string{"missing", "unknown"} {
+		for _, status := range []string{"in_review", "in_progress"} {
+			t.Run(lane+"/"+status, func(t *testing.T) {
+				t.Parallel()
+				j := newFirstLoop(t, "assured")
+				firstLoopLogChecks(t, &j)
+				j.run(t, 0)
+				firstLoopApproveBehind(t, j)
+				w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+				before := w.call("show", j.task)
+				firstLoopAdvanceBehind(t, j)
+				firstLoopGitHubOrigin(t, j)
+				refs := firstLoopRemoteRefs(t, j)
+				mutation := `issue.pop("lane")`
+				if lane == "unknown" {
+					mutation = `issue["lane"] = "future-lane"`
+				}
+				firstLoopReplaceStub(t, j, "fid-wrapper", "os.execv(binary, [binary, *args])", `if args[:2] == ["--json", "show"]:
+    import subprocess
+    result = subprocess.run([binary, *args], capture_output=True, text=True)
+    if result.returncode == 0:
+        reply = json.loads(result.stdout)
+        issue = reply["result"]["issue"]
+        if issue["status"] == `+strconv.Quote(status)+`:
+            `+mutation+`
+        print(json.dumps(reply))
+    else:
+        sys.stderr.write(result.stderr)
+    sys.exit(result.returncode)
+os.execv(binary, [binary, *args])`)
+				out := j.run(t, 1)
+				after := w.call("show", j.task)
+				if !strings.Contains(out, "lane") || firstLoopRemoteRefs(t, j) != refs ||
+					p21PathString(t, after, "result", "handoff", "id") != p21PathString(t, before, "result", "handoff", "id") ||
+					p21PathString(t, after, "result", "issue", "status") != status {
+					t.Fatalf("invalid lane did not stop the update safely: %s", out)
+				}
+				if status == "in_progress" && p21PathString(t, after, "result", "kept", "mode") != "interrupted" {
+					t.Fatalf("invalid lane left an active claim: %v", after)
+				}
+			})
+		}
+	}
+}
+
 func TestFirstLoopAssuredDraftClaimRefusals(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{"conversion-failed", "still-ready", "unavailable-after-conversion", "merged-after-conversion", "changed-head-after-conversion", "changed-source-after-conversion"} {

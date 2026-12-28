@@ -25,6 +25,7 @@
     "issue.acceptance_criteria[].ordinal": [],
     "issue.acceptance_criteria[].text": [],
     "issue.id": "\u003cFID\u003e",
+    "issue.lane": "standard",
     "issue.parent_id": null,
     "issue.spec_md_path": null,
     "issue.status": "todo",
