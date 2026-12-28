@@ -381,8 +381,8 @@ formatted. They are executed directly, without a shell. `{model}` is the
 model portion after the family; `{git_dir}`, `{common_dir}` and `{output_dir}`
 are absolute paths. `{worktree}` names the actual task or review checkout;
 `{instructions}` names the temporary checkout from the default branch.
-Direct `codex` commands receive the invocation-local project trust setting
-for the instructions checkout and `--add-dir {worktree}` automatically.
+Direct `codex` and `codex.js` commands receive the invocation-local project
+trust setting for the instructions checkout and `--add-dir {worktree}` automatically.
 Direct `claude` and `claude.exe` commands receive session settings that grant
 access to the task checkout through `permissions.additionalDirectories` and exclude its
 instruction files from memory discovery. The loop merges an explicit

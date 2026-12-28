@@ -572,7 +572,7 @@ def agent_command(command, usage_format, launch, env, worktrees):
     # Use an invocation-local trust override so Codex loads its project config.
     # A table value also handles paths with dots in Codex's dotted-key parser.
     env["LOOP_CODEX_TRUST"] = 'projects={' + json.dumps(str(launch)) + '={trust_level="trusted"}}'
-    if executable == "codex":
+    if executable in ("codex", "codex.js"):
         if any(arg.startswith(("--cd", "-C", "--worktree")) for arg in command[1:]):
             raise ValueError("Codex agent command must keep the trusted launch directory")
         check_codex_instruction_file(command, launch, roots)
