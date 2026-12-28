@@ -387,16 +387,17 @@ Direct `claude` and `claude.exe` commands receive session settings that grant
 access to the task checkout through `permissions.additionalDirectories` and exclude its
 instruction files from memory discovery. The loop merges an explicit
 `--settings` file or JSON object with these settings, using the default
-checkout's copy for a settings file in either the build or detached review
-worktree. Claude's `--add-dir` also discovers skills, commands and agents.
-The loop rejects discovery directories in either worktree, including aliases
-to those paths, while allowing Git metadata directories for session output.
+checkout's copy for a settings file in any of the project's worktrees,
+including a kept build belonging to another loop. Claude's `--add-dir` also
+discovers skills, commands and agents. The loop lists registered worktrees
+for each session and rejects discovery directories in any of them, including
+aliases to those paths, while allowing Git metadata directories for session output.
 Task access uses settings. Keep both clients' session roots at the
 instructions checkout.
 Explicit Codex `model_instructions_file` overrides (via `-c` or `--config`)
 and Claude `--plugin-dir`, file-based `--agents`, `--system-prompt-file`,
 `--append-system-prompt-file` and file-based `--mcp-config` must point outside
-both task worktrees. This includes every file in a multi-file `--mcp-config`.
+all project worktrees. This includes every file in a multi-file `--mcp-config`.
 Use `{instructions}/...` for a file or directory from the approved checkout.
 Codex instruction-file paths can be plain, single-quoted literal or
 JSON-quoted paths; other quoted forms are refused. Independent operator paths

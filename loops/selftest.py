@@ -119,12 +119,20 @@ class Selftest(unittest.TestCase):
                 head = commit("Change all the instructions")
                 review_root = Path(tmp) / "review"
                 loop.run(root, "git", "worktree", "add", "--detach", str(review_root), head)
+                second_build = Path(tmp) / "second build"
+                loop.run(root, "git", "worktree", "add", "--detach", str(second_build), head)
+                nested_build = root / "nested build"
+                loop.run(root, "git", "worktree", "add", "--detach", str(nested_build), head)
                 build_alias, review_alias = Path(tmp) / "build alias", Path(tmp) / "review alias"
                 build_alias.symlink_to(root, target_is_directory=True)
                 review_alias.symlink_to(review_root, target_is_directory=True)
+                second_alias = Path(tmp) / "second alias"
+                second_alias.symlink_to(second_build, target_is_directory=True)
+                nested_alias = Path(tmp) / "nested alias"
+                nested_alias.symlink_to(nested_build, target_is_directory=True)
                 (root / ".git/info").mkdir(exist_ok=True)
                 with (root / ".git/info/exclude").open("a") as exclude:
-                    exclude.write("\n/CLAUDE.local.md\n")
+                    exclude.write("\n/CLAUDE.local.md\n/nested build/\n")
                 for checkout in (root, review_root):
                     write_files(checkout, ignored)
                 # The hand-off base and local trunk may be older than the
@@ -189,12 +197,30 @@ else:
                         ("reviewer", "primary", "review", "claude.exe", "other"),
                         ("reviewer", "separate", "review", "claude", "other-alias"),
                         ("judge", "judge", "judge", "claude", "other-alias"),
+                        ("builder", "primary", "new", "claude", "cross-loop"),
+                        ("reviewer", "primary", "review", "claude", "cross-loop"),
+                        ("reviewer", "separate", "review", "claude", "cross-loop-alias"),
+                        ("judge", "judge", "judge", "claude", "cross-loop-alias"),
+                        ("builder", "primary", "new", "claude", "nested"),
+                        ("reviewer", "primary", "review", "claude", "nested-alias"),
                         ("builder", "primary", "rework", "agent", "none"))
             for role, stream, kind, provider, source in launches:
                 with self.subTest(role=role, stream=stream, provider=provider, settings_source=source):
                     target = root if role == "builder" else review_root
                     other = review_root if role == "builder" else root
                     other_alias = review_alias if role == "builder" else build_alias
+                    session_worktrees = worktrees
+                    if source.startswith("cross-loop"):
+                        # Another loop can claim reviews of the kept task. Its
+                        # build/review pair excludes the original build checkout.
+                        if role == "builder":
+                            other, other_alias = second_build, second_alias
+                        else:
+                            session_worktrees = (second_build, review_root)
+                    elif source.startswith("nested"):
+                        other, other_alias = nested_build, nested_alias
+                        if role != "builder":
+                            session_worktrees = (second_build, review_root)
                     output = Path(tmp) / (role + "-" + stream + "-" + provider + "-" + source)
                     output.mkdir()
                     work = {"kind": kind, "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"},
@@ -206,8 +232,8 @@ else:
                         if source == "own":
                             command += ["--settings=" + str(target / ".claude/settings.json")]
                             base_settings = json.loads(trusted[".claude/settings.json"])
-                        elif source in ("other", "other-alias"):
-                            settings_root = other if source == "other" else other_alias
+                        elif source in ("other", "other-alias", "cross-loop", "cross-loop-alias", "nested", "nested-alias"):
+                            settings_root = other_alias if source.endswith("-alias") else other
                             command += ["--settings", str(settings_root / ".claude/settings.json")]
                             base_settings = json.loads(trusted[".claude/settings.json"])
                         elif source == "inline":
@@ -237,7 +263,7 @@ else:
                     temp_root = str(target) if nested_temp else tempfile.gettempdir()
                     with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.object(loop, "HERE", root / "loops"), mock.patch.object(tempfile, "tempdir", temp_root):
                         try:
-                            loop.agent(target, role, "agent:test", "openai/test", work, output, worktrees=worktrees)
+                            loop.agent(target, role, "agent:test", "openai/test", work, output, worktrees=session_worktrees)
                         except (OSError, RuntimeError) as error:
                             self.fail(f"agent could not launch from approved instructions: {error}")
                     observed = json.loads((output / "observed.json").read_text())
@@ -286,16 +312,16 @@ else:
                         self.assertEqual(loop.run(target, "git", "rev-parse", "HEAD"), head)
                         self.assertEqual(loop.run(target, "git", "status", "--porcelain"), "")
                     self.assertFalse(Path(observed["cwd"]).exists(), "launch checkout leaked")
-                    if source in ("other", "other-alias"):
+                    if source in ("other", "other-alias", "cross-loop", "cross-loop-alias", "nested", "nested-alias"):
                         # The same other checkout is forbidden as a Claude
                         # discovery directory, including through a symlink.
                         rejected = output.with_name(output.name + "-add-dir")
                         rejected.mkdir()
-                        flag = ["--add-dir", str(other)] if source == "other" else ["--add-dir=" + str(other_alias)]
+                        flag = ["--add-dir=" + str(other_alias)] if source.endswith("-alias") else ["--add-dir", str(other)]
                         settings["LOOP_" + role.upper() + "_COMMAND"] = shlex.join(command + flag)
                         with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply):
                             with self.assertRaisesRegex(ValueError, "through settings"):
-                                loop.agent(target, role, "agent:test", "openai/test", work, rejected, worktrees=worktrees)
+                                loop.agent(target, role, "agent:test", "openai/test", work, rejected, worktrees=session_worktrees)
                         self.assertFalse((rejected / "version-source.json").exists())
                         self.assertFalse((rejected / "observed.json").exists())
 
@@ -479,6 +505,24 @@ else:
                 })
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(diagnostic + " must use", result.stderr)
+                self.assertFalse(any(c[0] == provider for c in calls), "agent must not reach either launch stage")
+
+    def test_cross_loop_instruction_sources_stop_agent_launch(self):
+        for scenario, role, provider, args, diagnostic in (
+            ("answers-missing", "BUILDER", "codex", '-c \'model_instructions_file="{common_dir}/../../kept build/AGENTS.md"\'', "model_instructions_file must use"),
+            ("review-held-primary", "REVIEWER", "codex", '--config \'model_instructions_file="{common_dir}/../../kept alias/AGENTS.md"\'', "model_instructions_file must use"),
+            ("review-held-primary", "REVIEWER", "claude", '--mcp-config "{common_dir}/../../kept build/.mcp.json"', "--mcp-config must use"),
+            ("review-held-separate", "SEPARATE_REVIEWER", "claude", '--plugin-dir "{common_dir}/../../kept alias/plugin"', "--plugin-dir must use"),
+            ("judge", "JUDGE", "claude", '--add-dir "{common_dir}/../../kept alias"', "through settings"),
+            ("judge", "JUDGE", "claude", '--mcp-config {instructions}/.mcp.json "{common_dir}/../../kept build/.mcp.json"', "--mcp-config must use"),
+        ):
+            with self.subTest(role=role, provider=provider, args=args):
+                result, calls = self.run_loop(scenario, usage="none", kept_build=True, settings={
+                    "LOOP_" + role + "_COMMAND": provider + " " + args,
+                    "LOOP_" + role + "_USAGE": "none",
+                })
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(diagnostic, result.stderr)
                 self.assertFalse(any(c[0] == provider for c in calls), "agent must not reach either launch stage")
 
     def test_fixtures_ignore_callers_git_environment_and_config(self):
@@ -1256,7 +1300,7 @@ else:
                         self.assertIn(setting + " must name an executable", result.stderr)
                         self.assertEqual(calls, [], "empty commands must fail before fid, gh or agents run")
 
-    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None, held_model=None, review_text=None, inspect_runs=None):
+    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None, held_model=None, review_text=None, inspect_runs=None, kept_build=False):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
@@ -1268,6 +1312,10 @@ else:
                             "commit", "-qm", "fixture"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], env=git_env, check=True)
+            if kept_build:
+                kept = Path(tmp) / "kept build"
+                subprocess.run(["git", "-C", str(root), "worktree", "add", "--detach", str(kept), "HEAD"], env=git_env, check=True, capture_output=True)
+                (Path(tmp) / "kept alias").symlink_to(kept, target_is_directory=True)
             if scenario.startswith("merge-") or scenario.startswith("default-behind"):
                 base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip()
                 (root / ".git/base").write_text(base)
@@ -2019,7 +2067,7 @@ else:
                      mock.patch.object(loop, "fid", side_effect=fid_reply), \
                      mock.patch.object(loop, "run", side_effect=run_reply), \
                      mock.patch.object(loop, "agent_settings", return_value=(["stub-agent"], "codex")), \
-                     mock.patch.object(loop, "instruction_checkout", return_value=contextlib.nullcontext((root, "trusted", env))), \
+                     mock.patch.object(loop, "instruction_checkout", return_value=contextlib.nullcontext((root, "trusted", env, [root]))), \
                      mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 0, "stub 1", "")), \
                      mock.patch.object(loop.sp, "Popen", side_effect=launch_agent), \
                      mock.patch.object(loop.os, "killpg"), \

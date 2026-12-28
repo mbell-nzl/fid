@@ -418,12 +418,27 @@ def instruction_checkout(cwd):
         # or another entry in the project's worktree list.
         (launch / ".git/objects/info/alternates").write_text(objects + "\n")
         run(launch, "git", "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", "--no-recurse-submodules", commit, env=checkout_env)
-        yield launch, commit, launch_env
+        # A review may be claimed by a different loop from the one keeping
+        # the build. Every registered checkout can contain unapproved files.
+        listed = sp.run(["git", "worktree", "list", "--porcelain", "-z"], cwd=cwd, env=checkout_env, capture_output=True)
+        if listed.returncode:
+            raise RuntimeError(f"cannot list project worktrees: {listed.stderr!r}")
+        # NUL-delimited byte records preserve the spelling of worktree paths.
+        worktrees = []
+        for record in listed.stdout.split(b"\0\0"):
+            if not record:
+                continue
+            root, *attributes = record.split(b"\0")
+            if not root.startswith(b"worktree "):
+                raise RuntimeError("invalid git worktree list record")
+            if b"bare" not in attributes:
+                worktrees.append(Path(os.fsdecode(root.removeprefix(b"worktree "))))
+        yield launch, commit, launch_env, worktrees
 
 def worktree_relative_paths(path, worktrees):
     # Match the spelling under a checkout before following any symlinks, so
     # a task's changed link cannot redirect a project settings file. Also
-    # recognise external path aliases that resolve into either checkout.
+    # recognise external path aliases that resolve into any project checkout.
     absolute = Path(os.path.abspath(path))
     for root in worktrees:
         if absolute.is_relative_to(root):
@@ -459,7 +474,7 @@ def claude_session_settings(command, launch, target, worktrees):
             settings = json.loads(value)
         else:
             path = launch / Path(value).expanduser()
-            # A settings path into either task checkout names the approved copy.
+            # A settings path into any project checkout names the approved copy.
             relative = next(worktree_relative_paths(path, worktrees), None)
             path = launch / relative if relative is not None else path.resolve()
             settings = json.loads(path.read_text())
@@ -492,7 +507,7 @@ def check_claude_added_dirs(command, launch, worktrees):
 def check_instruction_path(value, option, launch, worktrees):
     path = launch / Path(value).expanduser()
     if next(worktree_relative_paths(path, worktrees), None) is not None:
-        raise ValueError(f"{option} must use an instruction source outside the task worktrees; "
+        raise ValueError(f"{option} must use an instruction source outside the project worktrees; "
                          "use {instructions} for the approved copy")
 
 def check_codex_instruction_file(command, launch, worktrees):
@@ -550,6 +565,9 @@ def agent_command(command, usage_format, launch, env, worktrees):
     roots = []
     for root in worktrees:
         roots.extend((Path(os.path.abspath(root)), Path(root).resolve()))
+    # Linked worktrees can be nested under the main checkout. Map settings
+    # relative to their own checkout before considering its enclosing root.
+    roots.sort(key=lambda root: len(root.parts), reverse=True)
     # The launch repository contains only the approved default checkout.
     # Use an invocation-local trust override so Codex loads its project config.
     # A table value also handles paths with dots in Codex's dotted-key parser.
@@ -598,7 +616,7 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
         context["approved_brief"] = shown["approved_brief"]
     (output / "context.json").write_text(json.dumps(context))
     brief = task_brief(cwd, shown)
-    with instruction_checkout(cwd) as (launch, commit, launch_env):
+    with instruction_checkout(cwd) as (launch, commit, launch_env, project_worktrees):
         prompt = (f"Your trusted repository instructions and settings are in {launch} "
                   f"(the default branch at {commit}, also $LOOP_INSTRUCTIONS). "
                   f"The task worktree referred to below is {cwd} ($LOOP_WORKTREE). "
@@ -614,7 +632,7 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
                    "REVIEW": output / "review.json", "ANSWERS": output / "answers.json",
                    "WORKTREE": Path(cwd).resolve(), "INSTRUCTIONS": launch}
         env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
-        launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees)
+        launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, (*worktrees, *project_worktrees))
     return context
 
 def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees):
