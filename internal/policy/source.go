@@ -110,8 +110,9 @@ func sourceError(source Source, format string, args ...any) error {
 
 func gitPolicy(root string, args ...string) ([]byte, error) {
 	command := exec.Command("git", append([]string{"-C", root}, args...)...)
-	// Reading a missing promisor object must not cause git to fetch it for us.
-	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
+	// Read the exact committed objects: local replacement refs cannot supply
+	// policy or evidence for a different tree. Never lazily fetch missing objects.
+	command.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
 	output, err := command.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))

@@ -6,9 +6,14 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 )
 
 func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
+	if err := r.addOpenEpicRun(q, root); err != nil {
+		return err
+	}
+
 	rows, err := q.Query(`SELECT e.id,EXISTS(SELECT 1 FROM issues t WHERE t.parent_id=e.id AND t.kind='task' AND t.status='todo') FROM issues e WHERE e.kind='epic' AND e.status NOT IN ('done','cancelled') ORDER BY e.id`)
 	if err != nil {
 		return err
@@ -68,6 +73,23 @@ func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
 			}
 			r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: kind, Subject: &Subject{Type: "epic", ID: id}, Summary: fmt.Sprintf("%s %s %s: %s", id, v.ID, v.Verifier, v.State), NextAction: &action})
 		}
+	}
+	return nil
+}
+
+func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) error {
+	open, err := epicrun.Open(q)
+	if err != nil || open == nil {
+		return err
+	}
+	run, err := epicrun.Current(q, root, open.EpicID)
+	if err != nil {
+		return err
+	}
+	if run != nil && (run.State == "paused" || run.State == "disabled") {
+		summary := open.EpicID + " pre-approval is " + run.State + ". " + strings.Join(run.Changes, ". ")
+		action := fmt.Sprintf(`fid epic withdraw %s --actor human:<name> --reason "<why>"`, open.EpicID)
+		r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-pre-approval", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: summary, NextAction: &action})
 	}
 	return nil
 }

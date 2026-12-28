@@ -1,0 +1,131 @@
+//go:build !fid_epic_rehearsal
+
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"time"
+
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/epicwork"
+	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/reviewwork"
+	fidmigrations "github.com/mbell-nzl/fid/migrations"
+)
+
+func TestPreApprovalDisabledInNormalBuild(t *testing.T) {
+	t.Parallel()
+	f, epic := newEpicCancellationFixture(t)
+	before := startEventCount(t, f.workspace)
+	r := f.runWithEpicAnswer(epic+"\n", "--json", "epic", "pre-approve", epic, "--actor", "human:mark", "--reason", "Reviewed plan")
+	if r.err == nil || !strings.Contains(r.stderr, "pre-approval is disabled") {
+		t.Fatalf("pre-approve = %#v", r)
+	}
+	// Even with redirected input and output, the CLI must identify the
+	// disabled feature, and direct domain callers have the same restriction.
+	nonTerminal := f.run("--json", "epic", "pre-approve", epic, "--actor", "human:mark", "--reason", "Reviewed plan")
+	if nonTerminal.err == nil || !strings.Contains(nonTerminal.stderr, "pre-approval is disabled") {
+		t.Fatalf("disabled CLI with redirected streams: %#v", nonTerminal)
+	}
+	o := epicwork.PreApprovalOptions{Options: epicwork.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, EpicID: epic, Actor: "human:mark", Reason: "Reviewed plan"}}
+	if _, err := epicwork.PreApprove(t.Context(), o); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("disabled direct pre-approval: %v", err)
+	}
+	q, err := reviewwork.OpenProjection(f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	if _, err := epicrun.RequireCurrent(q, f.workspace, epic, "EPR-missing"); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("disabled direct permission: %v", err)
+	}
+	if startEventCount(t, f.workspace) != before {
+		t.Fatal("disabled pre-approval wrote to the ledger")
+	}
+}
+
+// A journal from a rehearsal build remains readable by an installed build.
+// Construct the historical record through journal admission, then exercise the
+// actual export/import and backup/restore paths with the normal build.
+func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
+	t.Parallel()
+	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	var original epicrun.Record
+	writeHistoricalBlockerEvent(t, f, "epic.pre-approve", "epic.pre-approve", "epic", epic, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
+		loaded, err := policy.Load(f.workspace)
+		if err != nil {
+			return err
+		}
+		binding, err := epicplan.RunBindingAt(q, epic, f.workspace, loaded.Source.Commit)
+		if err != nil {
+			return err
+		}
+		original = epicrun.Record{ID: "EPR-historical", EpicID: epic, Branch: "epic/" + epic, Base: loaded.Source, Repository: "example/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: loaded.Effective.EpicProtectedPaths, InstallIndependent: true, Actor: "human:mark", Reason: "Rehearsed plan", At: e.OccurredAt.Format(time.RFC3339), CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: loaded.Source.Commit, HeadBranch: "trunk", Status: "completed", Conclusion: "success", URL: "https://github.com/example/practice/actions/runs/1"}}}
+		raw, err := json.Marshal(original)
+		if err != nil {
+			return err
+		}
+		e.Effects = []journal.Effect{{Op: "insert", Table: "epic_runs", PK: map[string]any{"id": original.ID}, Values: map[string]any{"epic_id": epic, "record_json": string(raw)}}}
+		_, err = journal.CommitEvent(lock, q, e)
+		return err
+	})
+	assertDisabled := func(root string) {
+		t.Helper()
+		shown, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "show", epic), "issue.show")
+		v := shown["pre_approval"].(map[string]any)
+		if v["state"] != "disabled" || v["run"].(map[string]any)["id"] != original.ID {
+			t.Fatalf("recovered pre-approval = %v", v)
+		}
+		q, err := reviewwork.OpenProjection(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = q.Close() }()
+		got, err := epicrun.Latest(q, epic)
+		if err != nil || got == nil || !reflect.DeepEqual(original, *got) {
+			t.Fatalf("recovered run = %+v, %v; want %+v", got, err, original)
+		}
+		if _, err := epicrun.RequireCurrent(q, root, epic, original.ID); err == nil || !strings.Contains(err.Error(), "disabled") {
+			t.Fatalf("recovered run granted permission: %v", err)
+		}
+		before := startEventCount(t, root)
+		r := executeCommandForTest(root, "--json", "epic", "pre-approve", epic, "--actor", "human:mark", "--reason", "Try again")
+		if r.err == nil || !strings.Contains(r.stderr, "disabled") || startEventCount(t, root) != before {
+			t.Fatalf("recovered pre-approval allowed: %#v", r)
+		}
+	}
+	assertDisabled(f.workspace)
+	archive := filepath.Join(t.TempDir(), "pre-approval.zip")
+	lifecycleResult(t, f.run("--json", "export", "create", archive), "export.create")
+	imported := gittest.NewWorkspace(t)
+	lifecycleResult(t, executeCommandForTest(imported, "--json", "export", "import", archive, "--repository", imported, "--idempotency-key", "pre-approval-import"), "export.import")
+	assertDisabled(imported)
+	backupFixture := newBackupFixture(t)
+	backupFixture.setTarget(backupFixture.target)
+	decodeBackupSuccess(t, backupFixture.backup(f.workspace, "--json"))
+	projectID, err := config.ReadProjectIdentity(f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := backupFixture.restoreWorkspace(projectID)
+	decodeRestoreSuccess(t, backupFixture.restore(restored, "--json"))
+	assertDisabled(restored)
+	// Withdrawal remains available even in a normal build.
+	lifecycleResult(t, executeCommandForTest(restored, "--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Withdraw restored run"), "epic.withdraw")
+	runFIDCommand(t, restored, "rebuild")
+	shown, _ := lifecycleResult(t, executeCommandForTest(restored, "--json", "show", epic), "issue.show")
+	if shown["pre_approval"].(map[string]any)["state"] != "withdrawn" {
+		t.Fatalf("withdrawal lost after rebuild: %v", shown)
+	}
+}

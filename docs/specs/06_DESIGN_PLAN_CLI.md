@@ -3123,6 +3123,56 @@ and restore. Migration `0045_epic_validations` has a down path.
 When this upgrade lands, every existing open epic starts unapproved. The loop
 serves no unstarted task in an epic until a person approves that epic.
 
+### Epic pre-approval (rehearsal only)
+
+```text
+fid epic pre-approve <epic> --actor human:<name> --reason <why>
+fid epic withdraw <epic> --actor human:<name> --reason <why>
+```
+
+These commands accept `--project` and `--json`. Pre-approval is a separate
+person decision covering the epic's own branch `epic/<epic ID>` and the full
+plan in ADR-0016. A normal build refuses pre-approval and all permissions
+under a pre-approval. The `fid_epic_rehearsal` build tag enables the starting
+command and currency gate for throwaway-ledger rehearsals only. The ordinary
+`epic approve` command retains its existing authority.
+
+Input and stderr must both be terminals. The preview includes the full plan,
+all linked committed brief and recipe text, the starting default-branch
+commit, repository, protected paths, and before- or after-landing validation
+timing with the reasons for later checks. All linked documents must be
+readable text at that commit. Typing the exact epic ID confirms the plan and
+that no task needs an earlier task installed first. Other input or EOF
+cancels without an Event. The epic must be open and sequential, with at least
+one validation due before landing. Only one run may be open in a project.
+The `epic.protected_paths` list must cover `.fid.toml`.
+
+GitHub must show green push CI on the exact locally known default-branch
+commit, and that commit must still be its default-ref tip. fid reads these
+facts before and after the terminal prompt, and compares the preview and
+open-run condition again under the journal lock before recording. The
+command fetches no refs and creates no branch or merge.
+
+The immutable `epic.pre-approve` Event creates an `epic_runs` record with its
+run ID, actor, reason, time, base, CI observation, protected paths, plan
+binding and installation confirmation. The `epic.withdraw` Event writes an
+`epic_run_withdrawals` record bound to that run and its withdrawing person.
+Both survive replay and portable recovery (migration 56). The latter can
+be made even in a normal build or while the plan is paused. A second
+withdrawal of the same run is refused with the prior actor and time. Epic
+merge attempts are introduced by subsequent tasks in ADR-0016; until then
+the withdrawal receipt reports that no epic merge attempt has been sent.
+
+`fid show <epic>` includes an optional `pre_approval` object with the record,
+state (`current`, `paused`, `disabled`, or `withdrawn`), changes, and
+withdrawal when present. `fid status` names a paused or disabled open run
+and explains why. `fid epic report` prints the recorded run, starting commit,
+protected paths, changes and withdrawal. Approval currency compares the signed requirements, order,
+links, cancellation, validations and committed documents with the live plan,
+without the ordinary approval's discovered-blocker exception. Automatic lane
+raises retain the planned lane. A changed origin, default-branch identity or
+protected list also pauses permission.
+
 ### Epic evidence report (FID-6b87d5)
 
 ```text

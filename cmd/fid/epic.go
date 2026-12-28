@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/lockguard"
@@ -40,7 +42,7 @@ func newEpicCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 		validation.AddCommand(newEpicValidationChange(action))
 	}
 	validation.AddCommand(newEpicEvidenceCommand("pass", terminal), newEpicEvidenceCommand("verify", terminal))
-	cmd.AddCommand(validation, newEpicApproveCommand(terminal), newEpicReportCommand())
+	cmd.AddCommand(validation, newEpicApproveCommand(terminal), newEpicReportCommand(), newEpicPreApproveCommand(terminal, nil), newEpicWithdrawCommand())
 	return cmd
 }
 
@@ -142,12 +144,20 @@ func newEpicApproveCommand(terminal func(any) bool) *cobra.Command {
 }
 
 func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
+	return writeEpicPreviewWithRun(cmd, p, nil)
+}
+
+func writeEpicPreviewWithRun(cmd *cobra.Command, p epicplan.Plan, run *epicwork.PreApprovalPreview) error {
 	if err := lockguard.Check("blocking terminal prompt"); err != nil {
 		return err
 	}
 	return newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.ErrOrStderr()).write(func(w io.Writer, r display.Renderer, width int) error {
 		role := func(role display.Role, text string) string { return r.Colorize(role, cli.EscapeControlText(text)) }
-		lines := []string{display.TopBorder(role(display.RoleHeader, "fid epic approve"), "", width), "", "  Approve epic " + role(display.RoleID, p.EpicID), "", "  " + role(display.RoleHeader, "PLAN")}
+		command, heading := "fid epic approve", "Approve epic "
+		if run != nil {
+			command, heading = "fid epic pre-approve", "Pre-approve epic "
+		}
+		lines := []string{display.TopBorder(role(display.RoleHeader, command), "", width), "", "  " + heading + role(display.RoleID, p.EpicID), "", "  " + role(display.RoleHeader, "PLAN")}
 		row := func(text string, keep ...string) {
 			for _, part := range display.Wrap(text, width-4, width-4, keep...) {
 				lines = append(lines, "  "+part)
@@ -196,8 +206,29 @@ func writeEpicPreview(cmd *cobra.Command, p epicplan.Plan) error {
 				row(role(display.RoleID, document.Subject)+" "+role(display.RoleNormal, document.Path)+" · "+role(display.RoleNormal, digest), cli.EscapeControlText(document.Path))
 			}
 		}
+		prompt := "Type %s to approve: "
+		if run != nil {
+			lines = append(lines, "", "  "+role(display.RoleHeader, "RUN"))
+			row("Branch: " + role(display.RoleNormal, run.Branch))
+			row("Starting commit: " + role(display.RoleNormal, run.Base.Ref+" "+run.Base.Commit))
+			row("Starting commit push CI: green")
+			row("Repository: " + role(display.RoleNormal, run.Repository))
+			lines = append(lines, "", "  "+role(display.RoleHeader, "PROTECTED PATHS"))
+			for _, pattern := range run.ProtectedPaths {
+				row(role(display.RoleNormal, pattern), cli.EscapeControlText(pattern))
+			}
+			for _, path := range slices.Sorted(maps.Keys(run.Documents)) {
+				lines = append(lines, "", "  "+role(display.RoleHeader, path))
+				for _, line := range strings.Split(run.Documents[path], "\n") {
+					row(role(display.RoleNormal, line))
+				}
+			}
+			lines = append(lines, "")
+			row("By confirming, you confirm that no task needs an earlier task installed first.")
+			prompt = "Type %s to pre-approve and confirm: "
+		}
 		lines = append(lines, display.BottomBorder(width))
-		_, err = fmt.Fprintf(w, "%s\nType %s to approve: ", strings.Join(lines, "\n"), cli.EscapeControlText(p.EpicID))
+		_, err = fmt.Fprintf(w, "%s\n"+prompt, strings.Join(lines, "\n"), cli.EscapeControlText(p.EpicID))
 		return err
 	})
 }
@@ -275,7 +306,7 @@ func epicFailure(cmd *cobra.Command, op, actor string, cause error) error {
 	if errors.As(cause, &source) {
 		return renderHoldFailure(cmd, op, cause)
 	}
-	if !policy.Allows(actor, policy.WorkSet) || (op == "epic.approve" || op == "epic.validation.pass") && !policy.Allows(actor, policy.PersonDecisions) {
+	if !policy.Allows(actor, policy.WorkSet) || (op == "epic.approve" || op == "epic.validation.pass" || op == "epic.pre-approve" || op == "epic.withdraw") && !policy.Allows(actor, policy.PersonDecisions) {
 		return renderHoldFailure(cmd, op, &persondecision.DeniedError{Actor: actor})
 	}
 	jsonMode, err := readJSONMode(cmd)
@@ -284,7 +315,7 @@ func epicFailure(cmd *cobra.Command, op, actor string, cause error) error {
 	}
 	// Keep canonical failures unchanged. Only the human generic-input advice
 	// differs from reviewFailure's fallback; shared refusals keep their evidence.
-	if jsonMode || errors.Is(cause, project.ErrNotFound) {
+	if jsonMode || op == "epic.pre-approve" || op == "epic.withdraw" || errors.Is(cause, project.ErrNotFound) {
 		return reviewFailure(cmd, op, cause, "")
 	}
 	if refused := renderRepositoryRefusal(cmd, cause); refused != nil {

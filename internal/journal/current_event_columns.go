@@ -3,6 +3,8 @@ package journal
 // Column domains copied from the accepted migration baseline. No per-Event
 // schema introspection is performed. The contract test checks these against DDL.
 var currentEventTables = map[string]currentTable{
+	"epic_runs":                currentTableColumns("id", "id:s epic_id:s record_json:s"),
+	"epic_run_withdrawals":     currentTableColumns("epic_run_id", "epic_run_id:s record_json:s"),
 	"automatic_merge_outcomes": currentTableColumns("id", "id:s intent_id:s outcome:s merge_commit:s actor:s at:s"),
 
 	"automatic_merge_intents": currentTableColumns("id", "id:s task_id:s handoff_id:s head:s record_json:s"),

@@ -216,7 +216,7 @@ func TestCIFailureReturnAcceptsDocumentedJobLinkAndUpgradesProjection(t *testing
 	t.Parallel()
 	f, task := mergePolicyFixture(t, "assured")
 	h := commandResultFields(t, f, "show", task)["handoff"].(map[string]any)
-	startSQL(t, f, `DROP TABLE ci_rework_returns; UPDATE schema_migrations SET version=55; UPDATE projection_meta SET projection_schema_version=38`)
+	startSQL(t, f, `DROP TABLE ci_rework_returns; UPDATE schema_migrations SET version=56; UPDATE projection_meta SET projection_schema_version=39`)
 	link := "https://github.com/mbell-nzl/fid/runs/123/jobs/456?check_suite_focus=true#step:3:1"
 	result, _ := lifecycleResult(t, f.run(ciFailureArgs(task, h, "human:mark", "quality", "1", link)...), "rework.ci-failure")
 	if result["returned"] != true {

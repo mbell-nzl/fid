@@ -6,10 +6,12 @@ import (
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
 type EpicPlan struct {
+	PreApproval *epicrun.View     `json:"pre_approval,omitempty"`
 	Approval    epicplan.Approval `json:"approval"`
 	Plan        epicplan.Plan     `json:"plan"`
 	Validations []Validation      `json:"validations"`
@@ -48,6 +50,10 @@ func (r *Result) readEpic(root string) error {
 	if err != nil {
 		return err
 	}
+	e.PreApproval, err = epicrun.Current(q, root, r.Issue.ID)
+	if err != nil {
+		return err
+	}
 	e.Validations = []Validation{}
 	for _, view := range views {
 		v := Validation{View: view}
@@ -70,6 +76,15 @@ func (text textWriter) epic(e *EpicPlan) []string {
 		a += " · " + e.Approval.Actor + " · " + e.Approval.At
 	}
 	lines := text.value("Approval", a)
+	if v := e.PreApproval; v != nil {
+		lines = append(lines, text.value("Pre-approval", v.State+" · "+v.Run.ID+" · "+v.Run.Branch+" · "+v.Run.Base.Commit)...)
+		for _, change := range v.Changes {
+			lines = append(lines, text.value("", change)...)
+		}
+		if v.Withdrawal != nil {
+			lines = append(lines, text.value("Withdrawn", v.Withdrawal.Actor+" · "+v.Withdrawal.At+" · "+v.Withdrawal.Reason)...)
+		}
+	}
 	lines = append(lines, "", indent+"VALIDATIONS")
 	idWidth := 0
 	for _, v := range e.Validations {

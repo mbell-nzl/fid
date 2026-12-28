@@ -1,6 +1,11 @@
 package github
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
 
 type Verdict string
 
@@ -26,6 +31,7 @@ type WorkflowRun struct {
 	Name       string       `json:"name"`
 	Path       string       `json:"path"`
 	Event      string       `json:"event"`
+	HeadBranch string       `json:"head_branch,omitempty"`
 	HeadSHA    string       `json:"head_sha"`
 	Status     string       `json:"status"`
 	Conclusion string       `json:"conclusion"`
@@ -85,4 +91,26 @@ func EvaluateCI(sha string, observed []WorkflowRun) CI {
 		facts.Verdict = Green
 	}
 	return facts
+}
+
+// ValidateGreenCI checks a recorded observation without consulting GitHub.
+// Replay can validate its identity and verdict, but does not repeat the read.
+func ValidateGreenCI(repo Repository, branch, sha string, runs []WorkflowRun) error {
+	if branch == "" || !oidPattern.MatchString(sha) {
+		return fmt.Errorf("invalid CI commit")
+	}
+	seen := map[[2]int64]bool{}
+	identities := map[int64]WorkflowRun{}
+	for _, run := range runs {
+		key := [2]int64{run.ID, run.Attempt}
+		prior, found := identities[run.ID]
+		if !validWorkflow(run) || run.HeadSHA != sha || run.HeadBranch != branch || run.Event != "push" || !strings.EqualFold(run.URL, "https://github.com/"+repo.String()+"/actions/runs/"+strconv.FormatInt(run.ID, 10)) || seen[key] || found && (prior.WorkflowID != run.WorkflowID || prior.HeadSHA != run.HeadSHA || prior.Event != run.Event) {
+			return fmt.Errorf("invalid or duplicate CI run")
+		}
+		seen[key], identities[run.ID] = true, run
+	}
+	if EvaluateCI(sha, runs).Verdict != Green {
+		return fmt.Errorf("default branch CI is not green at %s", sha)
+	}
+	return nil
 }

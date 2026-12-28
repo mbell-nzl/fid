@@ -21,6 +21,7 @@ type ProjectFile struct {
 	TestAdequacySet      bool
 	Orchestrators        []string
 	RequiredGitHubChecks []string
+	EpicProtectedPaths   []string
 	MaxBehindUpdates     int64
 }
 
@@ -49,6 +50,9 @@ func (lane Lane) SeparateReviewRequired() bool {
 }
 
 type projectDocument struct {
+	Epic struct {
+		ProtectedPaths []string `toml:"protected_paths"`
+	} `toml:"epic"`
 	Merge struct {
 		RequiredGitHubChecks []string `toml:"required_github_checks"`
 		MaxBehindUpdates     *int64   `toml:"max_behind_updates"`
@@ -104,6 +108,10 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 	result := ProjectFile{ProjectID: document.Project.ID, Checks: map[string]Check{}, Lanes: map[string]Lane{}, TestAdequacy: document.Review.TestAdequacy, TestAdequacySet: metadata.IsDefined("review", "test_adequacy")}
 	result.Orchestrators = document.Actors.Orchestrators
 	result.RequiredGitHubChecks = document.Merge.RequiredGitHubChecks
+	result.EpicProtectedPaths = document.Epic.ProtectedPaths
+	if err := validateGlobs("epic.protected_paths", result.EpicProtectedPaths); err != nil {
+		return ProjectFile{}, err
+	}
 	result.MaxBehindUpdates = 3
 	if document.Merge.MaxBehindUpdates != nil {
 		result.MaxBehindUpdates = *document.Merge.MaxBehindUpdates
@@ -131,6 +139,8 @@ func DecodeProject(data []byte) (ProjectFile, error) {
 
 func projectKeyKnown(key toml.Key) bool {
 	switch key[0] {
+	case "epic":
+		return len(key) == 1 || len(key) == 2 && key[1] == "protected_paths"
 	case "merge":
 		return len(key) == 1 || len(key) == 2 && (key[1] == "required_github_checks" || key[1] == "max_behind_updates")
 	case "actors":

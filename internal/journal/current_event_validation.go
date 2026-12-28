@@ -154,6 +154,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if event.EventType == "merge.observed" || event.EventType == "ci.result-recorded" {
 		return validateMergeCI(tx, event)
 	}
+	if event.EventType == "epic.pre-approve" || event.EventType == "epic.withdraw" {
+		return validateEpicRun(tx, event)
+	}
 	if strings.HasPrefix(event.EventType, "epic.") && event.EventType != "epic.closed" && event.EventType != "epic.validated-close" {
 		return validateEpicPlan(tx, event)
 	}

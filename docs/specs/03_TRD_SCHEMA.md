@@ -1434,7 +1434,7 @@ requiring `epic.validated-close` with current evidence.
 
 ### FID-19e1f9 — CI-failure returns
 
-Migration `0056_ci_rework` adds the immutable `ci_rework_returns` table
+Migration `0057_ci_rework` adds the immutable `ci_rework_returns` table
 with `id` (PK), `task_id`, `handoff_id` and `hold_id` (FKs) and
 `record_json`. The record carries the exact hand-off/head, required check
 name, workflow run ID, attempt, URL, recording actor/time, effective policy and its

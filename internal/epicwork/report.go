@@ -141,6 +141,9 @@ func (r *reportReader) read() error {
 }
 
 func (r *reportReader) readPlan(binding epicplan.Binding) error {
+	if err := r.readPreApproval(); err != nil {
+		return err
+	}
 	approval, err := epicplan.Current(r.conn, r.EpicID, r.root)
 	if err != nil {
 		return err
