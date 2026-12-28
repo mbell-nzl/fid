@@ -95,7 +95,7 @@ func (text textWriter) validation(v Validation, idWidth int) []string {
 		text.renderer.Colorize(role, state) + strings.Repeat(" ", max(len("[missing]")-display.VisibleWidth(state), 0)) + "  "
 	claimIndent := display.VisibleWidth(prefix)
 	continuation := strings.Repeat(" ", claimIndent)
-	value := v.Claim + " · " + v.Verifier + " · " + v.Timing()
+	value := v.Claim + " · " + v.Verifier
 	if v.Recipe != "" {
 		value += " · " + v.Recipe
 	}
@@ -105,6 +105,7 @@ func (text textWriter) validation(v Validation, idWidth int) []string {
 	if len(v.Rounds) > 0 {
 		value += " · rounds " + strings.Join(v.Rounds, ", ")
 	}
+	value += " · " + v.Timing()
 	lines := []string{}
 	width := text.rowWidth - claimIndent
 	for _, line := range display.Wrap(cli.EscapeControlText(value), width, width, text.paths...) {
