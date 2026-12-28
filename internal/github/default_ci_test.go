@@ -9,6 +9,8 @@ import (
 
 func TestDefaultCommitCIRequiresGreenPushOnDefaultBranch(t *testing.T) {
 	t.Parallel()
+	// The stub supplies these fields, so verify that the request asks for them.
+	const expectedProjection = "{total_count, runs: [.workflow_runs[] | {id, run_attempt, workflow_id, name, path, event, head_sha, head_branch, status, conclusion, html_url}]}"
 	green := sampleRun(1, 1, 1, "completed", "success")
 	green.HeadBranch = "main"
 	for _, tc := range []struct {
@@ -30,7 +32,7 @@ func TestDefaultCommitCIRequiresGreenPushOnDefaultBranch(t *testing.T) {
 			run := green
 			tc.mutate(&run)
 			client, err := New(Repository{Owner: "mbell-nzl", Name: "fid"}, "main", func(ctx context.Context, args, env []string) Result {
-				assertRead(t, ctx, args, env, apiArgs(ciEndpoint(1)+"&branch=main&event=push", defaultRunsProjection))
+				assertRead(t, ctx, args, env, apiArgs(ciEndpoint(1)+"&branch=main&event=push", expectedProjection))
 				return Result{Stdout: ciPage(t, 1, []WorkflowRun{run})}
 			})
 			if err != nil {
