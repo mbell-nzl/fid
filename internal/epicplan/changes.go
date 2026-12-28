@@ -25,7 +25,11 @@ func changes(q db.Queryer, a Approval, current Binding) ([]string, error) {
 	}
 	for _, e := range exceptions {
 		expected.Tasks = append(expected.Tasks, e.Task)
-		if t := expected.Task(e.Target); t != nil && a.Binding.Snapshot.Task(e.Target) != nil {
+	}
+	// A recorded link may target another discovered blocker, regardless of
+	// the order in which the two issues were filed.
+	for _, e := range exceptions {
+		if t := expected.Task(e.Target); t != nil {
 			t.BlockedBy = append(slices.Clone(t.BlockedBy), e.Task.ID)
 			slices.Sort(t.BlockedBy)
 			t.BlockedBy = slices.Compact(t.BlockedBy)
