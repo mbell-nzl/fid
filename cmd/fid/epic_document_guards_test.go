@@ -45,6 +45,39 @@ func TestEpicApprovalReadsDefaultBranchDocuments(t *testing.T) {
 	}
 }
 
+func TestStartedTaskKeepsMissingApprovedBriefAcrossReplay(t *testing.T) {
+	t.Parallel()
+	f, epic := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	task := epicDoneChild(t, f, epic, "planned")
+	path := "pending.md"
+	lifecycleResult(t, f.run("--json", "issue", "update", task, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "link"), "issue.update")
+	commit := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk"))
+	approveTestEpic(t, f, epic)
+	approval := readPlanApproval(t, f, epic).ID
+	taken := selectionNext(t, f, "agent:builder")
+	hold := taken["hold"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
+	assertBrief := func(stage string) {
+		t.Helper()
+		shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+		b, ok := shown["approved_brief"].(map[string]any)
+		_, hasDigest := b["digest"]
+		if !ok || b["approval_id"] != approval || b["commit"] != commit || b["path"] != path || b["missing"] != true || hasDigest {
+			t.Fatalf("%s: approved missing brief = %v, want %s at %s under %s with missing true and no digest", stage, b, path, commit, approval)
+		}
+	}
+	assertBrief("first start")
+	commitPlanDocument(t, f, path, "Brief added after start\n")
+	assertBrief("file added")
+	approveTestEpic(t, f, epic)
+	assertBrief("reapproved")
+	if got := f.run("rebuild"); got.err != nil {
+		t.Fatalf("rebuild: %+v", got)
+	}
+	assertBrief("replayed")
+}
+
 // Replay accepts the envelope's case-insensitive struct field names. A bound
 // receipt must still expose the original brief when its current link differs.
 func useAlternateStartFieldsKey(t *testing.T, workspace string) {
