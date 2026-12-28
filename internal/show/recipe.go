@@ -1,11 +1,10 @@
 package show
 
 import (
-	"os"
-	"os/exec"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
@@ -15,21 +14,12 @@ func readRecipe(root, path string) RecipeContent {
 	if err != nil {
 		return unavailable(err.Error())
 	}
-	git := func(args ...string) ([]byte, error) {
-		c := exec.Command("git", append([]string{"-C", root}, args...)...)
-		c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
-		return c.Output()
-	}
-	entry, err := git("ls-tree", source.Commit, "--", ":(literal)"+path)
+	document, data, err := epicplan.ReadDocumentContent(root, source.Commit, path)
 	if err != nil {
-		return unavailable("cannot read default-branch commit")
+		return unavailable(err.Error())
 	}
-	if !strings.HasPrefix(string(entry), "100644 blob ") && !strings.HasPrefix(string(entry), "100755 blob ") {
+	if document.Missing {
 		return unavailable("not a regular file in the default-branch commit")
-	}
-	data, err := git("cat-file", "blob", source.Commit+":"+path)
-	if err != nil {
-		return unavailable("cannot read recipe from the default-branch commit")
 	}
 	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
 		return unavailable("not readable as text")

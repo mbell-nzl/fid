@@ -57,35 +57,43 @@ func documentLinks(q db.Queryer, epic string, snapshot *Snapshot) ([]Document, e
 // ReadDocument hashes the exact bytes of a regular committed file. Absence is
 // evidence too; an unreadable object or non-regular entry is an error.
 func ReadDocument(root, commit, name string) (Document, error) {
+	d, _, err := ReadDocumentContent(root, commit, name)
+	return d, err
+}
+
+// ReadDocumentContent also returns the attested bytes for recipe display.
+func ReadDocumentContent(root, commit, name string) (Document, []byte, error) {
 	d := Document{Path: name}
 	if !validDocumentPath(name) {
-		return d, fmt.Errorf("invalid plan document path %q", name)
+		return d, nil, fmt.Errorf("invalid plan document path %q", name)
 	}
 	git := func(args ...string) ([]byte, error) {
 		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
+		// Use exact, case-sensitive paths regardless of the caller's Git environment.
+		cmd.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1",
+			"GIT_LITERAL_PATHSPECS=1", "GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")
 		return cmd.Output()
 	}
 	clean := path.Clean(name)
-	entry, err := git("ls-tree", "-z", commit, "--", ":(literal)"+clean)
+	entry, err := git("ls-tree", "-z", commit, "--", clean)
 	if err != nil {
-		return d, fmt.Errorf("read plan document %s at %s: %w", name, commit, err)
+		return d, nil, fmt.Errorf("read plan document %s at %s: %w", name, commit, err)
 	}
 	if len(entry) == 0 {
 		d.Missing = true
-		return d, nil
+		return d, nil, nil
 	}
 	header, filename, ok := strings.Cut(strings.TrimSuffix(string(entry), "\x00"), "\t")
 	fields := strings.Fields(header)
 	if !ok || filename != clean || len(fields) != 3 || fields[1] != "blob" || fields[0] != "100644" && fields[0] != "100755" {
-		return d, fmt.Errorf("plan document %s is not a regular file at %s", name, commit)
+		return d, nil, fmt.Errorf("plan document %s is not a regular file at %s", name, commit)
 	}
 	data, err := git("cat-file", "blob", fields[2])
 	if err != nil {
-		return d, fmt.Errorf("read plan document %s at %s: %w", name, commit, err)
+		return d, nil, fmt.Errorf("read plan document %s at %s: %w", name, commit, err)
 	}
 	d.Digest = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
-	return d, nil
+	return d, data, nil
 }
 
 func validDocumentPath(name string) bool {
