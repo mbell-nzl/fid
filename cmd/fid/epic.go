@@ -34,13 +34,13 @@ func newEpicCommandWithTerminal(terminal func(any) bool) *cobra.Command {
 			return initIsTerminal(stream, func(fd uintptr) bool { return isatty.IsTerminal(fd) })
 		}
 	}
-	cmd := &cobra.Command{Use: "epic", Short: "Approve epic plans and record validation evidence"}
+	cmd := &cobra.Command{Use: "epic", Short: "Inspect epics, approve plans and record validation evidence"}
 	validation := &cobra.Command{Use: "validation", Short: "Maintain an epic's validation list"}
 	for _, action := range []string{"add", "update", "remove"} {
 		validation.AddCommand(newEpicValidationChange(action))
 	}
 	validation.AddCommand(newEpicEvidenceCommand("pass", terminal), newEpicEvidenceCommand("verify", terminal))
-	cmd.AddCommand(validation, newEpicApproveCommand(terminal))
+	cmd.AddCommand(validation, newEpicApproveCommand(terminal), newEpicReportCommand())
 	return cmd
 }
 

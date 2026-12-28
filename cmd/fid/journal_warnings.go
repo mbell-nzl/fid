@@ -21,7 +21,11 @@ func withJournalWarnings(cmd *cobra.Command, root string) (string, error) {
 		return root, nil
 	}
 	cmd.SetContext(context.WithValue(cmd.Context(), journalWarningsKey{}, true))
-	files, err := journal.AppliedHistoryChanges(root)
+	readChanges := journal.AppliedHistoryChanges
+	if rootCommandKey(cmd) == "epic report" {
+		readChanges = journal.AppliedHistoryChangesReadOnly
+	}
+	files, err := readChanges(root)
 	if err != nil {
 		return "", err
 	}
@@ -29,7 +33,10 @@ func withJournalWarnings(cmd *cobra.Command, root string) (string, error) {
 		return root, nil
 	}
 	action := "rebuilding projection"
-	if rootCommandKey(cmd) == "journal inspect" {
+	switch rootCommandKey(cmd) {
+	case "epic report":
+		action = "using a private projection"
+	case "journal inspect":
 		// Inspection reads the journal directly without refreshing SQLite.
 		action = "projection needs rebuilding"
 	}

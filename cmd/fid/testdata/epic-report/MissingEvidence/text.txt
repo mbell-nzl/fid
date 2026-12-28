@@ -1,0 +1,40 @@
+╭ fid epic report ───────────────────────────────────────── FID-1 ╮
+  Receipts for a change
+
+  RULES CHANGED
+  Policy origin/trunk local-commit-1
+  FID-2 · changed paths missing (no hand-off recorded) · todo ·
+    Unbuilt work
+
+  WAIVERS
+  FID-2 · waivers: none recorded
+
+  OPEN FINDINGS
+  FID-2 · findings not known (no reviews recorded)
+
+  CHECKS BY COMMIT
+  FID-2 · check evidence missing (no hand-off recorded)
+
+  CI BY COMMIT
+  FID-2 · CI evidence missing (no hand-off recorded)
+
+  REVIEWS
+  FID-2 · builder model not known (no holds recorded)
+  FID-2 · judge evidence missing (no hand-off recorded)
+  FID-2 · review evidence missing (no hand-off recorded)
+
+  CONFLICTS
+  FID-2 · conflicts not known (no conflict observations recorded)
+
+  QUESTIONS
+  FID-2 · question history not known (no questions recorded)
+
+  PLAN CHANGES
+  epic approval missing
+  full plan changes not known: no approved plan recorded
+  V1 · added · revision 1 · Read the final result · review:code ·
+    awaiting first approval
+
+  VALIDATIONS
+  V1 · missing · Read the final result · review:code
+╰──────────────────────────────────────────────────────────────────────╯

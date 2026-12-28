@@ -167,14 +167,14 @@ func readProjectionState(ledgerDir, dbPath string, build validationBuild, open f
 		return projectionFreshnessRead{}, err
 	}
 	if unpinned != nil && meta.ProjectionSchemaVersion == fiddb.ProjectionSchemaVersion {
-		return readProjectionHistoryAtPath(ledgerDir, dbPath, meta, decision, build, unpinned)
+		return readProjectionHistoryAtPath(ledgerDir, dbPath, meta, decision, build, unpinned, open)
 	}
 	return readProjectionHistory(conn, ledgerDir, meta, decision, build)
 }
 
 // Without a lock-safe pin, open the applied history by path after reading the
 // checkpoint. Check that path again to detect a replacement during this read.
-func readProjectionHistoryAtPath(ledgerDir, dbPath string, meta fiddb.ProjectionMeta, decision fiddb.ProjectionFreshness, build validationBuild, original os.FileInfo) (projectionFreshnessRead, error) {
+func readProjectionHistoryAtPath(ledgerDir, dbPath string, meta fiddb.ProjectionMeta, decision fiddb.ProjectionFreshness, build validationBuild, original os.FileInfo, open func(string) (*sql.DB, error)) (projectionFreshnessRead, error) {
 	before, err := os.Stat(dbPath)
 	if os.IsNotExist(err) {
 		return projectionFreshnessRead{replaced: true}, nil
@@ -183,7 +183,7 @@ func readProjectionHistoryAtPath(ledgerDir, dbPath string, meta fiddb.Projection
 		return projectionFreshnessRead{}, fmt.Errorf("stat sqlite database %q: %w", dbPath, err)
 	}
 	var state projectionFreshnessRead
-	conn, readErr := fiddb.Open(dbPath)
+	conn, readErr := open(dbPath)
 	if readErr == nil {
 		defer closeReplayDB(conn)
 		state, readErr = readProjectionHistory(conn, ledgerDir, meta, decision, build)
@@ -415,6 +415,16 @@ func readAppliedHistory(conn *sql.DB, ledgerDir string, meta fiddb.ProjectionMet
 // AppliedHistoryChanges is a read-only warning preview for command adapters.
 // EnsureProjectionFresh rechecks under the ledger lock before rebuilding.
 func AppliedHistoryChanges(root string) ([]string, error) {
+	return appliedHistoryChanges(root, fiddb.Open)
+}
+
+// AppliedHistoryChangesReadOnly previews the same warning without opening
+// the installed database for possible recovery or creation.
+func AppliedHistoryChangesReadOnly(root string) ([]string, error) {
+	return appliedHistoryChanges(root, fiddb.OpenReadOnly)
+}
+
+func appliedHistoryChanges(root string, open func(string) (*sql.DB, error)) ([]string, error) {
 	ledger := workspaceLedgerDir(root)
 	if err := config.CheckLedgerAccess(os.Getenv, ledger); err != nil {
 		return nil, err
@@ -423,7 +433,7 @@ func AppliedHistoryChanges(root string) ([]string, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return nil, nil
 	}
-	conn, err := fiddb.Open(path)
+	conn, err := open(path)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,53 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-8"
+FID-3 | "hand-off HOF-3 at commit-9 · in_review · Target work"
+FID-3 | "\"checks/target.sh\" · Assured · check definition: unit"
+FID-7 | "changed paths missing (no hand-off recorded) · todo · target-blocker"
+
+WAIVERS
+FID-3 | "PDN-7 · current for recorded hand-off · human:mark · <time> · lane standard · commit-9 · Reviewed risk"
+FID-7 | "waivers: none recorded"
+
+OPEN FINDINGS
+FID-3 | "RND-3-1 · minor · code · RND-3 · cmd/fid/merge_records_test.go:111 · Finding for target-initial"
+FID-7 | "findings not known (no reviews recorded)"
+
+CHECKS BY COMMIT
+FID-3 | "unit · CHK-3 · commit-9 · passed · receipt counts: true"
+FID-3 | "smoke · counting pass missing for effective lane standard at hand-off commit-9"
+FID-7 | "check evidence missing (no hand-off recorded)"
+ | "V1 · revision 1 · check:unit · EVR-1 · commit-1 · passed · receipt counts: true · agent:builder"
+
+CI BY COMMIT
+FID-3 | "PR-head CI evidence missing for commit-9 (the ledger records merge CI)"
+FID-3 | "merge commit-11 · trunk · https://github.com/mbell-nzl/fid/pull/63 · hand-off HOF-3"
+FID-3 | "commit-11 · CI · run 101 attempt 1 · success · CIR-2"
+FID-7 | "CI evidence missing (no hand-off recorded)"
+
+REVIEWS
+FID-3 | "builder agent:target-builder · codex/gpt-6.1-sol"
+FID-3 | "RND-3 · primary · APPROVE · code, test-adequacy · agent:reviewer · claude/opus-5.5 · different from recorded builder model families · commit-9 · current for recorded hand-off"
+FID-3 | "judge evidence missing (hand-off HOF-3 at commit-9)"
+FID-7 | "builder model not known (no holds recorded)"
+FID-7 | "judge evidence missing (no hand-off recorded)"
+FID-7 | "review evidence missing (no hand-off recorded)"
+
+CONFLICTS
+FID-3 | "conflicts not known (no conflict observations recorded)"
+FID-7 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-3 | "QST-2 · agent:target-builder · <time> · Question from target"
+FID-3 | "QST-2 · PDN-6 · recorded answerer human:mark · actual answerer not known from legacy attribution · Answer for target"
+FID-7 | "question history not known (no questions recorded)"
+
+PLAN CHANGES
+ | "epic approval PDN-2 (full plan current, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-2 · human:mark · <time> · plan changes not known before this approval"
+FID-7 | "recorded blocker exception · blocks FID-3 · under approval PDN-2 · link event EVT-52"
+ | "V1 · added · revision 1 · Target validation · check:unit · confirmed by approval PDN-2 · human:mark"
+
+VALIDATIONS
+ | "V1 · current · Target validation · check:unit · passed at commit-1 · agent:builder · EVR-1"

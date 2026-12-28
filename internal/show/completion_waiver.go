@@ -7,6 +7,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
+	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -53,7 +54,7 @@ func (c *Completion) readCheckRequirements(root string, conn reviewrecord.Querye
 	// absent from the higher lane; select that pass on the recorded tree and
 	// definitions, just as done did. Only results recorded before completion
 	// were available to done, even if a later finish reports an earlier time.
-	records, err = c.checksBeforeCompletion(root, records)
+	records, err = journal.ChecksBeforeCompletion(root, c.ID, records)
 	if err != nil {
 		return err
 	}

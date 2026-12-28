@@ -1,0 +1,67 @@
+FID-2 · "Other epic"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-8"
+FID-4 | "hand-off HOF-2 at commit-6 · in_review · Other work"
+FID-4 | "\"checks/other.sh\" · Assured under hand-off policy · check definition: unit"
+FID-5 | "changed paths missing (no hand-off recorded) · todo · other-blocker"
+FID-6 | "changed paths missing (no hand-off recorded) · todo · unlinked-candidate"
+
+WAIVERS
+FID-4 | "PDN-4 · stale · human:mark · <time> · lane standard · commit-3 · Reviewed risk"
+FID-4 | "PDN-5 · current for recorded hand-off · human:mark · <time> · lane standard · commit-6 · Reviewed risk"
+FID-5 | "waivers: none recorded"
+FID-6 | "waivers: none recorded"
+
+OPEN FINDINGS
+FID-4 | "RND-1-1 · minor · code · RND-1 · cmd/fid/merge_records_test.go:111 · Finding for other-initial"
+FID-4 | "RND-2-1 · minor · code · RND-2 · cmd/fid/merge_records_test.go:111 · Finding for other-resolved"
+FID-5 | "findings not known (no reviews recorded)"
+FID-6 | "findings not known (no reviews recorded)"
+
+CHECKS BY COMMIT
+FID-4 | "unit · CHK-1 · commit-3 · passed · receipt counts: true"
+FID-4 | "unit · CHK-2 · commit-6 · passed · receipt counts: true"
+FID-5 | "check evidence missing (no hand-off recorded)"
+FID-6 | "check evidence missing (no hand-off recorded)"
+ | "V1 · revision 1 · check:smoke · EVR-2 · commit-1 · passed · receipt counts: true · agent:builder"
+
+CI BY COMMIT
+FID-4 | "PR-head CI evidence missing for commit-6 (the ledger records merge CI)"
+FID-4 | "merge commit-7 · trunk · https://github.com/mbell-nzl/fid/pull/63 · hand-off HOF-2"
+FID-4 | "commit-7 · CI · run 202 attempt 1 · success · CIR-1"
+FID-5 | "CI evidence missing (no hand-off recorded)"
+FID-6 | "CI evidence missing (no hand-off recorded)"
+
+REVIEWS
+FID-4 | "builder agent:other-builder · claude/opus-5.5"
+FID-4 | "RND-1 · primary · APPROVE · code, test-adequacy · agent:reviewer · claude/opus-5.5 · same model family as builder (claude/opus-5.5) · commit-3 · stale"
+FID-4 | "RND-2 · primary · APPROVE · code, test-adequacy · agent:reviewer · claude/opus-5.5 · same model family as builder (claude/opus-5.5) · commit-6 · current for recorded hand-off"
+FID-4 | "judge evidence missing (hand-off HOF-2 at commit-6)"
+FID-5 | "builder model not known (no holds recorded)"
+FID-5 | "judge evidence missing (no hand-off recorded)"
+FID-5 | "review evidence missing (no hand-off recorded)"
+FID-6 | "builder model not known (no holds recorded)"
+FID-6 | "judge evidence missing (no hand-off recorded)"
+FID-6 | "review evidence missing (no hand-off recorded)"
+
+CONFLICTS
+FID-4 | "DFC-1 · default-conflict · origin/trunk commit-5 · hand-off HOF-1 · head commit-3 · \"notes.md\""
+FID-5 | "conflicts not known (no conflict observations recorded)"
+FID-6 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-4 | "QST-1 · agent:other-builder · <time> · Question from other"
+FID-4 | "QST-1 · PDN-3 · recorded answerer human:mark · actual answerer not known from legacy attribution · Answer for other"
+FID-5 | "question history not known (no questions recorded)"
+FID-6 | "question history not known (no questions recorded)"
+
+PLAN CHANGES
+ | "epic approval PDN-1 (full plan stale, validation list current) · human:mark · <time>"
+ | "first full-plan approval PDN-1 · human:mark · <time> · plan changes not known before this approval"
+FID-5 | "recorded blocker exception · blocks FID-4 · under approval PDN-1 · link event EVT-35"
+ | "FID-6 added to plan · awaiting approval (since PDN-1)"
+ | "V1 · added · revision 1 · Other validation · check:smoke · confirmed by approval PDN-1 · human:mark"
+
+VALIDATIONS
+ | "V1 · current · Other validation · check:smoke · passed at commit-1 · agent:builder · EVR-2"

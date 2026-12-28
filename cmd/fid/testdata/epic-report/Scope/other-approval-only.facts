@@ -1,0 +1,37 @@
+FID-1 · "Receipts for a change"
+
+RULES CHANGED
+ | "Policy origin/trunk commit-1"
+FID-3 | "changed paths missing (no hand-off recorded) · todo · Target work"
+
+WAIVERS
+FID-3 | "waivers: none recorded"
+
+OPEN FINDINGS
+FID-3 | "findings not known (no reviews recorded)"
+
+CHECKS BY COMMIT
+FID-3 | "check evidence missing (no hand-off recorded)"
+ | "V1 · revision 1 · check:unit · EVR-1 · commit-1 · passed · receipt counts: true · agent:builder"
+
+CI BY COMMIT
+FID-3 | "CI evidence missing (no hand-off recorded)"
+
+REVIEWS
+FID-3 | "builder model not known (no holds recorded)"
+FID-3 | "judge evidence missing (no hand-off recorded)"
+FID-3 | "review evidence missing (no hand-off recorded)"
+
+CONFLICTS
+FID-3 | "conflicts not known (no conflict observations recorded)"
+
+QUESTIONS
+FID-3 | "question history not known (no questions recorded)"
+
+PLAN CHANGES
+ | "epic approval missing"
+ | "full plan changes not known: no approved plan recorded"
+ | "V1 · added · revision 1 · Target validation · check:unit · awaiting first approval"
+
+VALIDATIONS
+ | "V1 · current · Target validation · check:unit · passed at commit-1 · agent:builder · EVR-1"

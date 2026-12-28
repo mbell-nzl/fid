@@ -76,6 +76,7 @@
     "done",
     "epic",
     "epic approve",
+    "epic report",
     "epic validation",
     "epic validation add",
     "epic validation pass",

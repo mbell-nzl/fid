@@ -24,15 +24,20 @@ var rebuildPragmas = append(append([]string{}, requiredPragmas...),
 )
 
 func Open(path string) (*sql.DB, error) {
-	return open(path, requiredPragmas)
+	return open(path, requiredPragmas, "")
 }
 
 func OpenForRebuild(path string) (*sql.DB, error) {
-	return open(path, rebuildPragmas)
+	return open(path, rebuildPragmas, "")
 }
 
-func open(path string, pragmas []string) (*sql.DB, error) {
-	dsn, err := sqliteDSN(path, pragmas)
+// OpenReadOnly refuses to create or change an installed projection.
+func OpenReadOnly(path string) (*sql.DB, error) {
+	return open(path, requiredPragmas, "ro")
+}
+
+func open(path string, pragmas []string, mode string) (*sql.DB, error) {
+	dsn, err := sqliteDSN(path, pragmas, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +55,7 @@ func open(path string, pragmas []string) (*sql.DB, error) {
 	return conn, nil
 }
 
-func sqliteDSN(path string, pragmas []string) (string, error) {
+func sqliteDSN(path string, pragmas []string, mode string) (string, error) {
 	absolutePath, err := filepath.Abs(path)
 	if err != nil {
 		return "", fmt.Errorf("resolve sqlite database path: %w", err)
@@ -62,6 +67,9 @@ func sqliteDSN(path string, pragmas []string) (string, error) {
 	}
 
 	query := url.Values{}
+	if mode != "" {
+		query.Set("mode", mode)
+	}
 	for _, pragma := range pragmas {
 		query.Add("_pragma", pragma)
 	}
