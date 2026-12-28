@@ -66,6 +66,11 @@ func TestEpicPlanNestedBlockersLaterEdits(t *testing.T) {
 		{"second link", "blocking links", func(t *testing.T, f *statusFixture, blocker, other string) {
 			linkPlanBlocker(t, f, blocker, other)
 		}},
+		{"incoming external link", "blocking links", func(t *testing.T, f *statusFixture, blocker, _ string) {
+			created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "External task", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "external"), "issue.create")
+			external := created["issue"].(map[string]any)["id"].(string)
+			linkPlanBlocker(t, f, external, blocker)
+		}},
 	} {
 		for _, name := range []string{"b1", "b2"} {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {
