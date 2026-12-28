@@ -174,3 +174,29 @@ func TestPreApprovalRehearsalReviewRecipe(t *testing.T) {
 	commitPlanDocument(t, f, path, "Changed committed review recipe\n")
 	assertPreApprovalPermission(t, f, epic, runID, "paused", "V2 "+path+" document changed")
 }
+
+func TestPreApprovalRehearsalEpicCancellation(t *testing.T) {
+	t.Parallel()
+	t.Run("before approval", func(t *testing.T) {
+		t.Parallel()
+		f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+		lifecycleResult(t, f.run("--json", "issue", "transition", epic, "--to", "cancelled", "--actor", "human:mark", "--reason", "Cancel epic", "--idempotency-key", "cancel"), "issue.transition")
+		before := startEventCount(t, f.workspace)
+		r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+		if r.err == nil || !strings.Contains(r.stderr, "pre-approval requires an open epic") || startEventCount(t, f.workspace) != before {
+			t.Fatalf("cancelled epic pre-approval: %#v", r)
+		}
+	})
+	t.Run("after approval", func(t *testing.T) {
+		t.Parallel()
+		f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+		r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+		if r.err != nil {
+			t.Fatalf("pre-approve: %#v", r)
+		}
+		runID := decodeCanonicalResult(t, r.stdout)["run"].(map[string]any)["id"].(string)
+		assertPreApprovalPermission(t, f, epic, runID, "current")
+		lifecycleResult(t, f.run("--json", "issue", "transition", epic, "--to", "cancelled", "--actor", "human:mark", "--reason", "Cancel epic", "--idempotency-key", "cancel"), "issue.transition")
+		assertPreApprovalPermission(t, f, epic, runID, "paused", "epic is cancelled")
+	})
+}
