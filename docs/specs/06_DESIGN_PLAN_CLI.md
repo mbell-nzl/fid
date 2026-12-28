@@ -2885,8 +2885,8 @@ lock and journal refusal envelopes still apply.
 ### Epic approval and validations (RESET 3.1a)
 
 ```text
-fid epic validation add <epic> --claim <text> --verifier <verifier> [--recipe <path>] --actor <actor> --idempotency-key <key>
-fid epic validation update <epic> <id> --claim <text> --verifier <verifier> [--recipe <path>] --actor <actor> --idempotency-key <key>
+fid epic validation add <epic> --claim <text> --verifier <verifier> [--recipe <path>] [--after-landing <reason>] --actor <actor> --idempotency-key <key>
+fid epic validation update <epic> <id> --claim <text> --verifier <verifier> [--recipe <path>] [--after-landing <reason>] --actor <actor> --idempotency-key <key>
 fid epic validation remove <epic> <id> --actor <actor> --idempotency-key <key>
 fid epic approve <epic> --actor human:<name> --reason <why> [--idempotency-key <key>]
 fid epic validation verify <epic> --actor <actor> --idempotency-key <key>
@@ -2905,6 +2905,13 @@ require a project-relative recipe path, trimmed and cleaned, without escaping
 the project. A recipe may be written in a later PR. An eleventh active
 validation adds a warning recommending an epic split and still succeeds.
 Agents and people may maintain the list; services cannot.
+Each validation is due before landing by default. `--after-landing <reason>`
+records why it must wait until the epic's work reaches the default branch.
+The reason must be nonblank. Updating a validation replaces its timing and
+reason along with the other fields, so omitting the flag makes it due before
+landing. The optional JSON field `after_landing` contains the reason when a
+validation is due later. Its absence means before landing, including in
+historical records.
 
 Epic approval is person-only. Both input and error streams must be terminals,
 including keyed retries. The preview lists tasks and subtasks, states, their planned lanes, criteria,
@@ -2925,7 +2932,9 @@ raise at hand-off. Subtasks
 use reference rows without a lane. As in `show`, the state moves beneath
 the title if fewer than ten title columns would remain. Each issue that
 approval will accept has a `will accept` line beneath its title. Validation
-rows retain every claim, verifier and recipe. Empty sections say
+rows retain every claim, verifier, recipe, timing and reason for later work.
+`fid show <epic>` also displays the timing and reason. The epic report includes
+the reason in the active validation and its revision history. Empty sections say
 `○ No tasks` and `○ No validations`. The preview uses stderr's width and
 colour settings, wraps prose while keeping IDs and recipe paths whole, and
 never pages. The `Type <epic> to approve:` prompt follows the bottom border.
@@ -2958,7 +2967,10 @@ its digest. It includes the epic's scheduling and declared blockers, every
 task and subtask (including closed ones), their placement, planned lanes,
 sequence, priority where sequence does not determine order, acceptance
 criteria (IDs, ordinals and text), declared blocking links, and the validation
-list's IDs, claims, verifiers, recipe paths and generation. The snapshot also
+list's IDs, claims, verifiers, recipe paths, timing, reasons for later work
+and generation. Changing a validation's timing or reason lapses the approval
+and its existing pass. Historical approvals and passes retain their recorded
+encoding and currency. The snapshot also
 binds the epic's and every task and subtask's linked brief and each human
 validation's recipe. It records their owning IDs, paths, a digest or missing
 state for each and the default-branch commit from which they were read. The
@@ -3031,7 +3043,13 @@ Verification requires a work actor (`agent:*` or `human:*`); `service:*`
 actors have no permissions, as ADR-0014 requires (Mark's answer `PDN-112703`).
 Verification refuses open tasks and resolves the locally known default-branch
 commit without fetching. It checks that this commit contains every completed
-task's recorded merge, creates a clean detached checkout, executes each
+task's recorded merge. A validation due after landing requires the epic's
+work to have landed. For an ordinary epic, this additionally requires at least
+one recorded completed-task merge. A person pass has the same requirement for
+a later validation, including no open tasks and proof of merge ancestry.
+Replay checks the recorded completion state and merge identities, with Git
+ancestry established by the owning command. Verification creates a clean
+detached checkout, executes each
 `check:` definition with the check executor's timeout, environment, output
 capture and Artifact retention, records both passing and failing outcomes,
 and removes the checkout, including after a failed or cancelled check. The

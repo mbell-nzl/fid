@@ -19,7 +19,7 @@ import (
 )
 
 type Options struct {
-	RecipeSet                                           bool
+	RecipeSet, AfterLandingSet                          bool
 	WorkspaceRoot                                       string
 	MigrationsFS                                        fs.FS
 	EpicID, ValidationID, Actor, Reason, IdempotencyKey string
@@ -50,6 +50,9 @@ func (o Options) request(operation string) (journal.IdempotencyRequest, error) {
 		if o.RecipeSet || o.Validation.Recipe != "" {
 			input["recipe"] = o.Validation.Recipe
 		}
+		if o.Validation.AfterLanding != "" {
+			input["after_landing"] = o.Validation.AfterLanding
+		}
 	}
 	if operation == "epic.validation.update" || operation == "epic.validation.remove" || operation == "epic.validation.pass" {
 		input["id"] = o.ValidationID
@@ -57,7 +60,7 @@ func (o Options) request(operation string) (journal.IdempotencyRequest, error) {
 	if operation == "epic.approve" || operation == "epic.validation.pass" {
 		input["reason"] = o.Reason
 	}
-	digest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": o.Actor, "operation": operation, "project_id": cfg.ProjectID, "request": input}, o.Actor, map[string]string{"claim": "--claim", "verifier": "--verifier", "recipe": "--recipe", "reason": "--reason"})
+	digest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": o.Actor, "operation": operation, "project_id": cfg.ProjectID, "request": input}, o.Actor, map[string]string{"claim": "--claim", "verifier": "--verifier", "recipe": "--recipe", "after_landing": "--after-landing", "reason": "--reason"})
 	return journal.IdempotencyRequest{OperationScope: operation + ":" + cfg.ProjectID, IdempotencyKey: o.IdempotencyKey, RequestDigest: digest, RequestFieldDigests: fields}, err
 }
 
@@ -126,6 +129,9 @@ func (o Options) write(operation string, fn func(*sql.DB) ([]journal.Effect, Res
 
 func Change(o Options, action string) (Result, error) {
 	o = o.frozen()
+	if (o.AfterLandingSet || o.Validation.AfterLanding != "") && strings.TrimSpace(o.Validation.AfterLanding) == "" {
+		return Result{}, fmt.Errorf("--after-landing requires a reason")
+	}
 	if o.IdempotencyKey == "" {
 		return Result{}, fmt.Errorf("validation changes require an idempotency key")
 	}
@@ -176,6 +182,9 @@ func Change(o Options, action string) (Result, error) {
 			r.Warnings = []string{"More than 10 validations; consider splitting the epic"}
 		}
 		e := journal.Effect{Op: "insert", Table: "epic_validation_changes", PK: map[string]any{"epic_id": o.EpicID, "generation": v.Generation}, Values: map[string]any{"ordinal": v.Ordinal, "claim": v.Claim, "verifier": v.Verifier, "recipe": v.Recipe, "removed": action == "remove"}}
+		if v.AfterLanding != "" {
+			e.Values["after_landing"] = v.AfterLanding
+		}
 		return []journal.Effect{e}, r, nil
 	})
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 )
 
 type Queryer interface {
@@ -27,6 +28,9 @@ type Validation struct {
 	Claim      string `json:"claim"`
 	Verifier   string `json:"verifier"`
 	Recipe     string `json:"recipe,omitempty"`
+	// An absent reason means before landing. Omitting it preserves the
+	// serialized binding and digest of historical validations.
+	AfterLanding string `json:"after_landing,omitempty"`
 }
 
 type Binding struct {
@@ -89,18 +93,38 @@ type View struct {
 	Rounds []string `json:"rounds,omitempty"`
 }
 
+// Timing describes when the validation is due, including the approved reason
+// for any validation that must wait until landing.
+func (v Validation) Timing() string {
+	if v.AfterLanding == "" {
+		return "before landing"
+	}
+	return "after landing · " + v.AfterLanding
+}
+
 func Read(q db.Queryer, epic string) ([]Validation, int, int, error) {
-	rows, err := q.Query(`SELECT c.generation,c.ordinal,c.claim,c.verifier,c.recipe,c.removed FROM epic_validation_changes c WHERE c.epic_id=? AND c.generation=(SELECT max(n.generation) FROM epic_validation_changes n WHERE n.epic_id=c.epic_id AND n.ordinal=c.ordinal) ORDER BY c.ordinal`, epic)
+	rows, err := q.Query(`SELECT c.* FROM epic_validation_changes c WHERE c.epic_id=? AND c.generation=(SELECT max(n.generation) FROM epic_validation_changes n WHERE n.epic_id=c.epic_id AND n.ordinal=c.ordinal) ORDER BY c.ordinal`, epic)
 	if err != nil {
 		return nil, 0, 0, err
 	}
 	defer func() { _ = rows.Close() }()
+	// Migration 55 appends after_landing. Archive validation also reads
+	// older projection schemas, where the column is absent.
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, 0, 0, err
+	}
 	list := []Validation{}
 	generation, ordinal := 0, 0
 	for rows.Next() {
 		var v Validation
 		var removed bool
-		if err := rows.Scan(&v.Generation, &v.Ordinal, &v.Claim, &v.Verifier, &v.Recipe, &removed); err != nil {
+		var epicID string
+		fields := []any{&epicID, &v.Generation, &v.Ordinal, &v.Claim, &v.Verifier, &v.Recipe, &removed}
+		if len(columns) == len(fields)+1 && columns[len(fields)] == "after_landing" {
+			fields = append(fields, &v.AfterLanding)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return nil, 0, 0, err
 		}
 		generation = max(generation, v.Generation)
@@ -293,6 +317,7 @@ func Normalize(v Validation) (Validation, error) {
 	v.Claim = strings.TrimSpace(v.Claim)
 	v.Verifier = strings.TrimSpace(v.Verifier)
 	v.Recipe = strings.TrimSpace(v.Recipe)
+	v.AfterLanding = strings.TrimSpace(v.AfterLanding)
 	if v.Claim == "" {
 		return v, fmt.Errorf("validation claim is required")
 	}
@@ -316,6 +341,20 @@ func Normalize(v Validation) (Validation, error) {
 		return v, fmt.Errorf("verifier must be check:<name>, review:<profile> or human")
 	}
 	return v, nil
+}
+
+// RequireLanding checks the ledger side of after-landing evidence. Ordinary
+// epics land through their completed tasks. The command also proves their
+// merge commits are ancestors of the default-branch commit it records.
+func RequireLanding(q db.Queryer, epic string, merges []string) error {
+	eligible, err := epicrecord.ReadEligibility(q, epic)
+	if err != nil {
+		return err
+	}
+	if !eligible.CanClose() || len(merges) == 0 {
+		return fmt.Errorf("validation due after landing requires recorded merges and no open tasks")
+	}
+	return nil
 }
 
 func Merges(q db.Queryer, epic string) ([]string, error) {

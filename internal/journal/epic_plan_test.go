@@ -31,11 +31,14 @@ func epicValidationEvent(action string) Event {
 
 func TestEpicValidationEvidenceAdmission(t *testing.T) {
 	t.Parallel()
-	for _, probe := range []string{"person valid", "person invalid commit", "check valid", "check nonzero pass", "check unrelated artifact", "check historical artifact valid", "check oversized artifact"} {
+	for _, probe := range []string{"person valid", "person invalid commit", "person before landing", "check valid", "check before landing", "check nonzero pass", "check unrelated artifact", "check historical artifact valid", "check oversized artifact"} {
 		t.Run(probe, func(t *testing.T) {
 			t.Parallel()
 			change := epicValidationEvent("add")
 			person := strings.HasPrefix(probe, "person")
+			if strings.HasSuffix(probe, "before landing") {
+				change.Effects[0].Values["after_landing"] = "Needs the installed build"
+			}
 			if !person {
 				change.Effects[0].Values["verifier"] = "check:proof"
 				change.Effects[0].Values["recipe"] = ""
@@ -81,11 +84,23 @@ func TestEpicValidationEvidenceAdmission(t *testing.T) {
 				e.Idempotency = &EventIdempotency{Key: request.IdempotencyKey, Scope: request.OperationScope, RequestDigest: request.RequestDigest}
 				e.Effects = append(e.Effects, idempotencyResultEffect(request, e, p.EpicID, epicChangeJSON(epicplan.Result{EpicID: p.EpicID, At: p.At, Checks: []epicplan.Pass{p}})))
 			}
-			w := newAdmissionWorkspace(t, prefix, "commit")
-			err := w.admit(t, "commit", e)
-			want := strings.HasSuffix(probe, " valid")
-			if (err == nil) != want {
-				t.Fatalf("%s admission=%v", probe, err)
+			modes := []string{"commit"}
+			if strings.HasSuffix(probe, "before landing") {
+				modes = append(modes, "replay")
+			}
+			for _, mode := range modes {
+				t.Run(mode, func(t *testing.T) {
+					t.Parallel()
+					w := newAdmissionWorkspace(t, prefix, mode)
+					err := w.admit(t, mode, e)
+					want := strings.HasSuffix(probe, " valid")
+					if (err == nil) != want {
+						t.Fatalf("%s admission=%v", probe, err)
+					}
+					if strings.HasSuffix(probe, "before landing") && !strings.Contains(err.Error(), "after landing") {
+						t.Fatalf("expected landing refusal, got %v", err)
+					}
+				})
 			}
 		})
 	}

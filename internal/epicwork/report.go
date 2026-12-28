@@ -171,6 +171,9 @@ func (r *reportReader) readPlan(binding epicplan.Binding) error {
 		if v.Recipe != "" {
 			text += " · " + v.Recipe
 		}
+		if v.AfterLanding != "" {
+			text += " · " + v.Timing()
+		}
 		if v.Pass != nil {
 			if v.Pass.Generation != v.Generation {
 				text += fmt.Sprintf(" · evidence from previous revision %d", v.Pass.Generation)
@@ -187,14 +190,14 @@ func (r *reportReader) readPlan(binding epicplan.Binding) error {
 // approval was never itself part of an approved list.
 func (r *reportReader) readValidationChanges(approval epicplan.Approval) (bool, error) {
 	rows, err := r.conn.Query(`WITH revisions AS (
- SELECT ordinal,generation,claim,verifier,recipe,removed,
+ SELECT ordinal,generation,claim,verifier,recipe,after_landing,removed,
  lead(generation) OVER (PARTITION BY ordinal ORDER BY generation) AS next_generation
  FROM epic_validation_changes WHERE epic_id=?
 ), approvals AS (
  SELECT id,actor,rowid,json_extract(binding_json,'$.generation') AS generation
  FROM person_decisions WHERE kind='approve-epic' AND subject_id=?
 )
-SELECT r.ordinal,r.generation,r.claim,r.verifier,r.recipe,r.removed,r.next_generation IS NOT NULL,
+SELECT r.ordinal,r.generation,r.claim,r.verifier,r.recipe,r.after_landing,r.removed,r.next_generation IS NOT NULL,
  (SELECT a.id || ' · ' || a.actor FROM approvals a WHERE a.generation>=r.generation
  AND (r.next_generation IS NULL OR a.generation<r.next_generation) ORDER BY a.rowid LIMIT 1)
 FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID)
@@ -205,10 +208,10 @@ FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID)
 	seen := map[int]bool{}
 	for rows.Next() {
 		var ordinal, revision int
-		var claim, verifier, recipe string
+		var claim, verifier, recipe, afterLanding string
 		var removed, superseded bool
 		var confirmedBy sql.NullString
-		if err := rows.Scan(&ordinal, &revision, &claim, &verifier, &recipe, &removed, &superseded, &confirmedBy); err != nil {
+		if err := rows.Scan(&ordinal, &revision, &claim, &verifier, &recipe, &afterLanding, &removed, &superseded, &confirmedBy); err != nil {
 			return false, err
 		}
 		action := "added"
@@ -232,6 +235,9 @@ FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID)
 		text := fmt.Sprintf("V%d · %s · revision %d · %s · %s", ordinal, action, revision, claim, verifier)
 		if recipe != "" {
 			text += " · " + recipe
+		}
+		if afterLanding != "" {
+			text += " · " + (epicplan.Validation{AfterLanding: afterLanding}).Timing()
 		}
 		r.add(reportPlanChanges, "", "%s · %s", text, state).Literals = []string{recipe}
 	}
