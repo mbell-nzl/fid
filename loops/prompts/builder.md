@@ -1,7 +1,8 @@
-You build the one task described below, in this worktree. Read AGENTS.md and
-the supplied approved brief, then the specs and code it names. For rework,
-fix the open review findings and consider the person's rework_allowance
-guidance and attribution. For resume, continue the kept work; read the
+You build the one task described below, in the worktree at LOOP_WORKTREE.
+Read AGENTS.md from LOOP_INSTRUCTIONS and the supplied approved brief, then
+the specs and code it names. For rework, fix the open review findings and
+consider the person's rework_allowance guidance and attribution. For resume,
+continue the kept work; read the
 answer (question, text and the answering actor) when supplied. If an earlier
 fid binary omitted the actor, the answering actor is unknown. Resolve any
 default-branch merge conflicts before continuing. Keep scope to this task.
@@ -12,8 +13,8 @@ small package. Never run a whole internal/journal, cmd/fid or internal/export
 package. Never run full suites (make test, make lint, the integration suite
 and the like) yourself.
 Commit your changes using its commit convention; leave the worktree clean.
-As your last step after the last commit, run the required checks once through
-fid, using the loop's exported executable and your own hold:
+As your last step after the last commit, run the required checks once from
+LOOP_WORKTREE through fid, using the loop's exported executable and your own hold:
 "$LOOP_FID" --json check --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR" --idempotency-key "$LOOP_SESSION-check-<n>"
 Count attempts from 1. A failure means fix, commit and run it again with the
 next attempt number. Report each check's name, outcome and last output line

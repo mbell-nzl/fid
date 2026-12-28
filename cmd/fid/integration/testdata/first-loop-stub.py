@@ -78,6 +78,8 @@ if args == ["--version"]:
     sys.exit(0)
 
 assert Path(sys.argv[0]).name == "agent", "real agent invocation is forbidden"
+assert Path.cwd() == Path(os.environ["LOOP_INSTRUCTIONS"])
+os.chdir(os.environ["LOOP_WORKTREE"])
 # Bound omitted-step mutations that would otherwise claim the same work forever.
 calls = state / "calls.jsonl"
 if calls.exists() and sum(json.loads(line)["kind"] in ("build", "review") for line in calls.read_text().splitlines()) >= 6:

@@ -83,11 +83,13 @@ def stub(name):
             sys.exit(1)
         os.execv(os.environ["STUB_GIT"], [os.environ["STUB_GIT"], *args])
     if name == "agent":
+        assert Path.cwd() == Path(os.environ["LOOP_INSTRUCTIONS"]), "agent must start with the approved instructions"
         if args == ["--version"]:
             if os.getenv("STUB_VERSION_FAILURE") == "1":
                 sys.exit(2)
             print("codex-cli 0.172.0")
             return
+        os.chdir(os.environ["LOOP_WORKTREE"])
         assert os.environ["LOOP_FID"], "agent needs the loop's fid executable"
         context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text()) if scenario in REVIEW_SCENARIOS else None
         stream = context["work"]["review"]["stream"] if context else None
@@ -96,6 +98,11 @@ def stub(name):
             usage_format = os.getenv("LOOP_SEPARATE_REVIEWER_USAGE", usage_format)
         elif scenario in JUDGE_SCENARIOS:
             usage_format = os.environ["LOOP_JUDGE_USAGE"]
+        if (context or scenario in JUDGE_SCENARIOS) and usage_format == "claude":
+            settings = json.loads(Path(os.environ["LOOP_CLAUDE_SETTINGS"]).read_text())
+            assert settings["permissions"]["additionalDirectories"] == [str(Path.cwd())]
+            assert settings["claudeMdExcludes"] == [str(Path.cwd()) + "/**"]
+            assert os.environ["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == "0"
         print(json.dumps({"type": "result", "usage": {"input_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 2}}) if (context or scenario in JUDGE_SCENARIOS) and usage_format == "claude" else
               json.dumps({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0}}), flush=True)
         print("stderr diagnostic", file=sys.stderr)
@@ -112,7 +119,7 @@ def stub(name):
         if context:
             reviewer = {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"], "session_id": os.environ["LOOP_SESSION"]}
             prompt = sys.stdin.read()
-            assert "Review the task's whole change in this detached review worktree" in prompt
+            assert "Review the task's whole change in the detached review worktree at LOOP_WORKTREE" in prompt
             assert json.dumps(context) in prompt
             with (root / "calls").open("a") as log:
                 log.write(json.dumps(["review-launch", str(Path.cwd()), {**reviewer, "hold": os.environ["LOOP_HOLD"], "stream": stream, "args": args}]) + "\n")

@@ -57,6 +57,218 @@ def isolated_env(root):
 
 
 class Selftest(unittest.TestCase):
+    def test_agents_take_instructions_from_default_branch(self):
+        # The task rewrites every instruction source, adds an override, and
+        # removes a skill. Both the kept build and the handed-off review must
+        # still expose those edits to git while launching with the default's files.
+        trusted = {
+            "AGENTS.md": "Approved agent instructions\n",
+            "CLAUDE.md": "@AGENTS.md\n",
+            ".agents/skills/example/SKILL.md": "Approved skill\n",
+            ".agents/skills/removed/SKILL.md": "Approved other skill\n",
+            ".claude/skills/example/SKILL.md": "Approved skill\n",
+            ".claude/settings.json": '{"env":{"INSTRUCTION_SOURCE":"approved"}}\n',
+            ".claude/agents/reviewer.md": "Approved Claude reviewer\n",
+            ".codex/config.toml": 'model_verbosity = "low"\n',
+            ".codex/agents/reviewer.toml": 'description = "Approved reviewer"\n',
+        }
+        added = {"AGENTS.override.md": "Unapproved override\n",
+                 ".claude/settings.local.json": '{"env":{"INSTRUCTION_SOURCE":"unapproved"}}\n',
+                 ".agents/skills/added/SKILL.md": "Unapproved new skill\n"}
+        ignored = {"CLAUDE.local.md": "Unapproved local instructions\n"}
+        removed = ".agents/skills/removed/SKILL.md"
+        changed = {path: "Unapproved task version of " + path + "\n" for path in trusted if path != removed}
+        changed[".claude/settings.json"] = '{"env":{"INSTRUCTION_SOURCE":"unapproved"}}\n'
+        changed[".codex/config.toml"] = 'model_verbosity = "high"\n'
+        changed[".codex/agents/reviewer.toml"] = 'description = "Unapproved reviewer"\n'
+        changed.update(added)
+        with tempfile.TemporaryDirectory(prefix="fid-loop-instructions-") as tmp:
+            root = Path(tmp) / "build"
+            root.mkdir()
+            env = isolated_env(root)
+            def write_files(checkout, files):
+                for name, contents in files.items():
+                    path = checkout / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(contents)
+            def commit(message):
+                loop.run(root, "git", "add", ".")
+                loop.run(root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "commit", "-qm", message)
+                return loop.run(root, "git", "rev-parse", "HEAD")
+            with mock.patch.dict(os.environ, env, clear=True):
+                loop.run(root, "git", "init", "-q", "--template=", "-b", "trunk")
+                write_files(root, trusted)
+                # The real installation uses linked skill directories for Claude.
+                (root / ".claude/skills/example/SKILL.md").unlink()
+                (root / ".claude/skills/example").rmdir()
+                (root / ".claude/skills/example").symlink_to("../../.agents/skills/example", target_is_directory=True)
+                base = commit("Approved instructions")
+                loop.run(root, "git", "update-ref", "refs/remotes/origin/trunk", base)
+                loop.run(root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+                loop.run(root, "git", "switch", "-qc", "task")
+                write_files(root, changed)
+                (root / removed).unlink()
+                head = commit("Change all the instructions")
+                review_root = Path(tmp) / "review"
+                loop.run(root, "git", "worktree", "add", "--detach", str(review_root), head)
+                (root / ".git/info").mkdir(exist_ok=True)
+                with (root / ".git/info/exclude").open("a") as exclude:
+                    exclude.write("\n/CLAUDE.local.md\n")
+                for checkout in (root, review_root):
+                    write_files(checkout, ignored)
+                # The hand-off base and local trunk may be older than the
+                # locally fetched default tip at the start of a new session.
+                default_root = Path(tmp) / "default"
+                loop.run(root, "git", "worktree", "add", "--detach", str(default_root), base)
+                trusted["AGENTS.md"] = "Newly approved agent instructions\n"
+                write_files(default_root, {"AGENTS.md": trusted["AGENTS.md"]})
+                loop.run(default_root, "git", "add", "AGENTS.md")
+                loop.run(default_root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "commit", "-qm", "New approved instructions")
+                default_tip = loop.run(default_root, "git", "rev-parse", "HEAD")
+                loop.run(root, "git", "update-ref", "refs/remotes/origin/trunk", default_tip)
+            stub_source = '''#!/usr/bin/env python3
+import json, os, pathlib, subprocess, sys
+cwd = pathlib.Path.cwd()
+paths = json.loads(os.environ["STUB_INSTRUCTION_PATHS"])
+read = {path: (cwd / path).read_text() if (cwd / path).exists() else None for path in paths}
+output = pathlib.Path(os.environ["LOOP_REPORT"]).parent
+if sys.argv[1:] == ["--version"]:
+    (output / "version-source.json").write_text(json.dumps(read))
+    print("stub-agent 1")
+else:
+    task = os.environ["LOOP_WORKTREE"]
+    diff = subprocess.check_output(["git", "-C", task, "diff", os.environ["STUB_BASE"], "HEAD"], text=True)
+    args = sys.argv[1:]
+    settings = json.loads(pathlib.Path(args[args.index("--settings") + 1]).read_text()) if "--settings" in args else None
+    (output / "observed.json").write_text(json.dumps({"instructions": read, "cwd": str(cwd),
+        "worktree": os.getenv("LOOP_WORKTREE"), "diff": diff, "prompt": sys.stdin.read(),
+        "args": args, "settings": settings, "claude_memory": os.getenv("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"),
+        "git_dir": os.getenv("GIT_DIR")}))
+'''
+            for name in ("codex", "claude", "agent"):
+                stub = Path(tmp) / name
+                stub.write_text(stub_source)
+                stub.chmod(0o700)
+            operator_settings = {"permissions": {"deny": ["Bash(gh *)"], "additionalDirectories": ["/approved/extra"]},
+                                 "claudeMdExcludes": ["/approved/excluded/**"], "env": {"GOFLAGS": "-mod=readonly"}}
+            operator_file = Path(tmp) / "operator-settings.json"
+            operator_file.write_text(json.dumps(operator_settings))
+            shown = {"issue": {"id": "FID-123abc", "spec_md_path": None}, "handoff": None}
+            def fid_reply(cwd, command, *args):
+                return {"show": shown, "review": {"rounds": []},
+                        "heartbeat": {"heartbeat_interval_seconds": 300}}[command]
+            real_run = loop.run
+            def run_reply(cwd, *args, **kwargs):
+                if args[0] == "gh":
+                    return json.dumps(JUDGE_PR)
+                return real_run(cwd, *args, **kwargs)
+            for role, stream, kind, provider in (("builder", "primary", "resume", "codex"), ("reviewer", "primary", "review", "codex"),
+                                                 ("builder", "primary", "new", "claude"), ("reviewer", "primary", "review", "claude"),
+                                                 ("reviewer", "separate", "review", "claude"), ("judge", "judge", "judge", "claude"),
+                                                 ("builder", "primary", "rework", "agent")):
+                with self.subTest(role=role, stream=stream, provider=provider):
+                    target = root if role == "builder" else review_root
+                    output = Path(tmp) / (role + "-" + stream + "-" + provider)
+                    output.mkdir()
+                    work = {"kind": kind, "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"},
+                            "review": {"stream": stream, "handoff": {"head": head, "base": base, "pr": JUDGE_PR["url"]}}}
+                    command = [str(Path(tmp) / provider)]
+                    base_settings = {}
+                    if provider == "claude":
+                        command += ["-p"]
+                        if role == "builder":
+                            command += ["--settings=" + str(target / ".claude/settings.json")]
+                            base_settings = json.loads(trusted[".claude/settings.json"])
+                        elif stream != "primary":
+                            command += ["--settings", str(operator_file)]
+                            base_settings = operator_settings
+                    elif provider == "codex":
+                        command += ["exec", "--json", "-"]
+                    settings = {**env, "STUB_INSTRUCTION_PATHS": json.dumps([*trusted, *added, *ignored]),
+                                "STUB_BASE": base,
+                                "LOOP_" + role.upper() + "_COMMAND": shlex.join(command),
+                                "LOOP_" + role.upper() + "_USAGE": "none", "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+                    if kind == "rework":
+                        settings.update(GIT_DIR=str(root / ".git"), GIT_WORK_TREE=str(root))
+                    temp_root = str(target) if kind == "rework" else tempfile.gettempdir()
+                    with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.object(tempfile, "tempdir", temp_root):
+                        try:
+                            loop.agent(target, role, "agent:test", "openai/test", work, output)
+                        except (OSError, RuntimeError) as error:
+                            self.fail(f"agent could not launch from approved instructions: {error}")
+                    observed = json.loads((output / "observed.json").read_text())
+                    expected = {**trusted, **dict.fromkeys(added), **dict.fromkeys(ignored)}
+                    self.assertEqual(observed["instructions"], expected)
+                    self.assertEqual(json.loads((output / "version-source.json").read_text()), expected)
+                    self.assertEqual(observed["worktree"], str(target))
+                    self.assertFalse(Path(observed["cwd"]).is_relative_to(target))
+                    self.assertIsNone(observed["git_dir"], "agent Git discovery must start in the instructions checkout")
+                    self.assertIn(str(target), observed["prompt"])
+                    self.assertIn(default_tip, observed["prompt"])
+                    args = observed["args"]
+                    if provider == "codex":
+                        self.assertIn("--add-dir", args)
+                        self.assertIn(str(target), [args[i + 1] for i, flag in enumerate(args) if flag == "--add-dir"])
+                        self.assertIn('projects={' + json.dumps(observed["cwd"]) + '={trust_level="trusted"}}', args)
+                    elif provider == "claude":
+                        self.assertNotIn("--add-dir", args, "Claude discovers skills in directories added with this flag")
+                        expected_settings = json.loads(json.dumps(base_settings))
+                        expected_settings.setdefault("permissions", {}).setdefault("additionalDirectories", []).append(str(target))
+                        expected_settings.setdefault("claudeMdExcludes", []).append(str(target) + "/**")
+                        self.assertEqual(observed["settings"], expected_settings)
+                        self.assertEqual(json.loads(operator_file.read_text()), operator_settings)
+                        self.assertEqual(observed["claude_memory"], "0")
+                    for path in changed.keys() | {removed}:
+                        # The linked Claude skill's target is the tracked path.
+                        if path != ".claude/skills/example/SKILL.md":
+                            self.assertIn("diff --git a/" + path + " b/" + path, observed["diff"])
+                    with mock.patch.dict(os.environ, env, clear=True):
+                        self.assertEqual(loop.run(target, "git", "rev-parse", "HEAD"), head)
+                        self.assertEqual(loop.run(target, "git", "status", "--porcelain"), "")
+                    self.assertFalse(Path(observed["cwd"]).exists(), "launch checkout leaked")
+
+            # Missing the approved source must stop the session, even when the
+            # task and its hand-off are still available and have instructions.
+            for fault, ref in (("missing", "refs/remotes/origin/trunk"), ("local-branch", "refs/heads/task")):
+                with self.subTest(fault=fault):
+                    missing_output = Path(tmp) / (fault + "-default")
+                    missing_output.mkdir()
+                    with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply):
+                        if fault == "missing":
+                            loop.run(root, "git", "update-ref", "-d", ref)
+                        else:
+                            loop.run(root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", ref)
+                        # A configured stub would observe both launch stages if
+                        # the loop fell back to task instructions.
+                        failure_env = {k: v for k, v in settings.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+                        with mock.patch.dict(os.environ, failure_env, clear=True), self.assertRaisesRegex(RuntimeError, ref):
+                            loop.agent(root, "builder", "agent:test", "openai/test", work, missing_output)
+                    self.assertFalse((missing_output / "version-source.json").exists())
+                    self.assertFalse((missing_output / "observed.json").exists())
+
+    def test_agent_commands_cannot_move_instruction_root(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-agent-command-") as tmp:
+            launch, target, extra = (Path(tmp) / name for name in ("launch", "task", "extra"))
+            (launch / ".git").mkdir(parents=True)
+            target.mkdir()
+            extra.mkdir()
+            (target / "redirect").symlink_to(extra, target_is_directory=True)
+            env = {"LOOP_WORKTREE": str(target)}
+            cases = ((["codex", "exec", "--cd", str(target), "--json"], "trusted launch directory"),
+                     (["codex", "exec", "-C" + str(target), "--json"], "trusted launch directory"),
+                     (["claude", "-p", "--worktree"], "trusted launch directory"),
+                     (["claude", "-p", "--add-dir", str(extra), str(target)], "through settings"),
+                     (["claude", "-p", "--add-dir=" + str(target / "subdir")], "through settings"),
+                     (["claude", "-p", "--add-dir", str(target / "redirect")], "through settings"))
+            for command, diagnostic in cases:
+                with self.subTest(command=command), self.assertRaisesRegex(ValueError, diagnostic):
+                    loop.agent_command(command, "none", launch, env)
+            # An operator can still add an independent directory, for example
+            # for a judge's temporary outputs.
+            command = loop.agent_command(["claude", "-p", "--add-dir", str(extra)], "none", launch, env)
+            self.assertEqual(command[:4], ["claude", "-p", "--add-dir", str(extra)])
+            self.assertEqual(json.loads(Path(command[-1]).read_text())["permissions"]["additionalDirectories"], [str(target)])
+
     def test_fixtures_ignore_callers_git_environment_and_config(self):
         with tempfile.TemporaryDirectory(prefix="fid-loop-caller-") as tmp:
             root = Path(tmp)
@@ -474,6 +686,8 @@ class Selftest(unittest.TestCase):
                 loop.run(root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
                          "-c", "commit.gpgsign=false", "commit", "-qm", "Approved brief")
                 commit = loop.run(root, "git", "rev-parse", "HEAD")
+                loop.run(root, "git", "update-ref", "refs/remotes/origin/main", commit)
+                loop.run(root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
             (root / "brief.md").write_text("Newer unapproved brief")
             (root / "other.md").write_text("Replaced task link")
             child = root / "agent.py"
@@ -555,19 +769,24 @@ class Selftest(unittest.TestCase):
             return json.loads(json.dumps({"show": shown, "review": reviews,
                                           "heartbeat": {"heartbeat_interval_seconds": 300}}[command]))
         real_run = loop.run
-        def run_reply(cwd, *args):
+        def run_reply(cwd, *args, **kwargs):
             if args[0] == "gh":
                 self.assertEqual(role, "judge")
                 self.assertEqual(args[:3], ("gh", "pr", "view"))
                 self.assertEqual(args[3], work["review"]["handoff"]["pr"])
                 return json.dumps(JUDGE_PR)
-            return real_run(cwd, *args)
+            return real_run(cwd, *args, **kwargs)
 
         with tempfile.TemporaryDirectory(prefix="fid-loop-context-") as tmp:
             root = Path(tmp)
             isolated = isolated_env(root)
             subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)],
                            env=isolated, check=True)
+            with mock.patch.dict(os.environ, isolated, clear=True):
+                loop.run(root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
+                         "commit", "-qm", "Default instructions", "--allow-empty")
+                loop.run(root, "git", "update-ref", "refs/remotes/origin/main", "HEAD")
+                loop.run(root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
             child = root / "agent.py"
             child.write_text('import os, pathlib, sys\n'
                              'assert "GIT_CALLER_SENTINEL" not in os.environ\n'
@@ -1582,6 +1801,7 @@ class Selftest(unittest.TestCase):
                      mock.patch.object(loop, "fid", side_effect=fid_reply), \
                      mock.patch.object(loop, "run", side_effect=run_reply), \
                      mock.patch.object(loop, "agent_settings", return_value=(["stub-agent"], "codex")), \
+                     mock.patch.object(loop, "instruction_checkout", return_value=contextlib.nullcontext((root, "trusted", env))), \
                      mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 0, "stub 1", "")), \
                      mock.patch.object(loop.sp, "Popen", side_effect=launch_agent), \
                      mock.patch.object(loop.os, "killpg"), \
