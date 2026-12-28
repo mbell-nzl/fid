@@ -118,6 +118,9 @@ class Selftest(unittest.TestCase):
                 head = commit("Change all the instructions")
                 review_root = Path(tmp) / "review"
                 loop.run(root, "git", "worktree", "add", "--detach", str(review_root), head)
+                build_alias, review_alias = Path(tmp) / "build alias", Path(tmp) / "review alias"
+                build_alias.symlink_to(root, target_is_directory=True)
+                review_alias.symlink_to(review_root, target_is_directory=True)
                 (root / ".git/info").mkdir(exist_ok=True)
                 with (root / ".git/info/exclude").open("a") as exclude:
                     exclude.write("\n/CLAUDE.local.md\n")
@@ -169,13 +172,24 @@ else:
                 if args[0] == "gh":
                     return json.dumps(JUDGE_PR)
                 return real_run(cwd, *args, **kwargs)
-            for role, stream, kind, provider in (("builder", "primary", "resume", "codex"), ("reviewer", "primary", "review", "codex"),
-                                                 ("builder", "primary", "new", "claude"), ("reviewer", "primary", "review", "claude"),
-                                                 ("reviewer", "separate", "review", "claude"), ("judge", "judge", "judge", "claude"),
-                                                 ("builder", "primary", "rework", "agent")):
-                with self.subTest(role=role, stream=stream, provider=provider):
+            worktrees = (root, review_root)
+            launches = (("builder", "primary", "resume", "codex", "none"),
+                        ("reviewer", "primary", "review", "codex", "none"),
+                        ("builder", "primary", "new", "claude", "own"),
+                        ("reviewer", "primary", "review", "claude", "none"),
+                        ("reviewer", "separate", "review", "claude", "operator"),
+                        ("judge", "judge", "judge", "claude", "inline"),
+                        ("builder", "primary", "new", "claude", "other"),
+                        ("reviewer", "primary", "review", "claude", "other"),
+                        ("reviewer", "separate", "review", "claude", "other-alias"),
+                        ("judge", "judge", "judge", "claude", "other-alias"),
+                        ("builder", "primary", "rework", "agent", "none"))
+            for role, stream, kind, provider, source in launches:
+                with self.subTest(role=role, stream=stream, provider=provider, settings_source=source):
                     target = root if role == "builder" else review_root
-                    output = Path(tmp) / (role + "-" + stream + "-" + provider)
+                    other = review_root if role == "builder" else root
+                    other_alias = review_alias if role == "builder" else build_alias
+                    output = Path(tmp) / (role + "-" + stream + "-" + provider + "-" + source)
                     output.mkdir()
                     work = {"kind": kind, "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"},
                             "review": {"stream": stream, "handoff": {"head": head, "base": base, "pr": JUDGE_PR["url"]}}}
@@ -183,16 +197,20 @@ else:
                     base_settings = {}
                     if provider == "claude":
                         command += ["-p"]
-                        if role == "builder":
+                        if source == "own":
                             command += ["--settings=" + str(target / ".claude/settings.json")]
                             base_settings = json.loads(trusted[".claude/settings.json"])
-                        elif role == "judge":
+                        elif source in ("other", "other-alias"):
+                            settings_root = other if source == "other" else other_alias
+                            command += ["--settings", str(settings_root / ".claude/settings.json")]
+                            base_settings = json.loads(trusted[".claude/settings.json"])
+                        elif source == "inline":
                             # Command arguments use str.format; literal JSON braces
                             # in the documented inline settings must be doubled.
                             inline = json.dumps(operator_settings).replace("{", "{{").replace("}", "}}")
                             command += ["--settings", inline]
                             base_settings = operator_settings
-                        elif stream != "primary":
+                        elif source == "operator":
                             command += ["--settings", str(operator_file)]
                             base_settings = operator_settings
                     elif provider == "codex":
@@ -206,7 +224,7 @@ else:
                     temp_root = str(target) if kind == "rework" else tempfile.gettempdir()
                     with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.object(loop, "HERE", root / "loops"), mock.patch.object(tempfile, "tempdir", temp_root):
                         try:
-                            loop.agent(target, role, "agent:test", "openai/test", work, output)
+                            loop.agent(target, role, "agent:test", "openai/test", work, output, worktrees=worktrees)
                         except (OSError, RuntimeError) as error:
                             self.fail(f"agent could not launch from approved instructions: {error}")
                     observed = json.loads((output / "observed.json").read_text())
@@ -246,6 +264,18 @@ else:
                         self.assertEqual(loop.run(target, "git", "rev-parse", "HEAD"), head)
                         self.assertEqual(loop.run(target, "git", "status", "--porcelain"), "")
                     self.assertFalse(Path(observed["cwd"]).exists(), "launch checkout leaked")
+                    if source in ("other", "other-alias"):
+                        # The same other checkout is forbidden as a Claude
+                        # discovery directory, including through a symlink.
+                        rejected = output.with_name(output.name + "-add-dir")
+                        rejected.mkdir()
+                        flag = ["--add-dir", str(other)] if source == "other" else ["--add-dir=" + str(other_alias)]
+                        settings["LOOP_" + role.upper() + "_COMMAND"] = shlex.join(command + flag)
+                        with mock.patch.dict(os.environ, settings, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply):
+                            with self.assertRaisesRegex(ValueError, "through settings"):
+                                loop.agent(target, role, "agent:test", "openai/test", work, rejected, worktrees=worktrees)
+                        self.assertFalse((rejected / "version-source.json").exists())
+                        self.assertFalse((rejected / "observed.json").exists())
 
             # Missing the approved source must stop the session, even when the
             # task and its hand-off are still available and have instructions.
@@ -271,7 +301,7 @@ else:
                         # the loop fell back to task instructions.
                         failure_env = {k: v for k, v in settings.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
                         with mock.patch.dict(os.environ, failure_env, clear=True), self.assertRaisesRegex(RuntimeError, ref):
-                            loop.agent(root, "builder", "agent:test", "openai/test", work, missing_output)
+                            loop.agent(root, "builder", "agent:test", "openai/test", work, missing_output, worktrees=worktrees)
                     self.assertFalse((missing_output / "version-source.json").exists())
                     self.assertFalse((missing_output / "observed.json").exists())
 
@@ -286,32 +316,62 @@ else:
                 loop.run(root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
             with mock.patch.dict(os.environ, failure_env, clear=True), mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.object(loop, "HERE", root / "loops"):
                 with self.assertRaisesRegex(FileNotFoundError, "loops/prompts/builder.md"):
-                    loop.agent(root, "builder", "agent:test", "openai/test", work, missing_output)
+                    loop.agent(root, "builder", "agent:test", "openai/test", work, missing_output, worktrees=worktrees)
             self.assertFalse((missing_output / "version-source.json").exists())
             self.assertFalse((missing_output / "observed.json").exists())
 
     def test_agent_commands_cannot_move_instruction_root(self):
         with tempfile.TemporaryDirectory(prefix="fid-loop-agent-command-") as tmp:
-            launch, target, extra = (Path(tmp) / name for name in ("launch", "task", "extra"))
+            launch, target, other, alias, extra = (Path(tmp) / name for name in ("launch", "task", "other", "alias", "extra"))
             (launch / ".git").mkdir(parents=True)
             target.mkdir()
+            other.mkdir()
             extra.mkdir()
+            alias.symlink_to(other, target_is_directory=True)
             (target / "redirect").symlink_to(extra, target_is_directory=True)
+            (other / "redirect").symlink_to(extra, target_is_directory=True)
+            operator_file = extra / "settings.json"
+            operator_file.write_text("{}")
+            (other / "settings.json").symlink_to(operator_file)
+            (launch / "settings.json").write_text('{"env":{"INSTRUCTION_SOURCE":"approved"}}')
             env = {"LOOP_WORKTREE": str(target)}
+            worktrees = (target, other)
             cases = ((["codex", "exec", "--cd", str(target), "--json"], "trusted launch directory"),
                      (["codex", "exec", "-C" + str(target), "--json"], "trusted launch directory"),
                      (["claude", "-p", "--worktree"], "trusted launch directory"),
                      (["claude", "-p", "--add-dir", str(extra), str(target)], "through settings"),
                      (["claude", "-p", "--add-dir=" + str(target / "subdir")], "through settings"),
-                     (["claude", "-p", "--add-dir", str(target / "redirect")], "through settings"))
+                     (["claude", "-p", "--add-dir", str(target / "redirect")], "through settings"),
+                     (["claude", "-p", "--add-dir", str(alias / "redirect")], "through settings"),
+                     (["claude", "-p", "--settings"], "needs a JSON object or file"),
+                     (["claude", "-p", "--settings", str(operator_file), "--settings={}"], "more than one --settings"))
             for command, diagnostic in cases:
                 with self.subTest(command=command), self.assertRaisesRegex(ValueError, diagnostic):
-                    loop.agent_command(command, "none", launch, env)
+                    loop.agent_command(command, "none", launch, env, worktrees)
             # An operator can still add an independent directory, for example
             # for a judge's temporary outputs.
-            command = loop.agent_command(["claude", "-p", "--add-dir", str(extra)], "none", launch, env)
+            command = loop.agent_command(["claude", "-p", "--add-dir", str(extra)], "none", launch, env, worktrees)
             self.assertEqual(command[:4], ["claude", "-p", "--add-dir", str(extra)])
             self.assertEqual(json.loads(Path(command[-1]).read_text())["permissions"]["additionalDirectories"], [str(target)])
+            # An alias to a task checkout's own symlink is still a reference
+            # to the task file, even when the final link points outside it.
+            command = loop.agent_command(["claude", "-p", "--settings", str(alias / "settings.json")], "none", launch, env, worktrees)
+            self.assertEqual(json.loads(Path(command[-1]).read_text())["env"], {"INSTRUCTION_SOURCE": "approved"})
+
+    def test_claude_review_command_cannot_add_build_worktree(self):
+        # Exercise the scheduler, which knows both roots even though reviews
+        # and judges run against the detached checkout.
+        for scenario, role in (("review-held-primary", "REVIEWER"),
+                               ("review-held-separate", "SEPARATE_REVIEWER"),
+                               ("judge", "JUDGE")):
+            with self.subTest(role=role):
+                result, calls = self.run_loop(scenario, usage="none", settings={
+                    "LOOP_" + role + "_COMMAND": "claude -p --add-dir {common_dir}/..",
+                    "LOOP_" + role + "_USAGE": "none",
+                })
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("through settings", result.stderr)
+                self.assertFalse(any(c[0] == "claude" for c in calls), "Claude must not reach either launch stage")
 
     def test_fixtures_ignore_callers_git_environment_and_config(self):
         with tempfile.TemporaryDirectory(prefix="fid-loop-caller-") as tmp:
@@ -770,11 +830,11 @@ else:
                             if fault:
                                 diagnostic = "is not readable as text" if fault in unreadable else "approved brief"
                                 with self.assertRaisesRegex(RuntimeError, diagnostic):
-                                    loop.agent(root, role, "agent:test", "openai/test", work, output)
+                                    loop.agent(root, role, "agent:test", "openai/test", work, output, worktrees=(root,))
                                 self.assertFalse((output / "report.md").exists())
                                 self.assertFalse((output / "agent.stdout").exists())
                             else:
-                                loop.agent(root, role, "agent:test", "openai/test", work, output)
+                                loop.agent(root, role, "agent:test", "openai/test", work, output, worktrees=(root,))
                                 prompt = (output / "report.md").read_bytes()
                                 self.assertTrue(prompt.endswith(original), prompt)
                                 self.assertNotIn(b"Newer unapproved brief", prompt)
@@ -851,7 +911,7 @@ else:
                            "LOOP_" + role.upper() + "_USAGE": "none", **isolated}
                     original_work = json.dumps(work)
                     with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.dict(os.environ, env, clear=True):
-                        context = loop.agent(root, role, "agent:test", "openai/test", work, output)
+                        context = loop.agent(root, role, "agent:test", "openai/test", work, output, worktrees=(root,))
                     saved = json.loads((output / "context.json").read_text())
                     prompt = (output / "prompt.md").read_text()
                     self.assertEqual(context, saved)
@@ -1862,9 +1922,9 @@ else:
                             loop.main()
                     elif exit_code:
                         with self.assertRaisesRegex(RuntimeError, "agent failed"):
-                            loop.agent(root, "builder", "agent:test", "openai/test", work, root)
+                            loop.agent(root, "builder", "agent:test", "openai/test", work, root, worktrees=(root,))
                     else:
-                        loop.agent(root, "builder", "agent:test", "openai/test", work, root)
+                        loop.agent(root, "builder", "agent:test", "openai/test", work, root, worktrees=(root,))
             finally:
                 release.set()
                 for worker in workers:

@@ -420,7 +420,26 @@ def instruction_checkout(cwd):
         run(launch, "git", "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", "--no-recurse-submodules", commit, env=checkout_env)
         yield launch, commit, launch_env
 
-def claude_session_settings(command, launch, target):
+def worktree_relative_paths(path, worktrees):
+    # Match the spelling under a checkout before following any symlinks, so
+    # a task's changed link cannot redirect a project settings file. Also
+    # recognise external path aliases that resolve into either checkout.
+    absolute = Path(os.path.abspath(path))
+    for root in worktrees:
+        if absolute.is_relative_to(root):
+            yield absolute.relative_to(root)
+    # Resolve ancestors first: an alias to the other worktree may itself
+    # contain a task-controlled symlink whose final destination is outside.
+    for prefix in (*reversed(path.parents), path):
+        resolved = prefix.resolve()
+        if resolved == prefix:
+            continue
+        candidate = Path(os.path.abspath(resolved / path.relative_to(prefix)))
+        for root in worktrees:
+            if candidate.is_relative_to(root):
+                yield candidate.relative_to(root)
+
+def claude_session_settings(command, launch, target, worktrees):
     # Claude's --add-dir discovers skills and agents. Grant the same file
     # access via the flag settings layer, and exclude on-demand instructions
     # from the task checkout. Keep an operator's explicit settings as well.
@@ -439,12 +458,10 @@ def claude_session_settings(command, launch, target):
         if value.lstrip().startswith("{"):
             settings = json.loads(value)
         else:
-            path = Path(os.path.abspath(launch / Path(value).expanduser()))
-            # An explicit project settings path still names the approved copy.
-            if not path.is_relative_to(target):
-                path = path.resolve()
-            if path.is_relative_to(target):
-                path = launch / path.relative_to(target)
+            path = launch / Path(value).expanduser()
+            # A settings path into either task checkout names the approved copy.
+            relative = next(worktree_relative_paths(path, worktrees), None)
+            path = launch / relative if relative is not None else path.resolve()
             settings = json.loads(path.read_text())
         break
     if any(arg == "--settings" or arg.startswith("--settings=") for arg in command[1:]):
@@ -455,7 +472,7 @@ def claude_session_settings(command, launch, target):
     path.write_text(json.dumps(settings))
     return path
 
-def check_claude_added_dirs(command, launch, target):
+def check_claude_added_dirs(command, launch, worktrees):
     adding = False
     for arg in command[1:]:
         if arg == "--add-dir":
@@ -467,14 +484,12 @@ def check_claude_added_dirs(command, launch, target):
         elif arg.startswith("-"):
             adding = False
         if adding:
-            path = Path(os.path.abspath(launch / arg))
-            for directory in (path, path.resolve()):
-                if directory.is_relative_to(target):
-                    relative = directory.relative_to(target)
-                    if not relative.parts or relative.parts[0] != ".git":
-                        raise ValueError("Claude agent command must grant task worktree access through settings, not --add-dir")
+            path = launch / Path(arg).expanduser()
+            for relative in worktree_relative_paths(path, worktrees):
+                if not relative.parts or relative.parts[0] != ".git":
+                    raise ValueError("Claude agent command must grant task worktree access through settings, not --add-dir")
 
-def agent_command(command, usage_format, launch, env):
+def agent_command(command, usage_format, launch, env, worktrees):
     target = Path(env["LOOP_WORKTREE"])
     executable = Path(command[0]).name
     # The launch repository contains only the approved default checkout.
@@ -486,21 +501,24 @@ def agent_command(command, usage_format, launch, env):
             raise ValueError("Codex agent command must keep the trusted launch directory")
         command[1:1] = ["-c", env["LOOP_CODEX_TRUST"], "--add-dir", str(target)]
     if executable == "claude" or usage_format == "claude":
+        roots = []
+        for root in worktrees:
+            roots.extend((Path(os.path.abspath(root)), Path(root).resolve()))
         env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = "0"
         if executable == "claude":
             if any(arg == "-w" or arg.startswith("--worktree") for arg in command[1:]):
                 raise ValueError("Claude agent command must keep the trusted launch directory")
-            check_claude_added_dirs(command, launch, target)
-            settings = claude_session_settings(command, launch, target)
+            check_claude_added_dirs(command, launch, roots)
+            settings = claude_session_settings(command, launch, target, roots)
             command.extend(["--settings", str(settings)])
         else:
             # A wrapper owns its command line. Give it the settings to merge
             # with its own trusted settings without adding the task as a skill source.
-            settings = claude_session_settings([command[0]], launch, target)
+            settings = claude_session_settings([command[0]], launch, target, roots)
         env["LOOP_CLAUDE_SETTINGS"] = str(settings)
     return command
 
-def agent(cwd, role, actor, model, work, output):
+def agent(cwd, role, actor, model, work, output, *, worktrees):
     settings_role = "separate_reviewer" if role == "reviewer" and work["review"]["stream"] == "separate" else role
     command, usage_format = agent_settings(settings_role)
     hold, session = work["hold"]["id"], output.name
@@ -538,10 +556,10 @@ def agent(cwd, role, actor, model, work, output):
                    "REVIEW": output / "review.json", "ANSWERS": output / "answers.json",
                    "WORKTREE": Path(cwd).resolve(), "INSTRUCTIONS": launch}
         env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
-        launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env)
+        launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees)
     return context
 
-def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env):
+def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees):
     session = output.name
     interval = fid(cwd, "heartbeat", "--hold", hold, "--actor", actor)["heartbeat_interval_seconds"]
     stop, errors = threading.Event(), []
@@ -555,7 +573,7 @@ def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format,
     values = {"model": model.split("/", 1)[1], "git_dir": run(cwd, "git", "rev-parse", "--absolute-git-dir"),
               "common_dir": run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"),
               "output_dir": str(output), "worktree": env["LOOP_WORKTREE"], "instructions": str(launch)}
-    command = agent_command([s.format(**values) for s in command], usage_format, launch, env)
+    command = agent_command([s.format(**values) for s in command], usage_format, launch, env, worktrees)
     version = ""
     try:
         probe = sp.run([command[0], "--version"], cwd=launch, env=env, capture_output=True, text=True, timeout=5)
@@ -703,7 +721,7 @@ def main():
                     continue
             elif cause == "default-conflict":
                 run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
-        context = agent(cwd, role, actor, model, work, output)
+        context = agent(cwd, role, actor, model, work, output, worktrees=(build, review))
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
                 raise RuntimeError("review agent changed the head or left uncommitted changes")

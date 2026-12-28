@@ -387,9 +387,12 @@ Direct `claude` commands receive session settings that grant access to the
 task checkout through `permissions.additionalDirectories` and exclude its
 instruction files from memory discovery. The loop merges an explicit
 `--settings` file or JSON object with these settings, using the default
-checkout's copy for a settings file in the task worktree. Claude's `--add-dir`
-also discovers skills, commands and agents, so task access uses settings
-instead. Keep both clients' session roots at the instructions checkout.
+checkout's copy for a settings file in either the build or detached review
+worktree. Claude's `--add-dir` also discovers skills, commands and agents.
+The loop rejects discovery directories in either worktree, including aliases
+to those paths, while allowing Git metadata directories for session output.
+Task access uses settings. Keep both clients' session roots at the
+instructions checkout.
 For inline JSON settings, double literal braces (`{{` and `}}`) because the
 loop formats each argument. The example below configures a deny rule.
 
