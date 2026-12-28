@@ -9,6 +9,11 @@ and CI; `make check-loop-selftest` runs the same guards alone.
 `sh loops/selftest.sh` uses up to four test processes. Set `FID_SELFTEST_JOBS=1`,
 `2`, or `3` to use fewer. Run one case with
 `sh loops/selftest.sh Selftest.test_initial_heartbeat_precedes_agent`.
+The pre-approval instruction rehearsal is
+`sh loops/selftest.sh Selftest.test_agents_take_instructions_from_default_branch`.
+It commits rewritten instructions, skills and settings in a task checkout,
+moves the declared default branch, then checks what each stub agent sees at
+launch and in the task's Git diff.
 
 The self-test launches small stubs from `selftest_stubs.py`, so each fid,
 gh or agent call avoids importing the test framework. Heartbeat scenarios
@@ -105,8 +110,20 @@ A run proceeds as follows:
    resets the consecutive count. The loop does not maintain its own counter.
 4. Otherwise run a fresh builder/fixer agent. Send an initial heartbeat, then renew at
    `heartbeat_interval_seconds` in a thread while the agent runs. A stale
-   heartbeat terminates the agent process group and stops loudly. Give Codex
-   writable roots for the worktree git directory, the common git directory
+   heartbeat terminates the agent process group and stops loudly. Every agent,
+   including reviewers and judges, starts in a private temporary checkout of
+   the commit named by local `origin/HEAD`. The prompt records that commit.
+   The checkout has its own Git metadata, shares the project's Git objects,
+   and is removed when the session ends. It contains the committed default
+   branch's instructions, skills, project settings and role prompts, including
+   linked skill directories. A missing exact remote default ref, non-commit
+   tip, failed checkout or missing role prompt stops before the agent launches.
+   A `TMPDIR` inside a repository falls back to `/tmp` so instruction
+   discovery stays outside other checkouts.
+   The session stays rooted there and uses `LOOP_WORKTREE` for edits, diffs,
+   commands and checks against the actual task or detached review checkout.
+   The loop's fid calls and Git operations continue in those worktrees.
+   Give Codex writable roots for the task worktree, its git directory, the common git directory
    (shared objects/refs), and this session's output directory. An agent must
    commit its changes and write a report with a `What to read first:` line
    naming the files a reviewer should read first; the loop never commits for it.
@@ -362,11 +379,49 @@ A missing flag stops startup with both setting names and the required flag.
 Agent command settings are split with `shlex`, then each argument is
 formatted. They are executed directly, without a shell. `{model}` is the
 model portion after the family; `{git_dir}`, `{common_dir}` and `{output_dir}`
-are absolute paths. To use another provider, set its command and full model
+are absolute paths. `{worktree}` names the actual task or review checkout;
+`{instructions}` names the temporary checkout from the default branch.
+Direct `codex` and `codex.js` commands receive the invocation-local project
+trust setting for the instructions checkout and `--add-dir {worktree}` automatically.
+Direct `claude` and `claude.exe` commands receive session settings that grant
+access to the task checkout through `permissions.additionalDirectories` and exclude its
+instruction files from memory discovery. The loop merges an explicit
+`--settings` file or JSON object with these settings, using the default
+checkout's copy for a settings file in any of the project's worktrees,
+including a kept build belonging to another loop. Claude's `--add-dir` also
+discovers skills, commands and agents. The loop lists registered worktrees
+for each session and rejects discovery directories in any of them, including
+aliases to those paths, while allowing Git metadata directories for session output.
+Task access uses settings. Keep both clients' session roots at the
+instructions checkout.
+Explicit Codex `model_instructions_file` overrides (via `-c` or `--config`)
+and Claude `--plugin-dir`, file-based `--agents`, `--system-prompt-file`,
+`--append-system-prompt-file` and file-based `--mcp-config` must point outside
+all project worktrees. This includes every file in a multi-file `--mcp-config`.
+Use `{instructions}/...` for a file or directory from the approved checkout.
+Codex instruction-file paths can be plain, single-quoted literal or
+JSON-quoted paths; other quoted forms are refused. Independent operator paths
+and inline Claude agent and MCP definitions remain available.
+For inline JSON settings, agent definitions or MCP configurations, double
+literal braces (`{{` and `}}`) because the loop formats each argument. The
+example below configures a deny rule.
+
+```sh
+export LOOP_BUILDER_COMMAND='claude -p --output-format json --settings '\''{{"permissions":{{"deny":["Bash(gh *)"]}}}}'\'''
+export LOOP_BUILDER_USAGE=claude
+```
+
+To use another provider, set its command and full model
 attribution and usage format together. For Claude use
 `claude -p --output-format json` or
-`claude -p --output-format stream-json --verbose`, with `LOOP_*_USAGE=claude`. A wrapper may read the exported context variables;
-stdin contains the prompt, context JSON and approved brief. Any usage-limit
+`claude -p --output-format stream-json --verbose`, with `LOOP_*_USAGE=claude`.
+Wrappers are trusted operator code and must keep the launch directory when
+starting the actual agent. A Codex wrapper passes `-c "$LOOP_CODEX_TRUST"`
+and `--add-dir "$LOOP_WORKTREE"` in addition to its other arguments. A Claude
+wrapper merges `LOOP_CLAUDE_SETTINGS` into its trusted flag settings, as in the
+judge example below. For relative file paths, the wrapper uses the instructions
+or task checkout as appropriate. Stdin contains the prompt, context JSON and
+approved brief. Any usage-limit
 wrapper must return nonzero. Agent stdout goes to `agent.stdout` and stderr to `agent.stderr`, so
 diagnostics cannot contaminate usage JSON.
 
@@ -392,6 +447,10 @@ variables name the exact session and output files:
 | `LOOP_FID` | The loop's fid executable, defaulting to `fid` |
 | `LOOP_ACTOR`, `LOOP_MODEL` | Actual actor and full model attribution |
 | `LOOP_HOLD`, `LOOP_SESSION` | Opaque fid hold and fresh session UUID |
+| `LOOP_WORKTREE` | Absolute path of the actual build or detached review worktree |
+| `LOOP_INSTRUCTIONS` | Absolute path of the temporary default-branch checkout, also the agent's launch directory |
+| `LOOP_CODEX_TRUST` | Invocation-local Codex `-c` trust setting for that checkout |
+| `LOOP_CLAUDE_SETTINGS` | For Claude, absolute path of temporary session settings for task access and instruction exclusion |
 | `LOOP_CONTEXT` | JSON containing `work`, `task`, `reviews`; judges also receive `receipts` and `pr` |
 | `LOOP_REPORT` | Builder/fixer's completion report path |
 | `LOOP_ANSWERS` | Fixer's JSON list: `{"finding_id":"...","answer":"..."}` or `{"finding_id":"...","defer":"<task title>","summary":"<summary>"}` per addressed finding; `summary` is optional on a deferral; `[]` when none |
@@ -448,9 +507,13 @@ deliver=${LOOP_REVIEW:?}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/fid-judge.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export LOOP_REVIEW=$tmp/review.json
+jq -s '.[0] as $operator | .[1] as $session | $operator
+  | .claudeMdExcludes = ((.claudeMdExcludes // []) + $session.claudeMdExcludes)
+  | .permissions.additionalDirectories = ((.permissions.additionalDirectories // []) + $session.permissions.additionalDirectories)' \
+  "$settings" "$LOOP_CLAUDE_SETTINGS" > "$tmp/settings.json"
 claude -p --model "$model" --effort high --output-format stream-json --verbose --restricted --strict-mcp-config \
   --disable-slash-commands --no-session-persistence --permission-mode dontAsk --tools Bash,Read,Grep,Glob \
-  --settings "$settings" --add-dir "$tmp"
+  --settings "$tmp/settings.json" --add-dir "$tmp"
 # Copy only a regular JSON file: a link could point at something the judge isn't allowed to read.
 [ -f "$LOOP_REVIEW" ] && [ ! -L "$LOOP_REVIEW" ] || { echo "the judge wrote no review file" >&2; exit 1; }
 jq -e 'type == "object"' "$LOOP_REVIEW" >/dev/null || { echo "the judge's review is not a JSON object" >&2; exit 1; }
