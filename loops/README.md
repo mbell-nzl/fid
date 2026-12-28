@@ -115,10 +115,11 @@ A run proceeds as follows:
    the commit named by local `origin/HEAD`. The prompt records that commit.
    The checkout has its own Git metadata, shares the project's Git objects,
    and is removed when the session ends. It contains the committed default
-   branch's instructions, skills and project settings, including linked skill
-   directories. A missing default ref or failed checkout stops before the
-   agent launches. A `TMPDIR` inside a repository falls back to `/tmp` so
-   instruction discovery stays outside other checkouts.
+   branch's instructions, skills, project settings and role prompts, including
+   linked skill directories. A missing exact remote default ref, non-commit
+   tip, failed checkout or missing role prompt stops before the agent launches.
+   A `TMPDIR` inside a repository falls back to `/tmp` so instruction
+   discovery stays outside other checkouts.
    The session stays rooted there and uses `LOOP_WORKTREE` for edits, diffs,
    commands and checks against the actual task or detached review checkout.
    The loop's fid calls and Git operations continue in those worktrees.
@@ -389,6 +390,13 @@ instruction files from memory discovery. The loop merges an explicit
 checkout's copy for a settings file in the task worktree. Claude's `--add-dir`
 also discovers skills, commands and agents, so task access uses settings
 instead. Keep both clients' session roots at the instructions checkout.
+For inline JSON settings, double literal braces (`{{` and `}}`) because the
+loop formats each argument. The example below configures a deny rule.
+
+```sh
+export LOOP_BUILDER_COMMAND='claude -p --output-format json --settings '\''{{"permissions":{{"deny":["Bash(gh *)"]}}}}'\'''
+export LOOP_BUILDER_USAGE=claude
+```
 
 To use another provider, set its command and full model
 attribution and usage format together. For Claude use
