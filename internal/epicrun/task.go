@@ -117,8 +117,9 @@ func (r Record) HasTaskReceipt(q epicplan.Queryer, task string) (bool, error) {
 
 func recordedTaskRun(q epicplan.Queryer, task string, candidates []Record) (*Record, error) {
 	// Decode receipts using the same Go JSON keys as their admission readers.
-	// The first start, any check request and any hand-off can bind run work.
-	rows, err := q.Query(`SELECT result_json FROM idempotency_results WHERE result_entity_id=? AND operation_scope LIKE 'task.start:%'
+	// A claim of started work, a start, any check request and any hand-off
+	// can bind run work.
+	rows, err := q.Query(`SELECT result_json FROM idempotency_results WHERE result_entity_id=? AND (operation_scope LIKE 'task.start:%' OR operation_scope LIKE 'next.claim:%')
  UNION ALL SELECT record_json FROM handoffs WHERE task_id=?
  UNION ALL SELECT start_json FROM check_starts WHERE task_id=?
  UNION ALL SELECT response_json FROM check_requests WHERE task_id=? AND response_json IS NOT NULL`, task, task, task, task)

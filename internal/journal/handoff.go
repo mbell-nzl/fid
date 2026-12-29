@@ -27,7 +27,10 @@ func ValidateHandoffResult(raw string) error {
 	}
 	fields := stored.Fields
 	count := 8
-	if _, ok := fields["target"]; ok {
+	if value, ok := fields["target"]; ok {
+		if !validTaskTargetFields(value) {
+			return fmt.Errorf("invalid hand-off response target")
+		}
 		count++
 	}
 	if len(fields) != count || fields["status"] != "in_review" {
@@ -45,9 +48,6 @@ func ValidateHandoffResult(raw string) error {
 	}
 	if err := json.Unmarshal(encoded, &view); err != nil {
 		return err
-	}
-	if _, ok := fields["target"]; ok && (view.Target == nil || !view.Target.Valid()) {
-		return fmt.Errorf("invalid hand-off response target")
 	}
 	if !handoffrecord.ValidPR(view.PR) || !oidForHandoff(view.Head) || !oidForHandoff(view.Base) || view.RequiredChecks == nil || view.ResultIDs == nil || len(view.RequiredChecks) != len(view.ResultIDs) || !slices.IsSorted(view.RequiredChecks) {
 		return fmt.Errorf("invalid hand-off response evidence")

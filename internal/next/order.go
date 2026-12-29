@@ -173,7 +173,9 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 		planned.queue = append(planned.queue, entry)
 	}
 	for _, task := range work.Tasks {
-		owned := planned.own != nil && task.ID == planned.own.TaskID || planned.ownReview != nil && task.ID == planned.ownReview.TaskID
+		// Only resumable work or a live review reservation occupies this
+		// worktree. An expired, unstarted hold can be replaced by new work.
+		owned := task.ID == resume || planned.ownReview != nil && task.ID == planned.ownReview.TaskID
 		if owned && (task.UnacceptedBy != "" || runUnavailable(task) || task.ID == resume && needsEpicApproval(work, task)) {
 			planned.kind, planned.served = KindNone, -1
 			return planned

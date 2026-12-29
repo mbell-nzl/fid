@@ -284,7 +284,17 @@ func markTargetMerged(t *testing.T, f *statusFixture, facts *doneeval.GitHubFact
 
 func TestPreApprovalRehearsalOtherEpicDefaultRoute(t *testing.T) {
 	t.Parallel()
-	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	for _, state := range []string{"current", "paused"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			assertOtherEpicDefaultRoute(t, state)
+		})
+	}
+}
+
+func assertOtherEpicDefaultRoute(t *testing.T, state string) {
+	t.Helper()
+	f, epic, runTask := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 	configureEpicTargetMerge(t, f)
 	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 	if approved.err != nil {
@@ -295,6 +305,9 @@ func TestPreApprovalRehearsalOtherEpicDefaultRoute(t *testing.T) {
 	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", otherID, "--title", "Ordinary work", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "ordinary-task"), "issue.create")
 	task := created["issue"].(map[string]any)["id"].(string)
 	approveTestEpic(t, f, otherID)
+	if state == "paused" {
+		assertPausedRunHoldExpires(t, f, epic, runTask, otherID, task)
+	}
 	claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", otherID, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
 	if claimed["target"] != nil || claimed["task"].(map[string]any)["id"] != task {
 		t.Fatalf("ordinary claim: %v", claimed)
@@ -323,6 +336,45 @@ func TestPreApprovalRehearsalOtherEpicDefaultRoute(t *testing.T) {
 	finished, _ := lifecycleResult(t, runDone(t, f, doneRunner(t, facts, nil), "--json", "done", task, "--actor", "agent:finisher"), "task.done")
 	if finished["status"] != "done" {
 		t.Fatalf("ordinary completion: %v", finished)
+	}
+}
+
+// A live paused-run hold occupies the worktree until expiry. A lapsed
+// unstarted task stays paused, but the worktree is available for other work.
+func assertPausedRunHoldExpires(t *testing.T, f *statusFixture, epic, runTask, otherID, task string) {
+	t.Helper()
+	hold := claimReportTask(t, f, epic, runTask)
+	addPlanCriterion(t, f, runTask, "Pause while held before start", 1)
+	for _, lapsed := range []bool{false, true} {
+		if lapsed {
+			later := f.clock().Add(2 * time.Hour)
+			f.clock = func() time.Time { return later }
+		}
+		preview, _ := lifecycleResult(t, f.run("--json", "next", "--epic", otherID), "next.get")
+		found := false
+		for _, raw := range preview["queue"].([]any) {
+			entry := raw.(map[string]any)
+			if entry["id"] == runTask {
+				found = true
+				working := entry["working"].(map[string]any)
+				if working["hold_id"] != hold || working["lapsed"] != lapsed || entry["status"] != "todo" || entry["run_state"] != "paused" {
+					t.Fatalf("paused run hold: %v", entry)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("paused run task missing from queue: %v", preview)
+		}
+		if lapsed {
+			if preview["kind"] != "new" || preview["task"].(map[string]any)["id"] != task {
+				t.Fatalf("expired, unstarted paused-run hold blocked ordinary work: %v", preview)
+			}
+			return
+		}
+		claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", otherID, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+		if preview["kind"] != "none" || claimed["kind"] != "none" || claimed["hold"] != nil {
+			t.Fatalf("live paused-run hold did not occupy the worktree: %v, %v", preview, claimed)
+		}
 	}
 }
 

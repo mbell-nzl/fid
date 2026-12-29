@@ -34,13 +34,7 @@ func ValidateTaskStartResult(raw string) error {
 	}
 	count := 4
 	if value, ok := stored.Fields["target"]; ok {
-		fields, ok := value.(map[string]any)
-		if !ok || !currentKeys(fields, "run_id branch") {
-			return fmt.Errorf("invalid task start result: invalid epic target")
-		}
-		runID, runOK := fields["run_id"].(string)
-		branch, branchOK := fields["branch"].(string)
-		if !runOK || !branchOK || !(epicrecord.TaskTarget{RunID: runID, Branch: branch}).Valid() {
+		if !validTaskTargetFields(value) {
 			return fmt.Errorf("invalid task start result: invalid epic target")
 		}
 		count++
@@ -61,11 +55,27 @@ func ValidateTaskStartResult(raw string) error {
 	return nil
 }
 
+// The CLI renders target fields by their literal JSON keys. Struct decoding
+// alone would also accept case aliases that the text renderer cannot use.
+func validTaskTargetFields(value any) bool {
+	fields, ok := value.(map[string]any)
+	if !ok || !currentKeys(fields, "run_id branch") {
+		return false
+	}
+	runID, runOK := fields["run_id"].(string)
+	branch, branchOK := fields["branch"].(string)
+	return runOK && branchOK && (epicrecord.TaskTarget{RunID: runID, Branch: branch}).Valid()
+}
+
 func validateTaskStart(tx *sql.Tx, event Event) error {
-	if event.EventType != "task.started" {
+	if event.EventType != "task.started" && event.EventType != "task.run-bound" {
 		return nil
 	}
-	if event.CommandName != "task.start" || event.Repository != nil || event.ActorV2.ActorType != "agent" && event.ActorV2.ActorType != "human" {
+	command := "task.start"
+	if event.EventType == "task.run-bound" {
+		command = "next.claim"
+	}
+	if event.CommandName != command || event.Repository != nil || event.ActorV2.ActorType != "agent" && event.ActorV2.ActorType != "human" {
 		return fmt.Errorf("task start requires a work actor and its command, without a repository base")
 	}
 	if err := validateCurrentIdempotency(event); err != nil {
@@ -110,6 +120,9 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	run, err := epicrun.ValidateTaskTarget(tx, event.Aggregate.ID, target)
 	if err != nil {
 		return err
+	}
+	if event.EventType == "task.run-bound" && status != "in_progress" {
+		return fmt.Errorf("claim target binding requires already-started work")
 	}
 	if status == "in_progress" {
 		if run == nil || len(event.Effects) != 1 || stored.Fields["approved_brief"] != nil {

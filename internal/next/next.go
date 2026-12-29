@@ -91,7 +91,8 @@ type Waiting struct {
 	Question   string `json:"question,omitempty"`
 }
 
-// Event is the Event a hold was taken in.
+// Event is the hold-taking Event, or the run-binding Event when a live hold
+// is first bound to a run.
 type Event struct {
 	ID         string
 	OccurredAt time.Time
@@ -131,8 +132,9 @@ func Read(options Options) (Result, error) {
 
 // Claim is fid next --claim: it takes the task Read would hand out as a
 // hold, ending this worktree's earlier hold and any lapsed hold on the task,
-// in one Event under the write lock. A live hold here is returned as it is,
-// with no Event.
+// in one Event under the write lock. A live hold here is returned as it is.
+// Claiming already-started work also records a missing run binding before
+// returning the hold.
 func Claim(options Options) (Result, error) {
 	if err := CheckActor(options.Actor); err != nil {
 		return Result{}, err
@@ -280,8 +282,8 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	return result, planned, nil
 }
 
-// take records the hold on the served task at the time the order was
-// walked, unless there is none or this worktree's live hold is it.
+// take records or reuses the hold on the served task at the time the order
+// was walked, with any first run binding for already-started work.
 func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result, planned order) error {
 	if planned.kind == KindNone {
 		return nil
@@ -291,7 +293,7 @@ func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result
 	}
 	if planned.kind == KindResume && planned.own.Live(result.Now) {
 		result.Hold = planned.own
-		return nil
+		return bindClaimTarget(lock, conn, options, result)
 	}
 	if result.Rework != nil && planned.own.InReview() {
 		if err := returnDefaultConflict(lock, conn, options, result, planned); err != nil {
@@ -339,7 +341,7 @@ func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result
 	}
 	result.Queue[result.Served].Kept = nil
 	result.Queue[result.Served].Working = working(hold, hold.WorktreeID, result.Now)
-	return nil
+	return bindClaimTarget(lock, conn, options, result)
 }
 
 func sortedKeys(set map[string]bool) []string {

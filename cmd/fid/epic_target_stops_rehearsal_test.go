@@ -81,10 +81,12 @@ func TestPreApprovalRehearsalResumedTaskRetainsTarget(t *testing.T) {
 	}
 	run := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)
 	branch := "epic/" + epic
-	claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
-	if claimed["kind"] != "resume" || claimed["hold"].(map[string]any)["id"] != hold || claimed["target"].(map[string]any)["run_id"] != run["id"] {
-		t.Fatalf("resume did not offer the run: %v", claimed)
+	preview, _ := lifecycleResult(t, f.run("--json", "next", "--epic", epic), "next.get")
+	if preview["kind"] != "resume" || preview["task"].(map[string]any)["id"] != task || preview["target"].(map[string]any)["run_id"] != run["id"] {
+		t.Fatalf("resume did not offer the run: %v", preview)
 	}
+	// Exercise direct start on the pre-existing hold without claiming again;
+	// claiming already-started work has its own binding regression.
 	args := []string{"--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "resume-start"}
 	first := f.run(args...)
 	started, _ := lifecycleResult(t, first, "task.start")
