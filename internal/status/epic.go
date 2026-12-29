@@ -98,6 +98,9 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) error {
 			}
 			prior := epicrun.Approved(run.Run, run.Reapprovals)
 			continuation = epicrun.ValidateContinuation(prior, plan, epicrun.CancelledTasks(plan))
+			if continuation == nil {
+				continuation = run.IdentityError
+			}
 		}
 		item := NeedsYouItem{Kind: "epic-pre-approval", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: summary}
 		if continuation != nil {

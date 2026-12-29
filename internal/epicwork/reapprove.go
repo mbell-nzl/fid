@@ -21,8 +21,8 @@ type TaskAnswer struct {
 
 func prepareReapproval(q epicplan.Queryer, root string, history []epicrun.Reapproval, preview *PreApprovalPreview) error {
 	prior := *preview.Prior
-	if prior.Repository != preview.Repository || prior.Base.Ref != preview.Base.Ref {
-		return fmt.Errorf("the run's repository or default branch changed; send the epic back for a fix, or refuse it")
+	if _, err := epicrun.CheckIdentity(prior.Record, preview.Repository, preview.Base.Ref); err != nil {
+		return err
 	}
 	preview.Plan.Changes = epicrun.PlanChanges(prior, preview.Plan.Binding, epicrun.CancelledTasks(preview.Plan), preview.ProtectedPaths)
 	if len(preview.Plan.Changes) == 0 {

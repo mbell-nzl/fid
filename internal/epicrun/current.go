@@ -47,7 +47,8 @@ func Current(q epicplan.Queryer, root, epic string) (*View, error) {
 	if approved.Plan.Snapshot == nil || approved.Plan.Snapshot.Documents == nil {
 		return nil, fmt.Errorf("pre-approval record has no full plan binding")
 	}
-	binding, changes := currentBinding(q, root, p, approved.Record)
+	binding, changes, identityErr := currentBinding(q, root, p, approved.Record)
+	v.IdentityError = identityErr
 	v.Changes = append(v.Changes, changes...)
 	v.Changes = append(v.Changes, PlanChanges(approved, binding, CancelledTasks(p), approved.ProtectedPaths)...)
 	if len(v.Changes) == 0 {
@@ -57,31 +58,30 @@ func Current(q epicplan.Queryer, root, epic string) (*View, error) {
 }
 
 // Compare ledger requirements even when the default branch or its documents
-// are unavailable. Missing external evidence also pauses the run.
-func currentBinding(q epicplan.Queryer, root string, p epicplan.Plan, r Record) (epicplan.Binding, []string) {
-	var changes []string
+// are unavailable. Missing external evidence also pauses the run. The error
+// is the re-approval refusal for a changed repository or default branch.
+func currentBinding(q epicplan.Queryer, root string, p epicplan.Plan, r Record) (epicplan.Binding, []string, error) {
 	loaded, err := policy.Load(root)
 	if err != nil {
-		return p.Binding, []string{"default branch policy unavailable: " + err.Error()}
+		return p.Binding, []string{"default branch policy unavailable: " + err.Error()}, nil
 	}
 	if loaded.Source.Commit == "" {
-		return p.Binding, []string{"default branch policy unavailable"}
+		return p.Binding, []string{"default branch policy unavailable"}, nil
 	}
 	repo, repoErr := Repository(root)
-	if repoErr != nil || repo.String() != r.Repository {
-		changes = append(changes, "origin repository changed or unavailable")
+	repository := repo.String()
+	if repoErr != nil {
+		repository = ""
 	}
-	if r.Base.Ref != loaded.Source.Ref {
-		changes = append(changes, "default branch changed")
-	}
+	changes, identityErr := CheckIdentity(r, repository, loaded.Source.Ref)
 	if !slices.Equal(r.ProtectedPaths, loaded.Effective.EpicProtectedPaths) {
 		changes = append(changes, "protected paths changed")
 	}
 	binding, err := epicplan.RunBindingAt(q, r.EpicID, root, loaded.Source.Commit)
 	if err != nil {
-		return p.Binding, append(changes, "plan documents unavailable: "+err.Error())
+		return p.Binding, append(changes, "plan documents unavailable: "+err.Error()), identityErr
 	}
-	return binding, changes
+	return binding, changes, identityErr
 }
 
 // RequireCurrent is the run currency gate for subsequent epic operations. Call

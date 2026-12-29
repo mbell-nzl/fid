@@ -156,6 +156,7 @@ func TestPreApprovalRehearsalRepositoryChanges(t *testing.T) {
 			}
 			assertPreApprovalPermission(t, f, epic, runID, "paused", tc.reason)
 			addPlanCriterion(t, f, task, "Changed requirement", 1)
+			assertReapprovalStatus(t, f, epic, "the run's repository or default branch changed; send the epic back for a fix, or refuse it", "fid epic pre-approve "+epic)
 			before := snapshotWorkspacePersistence(t, f.workspace)
 			noGitHub := func(_ context.Context, args, _ []string) github.Result {
 				t.Fatalf("re-approval with a changed repository or branch reached GitHub: %s", strings.Join(args, " "))

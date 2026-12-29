@@ -42,11 +42,12 @@ type Withdrawal struct {
 }
 
 type View struct {
-	Run         Record       `json:"run"`
-	State       string       `json:"state"`
-	Changes     []string     `json:"changes,omitempty"`
-	Withdrawal  *Withdrawal  `json:"withdrawal,omitempty"`
-	Reapprovals []Reapproval `json:"reapprovals,omitempty"`
+	Run           Record       `json:"run"`
+	State         string       `json:"state"`
+	Changes       []string     `json:"changes,omitempty"`
+	Withdrawal    *Withdrawal  `json:"withdrawal,omitempty"`
+	Reapprovals   []Reapproval `json:"reapprovals,omitempty"`
+	IdentityError error        `json:"-"`
 }
 
 func RequireEnabled() error {

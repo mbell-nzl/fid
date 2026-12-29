@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -93,11 +94,21 @@ func TestReapprovalRehearsalBriefChoices(t *testing.T) {
 			originalBrief := started["approved_brief"].(map[string]any)
 			newCommit := commitPlanDocument(t, f, path, "Unchanged first line\nChanged instruction\nUnchanged last line\n")
 			runner := preApprovalRunner(t, f, "success")
-			before := startEventCount(t, f.workspace)
-			for _, declined := range []string{epic + "\n", "no\n" + epic + "\n", "yes\n" + epic + "\n", "yes current\n"} {
+			before := snapshotWorkspacePersistence(t, f.workspace)
+			for _, declined := range []string{
+				epic + "\n",
+				"no\n" + epic + "\n",
+				"yes\n" + epic + "\n",
+				"yes current\n",
+				"yes current\nno\n",
+				"yes current\n" + task + "\n",
+			} {
 				r := runPreApproval(f, runner, "human:mark", epic, declined, true, true)
-				if r.err != nil || !strings.Contains(r.stderr, "cancelled; nothing recorded") || r.stdout != "" || startEventCount(t, f.workspace) != before {
-					t.Fatalf("incomplete confirmation: %#v", r)
+				if r.err != nil || !strings.Contains(r.stderr, "cancelled; nothing recorded") || r.stdout != "" {
+					t.Fatalf("declined or incomplete confirmation %q: %#v", declined, r)
+				}
+				if after := snapshotWorkspacePersistence(t, f.workspace); !reflect.DeepEqual(after.journal, before.journal) {
+					t.Fatalf("declined or incomplete confirmation %q changed the journal", declined)
 				}
 			}
 			r := runPreApproval(f, runner, "human:mark", epic, "yes "+version+"\n"+epic+"\n", true, true)
