@@ -206,7 +206,7 @@ def stub(name):
             Path(os.environ["LOOP_REPORT"]).write_text("Builder could not reproduce the finding.\n")
             entries = [{"finding_id": "RND-123abc-1", "answer": "New evidence one"},
                        {"finding_id": "RND-123abc-2", "answer": "New evidence two"}]
-            if rework_case in ("empty", "resume-empty", "changed", "changed-back", "publication-changed-back", "dirty"): entries = []
+            if rework_case in ("empty", "no-open-majors", "resume-empty", "changed", "changed-back", "publication-changed-back", "dirty"): entries = []
             if rework_case == "partial": entries = entries[:1]
             if rework_case == "repeated": entries[0]["answer"] = "Old evidence"
             Path(os.environ["LOOP_ANSWERS"]).write_text(json.dumps(entries))
@@ -495,7 +495,7 @@ def stub(name):
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}
         if unchanged_rework or scenario in ANSWER_SCENARIOS:
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": (root / "prior-head").read_text(), "base": "b" * 40}
-            if unchanged_rework and rework_case not in ("changed", "changed-back", "publication-changed-back"): result["checks"][0]["satisfied"] = True
+            if unchanged_rework and rework_case not in ("no-open-majors", "changed", "changed-back", "publication-changed-back"): result["checks"][0]["satisfied"] = True
         if scenario.startswith("ci-return") and (root / "ci-head").exists():
             result["handoff"] = {"id": "HOF-654abc" if (root / "handed-off").exists() else "HOF-123abc",
                                  "head": (root / "ci-head").read_text(), "base": (root / "base").read_text(), "pr": JUDGE_PR["url"]}
@@ -593,7 +593,7 @@ def stub(name):
                                  "verdict": "APPROVE", "current": False, "findings": findings}]
         if unchanged_rework:
             findings = [{"id": f"RND-123abc-{i}", "profile": "code", "severity": "major", "summary": "Retry", "location": None,
-                         "evidence": "Missing evidence", "fix": "Show evidence", "open": True, "responses": []} for i in (1, 2)]
+                         "evidence": "Missing evidence", "fix": "Show evidence", "open": rework_case != "no-open-majors", "responses": []} for i in (1, 2)]
             findings[0]["responses"] = [{"id": "FRS-000001", "actor": "agent:sol-builder", "text": "Old evidence", "handoff_id": "HOF-old"}]
             if rework_case in ("resume-all", "rejected", "repeated-rejected"):
                 findings[0]["responses"].append({"id": "FRS-000002", "actor": "agent:sol-builder", "text": "New evidence one", "handoff_id": "HOF-123abc"})

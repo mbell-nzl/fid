@@ -2144,6 +2144,23 @@ else:
                     self.assertIn("Builder could not reproduce the finding", park[park.index("--reason") + 1])
                     self.assertIn("agent failed" if case == "nonzero" else "unchanged", result.stderr)
 
+    def test_unchanged_rework_without_open_majors_parks(self):
+        result, calls = self.run_loop("unchanged-rework-no-open-majors", usage="none")
+        self.assertTrue(any(c[0] == "agent-completed" for c in calls), calls)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = [c[2][1] for c in calls if c[0] == "fid"]
+        self.assertNotIn("check", commands)
+        self.assertNotIn("handoff", commands)
+        self.assertNotIn("finding", commands)
+        self.assertFalse(any(c[0] == "gh" or c[0] == "git" and c[2][0] == "push" for c in calls), calls)
+        self.assertEqual(commands[-2:], ["park", "backup"])
+        park = next(c[2] for c in calls if c[0] == "fid" and c[2][1] == "park")
+        self.assertIn("--interrupted", park)
+        for message in (result.stderr, park[park.index("--reason") + 1]):
+            self.assertIn("unchanged rework has no open major findings to answer", message)
+            self.assertIn("report.md", message)
+            self.assertIn("Builder could not reproduce the finding", message)
+
     def test_unchanged_rework_head_returns_during_publication(self):
         result, calls = self.run_loop("unchanged-rework-publication-changed-back", usage="none")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
