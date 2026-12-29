@@ -149,6 +149,45 @@ func TestPreApprovalRehearsalTaskComparisonCurrency(t *testing.T) {
 	assertEpicComparisonCurrency(t, f, epic, task, true, "origin/"+branch+" is unavailable")
 }
 
+func TestPreApprovalRehearsalTaskComparisonDivergedBeforeHandoff(t *testing.T) {
+	t.Parallel()
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	configureEpicTargetMerge(t, f)
+	approveWithdrawalTestRun(t, f, epic)
+	branch := "epic/" + epic
+	ref := "refs/remotes/origin/" + branch
+	base := reportCommit(t, f, "earlier.md")
+	identityGit(t, f.workspace, "update-ref", ref, base)
+	hold := reportStart(t, f, epic, task)
+	head := reportCommit(t, f, "notes.md")
+	// The epic advances independently before any check or hand-off. The PR
+	// reports that new tip, while the task's comparison uses the common base.
+	identityGit(t, f.workspace, "checkout", "--detach", base)
+	tip := reportCommit(t, f, "epic-only.go")
+	identityGit(t, f.workspace, "update-ref", ref, tip)
+	identityGit(t, f.workspace, "checkout", "--detach", head)
+	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
+	facts := doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: tip, BaseRef: branch}}
+	handed, _ := lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, facts, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", facts.PR.URL), "task.handoff")
+	if handed["base"] != base {
+		t.Fatalf("hand-off base = %v, want common ancestor %s (epic tip %s)", handed["base"], base, tip)
+	}
+	q, err := reviewwork.OpenProjection(f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	record, err := reviewrecord.LatestHandoff(q, task)
+	if err != nil || record.Base != base || record.Lane != "routine" || !slices.Equal(record.Paths(), []string{"notes.md"}) {
+		t.Fatalf("hand-off receipt counted independent epic work: %+v, %v", record, err)
+	}
+	shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	ready := shown["merge_readiness"].(map[string]any)
+	if ready["ready"] != false || !slices.Contains(ready["missing"].([]any), any("base-not-current")) {
+		t.Fatalf("show missed divergence before hand-off: %v", ready)
+	}
+}
+
 func assertEpicComparisonCurrency(t *testing.T, f *statusFixture, epic, task string, behind bool, unavailable string) {
 	t.Helper()
 	shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")

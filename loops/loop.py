@@ -92,7 +92,19 @@ def pr_title(cwd, task, target=None):
     if target is None:
         base = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD")
     else:
-        base = run(cwd, "git", "show-ref", "--verify", "--hash", "refs/remotes/origin/" + target["branch"])
+        ref = "refs/remotes/origin/" + target["branch"]
+        refs = run(cwd, "git", "for-each-ref", "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)", ref)
+        for line in refs.splitlines():
+            name, base, kind, symbolic = line.split("\0")
+            if name != ref:
+                continue
+            if symbolic:
+                raise RuntimeError(f"task target {ref} is a symbolic ref")
+            if kind != "commit":
+                raise RuntimeError(f"task target {ref} does not name a commit")
+            break
+        else:
+            raise RuntimeError(f"task target {ref} is unavailable")
     subjects = run(cwd, "git", "log", "--reverse", "--format=%s", base + "..HEAD").splitlines()
     if not subjects: raise RuntimeError("PR title requires a commit on the task branch")
     subject = next((s for s in subjects if re.match(r"^feat(?:\([^)]+\))?!?:", s)), subjects[0])

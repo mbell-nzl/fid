@@ -81,8 +81,20 @@ class Selftest(unittest.TestCase):
                 self.assertEqual(loop.pr_title(root, task), "feat: earlier task (RESET FID-task)")
                 target = {"run_id": "EPR-run", "branch": branch}
                 self.assertEqual(loop.pr_title(root, task, target), "fix: current task (RESET FID-task)")
-                loop.run(root, "git", "update-ref", "-d", "refs/remotes/origin/" + branch)
+                ref = "refs/remotes/origin/" + branch
+                loop.run(root, "git", "update-ref", "-d", ref)
                 with self.assertRaises(RuntimeError):
+                    loop.pr_title(root, task, target)
+                loop.run(root, "git", "update-ref", ref + "/child", "HEAD~1")
+                with self.assertRaisesRegex(RuntimeError, "is unavailable"):
+                    loop.pr_title(root, task, target)
+                loop.run(root, "git", "update-ref", "-d", ref + "/child")
+                loop.run(root, "git", "symbolic-ref", ref, "refs/remotes/origin/trunk")
+                with self.assertRaisesRegex(RuntimeError, "symbolic ref"):
+                    loop.pr_title(root, task, target)
+                loop.run(root, "git", "symbolic-ref", "--delete", ref)
+                loop.run(root, "git", "update-ref", ref, "HEAD^{tree}")
+                with self.assertRaisesRegex(RuntimeError, "does not name a commit"):
                     loop.pr_title(root, task, target)
 
     def test_agents_take_instructions_from_default_branch(self):
