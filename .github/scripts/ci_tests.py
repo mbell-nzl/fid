@@ -24,9 +24,10 @@ COVER = ["-covermode=atomic"]
 # rest of that entry stays on the later list in
 # docs/reset/2026-10-31-reset-decisions.md.
 TIMEOUT = ["-timeout", "20m"]
-# Seconds per test of at least half a second, written by `durations` from
-# shard logs (tests-*.jsonl). Shorter or new tests weigh the typical 0.1 s;
-# every test weighs something, so each shard gets at least one.
+# Weights per top-level test of at least half a second, written by `durations`
+# from shard logs (tests-*.jsonl), including parallel child time.
+# Shorter or new tests weigh the typical 0.1 s; every test weighs something,
+# so each shard gets at least one.
 DURATIONS = Path(__file__).with_name("durations.json")
 UNMEASURED_SECONDS = 0.1
 MIN_SECONDS = 0.05
@@ -64,15 +65,52 @@ def partitions(inventory, count, durations=None):
 
 
 def timed_targets(events):
+    # Elapsed includes synchronous t.Run calls but excludes the wait for
+    # parallel children. Roll up only parallel children at each level, so
+    # even a serial child with parallel descendants is counted just once.
+    running, parallel = set(), set()
+    parents, child_seconds = {}, {}
     for event in events:
         name = event.get("Test")
         if "Test" in event and not isinstance(name, str):
             raise ValueError("invalid test name in timing event")
-        if name and "/" not in name and event["Action"] in ("pass", "fail", "skip") and "Elapsed" in event:
-            package, seconds = event["Package"], event["Elapsed"]
-            if not isinstance(package, str) or type(seconds) not in (int, float) or not 0 <= seconds < float("inf"):
+        if not name:
+            continue
+        package, action = event["Package"], event["Action"]
+        if not isinstance(package, str):
+            raise ValueError("invalid test timing event")
+        key = package, name
+        if action == "run":
+            running.add(key)
+            if "/" in name:
+                # t.Run names can themselves contain slashes. Find the
+                # nearest running ancestor, not just the last slash.
+                parent = name.rsplit("/", 1)[0]
+                while "/" in parent and (package, parent) not in running:
+                    parent = parent.rsplit("/", 1)[0]
+                parents[key] = package, parent
+        elif action == "pause":
+            parallel.add(key)
+            running.discard(key)
+        elif action == "cont":
+            running.add(key)
+        elif action in ("pass", "fail", "skip"):
+            running.discard(key)
+            parent = parents.pop(key, None)
+            extra = child_seconds.pop(key, 0)
+            is_parallel = key in parallel
+            parallel.discard(key)
+            if "/" in name and (parent is None or not is_parallel):
+                continue
+            if "Elapsed" not in event:
+                continue
+            seconds = event["Elapsed"]
+            if type(seconds) not in (int, float) or not 0 <= seconds < float("inf"):
                 raise ValueError("invalid test timing event")
-            yield package, name, seconds
+            if parent is None:
+                yield package, name, seconds + extra
+            else:
+                child_seconds[parent] = child_seconds.get(parent, 0) + seconds + extra
 
 
 def collect_durations(events):
@@ -321,7 +359,8 @@ def shard_timings(root, index):
 def timing_summary(root, count, measured):
     lines = ["## Test timings", "",
              "Shard times add the wall-clock spans of the available race and plain test logs. "
-             "Test rankings use top-level targets, the units the shard plan assigns.", "",
+             "Test rankings use top-level targets, the units the shard plan assigns. "
+             "Their weights include parallel child time and can exceed wall-clock time.", "",
              "| Shard | Recorded test time |", "| --- | ---: |"]
     tests, warnings = [], []
     for index in range(count):
