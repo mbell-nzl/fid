@@ -48,9 +48,8 @@ func ChecksNotConfiguredWarning(lanes []string) Warning {
 		"add checks to "+joinTables(tables)+", then merge .fid.toml and git fetch", map[string]any{"lanes": lanes})
 }
 
-func readPolicyWarnings(root string) []Warning {
+func policyWarnings(loaded policy.Loaded, err error) []Warning {
 	warnings := []Warning{}
-	loaded, err := policy.Load(root)
 	if err != nil {
 		return append(warnings, PolicyUnavailableWarning(err))
 	}

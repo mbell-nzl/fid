@@ -20,6 +20,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/modelid"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/policysnapshot"
@@ -56,6 +57,7 @@ type Result struct {
 	// LatestQuestions includes tasks without a current or kept hold.
 	// Status reuses the planner's read of this history.
 	LatestQuestions map[string]questions.Question
+	CIFailure       *mergerecord.CIFailure
 	Rework          *defaultconflict.Evidence
 	ReworkUnchanged *bool
 	Unavailable     string
@@ -235,6 +237,10 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 			}
 		}
 		if task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
+			result.CIFailure, err = mergerecord.LatestCIFailure(conn, task.ID)
+			if err != nil {
+				return Result{}, order{}, err
+			}
 			var update *defaultconflict.Evidence
 			update, result.ReworkUnchanged, err = observeDefaultUpdate(options.WorkspaceRoot, conn, task.ID)
 			if err != nil {
@@ -363,6 +369,9 @@ func (result Result) Fields() map[string]any {
 	fields := map[string]any{"waiting": result.Waiting, "answer": result.Answer, "kind": result.Kind, "worktree": result.Worktree, "hold": hold, "task": result.Task, "epic": epic, "queue": result.Queue}
 	if result.ReworkUnchanged != nil {
 		fields["rework_fingerprint_unchanged"] = *result.ReworkUnchanged
+	}
+	if result.CIFailure != nil {
+		fields["ci_failure"] = result.CIFailure
 	}
 	if result.Rework != nil {
 		fields["rework"] = result.Rework

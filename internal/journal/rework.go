@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -40,6 +41,18 @@ func ReviewReworkEffects(conn reviewrecord.Queryer, r reviewrecord.Round) ([]Eff
 	return []Effect{
 		{Op: "update", Table: "issues", PK: map[string]any{"id": r.TaskID}, Values: map[string]any{"status": "in_progress", "revision": revision + 1, "updated_at": r.At}, Preconditions: map[string]any{"status": "in_review", "revision": revision}},
 		{Op: "update", Table: "holds", PK: map[string]any{"id": hold}, Values: map[string]any{"rework_at": r.At}, Preconditions: map[string]any{"kept": true, "end_reason": "review", "rework_at": nil}},
+	}, nil
+}
+
+func returnReworkEffects(conn reviewrecord.Queryer, task, hold string, at time.Time) ([]Effect, error) {
+	var revision int
+	if err := conn.QueryRow(`SELECT revision FROM issues WHERE id=?`, task).Scan(&revision); err != nil {
+		return nil, err
+	}
+	stamp := at.UTC().Format(time.RFC3339)
+	return []Effect{
+		{Op: "update", Table: "issues", PK: map[string]any{"id": task}, Values: map[string]any{"status": "in_progress", "revision": revision + 1, "updated_at": stamp}, Preconditions: map[string]any{"status": "in_review", "revision": revision}},
+		{Op: "update", Table: "holds", PK: map[string]any{"id": hold}, Values: map[string]any{"rework_at": stamp}, Preconditions: map[string]any{"kept": true, "end_reason": "review", "rework_at": nil}},
 	}, nil
 }
 
@@ -106,7 +119,7 @@ func validReworkColumn(event Event, effect Effect, value any) bool {
 	}
 	switch effect.Op {
 	case "update":
-		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict"
+		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict" || event.EventType == "task.ci-failed"
 	case "insert":
 		return currentEventValue(value) == nil && (event.EventType == "hold.taken" || event.EventType == "task.taken-over")
 	}

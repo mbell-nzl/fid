@@ -1430,3 +1430,19 @@ starts and closures are evaluated from the replayed plan and recorded
 exceptions without Git. After an epic's first full snapshot approval,
 admission refuses validation-only approvals and `epic.closed` Events,
 requiring `epic.validated-close` with current evidence.
+
+
+### FID-19e1f9 — CI-failure returns
+
+Migration `0057_ci_rework` adds the immutable `ci_rework_returns` table
+with `id` (PK), `task_id`, `handoff_id` and `hold_id` (FKs) and
+`record_json`. The record carries the exact hand-off/head, required check
+name, workflow run ID, attempt, URL, recording actor/time, effective policy and its
+default-branch source. The table permits one return per hand-off and one record per
+task/head/check/run/attempt. The Event-v2 family `task.ci-failed` inserts
+the receipt, moves its task from `in_review` to `in_progress`, and sets
+`rework_at` on the kept hand-off hold atomically. Admission verifies the
+identity, policy requirement, task state, reservation, absence of a live
+review and merge state, uniqueness and exact Effects for live writes,
+replay and archive import. The down migration drops the receipt table.
+The journal remains canonical.

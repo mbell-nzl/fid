@@ -46,16 +46,16 @@ func TestBaselineMatchesMigration45Golden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(entries, []string{"0046_baseline.down.sql", "0046_baseline.up.sql", "0047_applied_journal_files.down.sql", "0047_applied_journal_files.up.sql", "0048_projection_admission.down.sql", "0048_projection_admission.up.sql", "0049_automatic_merges.down.sql", "0049_automatic_merges.up.sql", "0050_issue_summary.down.sql", "0050_issue_summary.up.sql", "0051_projection_issue_edits.down.sql", "0051_projection_issue_edits.up.sql", "0052_delegated_answers.down.sql", "0052_delegated_answers.up.sql", "0053_epic_plan_binding.down.sql", "0053_epic_plan_binding.up.sql", "0054_merge_attempts.down.sql", "0054_merge_attempts.up.sql", "0055_validation_timing.down.sql", "0055_validation_timing.up.sql", "0056_epic_runs.down.sql", "0056_epic_runs.up.sql"}) {
-		t.Errorf("migrations = %v, want baseline 46 and migrations 47 through 56", entries)
+	if !reflect.DeepEqual(entries, []string{"0046_baseline.down.sql", "0046_baseline.up.sql", "0047_applied_journal_files.down.sql", "0047_applied_journal_files.up.sql", "0048_projection_admission.down.sql", "0048_projection_admission.up.sql", "0049_automatic_merges.down.sql", "0049_automatic_merges.up.sql", "0050_issue_summary.down.sql", "0050_issue_summary.up.sql", "0051_projection_issue_edits.down.sql", "0051_projection_issue_edits.up.sql", "0052_delegated_answers.down.sql", "0052_delegated_answers.up.sql", "0053_epic_plan_binding.down.sql", "0053_epic_plan_binding.up.sql", "0054_merge_attempts.down.sql", "0054_merge_attempts.up.sql", "0055_validation_timing.down.sql", "0055_validation_timing.up.sql", "0056_epic_runs.down.sql", "0056_epic_runs.up.sql", "0057_ci_rework.down.sql", "0057_ci_rework.up.sql"}) {
+		t.Errorf("migrations = %v, want baseline 46 and migrations 47 through 57", entries)
 	}
 	var version int
 	var dirty bool
 	if err := conn.QueryRow(`SELECT version,dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil {
 		t.Fatal(err)
 	}
-	if version != 46 || dirty || ActiveMigrationVersion != 56 || ProjectionSchemaVersion != 39 {
-		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want baseline 46, active/cache 56/39", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
+	if version != 46 || dirty || ActiveMigrationVersion != 57 || ProjectionSchemaVersion != 40 {
+		t.Errorf("baseline/cache = %d/%d (active %d, dirty %v), want baseline 46, active/cache 57/40", version, ProjectionSchemaVersion, ActiveMigrationVersion, dirty)
 	}
 	assertForeignKeyCheckClean(t, conn)
 	assertIntegrityCheckClean(t, conn)

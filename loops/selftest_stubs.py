@@ -68,12 +68,13 @@ def stub(name):
     root = Path(os.environ["STUB_ROOT"])
     scenario = os.environ["STUB_SCENARIO"]
     update_case = scenario.replace("-resume", "")
+    late_merge_ci = scenario.startswith("ci-return-merge-gate")
     args = sys.argv[2:]
     with (root / "calls").open("a") as log:
         log.write(json.dumps([name, str(Path.cwd()), args]) + "\n")
     if name == "git":
         if args[:1] == ["push"]:
-            assert scenario.startswith("default-behind"), "tests never push"
+            assert scenario.startswith(("default-behind", "ci-return")), "tests never push"
             return
         if args[:2] == ["merge", "--no-edit"] and update_case == "default-behind-conflict":
             print("Merge conflict", file=sys.stderr)
@@ -178,6 +179,18 @@ def stub(name):
             os.open(root / "agent-exit", os.O_WRONLY)
             os._exit(42)
         Path(os.environ["LOOP_REPORT"]).write_text("Report\n")
+        if scenario.startswith("ci-return"):
+            context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
+            failure = context["work"]["ci_failure"]
+            assert failure == {"handoff_id": "HOF-123abc", "head": (root / "ci-head").read_text(),
+                               "check": "quality", "run_id": 123, "attempt": 2,
+                               "url": "https://github.com/test/project/actions/runs/123/job/456"}
+            assert context["reviews"]["rounds"] == []
+            (Path.cwd() / "task.txt").write_text("Fixed failed CI\n")
+            subprocess.run([os.environ["STUB_GIT"], "add", "task.txt"], check=True)
+            subprocess.run([os.environ["STUB_GIT"], "commit", "-qm", "Fix CI"], check=True)
+            Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
+            log_event(root, "agent-ci-fix")
         if scenario.startswith("default-behind"):
             context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
             assert context["work"]["rework"]["cause"] == "default-behind"
@@ -191,6 +204,45 @@ def stub(name):
         log_event(root, "agent-completed")
         return
     if name == "gh":
+        if scenario.startswith("ci-return"):
+            head = (root / "ci-head").read_text()
+            if args[:2] == ["pr", "list"]:
+                print(json.dumps([{"url": JUDGE_PR["url"]}]))
+            elif args[:2] == ["pr", "edit"]:
+                pass
+            elif late_merge_ci and args[:2] == ["pr", "view"]:
+                print(json.dumps({"isDraft": False, "headRefOid": head, "baseRefName": "main",
+                                  "state": "OPEN", "number": 17}))
+            elif args[:2] == ["api", "repos/test/project/pulls/17"]:
+                print(json.dumps({"number": 17, "html_url": JUDGE_PR["url"], "state": "open", "head": {"sha": head}}))
+            elif args[:2] == ["api", f"repos/test/project/commits/{head}/check-runs?filter=all&per_page=100"]:
+                failed = not (root / "handed-off").exists() and (scenario == "ci-return" or (root / "none-claimed").exists())
+                check = {"id": 42, "name": "quality", "head_sha": head, "status": "completed",
+                         "conclusion": "failure" if failed else "success", "completed_at": "2026-12-28T08:00:00Z",
+                         "details_url": "https://github.com/test/project/actions/runs/123/job/456"}
+                if late_merge_ci and not (root / "handed-off").exists():
+                    counter = root / "ci-check-reads"
+                    count = int(counter.read_text()) + 1 if counter.exists() else 1
+                    counter.write_text(str(count))
+                    # Startup observation and merge gate, then the idle
+                    # observation: CI is still running for all three reads.
+                    if count <= 3:
+                        check.update(status="in_progress", conclusion=None, completed_at=None)
+                    elif scenario == "ci-return-merge-gate-recovered" and count >= 6:
+                        check["conclusion"] = "success"
+                    else:
+                        check["conclusion"] = "failure"
+                    log_event(root, "ci-check-" + (check["conclusion"] or "running"))
+                checks = [{**check, **item} for item in json.loads(os.getenv("STUB_CI_CHECK_RUNS", "[{}]"))]
+                print(json.dumps([{"check_runs": [item]} for item in checks]))
+            elif args[:2] == ["api", "repos/test/project/actions/runs/123"]:
+                print(json.dumps({"id": 123, "head_sha": head, "run_attempt": 2}))
+            elif args[:2] == ["api", "repos/test/project/actions/runs/123/attempts/2/jobs?per_page=100"]:
+                print(json.dumps([{"jobs": [{"id": 456, "run_id": 123, "name": "quality", "head_sha": head, "status": "completed",
+                                            "conclusion": "failure", "check_run_url": "https://api.github.com/repos/test/project/check-runs/42"}]}]))
+            else:
+                raise AssertionError(args)
+            return
         if scenario.startswith("default-behind"):
             if args[:2] == ["pr", "list"]:
                 print(json.dumps([{"url": JUDGE_PR["url"]}]))
@@ -304,10 +356,15 @@ def stub(name):
                  "heartbeat": "hold.heartbeat", "park": "hold.park",
                  "show": "issue.show", "status": "project.status", "backup": "project.backup",
                  "review": "review." + (args[1] if command == "review" else ""), "usage": "usage.record", "finding": "finding." + (args[1] if command == "finding" else ""), "check": "check.execute",
-                 "merge": "merge." + (args[1] if command == "merge" else ""), "handoff": "task.handoff"}[command]
+                 "merge": "merge." + (args[1] if command == "merge" else ""), "rework": "rework.ci-failure", "handoff": "task.handoff"}[command]
     result = {}
     if command == "next":
         kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat") else "none"
+        if scenario.startswith("ci-return") and Path.cwd().name == "build":
+            if (root / "ci-returned").exists() and not (root / "handed-off").exists() and scenario != "ci-return-race-capped":
+                kind = "rework"
+            elif "--claim" in args:
+                (root / "none-claimed").touch()
         if scenario in ANSWER_SCENARIOS and Path.cwd().name == "build":
             kind = "rework"
         if scenario.startswith("default-behind") and scenario != "default-behind-capped" and Path.cwd().name == "build" and not (root / "handed-off").exists():
@@ -331,6 +388,12 @@ def stub(name):
         result = {"kind": kind, "task": {"id": "FID-123abc"} if kind in ("new", "rework", "resume") else None,
                   "hold": {"id": "HLD-123abc"} if kind in ("new", "rework", "resume") and "--claim" in args else None,
                   "waiting": {"kind": "waiting-for-you"} if kind == "none" else None, "answer": None}
+        if scenario.startswith("ci-return") and kind == "rework":
+            result["ci_failure"] = {"handoff_id": "HOF-123abc", "head": (root / "ci-head").read_text(),
+                                    "check": "quality", "run_id": 123, "attempt": 2,
+                                    "url": "https://github.com/test/project/actions/runs/123/job/456"}
+        if scenario == "ci-return-race-capped" and (root / "ci-returned").exists() and kind == "none":
+            result["waiting"] = {"kind": "rework-cap", "task_id": "FID-123abc"}
         if scenario == "default-behind-capped":
             result["waiting"] = {"kind": "default-behind-cap", "task_id": "FID-123abc"}
         if scenario.startswith("default-behind") and kind in ("rework", "resume"):
@@ -412,10 +475,10 @@ def stub(name):
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
         if scenario.startswith("default-behind"):
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}
-        if scenario.startswith("merge-"):
+        if scenario.startswith("merge-") or late_merge_ci:
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
-                                   "routine" if scenario == "merge-routine" else "standard", parent_id="FID-epic")
+                                   "routine" if scenario == "merge-routine" else "standard", parent_id=None if late_merge_ci else "FID-epic")
             pr = "https://github.com/test/other/pull/17" if scenario == "merge-wrong-repo" else JUDGE_PR["url"]
             result["handoff"] = {"id": "HOF-123abc", "head": "b" * 40 if scenario == "merge-handoff-moved" else head,
                                  "base": (root / "base").read_text(), "pr": pr}
@@ -430,7 +493,16 @@ def stub(name):
             result["handoff"] = {"pr": "https://github.com/test/project/pull/" + task}
     if command == "status":
         result = {"needs_you": []}
-        if scenario.startswith("merge-") and scenario != "merge-unlisted" and not (root / "merged").exists():
+        if scenario.startswith("ci-return") and (not (root / "ci-returned").exists() or (root / "handed-off").exists()):
+            head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
+            (root / "ci-head").write_text(head)
+            handoff = "HOF-654abc" if (root / "handed-off").exists() else "HOF-123abc"
+            if scenario == "ci-return-merge-gate-handoff-changed" and (root / "ci-check-reads").exists() and int((root / "ci-check-reads").read_text()) >= 4:
+                handoff = "HOF-654abc"
+            result["ci_candidates"] = [{"task_id": "FID-123abc", "epic_id": None, "handoff_id": handoff,
+                                         "head": head, "pr": JUDGE_PR["url"], "required_checks": ["quality"]}]
+        if (scenario.startswith("merge-") and scenario != "merge-unlisted" and not (root / "merged").exists()
+                or late_merge_ci and not (root / "ci-returned").exists() and not (root / "handed-off").exists()):
             result["needs_you"] = [{"kind": "approval" if scenario == "merge-approval" else "merge",
                                     "subject": {"type": "task", "id": "FID-123abc"}}]
         if scenario == "epic-verify":
@@ -438,6 +510,15 @@ def stub(name):
         if scenario.startswith("ready-"):
             result["needs_you"] = [{"kind": kind, "subject": {"type": "task", "id": task}}
                                    for task, (kind, _, _) in READY_TASKS.items()]
+    if command == "rework":
+        assert scenario.startswith("ci-return")
+        assert not (root / "ci-attempted").exists(), "retried an unchanged failure"
+        (root / "ci-attempted").touch()
+        # A competing observer commits the return just before this request.
+        # An unchanged hand-off can also have a duplicate without rework.
+        if scenario != "ci-return-duplicate":
+            (root / "ci-returned").touch()
+        result = {"task_id": "FID-123abc", "id": "CFR-123abc", "returned": scenario in ("ci-return", "ci-return-late", "ci-return-merge-gate")}
     if command == "merge":
         if args[1] == "record":
             if scenario == "merge-record-refused":
@@ -461,7 +542,7 @@ def stub(name):
         (root / "handed-off").touch()
         result = {"task_id": "FID-123abc", "status": "in_review", "handoff_id": "HOF-123abc", "pr": JUDGE_PR["url"],
                   "head": "a" * 40, "base": "b" * 40, "required_checks": [], "result_ids": []}
-    if command == "check" and scenario.startswith("default-behind"):
+    if command == "check" and scenario.startswith(("default-behind", "ci-return")):
         if update_case == "default-behind-check-failed" and not (root / "check-failed").exists():
             (root / "check-failed").touch()
             print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
@@ -521,7 +602,7 @@ def stub(name):
             operation = "finding.defer"
         if scenario == "answer-missing-field":
             del result["response"]["text"]
-    if command == "check" and not scenario.startswith("default-behind") or command == "finding" and scenario == "answer-refused":
+    if command == "check" and not scenario.startswith(("default-behind", "ci-return")) or command == "finding" and scenario == "answer-refused":
         print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                           "error": {"code": "check-probe-stopped" if command == "check" else "invalid-argument", "retryable": False}}), file=sys.stderr)
         sys.exit(4)
@@ -578,7 +659,7 @@ def stub(name):
             sys.exit(4)
         count.touch()
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "last_heartbeat_at": "2026-11-25T00:00:00Z",
-                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario in REVIEW_SCENARIOS or scenario.startswith("default-behind") else 0.01}
+                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario in REVIEW_SCENARIOS or scenario.startswith(("default-behind", "ci-return")) else 0.01}
     if command == "next" and scenario in ("empty", "malformed"):
         print("" if scenario == "empty" else "{bad-json")
         return
