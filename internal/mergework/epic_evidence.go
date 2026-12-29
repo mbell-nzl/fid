@@ -99,7 +99,7 @@ func epicApprovingReviews(q reviewrecord.Queryer, s doneeval.Snapshot, current p
 	if h.Lane == "assured" {
 		separate := latest["separate"]
 		if !approvesProfiles(separate, profiles) || separate.Reviewer.SessionID == latest["primary"].Reviewer.SessionID {
-			return nil, fmt.Errorf("Assured epic merge requires an approving separate review in its own session")
+			return nil, fmt.Errorf("assured epic merge requires an approving separate review in its own session")
 		}
 		ids = append(ids, separate.ID)
 	}

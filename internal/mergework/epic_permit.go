@@ -120,7 +120,7 @@ func observeEpicMerge(ctx context.Context, p EpicMergePermit, runner github.Runn
 		return github.EpicCI{}, "", fmt.Errorf("PR head or base differs from proposed epic merge")
 	}
 	if p.Lane == "assured" && !doneeval.HasRollback(pr.Body) {
-		return github.EpicCI{}, "", fmt.Errorf("Assured epic merge requires a Rollback section")
+		return github.EpicCI{}, "", fmt.Errorf("assured epic merge requires a Rollback section")
 	}
 	for _, branch := range []*github.Client{main, target} {
 		if err := branch.RequireEpicRules(ctx); err != nil {
