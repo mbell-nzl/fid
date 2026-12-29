@@ -84,21 +84,29 @@ func currentBinding(q epicplan.Queryer, root string, p epicplan.Plan, r Record) 
 	return binding, changes, identityErr
 }
 
+// UnavailableError is an expected refusal of permission for a run. Errors
+// reading the run or its plan retain their original type.
+type UnavailableError struct {
+	Message string
+}
+
+func (e *UnavailableError) Error() string { return e.Message }
+
 // RequireCurrent is the run currency gate for subsequent epic operations. Call
 // it again with a fresh ledger snapshot immediately before sending a merge.
 func RequireCurrent(q epicplan.Queryer, root, epic, runID string) (Permission, error) {
 	if err := RequireEnabled(); err != nil {
-		return Permission{}, err
+		return Permission{}, &UnavailableError{Message: err.Error()}
 	}
 	v, err := Current(q, root, epic)
 	if err != nil {
 		return Permission{}, err
 	}
 	if v == nil || v.Run.ID != runID {
-		return Permission{}, fmt.Errorf("epic run is missing or has changed")
+		return Permission{}, &UnavailableError{Message: "epic run is missing or has changed"}
 	}
 	if v.State != "current" {
-		return Permission{}, fmt.Errorf("epic run is %s: %s", v.State, strings.Join(v.Changes, "; "))
+		return Permission{}, &UnavailableError{Message: fmt.Sprintf("epic run is %s: %s", v.State, strings.Join(v.Changes, "; "))}
 	}
 	return Approved(v.Run, v.Reapprovals), nil
 }

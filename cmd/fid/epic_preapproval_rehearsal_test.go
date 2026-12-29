@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/github"
@@ -188,6 +189,8 @@ func preApprovalRunner(t *testing.T, f *statusFixture, conclusion string) github
 		request := strings.Join(args, " ")
 		var response any
 		switch {
+		case len(args) > 5 && args[0] == "api" && args[5] == "repos/example/practice":
+			return practiceDefaultBranch("trunk")
 		case strings.Contains(request, "repos/example/practice/git/ref/heads/trunk"):
 			response = map[string]any{"ref": "refs/heads/trunk", "object": map[string]any{"type": "commit", "sha": sha}}
 		case strings.Contains(request, "repos/example/practice/actions/runs?head_sha="+sha):
@@ -238,39 +241,54 @@ func TestPreApprovalRehearsalPlanChanges(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
-		change func(*testing.T, *statusFixture, string, string) string
+		change func(*testing.T, *statusFixture, string, string, string) string
 	}{
-		{"blocker", func(t *testing.T, f *statusFixture, epic, task string) string {
+		{"blocker", func(t *testing.T, f *statusFixture, epic, task, runID string) string {
 			created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "New blocker", "--lane", "standard", "--actor", "agent:builder", "--idempotency-key", "blocker"), "issue.create")
 			blocker := created["issue"].(map[string]any)["id"].(string)
 			linkPlanBlocker(t, f, blocker, task)
 			if a := readPlanApproval(t, f, epic); a.State != "current" {
 				t.Fatalf("ordinary plan fixture did not allow blocker: %+v", a)
 			}
-			return blocker + " added to plan"
+			claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+			if claimed["kind"] != "none" || claimed["task"] != nil || claimed["hold"] != nil {
+				t.Fatalf("claimed newly added blocker %s while run was paused: %v", blocker, claimed)
+			}
+			for _, raw := range claimed["queue"].([]any) {
+				entry := raw.(map[string]any)
+				if entry["id"] == blocker {
+					target, ok := entry["target"].(map[string]any)
+					if !ok || target["run_id"] != runID || target["branch"] != "epic/"+epic || entry["run_state"] != "paused" {
+						t.Fatalf("newly added blocker lost paused run target: %v", entry)
+					}
+					return blocker + " added to plan"
+				}
+			}
+			t.Fatalf("newly added blocker absent from queue: %v", claimed)
+			return ""
 		}},
-		{"planned lane", func(t *testing.T, f *statusFixture, _, task string) string {
+		{"planned lane", func(t *testing.T, f *statusFixture, _, task, _ string) string {
 			lifecycleResult(t, f.run("--json", "issue", "update", task, "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "lane"), "issue.update")
 			return task + " planned lane changed"
 		}},
-		{"cancelled task", func(t *testing.T, f *statusFixture, _, task string) string {
+		{"cancelled task", func(t *testing.T, f *statusFixture, _, task, _ string) string {
 			lifecycleResult(t, f.run("--json", "issue", "transition", task, "--to", "cancelled", "--actor", "human:mark", "--reason", "Cancel task", "--idempotency-key", "cancel"), "issue.transition")
 			return task + " cancelled"
 		}},
-		{"brief", func(t *testing.T, f *statusFixture, _, _ string) string {
+		{"brief", func(t *testing.T, f *statusFixture, _, _, _ string) string {
 			commitPlanDocument(t, f, "docs/brief.md", "Changed brief\n")
 			return "docs/brief.md document changed"
 		}},
-		{"recipe", func(t *testing.T, f *statusFixture, _, _ string) string {
+		{"recipe", func(t *testing.T, f *statusFixture, _, _, _ string) string {
 			commitPlanDocument(t, f, "docs/recipe.md", "Changed recipe\n")
 			return "docs/recipe.md document changed"
 		}},
-		{"validation list restored", func(t *testing.T, f *statusFixture, epic, _ string) string {
+		{"validation list restored", func(t *testing.T, f *statusFixture, epic, _, _ string) string {
 			lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Temporary validation", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "add-temporary"), "epic.validation.add")
 			lifecycleResult(t, f.run("--json", "epic", "validation", "remove", epic, "V3", "--actor", "human:mark", "--idempotency-key", "remove-temporary"), "epic.validation.remove")
 			return "validation list changed"
 		}},
-		{"validation timing", func(t *testing.T, f *statusFixture, epic, _ string) string {
+		{"validation timing", func(t *testing.T, f *statusFixture, epic, _, _ string) string {
 			lifecycleResult(t, f.run("--json", "epic", "validation", "update", epic, "V1", "--claim", "Entire result works", "--verifier", "review:code", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "timing"), "epic.validation.update")
 			return "V1 validation changed"
 		}},
@@ -291,7 +309,7 @@ func TestPreApprovalRehearsalPlanChanges(t *testing.T) {
 			assertPreApprovalPermission(t, f, epic, runID, "current")
 			writeBackupTestFile(t, filepath.Join(f.workspace, "docs/brief.md"), "Local unapproved edit")
 			assertPreApprovalPermission(t, f, epic, runID, "current")
-			change := tc.change(t, f, epic, task)
+			change := tc.change(t, f, epic, task, runID)
 			assertPreApprovalPermission(t, f, epic, runID, "paused", change)
 			if status := f.run("--json", "status"); status.err != nil || !strings.Contains(status.stdout, "pre-approval is paused") || !strings.Contains(status.stdout, change) {
 				t.Fatalf("status did not explain pause: %#v", status)
@@ -317,7 +335,12 @@ func TestPreApprovalRehearsalAutomaticLaneRaise(t *testing.T) {
 	runGitForTest(t, f.workspace, "add", ".")
 	runGitForTest(t, f.workspace, "commit", "-m", "Standard change")
 	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
-	lifecycleResult(t, f.run("--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--pr", "https://github.com/example/practice/pull/1", "--idempotency-key", "handoff"), "task.handoff")
+	pr := doneeval.GitHubFacts{PR: &github.PullRequest{
+		Number: 1, URL: "https://github.com/example/practice/pull/1", State: "OPEN",
+		HeadSHA: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD")),
+		BaseSHA: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "refs/remotes/origin/trunk")), BaseRef: "epic/" + epic,
+	}}
+	lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, pr, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--pr", pr.PR.URL, "--idempotency-key", "handoff"), "task.handoff")
 	for _, rebuild := range []bool{false, true} {
 		if rebuild {
 			runFIDCommand(t, f.workspace, "rebuild")

@@ -157,6 +157,10 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 	if loaded.Source.Commit == "" {
 		return preview, fmt.Errorf("pre-approval requires the default branch commit")
 	}
+	branch := "epic/" + o.EpicID
+	if err := epicrun.ValidateBranch(o.EpicID, branch, loaded.Source.Ref); err != nil {
+		return preview, err
+	}
 	repo, err := epicrun.Repository(o.WorkspaceRoot)
 	if err != nil {
 		return preview, err
@@ -169,7 +173,7 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 	for i := range p.Tasks {
 		p.Tasks[i].Accept = false
 	}
-	preview = PreApprovalPreview{Plan: p, Base: loaded.Source, Repository: repo.String(), Branch: "epic/" + o.EpicID, ProtectedPaths: loaded.Effective.EpicProtectedPaths, Documents: map[string]string{}, Prior: prior}
+	preview = PreApprovalPreview{Plan: p, Base: loaded.Source, Repository: repo.String(), Branch: branch, ProtectedPaths: loaded.Effective.EpicProtectedPaths, Documents: map[string]string{}, Prior: prior}
 	for _, d := range p.Binding.Snapshot.Documents.Files {
 		if _, exists := preview.Documents[d.Path]; exists {
 			continue
@@ -202,7 +206,8 @@ func observeStartingCI(ctx context.Context, runner github.Runner, p PreApprovalP
 	if err != nil {
 		return nil, err
 	}
-	client, err := github.New(repo, strings.TrimPrefix(p.Base.Ref, "origin/"), runner)
+	defaultBranch := strings.TrimPrefix(p.Base.Ref, "origin/")
+	client, err := github.New(repo, defaultBranch, runner)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +221,9 @@ func observeStartingCI(ctx context.Context, runner github.Runner, p PreApprovalP
 	}
 	if tip != p.Base.Commit {
 		return nil, fmt.Errorf("default branch changed; fetch and preview the plan again")
+	}
+	if err := client.RequireDefaultBranch(ctx, defaultBranch); err != nil {
+		return nil, err
 	}
 	return ci.Runs, nil
 }
@@ -244,7 +252,7 @@ func recordPreApproval(o PreApprovalOptions, approvedPreview string, ci []github
 		if err != nil {
 			return journal.Effect{}, RunResult{}, err
 		}
-		run := epicrun.Record{ID: id, EpicID: o.EpicID, Branch: current.Branch, Base: current.Base, Repository: current.Repository, Plan: current.Plan.Binding, Cancelled: epicrun.CancelledTasks(current.Plan), ProtectedPaths: current.ProtectedPaths, CI: ci, InstallIndependent: true, Actor: o.Actor, Reason: o.Reason, At: at.Format(time.RFC3339)}
+		run := epicrun.Record{Version: epicrun.RecordVersion, ID: id, EpicID: o.EpicID, Branch: current.Branch, Base: current.Base, Repository: current.Repository, Plan: current.Plan.Binding, Cancelled: epicrun.CancelledTasks(current.Plan), ProtectedPaths: current.ProtectedPaths, CI: ci, InstallIndependent: true, Actor: o.Actor, Reason: o.Reason, At: at.Format(time.RFC3339)}
 		effect := journal.Effect{Op: "insert", Table: "epic_runs", PK: map[string]any{"id": id}, Values: map[string]any{"epic_id": o.EpicID, "record_json": encode(run)}}
 		return effect, RunResult{Run: run}, nil
 	})

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/mergeready"
@@ -63,6 +64,9 @@ func validateAutomaticMerge(tx *sql.Tx, e Event) error {
 		if installed == 0 {
 			return fmt.Errorf("merge attempts require outcome storage")
 		}
+	}
+	if err := epicrun.RefuseOrdinary(tx, r.TaskID); err != nil {
+		return err
 	}
 	if err := r.Policy.ValidateRecorded(); err != nil {
 		return err

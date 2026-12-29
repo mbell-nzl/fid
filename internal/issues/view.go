@@ -10,6 +10,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/decisionview"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issuestate"
@@ -44,6 +46,7 @@ type IssueView struct {
 	Scheduling *string
 	Checks     []checkrecord.Record
 	Handoff    *handoffrecord.View
+	Target     *epicrecord.TaskTarget
 	Merge      *mergerecord.ReviewState
 }
 
@@ -114,6 +117,15 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 		return IssueView{}, err
 	}
 	if issue.Kind == "task" {
+		if isOpen(issue.StatusCategory) {
+			run, err := epicrun.ForTask(conn, issue.ID)
+			if err != nil {
+				return IssueView{}, err
+			}
+			if run != nil {
+				view.Target = run.Target()
+			}
+		}
 		var raw string
 		err := conn.QueryRow(`SELECT record_json FROM handoffs WHERE task_id=? ORDER BY rowid DESC LIMIT 1`, issue.ID).Scan(&raw)
 		if err != nil && err != sql.ErrNoRows {

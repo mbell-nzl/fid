@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
@@ -27,6 +28,9 @@ func validateEmptyCheck(tx *sql.Tx, event Event) error {
 	}
 	if names == nil || len(names) != 0 || response.TaskID != values["task_id"] || values["actor"] != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || !response.Complete || response.Lane == "" {
 		return fmt.Errorf("invalid empty check request")
+	}
+	if _, err := epicrun.ValidateTaskTarget(tx, response.TaskID, response.Target); err != nil {
+		return err
 	}
 	hold, ok := values["hold_id"].(string)
 	if !ok {

@@ -85,6 +85,9 @@ func (text textWriter) rows(result Result, served Entry) []string {
 		progress := fmt.Sprintf("%d/%d done", epic.Progress.Done, epic.Progress.Total)
 		lines = append(lines, text.markedRow(text.label("Epic"), display.SymbolEpic, reference, len([]rune(cli.EscapeControlText(epic.ID))), progress, display.RoleMuted)...)
 	}
+	if served.Target != nil {
+		lines = append(lines, text.value("Target", served.Target.Branch)...)
+	}
 	if served.Priority != nil {
 		lines = append(lines, text.label("Priority")+"P"+strconv.Itoa(*served.Priority))
 	}
@@ -152,6 +155,10 @@ func (text textWriter) ciFailureMessage(result Result) []string {
 // nothing says nothing is ready, counting what stops each task by kind, in
 // the order each kind first appears.
 func (text textWriter) nothing(result Result, explain bool) []string {
+	if task := result.stoppedRun; task != nil {
+		message := fmt.Sprintf("Worktree occupied by %s: epic run %s (%s)", task.ID, task.RunState, task.Target.Branch)
+		return append(text.item(display.RoleWarning, display.SymbolWarning, message), text.step("fid show "+task.ID)...)
+	}
 	if result.Unavailable != "" && explain {
 		return text.prose(indent, "Default update unavailable: "+result.Unavailable)
 	}
@@ -218,6 +225,9 @@ func stoppedBy(entry Entry) string {
 	if entry.Reason != nil && *entry.Reason == ReasonOutsideScope {
 		return ReasonOutsideScope
 	}
+	if entry.Reason != nil && *entry.Reason == ReasonEpicRunUnavailable {
+		return ReasonEpicRunUnavailable
+	}
 	if entry.Reason != nil && *entry.Reason == ReasonBuiltByActor {
 		return ReasonBuiltByActor
 	}
@@ -252,6 +262,8 @@ func countText(kind string, count int) string {
 		return fmt.Sprintf("%d for rework in %s", count, directory)
 	case "review":
 		return plural(count, "in review", "in review")
+	case ReasonEpicRunUnavailable:
+		return plural(count, "waiting for epic run", "waiting for epic run")
 	case ReasonEpicNotApproved:
 		return plural(count, "waiting for epic approval", "waiting for epic approval")
 	case ReasonNotAccepted:
@@ -311,6 +323,9 @@ func (text textWriter) inOrder(result Result) []string {
 func Verdict(entry Entry, served bool) (string, display.Role) {
 	if entry.Reason != nil && *entry.Reason == ReasonOutsideScope {
 		return "outside scope", display.RoleMuted
+	}
+	if entry.Reason != nil && *entry.Reason == ReasonEpicRunUnavailable {
+		return "epic run " + entry.RunState, display.RoleWarning
 	}
 	if entry.Reason != nil && *entry.Reason == ReasonBehindCapReached {
 		return "default-behind update cap reached", display.RoleWarning

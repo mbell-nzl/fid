@@ -34,7 +34,11 @@ that a pre-approved epic may change any rule, so it is only for now.
   A remote-based test for "is this a rehearsal" was rejected: a live clone can fetch from
   a local mirror while `gh` still targets GitHub.
 - **Everything recorded survives** replay, rebuild, backup, restore, export and import. An
-  epic without a pre-approval behaves exactly as it does today.
+  epic without a pre-approval behaves exactly as it does today. Until the last task of
+  this epic merges, pre-approval records written by earlier rehearsal builds are
+  unsupported. fid refuses such a journal or archive with a reason and grants no
+  permission from it. Current rehearsal records must still survive all recovery paths
+  (Mark, 2026-12-29, PDN-b092a6).
 - **New records and policy keys are installed before anything writes them.** fid's loop
   runs the installed fid on its live ledger, and an unknown policy key stops fid. A pull
   request that adds a record, a key or an output shape says so. The orchestrator then

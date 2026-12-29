@@ -42,6 +42,9 @@ func newStartCommand() *cobra.Command {
 			return cli.WriteSuccess(cmd.OutOrStdout(), "task.start", result.Fields, event)
 		}
 		verb, suffix := "Started", " · "+laneLabel(result.Fields["lane"].(string))
+		if target, ok := result.Fields["target"].(map[string]any); ok {
+			suffix += " · target " + target["branch"].(string)
+		}
 		if result.EventID == "" {
 			verb, suffix = "", " is already started"+suffix
 		}

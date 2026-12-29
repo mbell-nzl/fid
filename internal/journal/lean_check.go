@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
@@ -169,6 +170,9 @@ func validateCheckStart(tx *sql.Tx, event Event) error {
 	}
 	if start.Definition.Artifacts == nil || start.ID != event.Aggregate.ID || effect.PK["id"] != start.ID || start.TaskID != effect.Values["task_id"] || start.Name != effect.Values["name"] || start.Actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || start.StartedAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) || start.DefinitionDigest != checkrecord.Digest(start.Definition) || !currentDigest(start.EnvironmentDigest) {
 		return fmt.Errorf("check start bindings differ")
+	}
+	if _, err := epicrun.ValidateTaskTarget(tx, start.TaskID, start.Target); err != nil {
+		return err
 	}
 	if err := validateCheckProcess(start.Owner); err != nil {
 		return err

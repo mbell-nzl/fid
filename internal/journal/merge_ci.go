@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
@@ -59,6 +60,9 @@ func validateMergeInsert(tx *sql.Tx, event Event, effect Effect) error {
 	}
 	if !currentValuesEqual(row, want) || event.Aggregate.ID != record.ID || record.ObservedAt != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("merge observation differs from Event")
+	}
+	if err := epicrun.RefuseOrdinary(tx, record.TaskID); err != nil {
+		return err
 	}
 	if err := validateObservationTask(tx, record.TaskID); err != nil {
 		return err

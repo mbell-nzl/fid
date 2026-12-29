@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/policysnapshot"
@@ -37,8 +38,20 @@ func Start(options Options) (Result, error) {
 		if status != "todo" && status != "in_progress" {
 			return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: hold.TaskID, Message: hold.TaskID + " cannot start from " + strings.ReplaceAll(status, "_", " "), Details: map[string]any{"from_state": status, "to_state": "in_progress", "unsatisfied": []string{"task-todo"}}}
 		}
+		run, err := epicrun.CurrentForTask(ctx.conn, options.WorkspaceRoot, hold.TaskID)
+		if err != nil {
+			if run != nil {
+				return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: hold.TaskID, Message: err.Error(), Details: map[string]any{"from_state": status, "to_state": "in_progress", "unsatisfied": []string{"epic-run-current"}}}
+			}
+			return journal.Event{}, nil, err
+		}
 		var brief *epicplan.ApprovedBrief
-		if status == "todo" && parent.Valid {
+		if status == "todo" && run != nil {
+			brief, err = epicplan.BriefForStart(ctx.conn, hold.TaskID, epicplan.Approval{ID: run.ApprovalID, Binding: run.Plan})
+			if err != nil {
+				return journal.Event{}, nil, err
+			}
+		} else if status == "todo" && parent.Valid {
 			a, err := epicplan.Current(ctx.conn, parent.String, options.WorkspaceRoot)
 			if err != nil {
 				return journal.Event{}, nil, err
@@ -55,11 +68,23 @@ func Start(options Options) (Result, error) {
 			return journal.Event{}, nil, err
 		}
 		fields := map[string]any{"task_id": hold.TaskID, "status": "in_progress", "hold_id": hold.ID, "lane": lane.String}
+		if run != nil {
+			fields["target"] = map[string]any{"run_id": run.ID, "branch": run.Branch}
+		}
 		if brief != nil {
 			fields["approved_brief"] = brief
 		}
 		if status == "in_progress" {
-			return journal.Event{}, fields, nil
+			if run == nil {
+				return journal.Event{}, fields, nil
+			}
+			bound, err := run.HasTaskReceipt(ctx.conn, hold.TaskID)
+			if err != nil || bound {
+				return journal.Event{}, fields, err
+			}
+			// Bind resumed work before returning its run target, even if
+			// withdrawal arrives before its first check or hand-off.
+			return journal.Event{EventType: "task.started", Aggregate: journal.Aggregate{ID: hold.TaskID, Type: "task"}, Effects: []journal.Effect{}}, fields, nil
 		}
 		effects, err := ctx.startIssue(hold.TaskID)
 		if err != nil {

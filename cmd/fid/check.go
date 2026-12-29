@@ -61,7 +61,16 @@ func newCheckCommand() *cobra.Command {
 			return renderCheckFailure(cmd, err)
 		}
 		if jsonMode {
-			return cli.WriteSuccess(cmd.OutOrStdout(), "check.execute", map[string]any{"task_id": response.TaskID, "checks": checkSummaries(response.Checks, lines)}, &cli.Event{ID: response.EventID, OccurredAt: response.OccurredAt})
+			fields := map[string]any{"task_id": response.TaskID, "checks": checkSummaries(response.Checks, lines)}
+			if response.Target != nil {
+				fields["target"] = response.Target
+			}
+			return cli.WriteSuccess(cmd.OutOrStdout(), "check.execute", fields, &cli.Event{ID: response.EventID, OccurredAt: response.OccurredAt})
+		}
+		if response.Target != nil {
+			if err := writeSessionReceipt(cmd, "Target", response.Target.Branch, ""); err != nil {
+				return err
+			}
 		}
 		if len(response.Checks) == 0 {
 			output := newHumanOutput(cmd, commandDisplayEnvironment(cmd), cmd.OutOrStdout())

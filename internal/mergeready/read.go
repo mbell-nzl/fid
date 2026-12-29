@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -47,6 +48,13 @@ func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.R
 	}
 	if merged != 0 {
 		return nil, nil
+	}
+	run, runErr := epicrun.ForTask(conn, task)
+	if runErr != nil {
+		return nil, runErr
+	}
+	if run != nil {
+		return &Result{Head: s.Handoff.Head, Target: run.Target(), Missing: []string{"epic-run-target"}, RequiredGitHubChecks: []string{}}, nil
 	}
 	input := snapshot{reviews: s, reviewsAvailable: err == nil}
 	if recorded != nil {

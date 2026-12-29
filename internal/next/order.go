@@ -3,6 +3,7 @@ package next
 import (
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -32,6 +33,7 @@ const (
 
 const ReasonNotAccepted = "not-accepted"
 const ReasonEpicNotApproved = "epic-not-approved"
+const ReasonEpicRunUnavailable = "epic-run-unavailable"
 
 const ReasonWaitingForYou = "waiting-for-you"
 const ReasonBuiltByActor = "built-by-actor"
@@ -46,11 +48,13 @@ const ReasonReworkCapReached = "rework-cap-reached"
 type Entry struct {
 	review bool
 	issues.OverviewTask
-	Reason        *string     `json:"reason"`
-	After         *string     `json:"after"`
-	Working       *Working    `json:"working"`
-	Kept          *holds.Kept `json:"kept"`
-	EpicBlockedBy []string    `json:"epic_blocked_by"`
+	Reason        *string                `json:"reason"`
+	After         *string                `json:"after"`
+	Working       *Working               `json:"working"`
+	Kept          *holds.Kept            `json:"kept"`
+	EpicBlockedBy []string               `json:"epic_blocked_by"`
+	Target        *epicrecord.TaskTarget `json:"target,omitempty"`
+	RunState      string                 `json:"run_state,omitempty"`
 }
 
 // Working is an open hold as the order shows it. Here says it is this
@@ -66,9 +70,10 @@ type order struct {
 	// own is the worktree's open hold, if it has one.
 	own *holds.Hold
 	// held is each task's open hold.
-	held      map[string]holds.Hold
-	reviews   map[string]reviewCandidate
-	ownReview *reviewrecord.Claim
+	held       map[string]holds.Hold
+	reviews    map[string]reviewCandidate
+	ownReview  *reviewrecord.Claim
+	stoppedRun *issues.WorkTask
 }
 
 // planInScope serves this worktree's build resume or rework, then its live review,
@@ -119,7 +124,7 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 	}
 	after := sequenceWaits(work, planned.held, now)
 	for _, task := range append(append(append(waiting, reviews...), unblocking...), rest...) {
-		entry := Entry{OverviewTask: task.OverviewTask, EpicBlockedBy: append([]string{}, work.Epics[epicOf(task.OverviewTask)].BlockedBy...)}
+		entry := Entry{OverviewTask: task.OverviewTask, Target: task.Target, RunState: task.RunState, EpicBlockedBy: append([]string{}, work.Epics[epicOf(task.OverviewTask)].BlockedBy...)}
 		if hold, held := planned.held[task.ID]; held {
 			entry.Working = working(hold, worktreeID, now)
 			if task.StatusCategory == "started" || hold.Kept || hold.Waiting() {
@@ -151,11 +156,14 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 		if planned.reviews[task.ID].capped {
 			entry.Reason = pointer(ReasonReworkCapReached)
 		}
-		if task.StatusCategory == "unstarted" && work.Epics[epicOf(task.OverviewTask)].Unapproved {
+		if needsEpicApproval(work, task) {
 			entry.Reason = pointer(ReasonEpicNotApproved)
 		}
 		if task.UnacceptedBy != "" {
 			entry.Reason = pointer(ReasonNotAccepted)
+		}
+		if runUnavailable(task) {
+			entry.Reason = pointer(ReasonEpicRunUnavailable)
 		}
 		if outside[task.ID] {
 			entry.Reason, entry.After = pointer(ReasonOutsideScope), nil
@@ -166,8 +174,13 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 		planned.queue = append(planned.queue, entry)
 	}
 	for _, task := range work.Tasks {
-		owned := planned.own != nil && task.ID == planned.own.TaskID || planned.ownReview != nil && task.ID == planned.ownReview.TaskID
-		if owned && (task.UnacceptedBy != "" || task.ID == resume && task.StatusCategory == "unstarted" && work.Epics[epicOf(task.OverviewTask)].Unapproved) {
+		// Only resumable work or a live review reservation occupies this
+		// worktree. An expired, unstarted hold can be replaced by new work.
+		owned := task.ID == resume || planned.ownReview != nil && task.ID == planned.ownReview.TaskID
+		if owned && (task.UnacceptedBy != "" || runUnavailable(task) || task.ID == resume && needsEpicApproval(work, task)) {
+			if runUnavailable(task) {
+				planned.stoppedRun = &task
+			}
 			planned.kind, planned.served = KindNone, -1
 			return planned
 		}
@@ -205,6 +218,14 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 		planned.kind = KindNone
 	}
 	return planned
+}
+
+func runUnavailable(task issues.WorkTask) bool {
+	return task.Target != nil && task.RunState != "current"
+}
+
+func needsEpicApproval(work issues.Work, task issues.WorkTask) bool {
+	return task.StatusCategory == "unstarted" && task.Target == nil && work.Epics[epicOf(task.OverviewTask)].Unapproved
 }
 
 // skip is why fid next passes over task, the most telling reason first, and

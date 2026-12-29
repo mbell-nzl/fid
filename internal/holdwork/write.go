@@ -3,6 +3,7 @@
 package holdwork
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/persondecision"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -25,6 +27,8 @@ type Options struct {
 	PR, Question, Answer, Model, FindingID        string
 	Rounds                                        int64
 	Clock                                         func() time.Time
+	Context                                       context.Context
+	Runner                                        github.Runner
 }
 
 type Result struct {
