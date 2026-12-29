@@ -13,7 +13,17 @@ import (
 
 func TestHandedOffCIFailureReturnsBuilder(t *testing.T) {
 	t.Parallel()
-	j := newDoneJourney(t, "assured")
+	handedOffCIFailureReturnsBuilder(t, false)
+}
+
+func TestHandedOffCIFailureReturnsScopedBuilder(t *testing.T) {
+	t.Parallel()
+	handedOffCIFailureReturnsBuilder(t, true)
+}
+
+func handedOffCIFailureReturnsBuilder(t *testing.T, inEpic bool) {
+	t.Helper()
+	j := newDoneJourney(t, "assured", inEpic)
 	builder := loopWorker{t, j.binary, j.root, "agent:builder"}
 	if got := p21Path(t, builder.call("status"), "result", "ci_candidates"); got != nil {
 		t.Fatalf("CI candidate without required check names: %v", got)
@@ -33,8 +43,14 @@ func TestHandedOffCIFailureReturnsBuilder(t *testing.T) {
 	args := []string{"rework", "ci-failure", j.task, "--handoff", handoff, "--head", head, "--check", "quality", "--run", "123", "--attempt", "2", "--url", link, "--actor", person.actor}
 	c := &loopContract{t: t, decl: readLoopDeclaration(t)}
 	status := builder.call("status")
-	c.observe("ci-return-candidate", status, 0)
-	wantCandidates := []any{map[string]any{"task_id": j.task, "epic_id": nil, "handoff_id": handoff, "head": head,
+	var epicID any
+	fixture := "ci-return-candidate"
+	if inEpic {
+		epicID = j.epic
+		fixture = "ci-return-candidate-scoped"
+	}
+	c.observe(fixture, status, 0)
+	wantCandidates := []any{map[string]any{"task_id": j.task, "epic_id": epicID, "handoff_id": handoff, "head": head,
 		"pr": "https://github.com/mbell-nzl/fid/pull/63", "required_checks": []any{"quality"}}}
 	if got := p21Path(t, status, "result", "ci_candidates"); !reflect.DeepEqual(got, wantCandidates) {
 		t.Fatalf("CI candidates = %v, want %v", got, wantCandidates)
@@ -50,12 +66,12 @@ func TestHandedOffCIFailureReturnsBuilder(t *testing.T) {
 	if got := p21Path(t, builder.call("status"), "result", "ci_candidates"); got != nil {
 		t.Fatalf("returned task still offered as CI candidate: %v", got)
 	}
-	person.wantNext("", false, "none", "")
+	person.wantNext(j.epic, false, "none", "")
 	text, _ := closureRunFID(t, j.binary, j.root, "next")
 	if !strings.Contains(text, "CI rework: quality failed") || !strings.Contains(text, link) {
 		t.Fatalf("human rework guidance = %s", text)
 	}
-	taken := builder.wantNext("", true, "rework", j.task)
+	taken := builder.wantNext(j.epic, true, "rework", j.task)
 	c.observe("ci-return-next", taken, 0)
 	if got := p21PathString(t, taken, "result", "hold", "replaces"); got != j.hold {
 		t.Fatalf("replaced hold = %s, want %s", got, j.hold)
@@ -90,7 +106,7 @@ func TestHandedOffCIFailureReturnsBuilder(t *testing.T) {
 	if !strings.Contains(text, "CI rework: quality failed") || !strings.Contains(text, "Interrupted here") || !strings.Contains(text, link) {
 		t.Fatalf("human resumed CI guidance = %s", text)
 	}
-	resumed := builder.wantNext("", true, "resume", j.task)
+	resumed := builder.wantNext(j.epic, true, "resume", j.task)
 	c.observe("ci-return-resume", resumed, 0)
 	if got := resumed["result"].(map[string]any)["ci_failure"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("resumed failure = %v, want %v", got, want)

@@ -307,7 +307,9 @@ affected check and can still return another required failure that it verifies
 twice. An unavailable PR or check list prevents the observation.
 fid validates the receipt offline and returns the kept reservation atomically.
 The loop respects its epic scope; concurrent review, merge or hand-off
-changes can refuse the return.
+changes can refuse the return. If the automatic merge gate finds a required
+check failed after the candidate scan, the loop refreshes the candidates and
+confirms the failure on the same hand-off before deciding whether to stop.
 
 Immediately before the attempt, the loop fetches the default branch and
 compares its tip to the hand-off base. A moved default tip leaves the merge

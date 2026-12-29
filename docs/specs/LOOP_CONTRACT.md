@@ -200,7 +200,9 @@ It covers unmerged in-review tasks in every lane and uses today's trusted
 policy. The loop observes only candidates in its scope. It checks the exact
 open PR head, latest completed required check, and failed Actions job in the
 current run attempt, then repeats the observation. Cancelled, skipped,
-missing and running checks cannot trigger a return.
+missing and running checks cannot trigger a return. A required check failure
+seen at the automatic merge gate also triggers this observation, using a
+fresh candidate for the same hand-off.
 
 `rework ci-failure <task> --handoff <id> --head <sha> --check <name>
 --run <id> --attempt <n> --url <link> --actor <actor>` accepts a human or

@@ -2,7 +2,7 @@
 import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, sys, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
-from loop_merge import merge_if_ready, required_ci_failures
+from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -375,7 +375,17 @@ def done(cwd, actor):
             if draft:
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
             if item["kind"] == "merge":
-                merge_if_ready(cwd, actor, shown, fid=fid, run=run, repo=REPO)
+                try:
+                    merge_if_ready(cwd, actor, shown, fid=fid, run=run, repo=REPO)
+                except RequiredCheckFailed as error:
+                    # CI can turn red after the candidate observation above.
+                    # Re-read the eligible hand-off and confirm it as usual.
+                    task, handoff = shown["issue"]["id"], shown["handoff"]
+                    candidates = [c for c in fid(cwd, "status").get("ci_candidates", [])
+                                  if (c["task_id"], c["handoff_id"], c["head"]) == (task, handoff["id"], handoff["head"])]
+                    returned.update(return_failed_ci(cwd, actor, {"ci_candidates": candidates}))
+                    if task not in returned:
+                        print(f"merge: {task}: left for Mark; GitHub/ledger merge verification: {error}", flush=True)
     return bool(returned)
 def agent_settings(role):
     prefix = "LOOP_" + role.upper()

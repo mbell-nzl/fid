@@ -2004,6 +2004,43 @@ else:
                 self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["review", "record"] for c in calls))
                 self.assertIn("rework: FID-123abc", result.stdout)
 
+    def test_merge_gate_ci_failure_returns_standard_builder_in_same_loop(self):
+        for scenario in ("ci-return-merge-gate", "ci-return-merge-gate-race", "ci-return-merge-gate-recovered",
+                         "ci-return-merge-gate-handoff-changed"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                reads = [c[0].removeprefix("ci-check-") for c in calls if c[0].startswith("ci-check-")]
+                recovered = scenario.endswith("-recovered")
+                changed = scenario.endswith("-handoff-changed")
+                expect_return = not recovered and not changed
+                expected_reads = ["running"] * 3 + ["failure"]
+                if not changed:
+                    expected_reads += ["failure", "success" if recovered else "failure"]
+                self.assertEqual(reads, expected_reads, result.stdout)
+                gate_reads = [i for i, c in enumerate(calls) if c[0] == "gh" and c[2][:2] == ["pr", "view"]
+                              and "headRefOid,baseRefName,isDraft,state,number" in c[2]]
+                third_read, fourth_read = [i for i, c in enumerate(calls) if c[0].startswith("ci-check-")][2:4]
+                self.assertEqual(len(gate_reads), 2)
+                self.assertLess(third_read, gate_reads[-1])
+                self.assertLess(gate_reads[-1], fourth_read)
+                returns = [c for c in calls if c[0] == "fid" and c[2][1:3] == ["rework", "ci-failure"]]
+                self.assertEqual(len(returns), int(expect_return), result.stdout)
+                self.assertEqual(sum(c[0] == "agent-ci-fix" for c in calls), int(expect_return), result.stdout)
+                self.assertEqual(sum(c[0] == "fid" and c[2][1] == "handoff" for c in calls), int(expect_return))
+                self.assertFalse(any(c[0] == "fid" and c[2][1:3] in (["review", "record"], ["merge", "record"]) or
+                                     c[0] == "gh" and "PUT" in c[2] for c in calls))
+                if expect_return:
+                    args = returns[0][2]
+                    head = args[args.index("--head") + 1]
+                    self.assertEqual(args, ["--json", "rework", "ci-failure", "FID-123abc", "--actor", "agent:sol-builder",
+                                            "--handoff", "HOF-123abc", "--head", head, "--check", "quality", "--run", "123",
+                                            "--attempt", "2", "--url", "https://github.com/test/project/actions/runs/123/job/456"])
+                    confirmed = [c[2][1] for c in calls[fourth_read+1:calls.index(returns[0])] if c[0] == "gh" and c[2][:1] == ["api"]]
+                    self.assertEqual(confirmed, ["repos/test/project/pulls/17", f"repos/test/project/commits/{head}/check-runs?filter=all&per_page=100",
+                                                 "repos/test/project/actions/runs/123", "repos/test/project/actions/runs/123/attempts/2/jobs?per_page=100"] * 2)
+                    self.assertIn("rework: FID-123abc", result.stdout)
+
     def test_duplicate_ci_return_stops_when_rework_unavailable(self):
         for scenario in ("ci-return-duplicate", "ci-return-race-capped"):
             with self.subTest(scenario=scenario):

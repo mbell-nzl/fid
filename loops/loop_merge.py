@@ -5,6 +5,10 @@ import uuid
 from urllib.parse import urlsplit
 
 
+class RequiredCheckFailed(RuntimeError):
+    """A required check run failed; the return path must confirm it afresh."""
+
+
 def github_checks(cwd, head, required, run, repo):
     endpoint = f"repos/{repo}/commits/{head}"
     # The hand-off URL is on github.com; GH_HOST must not redirect CI or merging.
@@ -29,6 +33,8 @@ def github_checks(cwd, head, required, run, repo):
         # shards. Required checks must still supply explicit success.
         if conclusion == "skipped" and name not in required:
             continue
+        if conclusion == "failure" and name in required:
+            raise RequiredCheckFailed(f"GitHub check {name}: {conclusion}")
         if conclusion != "success":
             raise RuntimeError(f"GitHub check {name}: {conclusion}")
         passed.add(name)
@@ -199,5 +205,7 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
         if outcome != "merged":
             raise RuntimeError(f"attempt {intent['id']}: {outcome}: {detail}")
         print(f"merge: {task}: merged automatically at head {head} as {commit} (attempt {intent['id']})", flush=True)
+    except RequiredCheckFailed:
+        raise
     except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
         print(f"merge: {task}: left for Mark; GitHub/ledger merge verification: {error}", flush=True)
