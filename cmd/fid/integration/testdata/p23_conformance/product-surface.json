@@ -19,6 +19,7 @@
     "epic_blocker_exceptions",
     "epic_metadata",
     "epic_plan_acceptances",
+    "epic_run_reapprovals",
     "epic_run_withdrawals",
     "epic_runs",
     "epic_validation_changes",

@@ -55,6 +55,7 @@ func validateEmbeddedJSON(event Event) error {
 // still check their complete records. Structs fold keys like encoding/json;
 // map/interface destinations keep exact keys at every nested map boundary.
 var embeddedJSONTypes = map[string]reflect.Type{
+	"epic_run_reapprovals.record_json":               reflect.TypeFor[epicrun.Reapproval](),
 	"epic_runs.record_json":                          reflect.TypeFor[epicrun.Record](),
 	"epic_run_withdrawals.record_json":               reflect.TypeFor[epicrun.Withdrawal](),
 	"epic_validation_results.record_json":            reflect.TypeFor[epicplan.Pass](),

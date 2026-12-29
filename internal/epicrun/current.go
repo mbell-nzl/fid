@@ -17,6 +17,14 @@ func Current(q epicplan.Queryer, root, epic string) (*View, error) {
 		return nil, err
 	}
 	v := &View{Run: *r, State: "paused"}
+	v.Reapprovals, err = ReadReapprovals(q, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(v.Reapprovals) != 0 && (r.Plan.Snapshot == nil || r.Plan.Snapshot.Documents == nil) {
+		return nil, fmt.Errorf("original pre-approval record has no full plan binding")
+	}
+	approved := Approved(*r, v.Reapprovals)
 	v.Withdrawal, err = ReadWithdrawal(q, r.ID)
 	if err != nil {
 		return nil, err
@@ -36,26 +44,13 @@ func Current(q epicplan.Queryer, root, epic string) (*View, error) {
 	if p.State == "done" || p.State == "cancelled" {
 		v.Changes = append(v.Changes, "epic is "+p.State)
 	}
-	if r.Plan.Snapshot == nil || r.Plan.Snapshot.Documents == nil {
+	if approved.Plan.Snapshot == nil || approved.Plan.Snapshot.Documents == nil {
 		return nil, fmt.Errorf("pre-approval record has no full plan binding")
 	}
-	binding, changes := currentBinding(q, root, p, *r)
+	binding, changes, identityErr := currentBinding(q, root, p, approved.Record)
+	v.IdentityError = identityErr
 	v.Changes = append(v.Changes, changes...)
-	v.Changes = append(v.Changes, epicplan.SnapshotChanges(*r.Plan.Snapshot, *binding.Snapshot)...)
-	if r.Plan.Generation != binding.Generation && slices.Equal(r.Plan.Snapshot.Validations, binding.Snapshot.Validations) {
-		v.Changes = append(v.Changes, "validation list changed")
-	}
-	cancelled := CancelledTasks(p)
-	for _, id := range cancelled {
-		if !slices.Contains(r.Cancelled, id) {
-			v.Changes = append(v.Changes, id+" cancelled")
-		}
-	}
-	for _, id := range r.Cancelled {
-		if !slices.Contains(cancelled, id) {
-			v.Changes = append(v.Changes, id+" no longer cancelled")
-		}
-	}
+	v.Changes = append(v.Changes, PlanChanges(approved, binding, CancelledTasks(p), approved.ProtectedPaths)...)
 	if len(v.Changes) == 0 {
 		v.State = "current"
 	}
@@ -63,48 +58,47 @@ func Current(q epicplan.Queryer, root, epic string) (*View, error) {
 }
 
 // Compare ledger requirements even when the default branch or its documents
-// are unavailable. Missing external evidence also pauses the run.
-func currentBinding(q epicplan.Queryer, root string, p epicplan.Plan, r Record) (epicplan.Binding, []string) {
-	var changes []string
+// are unavailable. Missing external evidence also pauses the run. The error
+// is the re-approval refusal for a changed repository or default branch.
+func currentBinding(q epicplan.Queryer, root string, p epicplan.Plan, r Record) (epicplan.Binding, []string, error) {
 	loaded, err := policy.Load(root)
 	if err != nil {
-		return p.Binding, []string{"default branch policy unavailable: " + err.Error()}
+		return p.Binding, []string{"default branch policy unavailable: " + err.Error()}, nil
 	}
 	if loaded.Source.Commit == "" {
-		return p.Binding, []string{"default branch policy unavailable"}
+		return p.Binding, []string{"default branch policy unavailable"}, nil
 	}
 	repo, repoErr := Repository(root)
-	if repoErr != nil || repo.String() != r.Repository {
-		changes = append(changes, "origin repository changed or unavailable")
+	repository := repo.String()
+	if repoErr != nil {
+		repository = ""
 	}
-	if r.Base.Ref != loaded.Source.Ref {
-		changes = append(changes, "default branch changed")
-	}
+	changes, identityErr := CheckIdentity(r, repository, loaded.Source.Ref)
 	if !slices.Equal(r.ProtectedPaths, loaded.Effective.EpicProtectedPaths) {
 		changes = append(changes, "protected paths changed")
 	}
 	binding, err := epicplan.RunBindingAt(q, r.EpicID, root, loaded.Source.Commit)
 	if err != nil {
-		return p.Binding, append(changes, "plan documents unavailable: "+err.Error())
+		return p.Binding, append(changes, "plan documents unavailable: "+err.Error()), identityErr
 	}
-	return binding, changes
+	return binding, changes, identityErr
 }
 
 // RequireCurrent is the run currency gate for subsequent epic operations. Call
 // it again with a fresh ledger snapshot immediately before sending a merge.
-func RequireCurrent(q epicplan.Queryer, root, epic, runID string) (Record, error) {
+func RequireCurrent(q epicplan.Queryer, root, epic, runID string) (Permission, error) {
 	if err := RequireEnabled(); err != nil {
-		return Record{}, err
+		return Permission{}, err
 	}
 	v, err := Current(q, root, epic)
 	if err != nil {
-		return Record{}, err
+		return Permission{}, err
 	}
 	if v == nil || v.Run.ID != runID {
-		return Record{}, fmt.Errorf("epic run is missing or has changed")
+		return Permission{}, fmt.Errorf("epic run is missing or has changed")
 	}
 	if v.State != "current" {
-		return Record{}, fmt.Errorf("epic run is %s: %s", v.State, strings.Join(v.Changes, "; "))
+		return Permission{}, fmt.Errorf("epic run is %s: %s", v.State, strings.Join(v.Changes, "; "))
 	}
-	return v.Run, nil
+	return Approved(v.Run, v.Reapprovals), nil
 }

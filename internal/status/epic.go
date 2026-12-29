@@ -88,8 +88,28 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) error {
 	}
 	if run != nil && (run.State == "paused" || run.State == "disabled") {
 		summary := open.EpicID + " pre-approval is " + run.State + ". " + strings.Join(run.Changes, ". ")
-		action := fmt.Sprintf(`fid epic withdraw %s --actor human:<name> --reason "<why>"`, open.EpicID)
-		r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-pre-approval", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: summary, NextAction: &action})
+		command := "withdraw"
+		var continuation error
+		if run.State == "paused" {
+			command = "pre-approve"
+			plan, err := epicplan.Preview(q, open.EpicID)
+			if err != nil {
+				return err
+			}
+			prior := epicrun.Approved(run.Run, run.Reapprovals)
+			continuation = epicrun.ValidateContinuation(prior, plan, epicrun.CancelledTasks(plan))
+			if continuation == nil {
+				continuation = run.IdentityError
+			}
+		}
+		item := NeedsYouItem{Kind: "epic-pre-approval", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: summary}
+		if continuation != nil {
+			item.Summary += ". " + continuation.Error()
+		} else {
+			action := fmt.Sprintf(`fid epic %s %s --actor human:<name> --reason "<why>"`, command, open.EpicID)
+			item.NextAction = &action
+		}
+		r.NeedsYou = append(r.NeedsYou, item)
 	}
 	return nil
 }

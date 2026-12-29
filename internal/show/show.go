@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/mergeready"
@@ -174,6 +175,12 @@ func (r *Result) readApprovedBrief(root string) error {
 		return err
 	}
 	defer func() { _ = q.Close() }()
+	if r.Issue.ParentID != nil {
+		r.ApprovedBrief, err = epicrun.GoverningBrief(q, *r.Issue.ParentID, r.Issue.ID)
+		if err != nil || r.ApprovedBrief != nil {
+			return err
+		}
+	}
 	r.ApprovedBrief, err = epicplan.StartedBrief(q, r.Issue.ID)
 	return err
 }

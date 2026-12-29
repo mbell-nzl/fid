@@ -3,12 +3,14 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
@@ -140,7 +142,7 @@ func TestPreApprovalRehearsalRepositoryChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 			r := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 			if r.err != nil {
 				t.Fatalf("pre-approve: %#v", r)
@@ -153,6 +155,21 @@ func TestPreApprovalRehearsalRepositoryChanges(t *testing.T) {
 				t.Fatalf("fixture changed starting commit: %s != %s", got, commit)
 			}
 			assertPreApprovalPermission(t, f, epic, runID, "paused", tc.reason)
+			addPlanCriterion(t, f, task, "Changed requirement", 1)
+			assertReapprovalStatus(t, f, epic, "the run's repository or default branch changed; send the epic back for a fix, or refuse it", "fid epic pre-approve "+epic)
+			before := snapshotWorkspacePersistence(t, f.workspace)
+			noGitHub := func(_ context.Context, args, _ []string) github.Result {
+				t.Fatalf("re-approval with a changed repository or branch reached GitHub: %s", strings.Join(args, " "))
+				return github.Result{}
+			}
+			r = runPreApproval(f, noGitHub, "human:mark", epic, epic+"\n", true, true)
+			if r.err == nil || !strings.Contains(r.stderr, "the run's repository or default branch changed") ||
+				strings.Contains(r.stderr, "Type "+epic+" to re-approve") || strings.Contains(r.stderr, "Type "+epic+" to pre-approve") {
+				t.Fatalf("changed run identity reached confirmation: %#v", r)
+			}
+			if after := snapshotWorkspacePersistence(t, f.workspace); !reflect.DeepEqual(after.journal, before.journal) {
+				t.Fatal("refused re-approval changed the journal")
+			}
 		})
 	}
 }
