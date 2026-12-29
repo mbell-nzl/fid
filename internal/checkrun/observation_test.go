@@ -2,10 +2,12 @@ package checkrun
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/mbell-nzl/fid/internal/checkrecord"
 )
 
 func TestObservationChangeBeforeLockRefusesCheckStart(t *testing.T) {
@@ -21,7 +23,8 @@ func TestObservationChangeBeforeLockRefusesCheckStart(t *testing.T) {
 		}
 	}
 	_, err := Run(context.Background(), options)
-	if err == nil || !strings.Contains(err.Error(), "evidence changed; retry") {
+	var refused *checkrecord.Refusal
+	if !errors.As(err, &refused) || refused.Code != "repository-unavailable" || refused.Details["reason"] != "changed-during-capture" {
 		t.Fatalf("stale pre-lock observation accepted: %v", err)
 	}
 	if err := options.write(func(db store) error {

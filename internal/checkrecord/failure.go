@@ -2,10 +2,21 @@ package checkrecord
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
+// RepositoryChanged refuses a check whose observation could not settle. The
+// code and reason also identify the loop's single fresh-key retry.
+func RepositoryChanged() *Refusal {
+	return &Refusal{Code: "repository-unavailable", Message: "repository observation is unsafe: changed-during-capture",
+		Details: map[string]any{"reason": "changed-during-capture", "detail": "repository evidence changed; retry"}}
+}
+
 func FailureFor(response Response) *Refusal {
+	if len(response.Checks) != 0 && slices.Contains(response.Checks[len(response.Checks)-1].Reasons, "tree-unavailable") {
+		return RepositoryChanged()
+	}
 	ids, outcomes, names, reasons := []string{}, []string{}, []string{}, []string{}
 	for _, check := range response.Checks {
 		if check.Outcome != "passed" {

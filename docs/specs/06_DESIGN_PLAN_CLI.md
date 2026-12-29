@@ -3510,8 +3510,14 @@ remain inside the short write transaction.
 
 Git worktree observations (including hand-off status) and merge-conflict
 inspection may execute configured clean filters or merge drivers. Run those
-before acquiring the journal lock. Bind the observation to the raw worktree
-bytes, index entries and flags, HEAD, effective replacement-ref mappings,
+before acquiring the journal lock. A repository capture compares two full
+observations. On a `changed-during-capture` refusal, repeat the whole capture
+(up to three more attempts, one second apart) outside that lock. Each attempt
+needs two matching observations and, for a preview, an unchanged raw-state
+binding. Other observation refusals stop immediately. Exhaustion gives
+`repository-unavailable` (precondition, exit 4, retryable), with
+`reason: changed-during-capture` and a diagnostic `detail`. Bind the observation
+to the raw worktree bytes, index entries and flags, HEAD, effective replacement-ref mappings,
 operation marker, effective Git config and attributes; recheck those inputs
 under the lock without invoking helpers. Replacement mappings include both
 original and replacement object IDs in Git's selected namespace, independent
@@ -3519,8 +3525,8 @@ of loose or packed ref storage.
 Conflict claims also recheck the local default ref/commit and the refreshed
 hand-off identity and head. Changed inputs refuse stale evidence with a retry
 message rather than recording it. Raw validation disables filesystem monitors
-and lazy fetching. A keyed check or hand-off retry looks up its original
-result before running helpers and repeats that lookup under the write lock.
+and lazy fetching. A changed raw-state recheck under the lock also refuses with that reason.
+A keyed check or hand-off retry looks up its original result before running helpers and repeats that lookup under the write lock.
 
 `epic validation verify` serializes its project-scoped retry key with a
 separate OS operation lock before reading the retry result or running checks.
@@ -3609,7 +3615,8 @@ On a terminal, output streams with controls escaped (line feeds retained).
 Human output announces `● Checking test…`, then `✓ test passed · counts for
 hand-off`, `✗ test failed`, or `⚠ test passed, but doesn't count: the tree had
 uncommitted changes`. Other reasons read `the tree changed`, `ownership was
-lost` and `a listed file wasn't kept`. Progress uses the normal role; results
+lost` and `a listed file wasn't kept`. An unavailable end observation reads
+`the repository could not be observed`. Progress uses the normal role; results
 use the success, error or warning role respectively. Each retained file adds
 `  Kept <path>`. Progress, results and kept-file details wrap at stdout's
 resolved width with two-space continuations; a complete escaped path stays
@@ -3622,7 +3629,18 @@ Child output keeps its existing escaping and terminal-only streaming,
 without layout or semantic colour added to the child's bytes.
 Ordinary unsuccessful checks do not stop later names. All passing and counting
 returns 0; any unsuccessful outcome returns 8; all passed but some do not count
-returns 4. Failure envelopes have no `result`, and name the relevant check IDs.
+returns 4. Failure envelopes have no `result`, and ordinary check failures
+name the relevant check IDs. If capture of the end observation fails with
+`changed-during-capture`, record the actual child outcome and output with
+no end-tree observation, `counts: false` and qualification reason
+`tree-unavailable`. Its end tree uses empty `head` and `tree`, false
+`dirty` and null `dirty_digest` to represent the unavailable observation.
+Close the request, stop later names and return retryable
+`repository-unavailable` with the capture reason. A capture refusal before
+a later check starts also closes the request; a refusal before the first
+start records no check. Replaying a closed request with the same key returns
+the original refusal. Retry execution once with a fresh key, as specified
+in the loop contract.
 Success summaries include `last_output_line`, the last non-blank retained line
 or `""` for empty or blank output. It skips the inserted omission marker and
 falls back to the retained head when the tail is blank. For `check-unsuccessful`
@@ -3694,8 +3712,10 @@ The old start remains unfinished in either case.
 | `check-not-qualified` | precondition / 4 | `check_ids`, `reasons` (string arrays); optional `checks` (same shape as above) |
 | `check-still-running` | conflict / 4 | `check_id` (string), `pid` (integer) |
 | `check-incomplete` | conflict / 4 | `check_ids` (string array) |
+| `repository-unavailable` | precondition / 4 | `reason` (`changed-during-capture`), `detail` (string) |
 
-All are non-retryable and have an issue subject naming the task.
+The repository-unavailable refusal is retryable and has a null subject.
+The other codes in this table are non-retryable and have an issue subject naming the task.
 `checks-not-configured` suggests `add checks to [lanes.<lane>], then merge
 .fid.toml and git fetch`. `check-still-running` suggests `wait for it to finish,
 or stop pid <pid>, then check again`.

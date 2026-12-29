@@ -350,7 +350,13 @@ func validateCheckResult(tx *sql.Tx, event Event, start checkrecord.Start) error
 	if result.FinishedAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) || !slices.Contains([]string{"passed", "failed", "timed-out", "cancelled", "spawn-failed", "signaled"}, result.Outcome) || result.OutputBytes < 0 || len(result.OutputExcerpt) > checkrecord.ExcerptLimit || !currentDigest(result.OutputDigest) || result.OutputTruncated != (result.OutputBytes > checkrecord.OutputLimit) || result.Reasons == nil || result.Artifacts == nil || result.RefusedArtifacts == nil {
 		return fmt.Errorf("invalid check result observation")
 	}
-	if err := validateCheckTree(result.Tree); err != nil {
+	// A failed final capture has no tree observation. It must terminate
+	// the request and Qualification must mark it as non-counting.
+	if result.Tree == (checkrecord.Tree{}) {
+		if requests != 1 {
+			return fmt.Errorf("missing end tree must complete the check request")
+		}
+	} else if err := validateCheckTree(result.Tree); err != nil {
 		return err
 	}
 	if result.Outcome == "passed" && (result.ExitCode == nil || *result.ExitCode != 0 || result.Signal != nil) || result.Outcome == "failed" && (result.ExitCode == nil || *result.ExitCode <= 0) || result.Outcome == "signaled" && (result.Signal == nil || result.ExitCode != nil) || result.Outcome == "spawn-failed" && (result.ExitCode != nil || result.Signal != nil) {

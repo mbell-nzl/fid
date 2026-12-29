@@ -38,11 +38,11 @@ func TestHandoffRejectsChangedReplacementRefs(t *testing.T) {
 	if !changed {
 		t.Fatal("hand-off did not reach the capture-to-lock boundary")
 	}
-	// Keep hand-off's existing rendering of raw repository invalidation errors.
-	if cli.ExitCode(result.err) != 7 || !strings.Contains(result.stderr, "evidence changed; retry") {
+	// A stale observation is retryable and retains the precise refusal reason.
+	if cli.ExitCode(result.err) != 4 || !strings.Contains(result.stderr, "evidence changed; retry") || !strings.Contains(result.stderr, `"retryable":true`) || !strings.Contains(result.stderr, `"reason":"changed-during-capture"`) {
 		t.Fatalf("hand-off accepted changed replacement evidence: %#v", result)
 	}
-	assertJSONFailureCode(t, result.stderr, "task.handoff", "internal-error")
+	assertJSONFailureCode(t, result.stderr, "task.handoff", "repository-unavailable")
 	if after := startEventCount(t, f.workspace); after != before {
 		t.Fatalf("stale hand-off appended events: before=%d, after=%d", before, after)
 	}

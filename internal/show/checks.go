@@ -25,7 +25,7 @@ func (text textWriter) checks(result Result) []string {
 			if !check.Counts && len(check.Reasons) > 0 {
 				reasons := []string{}
 				for _, reason := range check.Reasons {
-					reasons = append(reasons, map[string]string{"tree-dirty": "the tree had uncommitted changes", "tree-changed": "the tree changed", "ownership-lost": "ownership was lost", "artifact-not-kept": "a listed file wasn't kept"}[reason])
+					reasons = append(reasons, map[string]string{"tree-dirty": "the tree had uncommitted changes", "tree-changed": "the tree changed", "tree-unavailable": "the repository could not be observed", "ownership-lost": "ownership was lost", "artifact-not-kept": "a listed file wasn't kept"}[reason])
 				}
 				message += ", doesn't count: " + strings.Join(reasons, ", ")
 			}

@@ -55,23 +55,48 @@ func TestObserveRepositoryRejectsUnsafeImages(t *testing.T) {
 }
 
 // Git supplies real NUL-delimited output. The wrapper adds a file immediately
-// after untracked enumeration, deterministically simulating an external writer
-// during capture without replacing the observer or its Git parser.
-func TestObserveRepositoryRejectsChangeDuringCapture(t *testing.T) {
-	root := initRepositoryFixture(t)
-	git, err := exec.LookPath("git")
-	requireRepositorySuccess(t, err)
-	bin := t.TempDir()
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-	script := "#!/bin/sh\n" + quote(git) + " \"$@\"\nstatus=$?\ncase \"$*\" in\n*'ls-files --others'*)\nif [ ! -e " + quote(filepath.Join(bin, "changed")) + " ]; then\nprintf changed > " + quote(filepath.Join(root, "arrived.txt")) + "\nprintf done > " + quote(filepath.Join(bin, "changed")) + "\nfi;;\nesac\nexit \"$status\"\n"
-	requireRepositorySuccess(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	_, err = ObserveRepository(root)
-	if !errors.Is(err, ErrUnsafeRepository) {
-		t.Fatalf("observation error = %v, want unsafe repository", err)
+// after untracked enumeration, simulating an external writer during capture.
+//
+//nolint:paralleltest // PATH is process-global.
+func TestObserveRepositoryRetriesChangeDuringCapture(t *testing.T) {
+	for _, scenario := range []string{"settles", "keeps-changing", "preview-settles"} {
+		t.Run(scenario, func(t *testing.T) {
+			root := initRepositoryFixture(t)
+			git, err := exec.LookPath("git")
+			requireRepositorySuccess(t, err)
+			bin := t.TempDir()
+			quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+			change := "printf changed > " + quote(filepath.Join(root, "arrived.txt"))
+			if scenario == "keeps-changing" {
+				change = "printf changed >> " + quote(filepath.Join(root, "arrived.txt"))
+			} else {
+				change = "if [ ! -e " + quote(filepath.Join(root, "arrived.txt")) + " ]; then " + change + "; fi"
+			}
+			script := "#!/bin/sh\n" + quote(git) + " \"$@\"\nstatus=$?\ncase \"$*\" in\n*'ls-files --others'*)\n" + change + ";;\nesac\nexit \"$status\"\n"
+			requireRepositorySuccess(t, os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755))
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			var observation Observation
+			if scenario == "preview-settles" {
+				var preview Preview
+				preview, err = PrepareObservation(root, false)
+				if err == nil {
+					observation, err = preview.Recheck(root)
+				}
+			} else {
+				observation, err = ObserveRepository(root)
+			}
+			if scenario == "keeps-changing" {
+				var unavailable *RepositoryUnavailableError
+				if !errors.As(err, &unavailable) || unavailable.Reason != "changed-during-capture" {
+					t.Fatalf("observation error = %v, want changed-during-capture", err)
+				}
+				return
+			}
+			if err != nil || !observation.Dirty || len(observation.Entries) != 1 || observation.Entries[0].Path != "arrived.txt" || observation.Entries[0].Worktree.Digest != sha256Digest([]byte("changed")) {
+				t.Fatalf("settled observation = %#v, %v", observation, err)
+			}
+		})
 	}
-	_, statErr := os.Stat(filepath.Join(root, "arrived.txt"))
-	requireRepositorySuccess(t, statErr)
 }
 
 func TestRepositoryPathGrammarRejectsEscapes(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -69,7 +70,28 @@ func ObserveRepository(root string) (Observation, error) {
 	return captureRepository(func() (Observation, error) { return observeRepository(root) })
 }
 
+// ChangedDuringCapture identifies a transient unsafe observation. Other
+// repository refusals (hidden changes, unsupported paths, etc.) are final.
+func ChangedDuringCapture(err error) bool {
+	var unavailable *RepositoryUnavailableError
+	return errors.As(err, &unavailable) && unavailable.Reason == "changed-during-capture"
+}
+
+func retryCapture[T any](capture func() (T, error)) (T, error) {
+	for attempt := 0; ; attempt++ {
+		value, err := capture()
+		if !ChangedDuringCapture(err) || attempt == 3 {
+			return value, err
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func captureRepository(read func() (Observation, error)) (Observation, error) {
+	return retryCapture(func() (Observation, error) { return capturePair(read) })
+}
+
+func capturePair(read func() (Observation, error)) (Observation, error) {
 	first, err := read()
 	if err != nil {
 		return Observation{}, err

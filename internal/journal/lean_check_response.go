@@ -110,20 +110,21 @@ func validateCheckResponse(tx *sql.Tx, event Event) error {
 		if !final.Valid || !currentValuesEqualJSON(final.String, effect.Values["result_json"]) || response.EventID != event.EventID || response.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) || len(summaries) != len(ids) || !slices.Equal(response.NotStarted, names[len(ids):]) {
 			return fmt.Errorf("invalid completed check response")
 		}
+		expected := checkrecord.FailureFor(response)
+		captureFailed := checkrecord.Digest(response.Failure) == checkrecord.Digest(checkrecord.RepositoryChanged())
 		if len(response.NotStarted) == 0 {
-			expected := checkrecord.FailureFor(response)
 			if response.Failure == nil || response.Failure.Code != "hold-not-current" {
 				if checkrecord.Digest(expected) != checkrecord.Digest(response.Failure) {
 					return fmt.Errorf("check failure differs from its results")
 				}
 			}
 		} else if event.EventType == "check.stopped" {
-			if response.Failure == nil || !slices.Contains([]string{"hold-not-current", "check-still-running", "internal-error"}, response.Failure.Code) {
+			if !captureFailed && (response.Failure == nil || !slices.Contains([]string{"hold-not-current", "check-still-running", "internal-error"}, response.Failure.Code)) {
 				return fmt.Errorf("invalid stopped request refusal")
 			}
 		} else if response.Failure == nil || response.Failure.Code != "hold-not-current" {
-			if len(summaries) == 0 || summaries[len(summaries)-1].Outcome != "cancelled" || checkrecord.Digest(checkrecord.FailureFor(response)) != checkrecord.Digest(response.Failure) {
-				return fmt.Errorf("checks stopped without an ownership refusal or cancellation")
+			if len(summaries) == 0 || (!captureFailed && summaries[len(summaries)-1].Outcome != "cancelled") || checkrecord.Digest(expected) != checkrecord.Digest(response.Failure) {
+				return fmt.Errorf("checks stopped without an ownership refusal, cancellation or unavailable observation")
 			}
 		}
 	} else if final.Valid || response.EventID != "" || response.OccurredAt != "" || response.Failure != nil || len(response.NotStarted) != 0 {

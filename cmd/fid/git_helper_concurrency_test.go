@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
@@ -110,12 +111,30 @@ func TestGitHelpersAllowConcurrentWriters(t *testing.T) {
 				if err := conn.QueryRow(`SELECT count(*) FROM default_conflicts`).Scan(&conflicts); err != nil || conflicts != 0 {
 					t.Fatalf("stale default-conflict receipts=%d: %v", conflicts, err)
 				}
+			} else if operation == "check" && row.change == "bytes" {
+				// The edit settles, so a fresh capture can run the check on
+				// the dirty tree. The original clean observation must never
+				// qualify it for hand-off.
+				if result.err == nil || !strings.Contains(result.stderr, `"reasons":["tree-dirty"]`) {
+					t.Fatalf("settled dirty check qualified: %#v", result)
+				}
+				assertJSONFailureCode(t, result.stderr, "check.execute", "check-not-qualified")
+				conn, err := reviewwork.OpenProjection(f.workspace)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = conn.Close() }()
+				records, err := checkread.Read(conn, "FID-9f13aa")
+				if err != nil || len(records) != 1 || !records[0].Start.Tree.Dirty || records[0].Result == nil ||
+					records[0].Result.Counts || !records[0].Result.Tree.Dirty {
+					t.Fatalf("check receipt used stale evidence: %#v, %v", records, err)
+				}
 			} else if row.change != "" && row.change != "resolved" {
 				if operation == "merge" {
 					if result.err != nil || strings.Contains(result.stdout, `"kind":"rework"`) || !strings.Contains(result.stdout, "changed") {
 						t.Fatalf("stale merge evidence accepted: %#v", result)
 					}
-				} else if result.err == nil || !strings.Contains(result.stderr, "evidence changed; retry") {
+				} else if result.err == nil || !strings.Contains(result.stderr, "tracked-flags") {
 					t.Fatalf("stale repository evidence accepted: %#v", result)
 				}
 				if after := startEventCount(t, f.workspace); after != before {

@@ -68,12 +68,22 @@ names `next.claim`. Failure codes identify the refusal; their category and
 retryability are defined by the CLI's closed error-code registry. In
 particular, a stale heartbeat is `hold-not-current` (exit 4, not retryable):
 the loop stops that session. Retryable means the same request may succeed
-when its external condition changes. A retryable refusal records nothing, so
-the loop retries the identical argv, retaining any idempotency key. It waits
-1, 2, 4, 8, 16 and then 30 seconds between attempts, capped by a three-minute
+when its external condition changes. Ordinarily a retryable refusal records
+nothing, so the loop retries the identical argv, retaining any idempotency
+key. It waits 1, 2, 4, 8, 16 and then 30 seconds between attempts, capped by a three-minute
 elapsed-time budget including refused calls. It prints each retry and stops
 loudly if the budget expires. Non-retryable failures stop immediately, as do
 malformed replies, mismatched operations and unsupported contract versions.
+
+A retryable `repository-unavailable` with `error.details.reason` equal to
+`changed-during-capture` gets exactly one immediate retry, outside that
+three-minute budget. For `check.execute`, use a fresh idempotency key: a
+request that already started can have a durable non-counting result and a
+same-key replay would return its refusal. A builder running checks directly
+follows the same rule. A second such refusal stops and parks active build work
+with fid's reason. The other repository-unavailable reasons retain the
+ordinary retry policy.
+
 The current retryable public codes are `lock-unavailable` (including backup
 clone contention), `repository-unavailable`, `done-not-merged`,
 `done-ci-waiting`, `done-ci-not-green`, `done-observation-stale` and
@@ -442,6 +452,15 @@ is restored. Unscoped selection is unchanged.
   adds `id`, `name`, `outcome` and `last_output_line` for every completed
   check, including counting passes in the same request. The existing
   `check_ids`/`outcomes` or `check_ids`/`reasons` details and exits remain.
+  If the final repository capture cannot settle, the child outcome and
+  output are still recorded, but the result has no end-tree observation
+  (`head` and `tree` empty, `dirty: false`, `dirty_digest: null`),
+  `counts: false` and reason `tree-unavailable`. The command closes the
+  request and refuses with `repository-unavailable` /
+  `changed-during-capture` (exit 4, retryable). Later names are not started.
+  A capture refusal between checks also closes the request. Earlier counting
+  passes remain tied to their own observations. A same-key repeat of a closed
+  request returns its recorded refusal.
   Exit 0 with an empty checks array means the lane requires no checks.
   These output fields are additive; the contract stays `fid-cli.v2`.
 

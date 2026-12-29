@@ -60,6 +60,12 @@ A valid refusal with `error.retryable: true` retries the exact same command,
 including its retry key, after 1, 2, 4, 8, 16 and then 30 seconds. Each retry
 is printed. A three-minute elapsed budget includes the refused calls and
 backoff; exhaustion stops loudly, using the usual interruption handling.
+A retryable `repository-unavailable` with details reason
+`changed-during-capture` instead gets one immediate retry outside the
+three-minute budget. For `check`, the retry uses a fresh key because an
+earlier attempt may have already recorded a non-counting receipt. Builders
+running checks directly follow the same rule. If the repository still cannot
+be observed, the loop stops and parks active build work with fid's reason.
 Other failures stop immediately. The retryable public codes are
 `lock-unavailable`, `repository-unavailable`, `done-not-merged`,
 `done-ci-waiting`, `done-ci-not-green`, `done-observation-stale` and

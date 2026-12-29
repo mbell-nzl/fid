@@ -26,6 +26,7 @@ class FidFailure(RuntimeError):
 
 def fid(cwd, *args):
     deadline, backoff = time.monotonic() + 180, 1
+    capture_retried = False
     while True:
         p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
         raw = p.stdout if p.returncode == 0 else p.stderr
@@ -39,6 +40,18 @@ def fid(cwd, *args):
                 if not isinstance(error, dict) or not isinstance(error.get("code"), str) or not isinstance(error.get("retryable"), bool):
                     raise ValueError("error must contain a string code and boolean retryable")
             if reply["contract_version"] == "fid-cli.v2" and p.returncode != 0 and reply["ok"] is False and reply["error"]["retryable"]:
+                details = reply["error"].get("details")
+                if reply["error"]["code"] == "repository-unavailable" and isinstance(details, dict) and details.get("reason") == "changed-during-capture":
+                    if capture_retried:
+                        raise FidFailure(args, reply, raw)
+                    capture_retried = True
+                    # A check may have durably closed a non-counting receipt.
+                    # Replaying its old key cannot execute it again.
+                    if args[0] == "check" and "--idempotency-key" in args:
+                        index = args.index("--idempotency-key") + 1
+                        args = (*args[:index], args[index] + "-capture-retry", *args[index+1:])
+                    print(f"fid {args}: changed-during-capture; retrying once", file=sys.stderr, flush=True)
+                    continue
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     print("fid retry budget exhausted after 180 seconds", file=sys.stderr, flush=True)

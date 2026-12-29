@@ -24,10 +24,14 @@ write why in LOOP_REPORT and exit nonzero.
 As your last step after the last commit, run the required checks once from
 LOOP_WORKTREE through fid, using the loop's exported executable and your own hold:
 "$LOOP_FID" --json check --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR" --idempotency-key "$LOOP_SESSION-check-<n>"
-Count attempts from 1. A failure means fix, commit and run it again with the
-next attempt number. Report each check's name, outcome and last output line
-from fid's result. If checks fail for a reason outside the task (a flaky test
-or the environment), say why in the report and exit nonzero so the loop parks
+Count attempts from 1. If the JSON failure is retryable with code
+`repository-unavailable` and details reason `changed-during-capture`, retry
+the same check command once immediately with the next attempt number, without
+editing or committing. On a second such refusal, put fid's reason first in
+the report and exit nonzero. Other failures mean fix, commit
+and run it again with the next attempt number. Report each check's name,
+outcome and last output line from fid's result. If checks fail for a reason
+outside the task (a flaky test or the environment), say why in the report and exit nonzero so the loop parks
 the interruption.
 Never weaken a check or test to pass. Never merge, push, create a PR, hand
 off, record a review or complete the task: the loop owns those steps.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/holdwork"
@@ -41,11 +42,19 @@ func (options Options) writeObserved(initial bool, action func(store, func() (pr
 	return options.write(func(db store) error {
 		return action(db, func() (project.Observation, error) {
 			if observedErr != nil {
-				return project.Observation{}, observedErr
+				return project.Observation{}, captureRefusal(observedErr)
 			}
-			return preview.Recheck(options.WorkspaceRoot)
+			observation, err := preview.Recheck(options.WorkspaceRoot)
+			return observation, captureRefusal(err)
 		})
 	})
+}
+
+func captureRefusal(err error) error {
+	if project.ChangedDuringCapture(err) {
+		return checkrecord.RepositoryChanged()
+	}
+	return err
 }
 
 func (options Options) write(action func(store) error) error {
