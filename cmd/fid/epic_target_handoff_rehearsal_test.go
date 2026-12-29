@@ -6,10 +6,27 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/github"
 )
+
+func assertExpiredRunHandoffRefused(t *testing.T, f *statusFixture, args []string) {
+	t.Helper()
+	expired := *f
+	later := f.clock().Add(2 * time.Hour)
+	expired.clock = func() time.Time { return later }
+	before := startEventCount(t, f.workspace)
+	refused := runEpicTargetHandoff(t, &expired, func(context.Context, []string, []string) github.Result {
+		t.Fatal("expired hold contacted GitHub")
+		return github.Result{}
+	}, args...)
+	if refused.err == nil || !strings.Contains(refused.stderr, `"reason":"expired"`) || startEventCount(t, f.workspace) != before {
+		t.Fatalf("expired hand-off = %#v, want expired hold refusal and no event", refused)
+	}
+	assertJSONFailureCode(t, refused.stderr, "task.handoff", "hold-not-current")
+}
 
 func TestPreApprovalRehearsalHandoffRejectsMisCasedTarget(t *testing.T) {
 	t.Parallel()

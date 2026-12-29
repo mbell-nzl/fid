@@ -26,7 +26,7 @@ import (
 
 func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 	t.Parallel()
-	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	f, epic, task := preApprovalFixtureWithTaskActor(t, "sequential", `[".fid.toml"]`, "", "agent:planner")
 	configureEpicTargetMerge(t, f)
 	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Agent-filed work", "--lane", "routine", "--actor", "agent:planner", "--idempotency-key", "agent-task"), "issue.create")
 	agentTask := created["issue"].(map[string]any)["id"].(string)
@@ -46,7 +46,7 @@ func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
 	for _, item := range status["needs_you"].([]any) {
 		need := item.(map[string]any)
-		if need["kind"] == "accept" && need["subject"].(map[string]any)["id"] == agentTask {
+		if need["kind"] == "accept" && (need["subject"].(map[string]any)["id"] == agentTask || need["subject"].(map[string]any)["id"] == task) {
 			t.Fatalf("status requests individual acceptance for a signed task: %v", need)
 		}
 		if need["kind"] == "epic-approval" && need["subject"].(map[string]any)["id"] == epic {
@@ -63,11 +63,14 @@ func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 		assertTarget(next)
 	}
 	claimed, _ := lifecycleResult(t, linked.run("--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	if claimed["kind"] != "new" || claimed["task"] == nil || claimed["task"].(map[string]any)["id"] != task {
+		t.Fatalf("claim = %v, want the agent-filed task %s covered by pre-approval", claimed, task)
+	}
 	assertTarget(claimed)
 	hold := claimed["hold"].(map[string]any)["id"].(string)
 	started, _ := lifecycleResult(t, linked.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
 	assertTarget(started)
-	if started["approved_brief"].(map[string]any)["approval_id"] != run["id"] {
+	if started["task_id"] != task || started["approved_brief"].(map[string]any)["approval_id"] != run["id"] {
 		t.Fatalf("start did not bind the pre-approved plan: %v", started)
 	}
 	checked, _ := lifecycleResult(t, linked.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
@@ -82,6 +85,7 @@ func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 	branch := "epic/" + epic
 	facts := doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: run["base"].(map[string]any)["commit"].(string), BaseRef: branch}}
 	args := []string{"--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", facts.PR.URL}
+	assertExpiredRunHandoffRefused(t, &linked, args)
 	before := startEventCount(t, f.workspace)
 	for _, wrong := range []string{"trunk", "main", "epic/other"} {
 		facts.PR.BaseRef = wrong

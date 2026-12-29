@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
@@ -53,7 +54,11 @@ func prepareHandoffObservation(o Options) (handoffObservation, error) {
 	if err != nil {
 		return observation, err
 	}
-	if hold.EndedAt != nil || hold.Actor != o.Actor || hold.WorktreeID != project.WorktreeID(o.WorkspaceRoot) {
+	now := time.Now()
+	if o.Clock != nil {
+		now = o.Clock()
+	}
+	if !hold.Live(now) || hold.Actor != o.Actor || hold.WorktreeID != project.WorktreeID(o.WorkspaceRoot) {
 		return observation, nil // A stale or foreign hold cannot request PR evidence.
 	}
 	run, err := epicrun.CurrentForTask(conn, o.WorkspaceRoot, hold.TaskID)

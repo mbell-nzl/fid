@@ -7,6 +7,11 @@ import (
 
 func preApprovalFixture(t *testing.T, scheduling, protected, timing string) (*statusFixture, string, string) {
 	t.Helper()
+	return preApprovalFixtureWithTaskActor(t, scheduling, protected, timing, "human:mark")
+}
+
+func preApprovalFixtureWithTaskActor(t *testing.T, scheduling, protected, timing, taskActor string) (*statusFixture, string, string) {
+	t.Helper()
 	f := newLifecycleFixture(t)
 	f.clock = time.Now
 	appendPolicy(t, f.workspace, "\n[epic]\nprotected_paths = "+protected+"\n")
@@ -15,7 +20,7 @@ func preApprovalFixture(t *testing.T, scheduling, protected, timing string) (*st
 	identityGit(t, f.workspace, "remote", "set-url", "origin", "https://github.com/example/practice.git")
 	e, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--title", "Practice run", "--scheduling", scheduling, "--actor", "human:mark", "--idempotency-key", "epic"), "issue.create")
 	epic := e["issue"].(map[string]any)["id"].(string)
-	taskArgs := []string{"--json", "issue", "create", "--kind", "task", "--epic", epic, "--title", "Planned work", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "task"}
+	taskArgs := []string{"--json", "issue", "create", "--kind", "task", "--epic", epic, "--title", "Planned work", "--lane", "routine", "--actor", taskActor, "--idempotency-key", "task"}
 	if scheduling == "sequential" {
 		taskArgs = append(taskArgs, "--sequence", "1")
 	}
