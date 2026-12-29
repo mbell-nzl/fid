@@ -28,7 +28,8 @@ func validateTaskWorkResult(raw, status string, claim bool) error {
 		return fmt.Errorf("decode task start result: %w", err)
 	}
 	lane, present := stored.Fields["lane"]
-	if stored.Fields["status"] != status || !present || !(validTaskLane(lane) || claim && lane == nil) {
+	laneAllowed := validTaskLane(lane) || claim && lane == nil
+	if stored.Fields["status"] != status || !present || !laneAllowed {
 		return fmt.Errorf("invalid task start result: requires task_id, hold_id, %s status and a planned lane", status)
 	}
 	for _, field := range []string{"task_id", "hold_id"} {
