@@ -12,11 +12,11 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
-// bindClaimTarget records the target before handing already-started work to
-// a builder. Rework can go directly to check without another start. The
-// caller holds the journal lock from selection through the binding receipt.
+// bindClaimTarget records the target before handing run work to a builder.
+// A new claim can be withdrawn before start, and rework can go directly to
+// check. The caller holds the journal lock through the binding receipt.
 func bindClaimTarget(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result) error {
-	if result.Target == nil || result.Task.Status != "in_progress" {
+	if result.Target == nil {
 		return nil
 	}
 	run, err := epicrun.CurrentForTask(conn, options.WorkspaceRoot, result.Task.ID)
@@ -61,7 +61,7 @@ func recordClaimTarget(lock *journal.WriteLock, conn *sql.DB, options Options, r
 		return err
 	}
 	request := journal.IdempotencyRequest{OperationScope: command + ":" + cfg.ProjectID, IdempotencyKey: hold.ID + ":" + result.Target.RunID, RequestDigest: digest, RequestFieldDigests: fieldDigests}
-	fields := map[string]any{"task_id": hold.TaskID, "status": "in_progress", "hold_id": hold.ID, "lane": lane, "target": result.Target}
+	fields := map[string]any{"task_id": hold.TaskID, "status": result.Task.Status, "hold_id": hold.ID, "lane": lane, "target": result.Target}
 	raw, err := journal.MarshalCanonicalJSON(map[string]any{"fields": fields, "occurred_at": now.Format(time.RFC3339), "replayed": false, "worktree": ""})
 	if err != nil {
 		return err

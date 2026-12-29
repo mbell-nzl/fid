@@ -19,13 +19,16 @@ import (
 
 func TestPreApprovalRehearsalClaimRetainsTarget(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"resume", "rework"} {
+	for _, kind := range []string{"new", "resume", "rework"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 			configureEpicTargetMerge(t, f)
 			approveTestEpic(t, f, epic)
-			ordinaryHold := reportStart(t, f, epic, task)
+			var ordinaryHold string
+			if kind != "new" {
+				ordinaryHold = reportStart(t, f, epic, task)
+			}
 			var ordinaryHandoff string
 			if kind == "rework" {
 				reportCommit(t, f, "work.go")
@@ -46,7 +49,7 @@ func TestPreApprovalRehearsalClaimRetainsTarget(t *testing.T) {
 			claim := []string{"--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"}
 			claimed, _ := lifecycleResult(t, f.run(claim...), "next.claim")
 			hold := claimed["hold"].(map[string]any)["id"].(string)
-			if claimed["kind"] != kind || claimed["target"].(map[string]any)["run_id"] != run["id"] || (kind == "resume") != (hold == ordinaryHold) {
+			if claimed["kind"] != kind || claimed["target"].(map[string]any)["run_id"] != run["id"] || claimed["target"].(map[string]any)["branch"] != branch || (kind == "resume") != (hold == ordinaryHold) {
 				t.Fatalf("claim did not offer %s under the run: %v", kind, claimed)
 			}
 			before := startEventCount(t, f.workspace)
@@ -54,12 +57,20 @@ func TestPreApprovalRehearsalClaimRetainsTarget(t *testing.T) {
 			if repeated["hold"].(map[string]any)["id"] != hold || startEventCount(t, f.workspace) != before {
 				t.Fatalf("repeat claim changed the hold or wrote another event: %v", repeated)
 			}
-			// Already-started work can proceed directly to a fix and check.
-			// Withdraw before any run start, check or hand-off is recorded.
+			// New work has yet to start. Already-started work can proceed
+			// directly to a fix and check. Withdraw before either records
+			// a run start, check or hand-off.
 			head := reportCommit(t, f, "fix.md")
 			lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Stop before check"), "epic.withdraw")
 			if rebuilt := f.run("rebuild"); rebuilt.err != nil {
 				t.Fatalf("rebuild: %#v", rebuilt)
+			}
+			if kind == "new" {
+				before = startEventCount(t, f.workspace)
+				refused := f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "run-start")
+				if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "withdrawn") || startEventCount(t, f.workspace) != before {
+					t.Fatalf("first start after withdrawal escaped to ordinary work: %#v", refused)
+				}
 			}
 			refused := f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "run-check")
 			if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "withdrawn") {
@@ -74,8 +85,11 @@ func assertWithdrawnClaimTarget(t *testing.T, f *statusFixture, task, epic, bran
 	t.Helper()
 	before := startEventCount(t, f.workspace)
 	shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
-	if !reflect.DeepEqual(shown["approved_brief"], ordinary["approved_brief"]) || shown["issue"].(map[string]any)["revision"] != ordinary["issue"].(map[string]any)["revision"] {
-		t.Fatalf("claim changed the original approved brief or task revision: %v", shown)
+	if !reflect.DeepEqual(shown["approved_brief"], ordinary["approved_brief"]) || shown["issue"].(map[string]any)["revision"] != ordinary["issue"].(map[string]any)["revision"] || shown["issue"].(map[string]any)["status"] != ordinary["issue"].(map[string]any)["status"] {
+		t.Fatalf("claim changed the original approved brief, task status or revision: %v", shown)
+	}
+	if target, ok := shown["target"].(map[string]any); !ok || target["run_id"] != run["id"] || target["branch"] != branch {
+		t.Fatalf("withdrawn claim lost its run target: %v", shown)
 	}
 	planned, _ := lifecycleResult(t, f.run("--json", "next", "--epic", epic), "next.get")
 	entry := planned["queue"].([]any)[0].(map[string]any)
@@ -106,10 +120,10 @@ func assertWithdrawnClaimTarget(t *testing.T, f *statusFixture, task, epic, bran
 	if target := shown["target"].(map[string]any); target["run_id"] != run["id"] || target["branch"] != branch {
 		t.Fatalf("import lost withdrawn claim target: %v", shown)
 	}
-	assertClaimBindingReplayRefusesWrongTarget(t, imported, branch)
+	assertClaimBindingReplayRefusesWrongReceipt(t, imported, branch)
 }
 
-func assertClaimBindingReplayRefusesWrongTarget(t *testing.T, root, branch string) {
+func assertClaimBindingReplayRefusesWrongReceipt(t *testing.T, root, branch string) {
 	t.Helper()
 	for _, path := range mustJournalPaths(t, root) {
 		lines := splitJournalLines(mustReadCommandFile(t, path))
@@ -126,7 +140,20 @@ func assertClaimBindingReplayRefusesWrongTarget(t *testing.T, root, branch strin
 			if err := json.Unmarshal([]byte(effect.Values["result_json"].(string)), &receipt); err != nil {
 				t.Fatal(err)
 			}
-			receipt["fields"].(map[string]any)["target"].(map[string]any)["branch"] = "epic/FID-000000"
+			fields := receipt["fields"].(map[string]any)
+			status := fields["status"]
+			fields["status"] = "todo"
+			if status == "todo" {
+				fields["status"] = "in_progress"
+			}
+			effect.Values["result_json"] = mergeAdmissionJSON(t, receipt)
+			lines[i] = mergeAdmissionJSON(t, event)
+			writeBackupTestFile(t, path, strings.Join(lines, "\n")+"\n")
+			if _, err := journal.RebuildWorkspace(root, fidmigrations.FS); err == nil || !strings.Contains(err.Error(), "invalid task start result") {
+				t.Fatalf("replay accepted claim with wrong status: %v", err)
+			}
+			fields["status"] = status
+			fields["target"].(map[string]any)["branch"] = "epic/FID-000000"
 			effect.Values["result_json"] = mergeAdmissionJSON(t, receipt)
 			lines[i] = mergeAdmissionJSON(t, event)
 			writeBackupTestFile(t, path, strings.Join(lines, "\n")+"\n")

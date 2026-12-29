@@ -16,6 +16,10 @@ import (
 // ValidateTaskStartResult checks every field consumed by the start renderer,
 // including when an original result is read back without replaying its Event.
 func ValidateTaskStartResult(raw string) error {
+	return validateTaskWorkResult(raw, "in_progress")
+}
+
+func validateTaskWorkResult(raw, status string) error {
 	var stored struct {
 		Fields     map[string]any `json:"fields"`
 		OccurredAt string         `json:"occurred_at"`
@@ -23,8 +27,8 @@ func ValidateTaskStartResult(raw string) error {
 	if err := unmarshalCurrentJSON(raw, &stored); err != nil {
 		return fmt.Errorf("decode task start result: %w", err)
 	}
-	if stored.Fields["status"] != "in_progress" || !validTaskLane(stored.Fields["lane"]) {
-		return fmt.Errorf("invalid task start result: requires task_id, hold_id, in_progress status and a planned lane")
+	if stored.Fields["status"] != status || !validTaskLane(stored.Fields["lane"]) {
+		return fmt.Errorf("invalid task start result: requires task_id, hold_id, %s status and a planned lane", status)
 	}
 	for _, field := range []string{"task_id", "hold_id"} {
 		value, ok := stored.Fields[field].(string)
@@ -71,8 +75,9 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if event.EventType != "task.started" && event.EventType != "task.run-bound" {
 		return nil
 	}
+	claim := event.EventType == "task.run-bound"
 	command := "task.start"
-	if event.EventType == "task.run-bound" {
+	if claim {
 		command = "next.claim"
 	}
 	if event.CommandName != command || event.Repository != nil || event.ActorV2.ActorType != "agent" && event.ActorV2.ActorType != "human" {
@@ -90,9 +95,6 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if !ok {
 		return fmt.Errorf("invalid task start result")
 	}
-	if err := ValidateTaskStartResult(raw); err != nil {
-		return err
-	}
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 		return fmt.Errorf("decode task start result: %w", err)
 	}
@@ -101,8 +103,15 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if err := tx.QueryRow(`SELECT kind,status,lane,parent_id FROM issues WHERE id=?`, event.Aggregate.ID).Scan(&kind, &status, &lane, &parent); err != nil {
 		return fmt.Errorf("read starting task: %w", err)
 	}
-	if kind != "task" || (status != "todo" && status != "in_progress") || !lane.Valid || stored.Fields["task_id"] != event.Aggregate.ID || stored.Fields["status"] != "in_progress" || stored.Fields["lane"] != lane.String || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
+	if kind != "task" || (status != "todo" && status != "in_progress") || !lane.Valid || stored.Fields["task_id"] != event.Aggregate.ID || stored.Fields["lane"] != lane.String || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("task start result differs from planned task")
+	}
+	expectedStatus := "in_progress"
+	if claim {
+		expectedStatus = status
+	}
+	if err := validateTaskWorkResult(raw, expectedStatus); err != nil {
+		return err
 	}
 	var task, actor, since, expires string
 	var ended sql.NullString
@@ -121,19 +130,16 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if err != nil {
 		return err
 	}
-	if event.EventType == "task.run-bound" && status != "in_progress" {
-		return fmt.Errorf("claim target binding requires already-started work")
-	}
-	if status == "in_progress" {
+	if claim || status == "in_progress" {
 		if run == nil || len(event.Effects) != 1 || stored.Fields["approved_brief"] != nil {
-			return fmt.Errorf("resumed task start must bind an epic run without changing the task or its approved brief")
+			return fmt.Errorf("task run binding requires an epic run without changing the task or its approved brief")
 		}
 		bound, err := run.HasTaskReceipt(tx, event.Aggregate.ID)
 		if err != nil {
 			return err
 		}
 		if bound {
-			return fmt.Errorf("resumed task is already bound to its epic run")
+			return fmt.Errorf("task is already bound to its epic run")
 		}
 		return nil
 	}

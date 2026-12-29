@@ -283,7 +283,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 }
 
 // take records or reuses the hold on the served task at the time the order
-// was walked, with any first run binding for already-started work.
+// was walked, with any first run binding for the task.
 func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result, planned order) error {
 	if planned.kind == KindNone {
 		return nil
