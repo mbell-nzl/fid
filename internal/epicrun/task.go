@@ -109,6 +109,12 @@ func (runs TaskRuns) ForTask(q epicplan.Queryer, task, parent string) (*Record, 
 	return recordedTaskRun(q, task, candidates)
 }
 
+// HasTaskReceipt reports whether work for this run is already durably bound.
+func (r Record) HasTaskReceipt(q epicplan.Queryer, task string) (bool, error) {
+	bound, err := recordedTaskRun(q, task, []Record{r})
+	return bound != nil, err
+}
+
 func recordedTaskRun(q epicplan.Queryer, task string, candidates []Record) (*Record, error) {
 	// Decode receipts using the same Go JSON keys as their admission readers.
 	// The first start, any check request and any hand-off can bind run work.

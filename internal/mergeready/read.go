@@ -49,9 +49,9 @@ func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.R
 	if merged != 0 {
 		return nil, nil
 	}
-	run, err := epicrun.ForTask(conn, task)
-	if err != nil {
-		return nil, err
+	run, runErr := epicrun.ForTask(conn, task)
+	if runErr != nil {
+		return nil, runErr
 	}
 	if run != nil {
 		return &Result{Head: s.Handoff.Head, Target: run.Target(), Missing: []string{"epic-run-target"}, RequiredGitHubChecks: []string{}}, nil

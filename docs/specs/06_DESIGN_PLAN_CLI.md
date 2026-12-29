@@ -3162,9 +3162,12 @@ For run work, `next` includes `target` on queue entries and on the selected
 result, and `run_state` on queue entries. `start`, `check` and `handoff` include
 the same `target` object, with `run_id` and `branch` (the branch name, without
 `origin/`). Start, check and hand-off receipts retain it through replay and
-portable recovery. Checks count for a hand-off when their target, tree and
-check definition agree. `show` also names the target. Ordinary work omits
-these fields and follows its existing default-branch route.
+portable recovery. Resuming an already-started task under a run records its
+target before returning from `start` if the run has no receipt for the task
+yet. It preserves the task's revision and first approved brief. Checks count
+for a hand-off when their target, tree and check definition agree. `show`
+also names the target. Ordinary work omits these fields and follows its
+existing default-branch route.
 
 For a run task, `handoff` reads the PR from GitHub before taking the journal
 lock. It requires the recorded run repository, base branch and local head,

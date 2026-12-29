@@ -77,7 +77,7 @@ var retainedCurrentRules = map[string]currentEventRule{
 	"check.artifact-kept":            currentRule("check", workActors, currentStage(0, currentEffectKey("referenced_artifacts", "insert"), currentEffectKey("referenced_artifacts", "update")), currentStage(1, currentEffectKey("check_files", "insert"))),
 	"check.artifact-refused":         currentRule("check", workActors, currentStage(1, currentEffectKey("check_files", "insert"))),
 	"task.handed-off":                currentRule("task", workActors, currentStage(1, currentEffectKey("handoffs", "insert")), currentStage(1, currentEffectKey("issues", "update")), currentStage(1, currentEffectKey("holds", "update")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
-	"task.started":                   currentRule("task", workActors, currentStage(1, currentEffectKey("issues", "update")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
+	"task.started":                   currentRule("task", workActors, currentStage(0, currentEffectKey("issues", "update")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),
 	"policy.snapshotted":             currentRule("policy", fidActors, currentStage(1, currentEffectKey("policy_snapshots", "insert"))),
 	"hold.heartbeat":                 currentRule("hold", workActors, currentStage(1, currentEffectKey("holds", "update"))),
 	"hold.waiting":                   currentRule("hold", workActors, currentStage(1, currentEffectKey("holds", "update")), currentStage(1, currentEffectKey("questions", "insert")), currentStage(1, currentEffectKey("idempotency_results", "insert"))),

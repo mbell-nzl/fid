@@ -75,7 +75,16 @@ func Start(options Options) (Result, error) {
 			fields["approved_brief"] = brief
 		}
 		if status == "in_progress" {
-			return journal.Event{}, fields, nil
+			if run == nil {
+				return journal.Event{}, fields, nil
+			}
+			bound, err := run.HasTaskReceipt(ctx.conn, hold.TaskID)
+			if err != nil || bound {
+				return journal.Event{}, fields, err
+			}
+			// Bind resumed work before returning its run target, even if
+			// withdrawal arrives before its first check or hand-off.
+			return journal.Event{EventType: "task.started", Aggregate: journal.Aggregate{ID: hold.TaskID, Type: "task"}, Effects: []journal.Effect{}}, fields, nil
 		}
 		effects, err := ctx.startIssue(hold.TaskID)
 		if err != nil {

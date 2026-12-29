@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -64,6 +66,91 @@ func TestPreApprovalRehearsalTaskTargetPausedAndWithdrawn(t *testing.T) {
 				t.Fatal("stopped run recorded new work")
 			}
 		})
+	}
+}
+
+func TestPreApprovalRehearsalResumedTaskRetainsTarget(t *testing.T) {
+	t.Parallel()
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	ordinary, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if approved.err != nil {
+		t.Fatalf("pre-approval: %#v", approved)
+	}
+	run := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)
+	branch := "epic/" + epic
+	claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	if claimed["kind"] != "resume" || claimed["hold"].(map[string]any)["id"] != hold || claimed["target"].(map[string]any)["run_id"] != run["id"] {
+		t.Fatalf("resume did not offer the run: %v", claimed)
+	}
+	args := []string{"--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "resume-start"}
+	first := f.run(args...)
+	started, _ := lifecycleResult(t, first, "task.start")
+	if target := started["target"].(map[string]any); target["run_id"] != run["id"] || target["branch"] != branch {
+		t.Fatalf("resume start lost target: %v", started)
+	}
+	beforeRepeat := startEventCount(t, f.workspace)
+	repeated, event := lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repeat-resume"), "task.start")
+	if !reflect.DeepEqual(repeated, started) || event != nil || startEventCount(t, f.workspace) != beforeRepeat {
+		t.Fatalf("already bound resume wrote another event: %v, %v", repeated, event)
+	}
+	head := reportCommit(t, f, "notes.md")
+	lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Stop before first run check"), "epic.withdraw")
+	if rebuilt := f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild: %#v", rebuilt)
+	}
+	before := startEventCount(t, f.workspace)
+	refused := f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check")
+	if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "withdrawn") {
+		t.Fatalf("resumed run check escaped to ordinary work: %#v", refused)
+	}
+	linked := *f
+	linked.workspace = gittest.AddWorktree(t, f.workspace)
+	for _, worktree := range []*statusFixture{f, &linked} {
+		shown, _ := lifecycleResult(t, worktree.run("--json", "show", task), "issue.show")
+		if target := shown["target"].(map[string]any); target["run_id"] != run["id"] || target["branch"] != branch || shown["issue"].(map[string]any)["revision"] != ordinary["issue"].(map[string]any)["revision"] {
+			t.Fatalf("resumed work lost target or changed revision: %v", shown)
+		}
+		if !reflect.DeepEqual(shown["approved_brief"], ordinary["approved_brief"]) {
+			t.Fatalf("resume changed the first start's approved brief: %v", shown)
+		}
+		planned, _ := lifecycleResult(t, worktree.run("--json", "next", "--epic", epic), "next.get")
+		entry := planned["queue"].([]any)[0].(map[string]any)
+		if planned["task"] != nil || entry["run_state"] != "withdrawn" || entry["target"].(map[string]any)["branch"] != branch {
+			t.Fatalf("withdrawn resumed task offered by next: %v", planned)
+		}
+		pr := doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseRef: "trunk"}}
+		for _, command := range []commandExecutionResult{
+			worktree.run("--json", "merge", "record", task, "--handoff", "HOF-abcdef", "--head", head, "--attempt", "ordinary-attempt", "--actor", "agent:merger"),
+			runDone(t, worktree, doneRunner(t, pr, nil), "--json", "done", task, "--actor", "agent:finisher"),
+		} {
+			if command.err == nil || !strings.Contains(command.stderr, branch) {
+				t.Fatalf("withdrawn run escaped to default: %#v", command)
+			}
+		}
+	}
+	refused = runEpicTargetHandoff(t, f, func(context.Context, []string, []string) github.Result {
+		t.Fatal("withdrawn run contacted GitHub")
+		return github.Result{}
+	}, "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", "https://github.com/example/practice/pull/63")
+	if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "withdrawn") {
+		t.Fatalf("resumed run hand-off escaped to ordinary work: %#v", refused)
+	}
+	if retry := f.run(args...); retry.err != nil || retry.stdout != first.stdout {
+		t.Fatalf("resumed start retry = %#v, want original receipt", retry)
+	}
+	if startEventCount(t, f.workspace) != before {
+		t.Fatal("withdrawn run recorded new work")
+	}
+	archive := filepath.Join(t.TempDir(), "resumed-target.zip")
+	lifecycleResult(t, f.run("--json", "export", "create", archive), "export.create")
+	imported := gittest.NewWorkspace(t)
+	lifecycleResult(t, executeCommandForTest(imported, "--json", "export", "import", archive, "--repository", imported, "--idempotency-key", "import-target"), "export.import")
+	shown, _ := lifecycleResult(t, executeCommandForTest(imported, "--json", "show", task), "issue.show")
+	if target := shown["target"].(map[string]any); target["run_id"] != run["id"] || target["branch"] != branch {
+		t.Fatalf("import lost the withdrawn resumed task's target: %v", shown)
 	}
 }
 

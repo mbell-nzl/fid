@@ -91,6 +91,12 @@ func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 		}
 	}
 	facts.PR.BaseRef = branch
+	facts.PR.HeadSHA = facts.PR.BaseSHA
+	refused := runEpicTargetHandoff(t, &linked, doneRunner(t, facts, nil), args...)
+	if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "PR head differs") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("handoff with a different PR head = %#v, want refusal naming %s and no event", refused, branch)
+	}
+	facts.PR.HeadSHA = head
 	first := runEpicTargetHandoff(t, &linked, doneRunner(t, facts, nil), args...)
 	handoff, _ := lifecycleResult(t, first, "task.handoff")
 	assertTarget(handoff)
@@ -220,11 +226,30 @@ func TestPreApprovalRehearsalTaskTargetChecks(t *testing.T) {
 		t.Fatalf("ordinary check counted for run: %#v", refused)
 	}
 	checked, _ := lifecycleResult(t, f.run(append(slices.Clone(checkArgs), "run-check")...), "check.execute")
-	if checked["target"].(map[string]any)["branch"] != branch {
+	firstRun := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)["id"]
+	if target := checked["target"].(map[string]any); target["branch"] != branch || target["run_id"] != firstRun {
 		t.Fatalf("run check: %v", checked)
 	}
+	lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Start a new run"), "epic.withdraw")
+	approved = runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if approved.err != nil {
+		t.Fatalf("second pre-approval: %#v", approved)
+	}
+	secondRun := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)["id"]
+	if secondRun == firstRun {
+		t.Fatal("second run reused the first run's identity")
+	}
+	before := startEventCount(t, f.workspace)
+	refused = runEpicTargetHandoff(t, f, doneRunner(t, facts, nil), args...)
+	if refused.err == nil || !strings.Contains(refused.stderr, "checks-unsatisfied") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("prior run check counted for new run on the same branch: %#v", refused)
+	}
+	newCheck, _ := lifecycleResult(t, f.run(append(slices.Clone(checkArgs), "second-run-check")...), "check.execute")
+	if target := newCheck["target"].(map[string]any); target["branch"] != branch || target["run_id"] != secondRun {
+		t.Fatalf("second run check: %v", newCheck)
+	}
 	handoff, _ := lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, facts, nil), args...), "task.handoff")
-	if handoff["result_ids"].([]any)[0] != checked["checks"].([]any)[0].(map[string]any)["id"] {
+	if handoff["target"].(map[string]any)["run_id"] != secondRun || handoff["result_ids"].([]any)[0] != newCheck["checks"].([]any)[0].(map[string]any)["id"] {
 		t.Fatalf("handoff did not use the run's check: %v", handoff)
 	}
 	if rebuilt := f.run("rebuild"); rebuilt.err != nil {

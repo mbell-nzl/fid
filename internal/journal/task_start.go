@@ -34,8 +34,13 @@ func ValidateTaskStartResult(raw string) error {
 	}
 	count := 4
 	if value, ok := stored.Fields["target"]; ok {
-		var target epicrecord.TaskTarget
-		if decodeCheckJSON(epicChangeJSON(value), &target) != nil || !target.Valid() {
+		fields, ok := value.(map[string]any)
+		if !ok || !currentKeys(fields, "run_id branch") {
+			return fmt.Errorf("invalid task start result: invalid epic target")
+		}
+		runID, runOK := fields["run_id"].(string)
+		branch, branchOK := fields["branch"].(string)
+		if !runOK || !branchOK || !(epicrecord.TaskTarget{RunID: runID, Branch: branch}).Valid() {
 			return fmt.Errorf("invalid task start result: invalid epic target")
 		}
 		count++
@@ -86,7 +91,7 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if err := tx.QueryRow(`SELECT kind,status,lane,parent_id FROM issues WHERE id=?`, event.Aggregate.ID).Scan(&kind, &status, &lane, &parent); err != nil {
 		return fmt.Errorf("read starting task: %w", err)
 	}
-	if kind != "task" || status != "todo" || !lane.Valid || stored.Fields["task_id"] != event.Aggregate.ID || stored.Fields["status"] != "in_progress" || stored.Fields["lane"] != lane.String || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
+	if kind != "task" || (status != "todo" && status != "in_progress") || !lane.Valid || stored.Fields["task_id"] != event.Aggregate.ID || stored.Fields["status"] != "in_progress" || stored.Fields["lane"] != lane.String || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("task start result differs from planned task")
 	}
 	var task, actor, since, expires string
@@ -105,6 +110,19 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	run, err := epicrun.ValidateTaskTarget(tx, event.Aggregate.ID, target)
 	if err != nil {
 		return err
+	}
+	if status == "in_progress" {
+		if run == nil || len(event.Effects) != 1 || stored.Fields["approved_brief"] != nil {
+			return fmt.Errorf("resumed task start must bind an epic run without changing the task or its approved brief")
+		}
+		bound, err := run.HasTaskReceipt(tx, event.Aggregate.ID)
+		if err != nil {
+			return err
+		}
+		if bound {
+			return fmt.Errorf("resumed task is already bound to its epic run")
+		}
+		return nil
 	}
 	ids := []string{event.Aggregate.ID}
 	var brief *epicplan.ApprovedBrief
