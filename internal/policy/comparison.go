@@ -14,7 +14,8 @@ import (
 )
 
 // Comparison describes committed changes against the locally known task target.
-// Recompute it for each check and hand-off; start retains no base.
+// Tip pins the observed tracking commit for run work. Recompute the comparison
+// for each check and hand-off; start retains no base.
 type Comparison struct {
 	Ref, Tip, Base, Head string
 	Paths                []string
@@ -38,18 +39,30 @@ func Compare(root, task string, target *epicrecord.TaskTarget) (Comparison, erro
 		}
 		return Comparison{}, &checkrecord.Refusal{Code: "comparison-unavailable", TaskID: task, Message: "cannot compare this task's committed changes", Details: map[string]any{"ref": ref, "problem": problem}}
 	}
-	source, err := ComparisonSource(root, target)
-	comparison.Ref = source.Ref
-	if err != nil {
-		return fail(err.Error())
+	var revision string
+	if target == nil {
+		ref, err := defaultRef(root)
+		if err != nil {
+			return fail(err.Error())
+		}
+		comparison.Ref = strings.TrimPrefix(ref, "refs/remotes/")
+		// Ordinary work needs only the merge-base, so let Git resolve the
+		// default ref in that command without another process for the tip.
+		revision = ref
+	} else {
+		source, err := ComparisonSource(root, target)
+		comparison.Ref = source.Ref
+		if err != nil {
+			return fail(err.Error())
+		}
+		comparison.Tip, revision = source.Commit, source.Commit
 	}
-	comparison.Tip = source.Commit
 	head, err := gitPolicy(root, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return fail(err.Error())
 	}
 	comparison.Head = strings.TrimSpace(string(head))
-	base, err := gitPolicy(root, "merge-base", comparison.Head, comparison.Tip)
+	base, err := gitPolicy(root, "merge-base", comparison.Head, revision)
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {

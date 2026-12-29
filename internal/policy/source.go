@@ -121,12 +121,20 @@ func gitPolicy(root string, args ...string) ([]byte, error) {
 	return output, nil
 }
 
-// DefaultSource resolves only the local origin default ref, without fetching.
-func DefaultSource(root string) (Source, error) {
+func defaultRef(root string) (string, error) {
 	target, err := gitPolicy(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
 	ref := strings.TrimSpace(string(target))
 	if err != nil || !strings.HasPrefix(ref, "refs/remotes/origin/") || ref == "refs/remotes/origin/HEAD" {
-		return Source{}, sourceError(Source{}, "origin's default branch is unknown")
+		return "", sourceError(Source{}, "origin's default branch is unknown")
+	}
+	return ref, nil
+}
+
+// DefaultSource resolves only the local origin default ref, without fetching.
+func DefaultSource(root string) (Source, error) {
+	ref, err := defaultRef(root)
+	if err != nil {
+		return Source{}, err
 	}
 	commitBytes, err := gitPolicy(root, "rev-parse", "--verify", ref+"^{commit}")
 	if err != nil {
@@ -141,11 +149,7 @@ func DefaultSource(root string) (Source, error) {
 // branch must exist locally in its own right. Policy callers use Load instead.
 func ComparisonSource(root string, target *epicrecord.TaskTarget) (Source, error) {
 	if target == nil {
-		source, err := DefaultSource(root)
-		if problem, ok := err.(*SourceError); ok {
-			source.Ref = problem.Ref
-		}
-		return source, err
+		return DefaultSource(root)
 	}
 	source := Source{Ref: "origin/" + target.Branch}
 	ref := "refs/remotes/" + source.Ref
