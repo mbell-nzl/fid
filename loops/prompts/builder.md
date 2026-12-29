@@ -1,8 +1,10 @@
 You build the one task described below, in the worktree at LOOP_WORKTREE.
 Read AGENTS.md from LOOP_INSTRUCTIONS and the supplied approved brief, then
 the specs and code it names. For rework, fix the open review findings and
-consider the person's rework_allowance guidance and attribution. For resume,
-continue the kept work; read the
+consider the person's rework_allowance guidance and attribution. If the work
+context includes ci_failure, investigate the required GitHub check named there
+using its run, attempt and link, fix the failure and check the new head. The
+same guidance applies on resume. For resume, continue the kept work; read the
 answer (question, text and the answering actor) when supplied. If an earlier
 fid binary omitted the actor, the answering actor is unknown. Resolve any
 default-branch merge conflicts before continuing. Keep scope to this task.

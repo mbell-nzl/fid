@@ -50,6 +50,7 @@ is exit 0. A nonzero exit never means that there is no work.
 | `usage record` | `usage.record` | 0, 2, 3, 4, 5, 6, 7 |
 | `usage report` | `usage.report` | 0, 2, 3, 4, 5, 6, 7 |
 | `hold <task> --actor human:<name> --reason <why>` | `task.hold` | 0, 2, 3, 4, 5, 6, 7 |
+| `rework ci-failure <task>` | `rework.ci-failure` | 0, 2, 3, 4, 5, 6, 7 |
 | `review record <task>` | `review.record` | 0, 2, 3, 4, 5, 6, 7 |
 | `finding answer <finding>` | `finding.answer` | 0, 2, 3, 4, 5, 6, 7 |
 | `finding defer <finding>` | `finding.defer` | 0, 2, 3, 4, 5, 6, 7 |
@@ -95,9 +96,9 @@ worktree's hold atomically. Both have exactly these kinds:
 
 - `new`: build the task, beginning with `start`.
 - `resume`: continue interrupted work, or the worktree's live hold.
-- `rework`: fix the task after changes were requested or update an approved
-  PR that conflicts with or is behind the local default branch, check and hand off
-  again; it is already started.
+- `rework`: fix the task after changes were requested, fix a recorded CI
+  failure or update an approved PR that conflicts with or is behind the local
+  default branch, check and hand off again; it is already started.
 - `review`: review the declared stream and all required profiles.
 - `judge`: judge merge readiness after required reviews approve, once per
   hand-off, as an actor who neither built nor reviewed the task. The `review`
@@ -153,9 +154,9 @@ Its optional `rework` object contains `cause` (`default-conflict` or
 For `default-behind`, `conflicting_paths` is empty.
 Non-UTF-8 paths also have optional `conflicting_path_bytes` (base64 per path).
 The loop merges the default branch, checks and hands off again. No review
-round is created by this return; only CHANGES rounds count against the
-review rework cap. A separate trusted `merge.max_behind_updates` cap (positive
-integer, default 3) bounds consecutive completed clean default-behind updates.
+round is created by this return and it consumes zero review rework rounds.
+The review rework cap counts CHANGES rounds and CI-failure returns. A separate
+trusted `merge.max_behind_updates` cap (positive integer, default 3) bounds consecutive completed clean default-behind updates.
 fid counts the linked ledger receipts, including resumed holds, and resets
 at an ordinary hand-off, conflict or changed fingerprint. At the cap, another
 update is withheld: the builder gets `none` with
@@ -191,6 +192,38 @@ same-task hold replacements when an update is interrupted or lapses before
 hand-off. It stops at an ordinary hand-off without an update receipt. Other
 new hand-offs still receive their own judge call. The added fields are
 optional; the version stays `fid-cli.v2`.
+
+At startup, after sessions and before stopping at idle, the loop reads
+`status.ci_candidates` when present. Each item names `task_id`, `epic_id`
+(null for no epic), `handoff_id`, `head`, `pr` and `required_checks`.
+It covers unmerged in-review tasks in every lane and uses today's trusted
+policy. The loop observes only candidates in its scope. It checks the exact
+open PR head, latest completed required check, and failed Actions job in the
+current run attempt, then repeats the observation. Cancelled, skipped,
+missing and running checks cannot trigger a return. A required check failure
+seen at the automatic merge gate also triggers this observation, using a
+fresh candidate for the same hand-off.
+
+`rework ci-failure <task> --handoff <id> --head <sha> --check <name>
+--run <id> --attempt <n> --url <link> --actor <actor>` accepts a human or
+agent work actor's observation offline. It rechecks the latest hand-off,
+current required check names, unmerged task and kept builder reservation,
+and refuses a live review claim. A recorded merge or unresolved automatic
+merge request prevents the return. One immutable receipt atomically moves
+the task to `in_progress` and returns the original kept worktree to rework.
+The reply is `{task_id, id, returned}`; `returned: false` reports an already
+recorded failure with its original receipt ID. A stale hand-off is refused
+even on retry. No additional review round is created.
+
+Both forms of `next` provide optional `ci_failure` with
+`{handoff_id, head, check, run_id, attempt, url}` for rework and resumptions
+until a new hand-off. A fresh failed attempt consumes one rework round.
+The same task/head/check/run/attempt cannot consume another round even after
+an unchanged hand-off. If the cap is exceeded, the existing `rework-cap`
+wait applies and a person's allowance can release it. At idle, a successful
+CI return makes the loop select work again. Before exiting at idle, the loop
+also peeks in its scoped builder worktree and selects again if CI rework is
+available, including when another observer recorded the return first.
 
 When a served task has any rework allowance, both forms of `next` include
 the optional object `rework_allowance: {decision_id, rounds, reason, actor,
@@ -595,6 +628,12 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "judge_rounds?[].agrees?"
     ],
     "project.status": [
+      "ci_candidates?[].task_id",
+      "ci_candidates?[].epic_id",
+      "ci_candidates?[].handoff_id",
+      "ci_candidates?[].head",
+      "ci_candidates?[].pr",
+      "ci_candidates?[].required_checks",
       "needs_you[].kind",
       "needs_you[].subject.id",
       "warnings?[].kind",
@@ -641,6 +680,12 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.text",
       "answer.decision_id",
       "answer.actor?",
+      "ci_failure?.handoff_id",
+      "ci_failure?.head",
+      "ci_failure?.check",
+      "ci_failure?.run_id",
+      "ci_failure?.attempt",
+      "ci_failure?.url",
       "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",
@@ -671,6 +716,12 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "answer.text",
       "answer.decision_id",
       "answer.actor?",
+      "ci_failure?.handoff_id",
+      "ci_failure?.head",
+      "ci_failure?.check",
+      "ci_failure?.run_id",
+      "ci_failure?.attempt",
+      "ci_failure?.url",
       "rework_fingerprint_unchanged?",
       "rework?.cause",
       "rework?.default_ref",
@@ -689,6 +740,11 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "review?.handoff.base",
       "review?.stream",
       "review?.required_profiles"
+    ],
+    "rework.ci-failure": [
+      "task_id",
+      "id",
+      "returned"
     ],
     "task.start": [
       "task_id",

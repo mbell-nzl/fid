@@ -4,6 +4,12 @@
   "ok": true,
   "operation": "project.status",
   "result": {
+    "ci_candidates?[].epic_id": null,
+    "ci_candidates?[].handoff_id": null,
+    "ci_candidates?[].head": null,
+    "ci_candidates?[].pr": null,
+    "ci_candidates?[].required_checks": null,
+    "ci_candidates?[].task_id": null,
     "needs_you[].kind": [
       "accept"
     ],

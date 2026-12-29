@@ -71,7 +71,7 @@ func loopField(t *testing.T, value any, path []string) any {
 	return loopField(t, item, path[1:])
 }
 
-var loopVolatile = regexp.MustCompile(`^(?:(?:FID|HLD|RCL|USG|HOF|CHK|RND|FND|FRS|QST|PDN|CMP|EVR|AC)-[0-9a-f]{6}(?:-[0-9]+)?|[0-9a-f]{40}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)$`)
+var loopVolatile = regexp.MustCompile(`^(?:(?:FID|HLD|RCL|USG|HOF|CFR|CHK|RND|FND|FRS|QST|PDN|CMP|EVR|AC)-[0-9a-f]{6}(?:-[0-9]+)?|[0-9a-f]{40}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)$`)
 var loopEmbeddedFinding = regexp.MustCompile(`RND-[0-9a-f]{6}(?:-[0-9]+)?`)
 
 func loopStable(value any) any {
@@ -161,14 +161,15 @@ func (c *loopContract) sets() {
 func TestLoopContractDeclaration(t *testing.T) {
 	t.Parallel()
 	d := readLoopDeclaration(t)
-	if d.Version != "fid-cli.v2" || len(d.Fields) != 26 {
+	if d.Version != "fid-cli.v2" || len(d.Fields) != 27 {
 		t.Fatalf("incomplete declaration: %+v", d)
 	}
 	for operation, paths := range map[string][]string{
-		"next.claim":   {"hold.model"},
-		"merge.record": {"id", "task_id", "handoff_id", "head", "actor", "at", "attempt_key"},
-		"merge.finish": {"id", "intent_id", "outcome", "merge_commit", "actor", "at"},
-		"merge.clear":  {"id", "stop_id", "actor", "reason", "at"},
+		"next.claim":        {"hold.model"},
+		"rework.ci-failure": {"id", "task_id", "returned"},
+		"merge.record":      {"id", "task_id", "handoff_id", "head", "actor", "at", "attempt_key"},
+		"merge.finish":      {"id", "intent_id", "outcome", "merge_commit", "actor", "at"},
+		"merge.clear":       {"id", "stop_id", "actor", "reason", "at"},
 	} {
 		for _, path := range paths {
 			if !slices.Contains(d.Fields[operation], path) {

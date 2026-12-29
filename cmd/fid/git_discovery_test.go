@@ -60,8 +60,8 @@ func assertEveryProjectCommandRefuses(t *testing.T, start string, want repositor
 	t.Helper()
 	inputs := t.TempDir()
 	cases := projectCommandRefusalCases(t, start, inputs)
-	if len(cases) != 62 {
-		t.Fatalf("project commands = %d, want every project-opening leaf (62)", len(cases))
+	if len(cases) != 63 {
+		t.Fatalf("project commands = %d, want every project-opening leaf (63)", len(cases))
 	}
 	before := make([]map[string]workspaceSnapshotEntry, len(watched))
 	for index, directory := range watched {
@@ -189,6 +189,8 @@ func projectCommandFlags(key, outside string) []string {
 		return []string{"--hold", "HLD-1", "--interrupted", "--reason", "Refusal"}
 	case "answer":
 		return nil
+	case "rework ci-failure":
+		return []string{"--handoff", "HOF-aaaaaa", "--head", strings.Repeat("a", 40), "--check", "quality", "--run", "1", "--attempt", "1", "--url", "https://github.com/owner/repo/actions/runs/1"}
 	case "rework allow":
 		return []string{"--rounds", "1", "--reason", "Refusal"}
 	case "done":

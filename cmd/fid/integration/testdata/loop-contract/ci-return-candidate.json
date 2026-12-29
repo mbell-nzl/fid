@@ -1,0 +1,39 @@
+{
+  "contract_version": "fid-cli.v2",
+  "exit": 0,
+  "ok": true,
+  "operation": "project.status",
+  "result": {
+    "ci_candidates?[].epic_id": [
+      null
+    ],
+    "ci_candidates?[].handoff_id": [
+      "\u003cHOF\u003e"
+    ],
+    "ci_candidates?[].head": [
+      "\u003ccommit\u003e"
+    ],
+    "ci_candidates?[].pr": [
+      "https://github.com/mbell-nzl/fid/pull/63"
+    ],
+    "ci_candidates?[].required_checks": [
+      [
+        "quality"
+      ]
+    ],
+    "ci_candidates?[].task_id": [
+      "\u003cFID\u003e"
+    ],
+    "needs_you[].kind": [],
+    "needs_you[].subject.id": [],
+    "warnings?[].kind": [
+      "checks-not-configured"
+    ],
+    "warnings?[].next_action": [
+      "add checks to [lanes.routine], then merge .fid.toml and git fetch"
+    ],
+    "warnings?[].summary": [
+      "No checks set for Routine in .fid.toml"
+    ]
+  }
+}

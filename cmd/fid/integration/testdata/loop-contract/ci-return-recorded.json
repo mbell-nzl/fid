@@ -1,0 +1,11 @@
+{
+  "contract_version": "fid-cli.v2",
+  "exit": 0,
+  "ok": true,
+  "operation": "rework.ci-failure",
+  "result": {
+    "id": "\u003cCFR\u003e",
+    "returned": true,
+    "task_id": "\u003cFID\u003e"
+  }
+}
