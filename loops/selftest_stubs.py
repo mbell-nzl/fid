@@ -233,7 +233,8 @@ def stub(name):
                     else:
                         check["conclusion"] = "failure"
                     log_event(root, "ci-check-" + (check["conclusion"] or "running"))
-                print(json.dumps([{"check_runs": [check]}]))
+                checks = [{**check, **item} for item in json.loads(os.getenv("STUB_CI_CHECK_RUNS", "[{}]"))]
+                print(json.dumps([{"check_runs": [item]} for item in checks]))
             elif args[:2] == ["api", "repos/test/project/actions/runs/123"]:
                 print(json.dumps({"id": 123, "head_sha": head, "run_attempt": 2}))
             elif args[:2] == ["api", "repos/test/project/actions/runs/123/attempts/2/jobs?per_page=100"]:

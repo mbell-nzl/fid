@@ -2005,17 +2005,32 @@ else:
                 self.assertIn("rework: FID-123abc", result.stdout)
 
     def test_merge_gate_ci_failure_returns_standard_builder_in_same_loop(self):
-        for scenario in ("ci-return-merge-gate", "ci-return-merge-gate-race", "ci-return-merge-gate-recovered",
-                         "ci-return-merge-gate-handoff-changed"):
-            with self.subTest(scenario=scenario):
-                result, calls = self.run_loop(scenario, usage="none")
+        gate = "ci-return-merge-gate"
+        failed = {"id": 43, "name": "checks", "status": "completed", "conclusion": "failure",
+                  "completed_at": "2026-12-28T07:59:00Z"}
+        running = {"id": 44, "name": "extra", "status": "in_progress", "conclusion": None, "completed_at": None}
+        cases = [(gate, [{}], True), (gate + "-race", [{}], True),
+                 (gate + "-recovered", [{}], False), (gate + "-handoff-changed", [{}], False)]
+        # An unrelated merge blocker must not hide the required failure,
+        # regardless of which check the API lists first.
+        for sibling in (failed, running):
+            cases.extend([(gate, [sibling, {}], True), (gate, [{}, sibling], True)])
+        # A newer successful run or an unfinished run of quality itself
+        # means the old failure does not warrant a return.
+        cases.extend([
+            (gate, [{}, {**running, "name": "quality"}], False),
+            (gate, [failed, {}, {"id": 44, "status": "completed", "conclusion": "success",
+                                "completed_at": "2026-12-28T09:00:00Z"}], False),
+        ])
+        for scenario, checks, expect_return in cases:
+            with self.subTest(scenario=scenario, checks=checks):
+                result, calls = self.run_loop(scenario, usage="none",
+                                              settings={"STUB_CI_CHECK_RUNS": json.dumps(checks)})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 reads = [c[0].removeprefix("ci-check-") for c in calls if c[0].startswith("ci-check-")]
                 recovered = scenario.endswith("-recovered")
-                changed = scenario.endswith("-handoff-changed")
-                expect_return = not recovered and not changed
                 expected_reads = ["running"] * 3 + ["failure"]
-                if not changed:
+                if expect_return or recovered:
                     expected_reads += ["failure", "success" if recovered else "failure"]
                 self.assertEqual(reads, expected_reads, result.stdout)
                 gate_reads = [i for i, c in enumerate(calls) if c[0] == "gh" and c[2][:2] == ["pr", "view"]

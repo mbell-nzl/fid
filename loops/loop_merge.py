@@ -15,26 +15,35 @@ def github_checks(cwd, head, required, run, repo):
     pages = json.loads(run(cwd, "gh", "api", endpoint + "/check-runs?filter=all&per_page=100",
                            "--hostname", "github.com", "--paginate", "--slurp"))
     latest = {}
+    unfinished = {}
     for page in pages:
         for check in page["check_runs"]:
             name = check["name"]
             if check["head_sha"] != head:
                 raise RuntimeError(f"GitHub check {name}: head differs from ready head")
             if check["status"] != "completed" or not check["completed_at"]:
-                raise RuntimeError(f"GitHub check {name}: unfinished ({check['status']})")
+                unfinished.setdefault(name, check["status"])
+                continue
             # Draft and published runs can share a name and head. API ordering
             # and pagination do not determine the latest completed result.
             order = (check["completed_at"], check["id"])
             if name not in latest or order > latest[name][0]:
                 latest[name] = (order, check["conclusion"])
+    # A required failure can coexist with other merge blockers. Signal it
+    # after reading every page, so the return path can confirm it afresh.
+    # An unfinished run of that same check prevents a current failure claim.
+    for name, (_, conclusion) in latest.items():
+        if name in required and name not in unfinished and conclusion == "failure":
+            raise RequiredCheckFailed(f"GitHub check {name}: {conclusion}")
+    if unfinished:
+        name, status = next(iter(unfinished.items()))
+        raise RuntimeError(f"GitHub check {name}: unfinished ({status})")
     passed = set()
     for name, (_, conclusion) in latest.items():
         # A skipped draft matrix can have a different name from its ready
         # shards. Required checks must still supply explicit success.
         if conclusion == "skipped" and name not in required:
             continue
-        if conclusion == "failure" and name in required:
-            raise RequiredCheckFailed(f"GitHub check {name}: {conclusion}")
         if conclusion != "success":
             raise RuntimeError(f"GitHub check {name}: {conclusion}")
         passed.add(name)
