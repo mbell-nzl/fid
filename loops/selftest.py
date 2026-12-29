@@ -1209,10 +1209,12 @@ else:
                               ("retryable", (None, 0, 1, "true", [], {}))):
             for value in values:
                 malformed_errors[f"{field}={value!r}"] = {**failure["error"], field: value}
-        for scenario in ("success", "persistent", "nonretryable", "wrong-contract", "wrong-operation",
+        for scenario in ("success", "repository-other", "persistent", "nonretryable", "wrong-contract", "wrong-operation",
                          "missing-error", *malformed_errors):
             with self.subTest(scenario=scenario):
                 envelope = json.loads(json.dumps(failure))
+                if scenario == "repository-other":
+                    envelope["error"].update(code="repository-unavailable", details={"reason": "not-a-repository"})
                 if scenario == "nonretryable": envelope["error"]["retryable"] = False
                 if scenario == "wrong-contract": envelope["contract_version"] = "fid-cli.future"
                 if scenario == "wrong-operation": envelope["operation"] = "task.done"
@@ -1222,7 +1224,7 @@ else:
                 def execute(argv, **kwargs):
                     calls.append(argv)
                     self.assertLessEqual(len(calls), 16, "retry stop bound")
-                    ok = scenario != "persistent" and len(calls) == (4 if scenario == "success" else 2)
+                    ok = scenario != "persistent" and len(calls) == (4 if scenario in ("success", "repository-other") else 2)
                     return subprocess.CompletedProcess(argv, 0 if ok else 4,
                         json.dumps(success) if ok else "", "" if ok else json.dumps(envelope))
                 def sleep(delay):
@@ -1230,12 +1232,12 @@ else:
                     now[0] += delay
                 output = io.StringIO()
                 with mock.patch.object(loop.sp, "run", side_effect=execute), mock.patch.object(loop.time, "monotonic", side_effect=lambda:now[0]), mock.patch.object(loop.time, "sleep", side_effect=sleep), contextlib.redirect_stderr(output):
-                    if scenario == "success":
+                    if scenario in ("success", "repository-other"):
                         self.assertEqual(loop.fid(".", *args), success["result"])
                     else:
                         with self.assertRaisesRegex(RuntimeError, "fid .*start"):
                             loop.fid(".", *args)
-                if scenario == "success":
+                if scenario in ("success", "repository-other"):
                     self.assertEqual(delays, [1,2,4])
                 elif scenario == "persistent":
                     self.assertEqual(delays, [1,2,4,8,16,30,30,30,30,29])
@@ -1246,6 +1248,92 @@ else:
                     self.assertEqual(len(calls), 1)
                 self.assertTrue(all(call == calls[0] for call in calls))
                 self.assertEqual(output.getvalue().count("retrying"), len(delays))
+
+    def test_repository_capture_retry_is_once_with_a_fresh_check_key(self):
+        failure = {"contract_version": "fid-cli.v2", "operation": "check.execute", "ok": False,
+                   "error": {"code": "repository-unavailable", "retryable": True,
+                             "details": {"reason": "changed-during-capture", "detail": "repository changed during capture"}}}
+        success = {"contract_version": "fid-cli.v2", "operation": "check.execute", "ok": True,
+                   "result": {"task_id": "FID-123abc", "checks": []}}
+        args = ("check", "--hold", "HLD-123abc", "--actor", "agent:builder", "--idempotency-key", "first-key")
+        for persistent in (False, True):
+            with self.subTest(persistent=persistent):
+                calls, now = [], [0]
+                def execute(argv, **kwargs):
+                    calls.append(argv)
+                    # Checks can take far longer than the general retry budget.
+                    now[0] += 600
+                    self.assertLessEqual(len(calls), 2, "capture retry exceeded its own budget")
+                    ok = len(calls) == 2 and not persistent
+                    return subprocess.CompletedProcess(argv, 0 if ok else 4,
+                        json.dumps(success) if ok else "", "" if ok else json.dumps(failure))
+                output = io.StringIO()
+                with mock.patch.object(loop.sp, "run", side_effect=execute), mock.patch.object(loop.time, "monotonic", side_effect=lambda: now[0]), mock.patch.object(loop.time, "sleep") as sleep, contextlib.redirect_stderr(output):
+                    if persistent:
+                        with self.assertRaisesRegex(loop.FidFailure, "changed-during-capture"):
+                            loop.fid(".", *args)
+                    else:
+                        self.assertEqual(loop.fid(".", *args), success["result"])
+                    sleep.assert_not_called()
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(calls[0][:-1], calls[1][:-1])
+                self.assertNotEqual(calls[0][-1], calls[1][-1])
+                self.assertIn("changed-during-capture", output.getvalue())
+
+    def test_repository_capture_retry_reuses_handoff_key(self):
+        failure = {"contract_version": "fid-cli.v2", "operation": "task.handoff", "ok": False,
+                   "error": {"code": "repository-unavailable", "retryable": True,
+                             "details": {"reason": "changed-during-capture", "detail": "repository changed during capture"}}}
+        success = {"contract_version": "fid-cli.v2", "operation": "task.handoff", "ok": True,
+                   "result": {"task_id": "FID-123abc", "status": "in_review", "handoff_id": "HOF-123abc",
+                              "pr": "https://github.com/example/project/pull/1", "head": "a" * 40, "base": "b" * 40,
+                              "required_checks": [], "result_ids": []}}
+        args = ("handoff", "--hold", "HLD-123abc", "--actor", "agent:builder", "--pr", success["result"]["pr"],
+                "--idempotency-key", "handoff-key")
+        for persistent in (False, True):
+            with self.subTest(persistent=persistent):
+                calls, now = [], [0]
+                def execute(argv, **kwargs):
+                    calls.append(argv)
+                    now[0] += 600
+                    self.assertLessEqual(len(calls), 2, "capture retry exceeded its own budget")
+                    ok = len(calls) == 2 and not persistent
+                    return subprocess.CompletedProcess(argv, 0 if ok else 4,
+                        json.dumps(success) if ok else "", "" if ok else json.dumps(failure))
+                with mock.patch.object(loop.sp, "run", side_effect=execute), mock.patch.object(loop.time, "monotonic", side_effect=lambda: now[0]), mock.patch.object(loop.time, "sleep") as sleep, contextlib.redirect_stderr(io.StringIO()):
+                    if persistent:
+                        with self.assertRaisesRegex(loop.FidFailure, "changed-during-capture") as raised:
+                            loop.fid(".", *args)
+                        self.assertEqual(raised.exception.code, "repository-unavailable")
+                        self.assertIn("repository changed during capture", str(raised.exception))
+                    else:
+                        self.assertEqual(loop.fid(".", *args), success["result"])
+                    sleep.assert_not_called()
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(calls[0], calls[1])
+                self.assertEqual(tuple(calls[1][-len(args):]), args)
+
+    def test_repository_capture_retry_hands_off_or_parks(self):
+        for behavior in ("settles", "persistent"):
+            with self.subTest(behavior=behavior):
+                result, calls = self.run_loop("default-behind", usage="none", settings={"STUB_CAPTURE_FAILURE": behavior})
+                commands = [c[2][1] for c in calls if c[0] == "fid"]
+                checks = [c[2] for c in calls if c[0] == "fid" and c[2][1] == "check"]
+                self.assertEqual(len(checks), 2, calls)
+                self.assertEqual(checks[0][:-1], checks[1][:-1])
+                self.assertNotEqual(checks[0][-1], checks[1][-1])
+                if behavior == "settles":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(commands.count("handoff"), 1)
+                    self.assertNotIn("park", commands)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertNotIn("handoff", commands)
+                    self.assertEqual(commands[-2:], ["park", "backup"])
+                    park = next(c[2] for c in calls if c[0] == "fid" and c[2][1] == "park")
+                    self.assertIn("--interrupted", park)
+                    self.assertIn("changed-during-capture", park[park.index("--reason") + 1])
+                    self.assertIn("changed-during-capture", result.stderr)
 
     def test_judge_role(self):
         result,calls=self.run_loop("judge",usage="none")
@@ -1322,7 +1410,7 @@ else:
         for instruction in ('targeted tests only', 'go test -run', 'internal/journal', 'cmd/fid', 'internal/export',
                             'Never run full suites', 'after the last commit',
                             '"$LOOP_FID" --json check --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR"',
-                            '--idempotency-key "$LOOP_SESSION-check-<n>"', 'attempts from 1',
+                            '--idempotency-key "$LOOP_SESSION-check-<n>"', 'attempts from 1', 'repository-unavailable', 'changed-during-capture', 'retry the same check command once', "put fid's reason first in the report",
                             'fix, commit and run it again', "each check's name, outcome and last output line",
                             'outside the task', 'exit nonzero', 'live ledger', 'own hold', 'waiting park'):
             with self.subTest(instruction=instruction):

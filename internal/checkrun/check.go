@@ -229,6 +229,10 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 				var err error
 				record = checkrecord.Record{}
 				record.Start, err = ex.start(db, name, observe)
+				if captureFailureDetail(err) != "" {
+					stopped = true
+					return ex.stop(db, index, err)
+				}
 				return err
 			})
 			if err != nil {
@@ -262,9 +266,13 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		result := process.Result
 		err = options.writeObserved(false, func(db store, observe func() (project.Observation, error)) error {
 			observation, err := observe()
-			if err != nil {
+			captureDetail := captureFailureDetail(err)
+			captureFailed := captureDetail != ""
+			if err != nil && !captureFailed {
 				return err
 			}
+			// An exhausted capture supplies no end tree. Preserve the child
+			// outcome, but close the receipt without a counting pass.
 			result.Tree = tree(observation)
 			result.FinishedAt = db.now.Format(time.RFC3339Nano)
 			current := db.current()
@@ -282,11 +290,11 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			result.Counts = result.Outcome == "passed" && len(result.Reasons) == 0
 			record.Result = &result
 			ex.response.Checks = append(ex.response.Checks, summary(record))
-			complete := index == len(ex.options.Names)-1 || process.StopError != nil || ctx.Err() != nil
+			complete := captureFailed || index == len(ex.options.Names)-1 || process.StopError != nil || ctx.Err() != nil
 			if complete {
 				ex.response.Complete = true
 				ex.response.NotStarted = append([]string{}, ex.options.Names[index+1:]...)
-				ex.response.Failure = aggregateFailure(ex.response)
+				ex.response.Failure = checkrecord.FailureFor(ex.response, captureDetail)
 				if process.StopError != nil {
 					var refused *holdwork.Refusal
 					if asHoldRefusal(process.StopError, &refused) {
@@ -306,7 +314,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 				return ex.response, err
 			}
 		}
-		if process.StopError != nil || ctx.Err() != nil {
+		if ex.response.Complete || process.StopError != nil || ctx.Err() != nil {
 			break
 		}
 	}
@@ -446,6 +454,14 @@ func (ex *execution) start(db store, name string, observe func() (project.Observ
 		err = ex.commitProgress(db, event)
 	}
 	return start, err
+}
+
+func captureFailureDetail(err error) string {
+	var refused *checkrecord.Refusal
+	if errors.As(err, &refused) {
+		return refused.RepositoryChangeDetail()
+	}
+	return ""
 }
 
 func responseError(response checkrecord.Response) error {

@@ -80,7 +80,7 @@ func (r *reportReader) readChecks(t taskReport) error {
 		} else {
 			finished[c.Start.ID] = true
 			text += fmt.Sprintf(" · %s · receipt counts: %t", c.Result.Outcome, c.Result.Counts)
-			if c.Result.Tree.Head != c.Start.Tree.Head {
+			if c.Result.Tree.Head != "" && c.Result.Tree.Head != c.Start.Tree.Head {
 				text += " · finished at " + c.Result.Tree.Head
 			}
 			if len(c.Result.Reasons) > 0 {

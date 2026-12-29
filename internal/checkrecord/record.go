@@ -37,6 +37,8 @@ func Digest(value any) string {
 
 func BytesDigest(raw []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) }
 
+// The zero Tree in a Result represents an unavailable end observation.
+// A Start always carries a complete observation.
 type Tree struct {
 	Head        string  `json:"head"`
 	Tree        string  `json:"tree"`
@@ -131,7 +133,9 @@ func Qualification(start, end Tree, outcome string, current, allKept bool) []str
 		reasons = append(reasons, "tree-dirty")
 	}
 	start.Head, end.Head = "", ""
-	if Digest(start) != Digest(end) {
+	if end == (Tree{}) {
+		reasons = append(reasons, "tree-unavailable")
+	} else if Digest(start) != Digest(end) {
 		reasons = append(reasons, "tree-changed")
 	}
 	if !current {

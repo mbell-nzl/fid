@@ -21,6 +21,7 @@ func TestQualificationBindsTheTreeAndRecordsEveryMissingCondition(t *testing.T) 
 		{"same tree", clean, clean, true, true, []string{}},
 		{"another commit with the same tree", clean, Tree{Head: "commit-b", Tree: "tree-a"}, true, true, []string{}},
 		{"another tree", clean, Tree{Head: "commit-b", Tree: "tree-b"}, true, true, []string{"tree-changed"}},
+		{"unavailable end tree", clean, Tree{}, true, true, []string{"tree-unavailable"}},
 		{"all missing conditions", dirty, clean, false, false, []string{"tree-dirty", "tree-changed", "ownership-lost", "artifact-not-kept"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {

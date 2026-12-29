@@ -19,36 +19,38 @@ func ObserveHead(root string) (Observation, error) {
 	if err := lockguard.Check("Git worktree observation"); err != nil {
 		return Observation{}, err
 	}
-	return captureRepository(func() (Observation, error) {
-		observation := Observation{Root: root, WorktreeID: WorktreeID(root)}
-		status, err := localHeadGit(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
-		if err != nil {
-			return Observation{}, err
-		}
-		if len(status) != 0 {
-			observation.Dirty = true
-			return observation, nil
-		}
-		flags, err := localHeadGit(root, "ls-files", "-v", "-z")
-		if err != nil {
-			return Observation{}, err
-		}
-		for _, entry := range strings.Split(string(flags), "\x00") {
-			if len(entry) > 0 && (entry[0] == 'S' || entry[0] >= 'a' && entry[0] <= 'z') {
-				return Observation{}, unsafeRepositoryReason("tracked-flags", "tracked assume-unchanged or skip-worktree entry")
-			}
-		}
-		head, err := localHeadGit(root, "rev-parse", "--verify", "HEAD^{commit}")
-		if err != nil {
-			return Observation{}, err
-		}
-		tree, err := localHeadGit(root, "rev-parse", "--verify", strings.TrimSpace(string(head))+"^{tree}")
-		if err != nil {
-			return Observation{}, err
-		}
-		observation.HeadOID, observation.TreeOID = strings.TrimSpace(string(head)), strings.TrimSpace(string(tree))
+	return captureRepository(func() (Observation, error) { return observeHead(root) })
+}
+
+func observeHead(root string) (Observation, error) {
+	observation := Observation{Root: root, WorktreeID: WorktreeID(root)}
+	status, err := localHeadGit(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
+	if err != nil {
+		return Observation{}, err
+	}
+	if len(status) != 0 {
+		observation.Dirty = true
 		return observation, nil
-	})
+	}
+	flags, err := localHeadGit(root, "ls-files", "-v", "-z")
+	if err != nil {
+		return Observation{}, err
+	}
+	for _, entry := range strings.Split(string(flags), "\x00") {
+		if len(entry) > 0 && (entry[0] == 'S' || entry[0] >= 'a' && entry[0] <= 'z') {
+			return Observation{}, unsafeRepositoryReason("tracked-flags", "tracked assume-unchanged or skip-worktree entry")
+		}
+	}
+	head, err := localHeadGit(root, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return Observation{}, err
+	}
+	tree, err := localHeadGit(root, "rev-parse", "--verify", strings.TrimSpace(string(head))+"^{tree}")
+	if err != nil {
+		return Observation{}, err
+	}
+	observation.HeadOID, observation.TreeOID = strings.TrimSpace(string(head)), strings.TrimSpace(string(tree))
+	return observation, nil
 }
 
 func localHeadGit(root string, args ...string) ([]byte, error) {

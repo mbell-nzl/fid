@@ -206,7 +206,7 @@ func renderCheckOperationFailure(cmd *cobra.Command, operation string, cause err
 	return writeHumanFailure(cmd, operation, failure, cause)
 }
 
-var checkReasonText = map[string]string{"tree-dirty": "the tree had uncommitted changes", "tree-changed": "the tree changed", "ownership-lost": "ownership was lost", "artifact-not-kept": "a listed file wasn't kept"}
+var checkReasonText = map[string]string{"tree-dirty": "the tree had uncommitted changes", "tree-changed": "the tree changed", "tree-unavailable": "the repository could not be observed", "ownership-lost": "ownership was lost", "artifact-not-kept": "a listed file wasn't kept"}
 
 func writeCheckResult(output humanOutput, record checkrecord.Record) error {
 	result := record.Result

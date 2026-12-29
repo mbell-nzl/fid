@@ -28,7 +28,7 @@ func discoverWorkspaceRoot(cmd *cobra.Command) (string, error) {
 }
 
 // renderRepositoryRefusal writes the refusal for a project command whose
-// discovery or build protection refused, and returns its error. It returns
+// discovery, capture or build protection refused, and returns its error. It returns
 // nil for other causes so each command's renderer can handle them.
 func renderRepositoryRefusal(cmd *cobra.Command, cause error) error {
 	message := repositoryRefusalMessage(cause)
@@ -57,13 +57,15 @@ func renderRepositoryRefusal(cmd *cobra.Command, cause error) error {
 	return writeHumanFailure(cmd, leafOperation(cmd), failure, cause)
 }
 
-// repositoryRefusalMessage returns the message for a discovery refusal, or ""
+// repositoryRefusalMessage returns a recognised repository refusal, or ""
 // when cause is not one.
 func repositoryRefusalMessage(cause error) string {
 	var access *config.BuildAccessError
 	switch {
 	case errors.As(cause, &access):
 		return access.Message
+	case project.ChangedDuringCapture(cause):
+		return cause.Error()
 	case errors.Is(cause, project.ErrNotARepository):
 		return "fid needs a git repository"
 	case errors.Is(cause, project.ErrUnsafeLedger):
