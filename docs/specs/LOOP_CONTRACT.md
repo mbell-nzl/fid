@@ -81,8 +81,14 @@ three-minute budget. For `check.execute`, use a fresh idempotency key: a
 request that already started can have a durable non-counting result and a
 same-key replay would return its refusal. A builder running checks directly
 follows the same rule. A second such refusal stops and parks active build work
-with fid's reason. The other repository-unavailable reasons retain the
-ordinary retry policy.
+with fid's reason. For `project.backup`, `backup-timeout` is a special
+retryable repository-unavailable reason. fid has recorded the failure,
+so the loop prints it and proceeds to the next step when this is the
+first consecutive failure (or another backup has already succeeded).
+It checks `project.status`'s backup record to count consecutive failures
+across loop restarts. A timeout that follows another recorded failure stops
+the loop, as does an unavailable record. Other repository-unavailable
+reasons retain the ordinary retry policy.
 
 The current retryable public codes are `lock-unavailable` (including backup
 clone contention), `repository-unavailable`, `done-not-merged`,

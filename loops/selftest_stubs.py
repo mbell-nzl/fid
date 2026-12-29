@@ -519,6 +519,10 @@ def stub(name):
             result["handoff"] = {"id": "HOF-123abc", "head": "a" * 40, "pr": "https://github.com/test/project/pull/" + task}
     if command == "status":
         result = {"needs_you": []}
+        if os.getenv("STUB_BACKUP_OUTCOMES"):
+            state = root / "backup-state"
+            if state.exists():
+                result["backup"] = json.loads(state.read_text())
         if scenario.startswith("ci-return") and (not (root / "ci-returned").exists() or (root / "handed-off").exists()):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             (root / "ci-head").write_text(head)
@@ -686,6 +690,23 @@ def stub(name):
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "mode": "interrupted", "kept_for_worktree": True, "reason": "failure"}
     if command == "backup":
         result = {"backup": {"outcome": "pushed"}}
+        if os.getenv("STUB_BACKUP_OUTCOMES"):
+            outcomes = os.environ["STUB_BACKUP_OUTCOMES"].split(",")
+            attempts = root / "backup-attempts"
+            index = int(attempts.read_text()) if attempts.exists() else 0
+            attempts.write_text(str(index + 1))
+            outcome = outcomes[index] if index < len(outcomes) else "pushed"
+            state = root / "backup-state"
+            previous = json.loads(state.read_text())["consecutive_failures"] if state.exists() else int(os.getenv("STUB_BACKUP_PREVIOUS_FAILURES", "0"))
+            timeout = outcome == "timeout"
+            state.write_text(json.dumps({"consecutive_failures": previous + 1 if timeout else 0,
+                                         "record_error": None, "latest": {"outcome": "failed" if timeout else "pushed",
+                                             "failure": {"kind": "timeout"} if timeout else None}}))
+            if timeout:
+                print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                                  "error": {"code": "repository-unavailable", "retryable": True,
+                                            "details": {"reason": "backup-timeout", "detail": "git network command timed out"}}}), file=sys.stderr)
+                sys.exit(4)
     if (scenario in ("park-failure", "backup-failure") and command == "heartbeat" or
             scenario == "park-failure" and command == "park" or
             scenario == "backup-failure" and command == "backup"):

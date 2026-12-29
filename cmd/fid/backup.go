@@ -111,6 +111,8 @@ func backupFailure(cmd *cobra.Command, cause error) (cli.Failure, error) {
 		return cli.NewFailure(cli.CodeLockUnavailable, cli.BoundedMessage(failed.Error()), nil, map[string]any{"lock_path": failed.Path})
 	case backup.KindTargetUnreachable:
 		return unavailable("not-a-repository")
+	case backup.KindTimeout:
+		return unavailable("backup-timeout")
 	case backup.KindPushRejected:
 		return unavailable("push-rejected")
 	case backup.KindDifferentLedger:

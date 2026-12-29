@@ -389,7 +389,7 @@ below, and `fid status` warns until a target is set (below).
 
 `fid backup` copies the ledger off the machine (decisions record D4 / F1). It
 takes no arguments. It exports the ledger in `export create`'s format,
-validates the archive as `export validate` does, writes it into the project's
+validates the archive, writes it into the project's
 folder in the backup repository, commits and pushes. The project ID in
 `.fid.toml` names the folder, and must match the ledger's; a backup never
 replaces a folder another ledger of the project wrote, such as another
@@ -399,7 +399,20 @@ credentials. Backups run outside fid's write path: a backup takes no journal
 lock and appends no Event, and no other command pushes. The loop runs it after
 each task and a daily cron job runs it too; concurrent backups wait for each
 other. `04_TRD_CONFIG.md` section 2.4 has the folder, the clone and the
-record. Text success output is an unboxed receipt:
+record. Mark amended ADR-0015 point 3 on 2026-12-30 (FID-583918). Backups
+confirm the previously validated Event stream by digest, in order, with
+LF between canonical Events, and validate only newly appended Events
+against a private replay checkpoint. The checkpoint's own digest is in
+the backup record. An absent, changed or unreadable prefix, checkpoint
+or record forces complete validation, as does a last full validation
+more than 24 hours old, a clock earlier than that validation, or a
+different running fid executable. Archive member, Artifact and manifest
+validation still runs every time. The backup record's `validation` field
+says `full` or `incremental` when Event validation ran. Standalone export
+and restore still check every Event. A fault in the incremental
+validation of new Events can go unnoticed for up to a day.
+
+Text success output is an unboxed receipt:
 
 ```text
 ✓ Pushed backup <project-id>/ · commit <40 hex digits>
@@ -422,7 +435,8 @@ failure:
 | Malformed or unreadable user config | `invalid-argument` / 2 | `argument`: user config path; `allowed`: `["valid project.backup configuration"]` | `user-config` |
 | `.fid.toml` missing, invalid, or naming a project other than the ledger's | `invalid-argument` / 2 | `argument`: absolute `.fid.toml` path; `allowed`: `["[project] id matching the ledger's project ID"]` | `project-identity` |
 | Another backup holds fid's clone for longer than the 2-minute wait | `lock-unavailable` / 4 | `lock_path` | `lock-unavailable` |
-| Target unreachable, not a repository, or a network command timed out after two minutes | `repository-unavailable` / 4 | `reason: not-a-repository`; `detail`: git's message or the timeout | `target-unreachable` |
+| Target unreachable or not a repository | `repository-unavailable` / 4 | `reason: not-a-repository`; `detail`: git's message | `target-unreachable` |
+| A network command timed out after two minutes and its process group was cleaned up | `repository-unavailable` / 4 | `reason: backup-timeout`; `detail`: the timeout | `timeout` |
 | Target rejected the push | `repository-unavailable` / 4 | `reason: push-rejected`; `detail`: git's account of the rejection | `push-rejected` |
 | The project's folder holds another ledger's backup, names no ledger, or names a terminal Event absent from this journal | `repository-unavailable` / 4 | `reason: different-ledger`; `detail`: the mismatched genesis hashes, missing terminal Event hash, or missing manifest evidence | `different-ledger` |
 | Export or its validation failed, or reading the journal for genesis or ancestry failed | `internal-error` / 7 | `{}` | `export-failed` |
@@ -433,7 +447,12 @@ The subject is null and `invalid-argument`'s `value` is null.
 except that `different-ledger` persists until a person keeps one ledger for
 the project (`04_TRD_CONFIG.md` section 2.4). Task 1.2b adds two
 `repository-unavailable` reasons, `push-rejected` and `different-ledger`,
-which Mark approved on 7 and 8 November 2026 (decisions record). Outside
+which Mark approved on 7 and 8 November 2026 (decisions record).
+For `backup-timeout`, the loop prints the failure and proceeds after one
+recorded timeout, leaving the failed status visible until a backup
+succeeds. It stops when a timeout follows another recorded failure or
+when it cannot confirm the recorded timeout. Other failures retain
+their usual retry policy. Outside
 a repository, at an unsafe ledger location, and in a repository without a
 ledger, `backup` refuses as every project command does (section 1) and
 records nothing, because there is no ledger to record in. If the record

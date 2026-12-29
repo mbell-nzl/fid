@@ -16,7 +16,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
-func journalArchiveEntries(workspaceRoot, scratch string) ([]archiveEntry, int, string, error) {
+func journalArchiveEntries(workspaceRoot, scratch string, validateEvents bool) ([]archiveEntry, int, string, error) {
 	journalDir := filepath.Join(config.LedgerDir(workspaceRoot), config.JournalDirName)
 	files, err := os.ReadDir(journalDir)
 	if err != nil {
@@ -37,10 +37,16 @@ func journalArchiveEntries(workspaceRoot, scratch string) ([]archiveEntry, int, 
 		lineNumber := 0
 		err = readEventLines(input, func(line []byte) error {
 			lineNumber++
-			hash, err := validateJournalLine(line, tracker)
-			if err == nil {
-				// A backup never holds history that restore would refuse.
-				err = validateExportedLine(line)
+			// Backup stages the same bytes, then runs archive validation
+			// before publication. Only standalone export checks them here.
+			var err error
+			if validateEvents {
+				terminal, err = validateJournalLine(line, tracker)
+				if err == nil {
+					err = validateExportedLine(line)
+				}
+			} else {
+				terminal = digest(line)
 			}
 			if err != nil {
 				var unsupported *journal.SchemaUnsupportedError
@@ -53,7 +59,6 @@ func journalArchiveEntries(workspaceRoot, scratch string) ([]archiveEntry, int, 
 				return err
 			}
 			count++
-			terminal = hash
 			return nil
 		})
 		closeErr := input.Close()

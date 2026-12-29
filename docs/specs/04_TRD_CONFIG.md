@@ -727,7 +727,8 @@ tail under the record's lock: a whole record missing only its newline gets
 the newline, and any other fragment is cut back to the last complete line,
 since no reader can use it. Every line before the new one is then a complete
 record, though a reader may still find a torn last line between attempts.
-Each line is a JSON object with every key present:
+Each line is a JSON object. The original keys are always present, and
+the validation keys are optional so older records remain readable:
 
 | Key | Value |
 |---|---|
@@ -738,9 +739,20 @@ Each line is a JSON object with every key present:
 | `commit` | the target's `main` once the backup is done; null on failure |
 | `archive_digest`, `event_count`, `terminal_event_hash` | the export's; null on failure |
 | `failure` | null, or `{kind, message}` |
+| `validation` | `full` or `incremental` when Event validation ran |
+| `validation_checkpoint` | SHA-256 of the reusable private replay checkpoint, when saved |
+
+The checkpoint lives in fid's locked cache of the backup target, per
+ledger location, and contains its last full validation time, running
+executable digest, validated Event count and prefix digest, and the
+private replay projection. The recorded checkpoint digest covers that
+whole file. If a backup cannot save the checkpoint, it can still succeed.
+The next backup uses complete validation when the checkpoint cannot
+be confirmed from the record. Neither the checkpoint nor the backup
+record is sent to the backup repository.
 
 `kind` is one of `no-target`, `user-config`, `project-identity`,
-`lock-unavailable`, `target-unreachable`, `push-rejected`,
+`lock-unavailable`, `target-unreachable`, `timeout`, `push-rejected`,
 `different-ledger`, `export-failed` and `internal`, matching the CLI failures
 in the CLI spec. `pushed` and
 `unchanged` are both successful backups: the target holds the ledger as
