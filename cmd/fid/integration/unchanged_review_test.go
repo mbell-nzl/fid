@@ -3,23 +3,34 @@
 package integration
 
 import (
+	"bytes"
+	"encoding/json"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/journal"
 )
 
 // A historical or manual hand-off can carry forward CHANGES without fixing
 // the change. Only the kept builder can pick it up again.
 func TestNextReturnsUnchangedReviewToBuilder(t *testing.T) {
 	t.Parallel()
-	for _, newHead := range []bool{false, true} {
-		name := "same-head"
-		if newHead {
-			name = "same-fingerprint"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		newHead bool
+		legacy  bool
+	}{
+		{"same-head", false, false},
+		{"same-fingerprint", true, false},
+		{"legacy-same-head", false, true},
+		{"legacy-same-fingerprint", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root, binary := handoffJourneyRepo(t, true)
 			builder := loopWorker{t, binary, root, "agent:builder"}
@@ -29,10 +40,18 @@ func TestNextReturnsUnchangedReviewToBuilder(t *testing.T) {
 			reviewer.wantNext("", true, "review", task)
 			changes := loopRound(reviewer, task, "CHANGES", "changes", []string{"code"})
 			roundID := p21PathString(t, changes, "result", "round", "id")
-			if newHead {
+			if tc.newHead {
 				closureRun(t, root, "git", "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "commit", "--allow-empty", "-qm", "Same change, new head")
 			}
 			handoff, hold := unchangedReviewHandoff(t, builder, task, "unchanged")
+			if tc.legacy {
+				legacyReviewHandoffReceipt(t, root, handoff)
+				builder.call("rebuild")
+			}
+			before := p21Path(t, builder.call("review", "list", task), "result", "rounds").([]any)
+			if len(before) != 1 || before[0].(map[string]any)["current"] != true {
+				t.Fatalf("fixture must retain the fingerprint-bound review: %v", before)
+			}
 			builder.wantNext("", false, "rework", task)
 			reviewer.wantNext("", true, "none", "")
 			if got := builder.call("show", task); p21PathString(t, got, "result", "issue", "status") != "in_review" {
@@ -47,6 +66,9 @@ func TestNextReturnsUnchangedReviewToBuilder(t *testing.T) {
 			if got := builder.call("show", task); p21PathString(t, got, "result", "handoff", "id") != handoff || p21PathString(t, got, "result", "issue", "status") != "in_progress" {
 				t.Fatalf("rebuild lost the returned work: %v", got)
 			}
+			if got := builder.wantNext("", true, "resume", task); p21PathString(t, got, "result", "hold", "id") != newHold || p21PathString(t, got, "result", "hold", "replaces") != hold {
+				t.Fatalf("rebuild lost the linked reservation: %v", got)
+			}
 			builder.call("start", "--hold", newHold, "--actor", builder.actor, "--idempotency-key", "restart")
 			archive := filepath.Join(t.TempDir(), "returned-review.zip")
 			builder.call("export", "create", archive)
@@ -55,7 +77,49 @@ func TestNextReturnsUnchangedReviewToBuilder(t *testing.T) {
 			if len(rounds) != 1 || rounds[0].(map[string]any)["id"] != roundID || rounds[0].(map[string]any)["findings"].([]any)[0].(map[string]any)["open"] != true {
 				t.Fatalf("return changed the review evidence: %v", rounds)
 			}
+			if !reflect.DeepEqual(rounds, before) {
+				t.Fatalf("returned review evidence differs after rebuild: %v / %v", before, rounds)
+			}
 		})
+	}
+}
+
+// The old writer observed judge_binding only after a judge round. Recreate that
+// receipt format in the test-owned journal before rebuilding the projection.
+// The hand-off is the final event, and all its other evidence stays intact.
+func legacyReviewHandoffReceipt(t *testing.T, root, handoff string) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(config.LedgerDir(root), "journal", "*.jsonl"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("find fixture journal: %v / %v", files, err)
+	}
+	path := files[len(files)-1]
+	raw := bytes.TrimSuffix(readP21File(t, path), []byte("\n"))
+	start := bytes.LastIndexByte(raw, '\n') + 1
+	var event journal.Event
+	if err := json.Unmarshal(raw[start:], &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.EventType != "task.handed-off" || len(event.Effects) == 0 || event.Effects[0].Table != "handoffs" || event.Effects[0].PK["id"] != handoff {
+		t.Fatalf("last event is not the fixture hand-off: %v", event)
+	}
+	var receipt map[string]json.RawMessage
+	values := event.Effects[0].Values
+	if err := json.Unmarshal([]byte(values["record_json"].(string)), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	delete(receipt, "judge_binding")
+	legacy, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values["record_json"] = string(legacy)
+	encoded, err := journal.MarshalCanonicalJSON(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(append(raw[:start], encoded...), '\n'), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
