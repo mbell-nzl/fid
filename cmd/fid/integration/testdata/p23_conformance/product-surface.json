@@ -40,6 +40,7 @@
     "policy_snapshots",
     "projection_aggregates",
     "projection_dates",
+    "projection_epic_work_order",
     "projection_event_ids",
     "projection_files",
     "projection_issue_edits",
