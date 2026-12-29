@@ -568,6 +568,13 @@ def stub(name):
         (root / "handed-off").touch()
         result = {"task_id": "FID-123abc", "status": "in_review", "handoff_id": "HOF-123abc", "pr": JUDGE_PR["url"],
                   "head": "a" * 40, "base": "b" * 40, "required_checks": [], "result_ids": []}
+    capture_failure = os.getenv("STUB_CAPTURE_FAILURE")
+    if command == "check" and (capture_failure == "persistent" or capture_failure == "settles" and not (root / "capture-failed").exists()):
+        (root / "capture-failed").touch()
+        print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                          "error": {"code": "repository-unavailable", "retryable": True,
+                                    "details": {"reason": "changed-during-capture", "detail": "repository evidence changed; retry"}}}), file=sys.stderr)
+        sys.exit(4)
     if command == "check" and scenario.startswith(("default-behind", "ci-return", "unchanged-rework")):
         if unchanged_rework and rework_case == "changed-back":
             subprocess.run([os.environ["STUB_GIT"], "reset", "--hard", (root / "prior-head").read_text()], check=True, capture_output=True)

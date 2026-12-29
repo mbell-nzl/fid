@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestObserveRepositoryNotARepositoryReason(t *testing.T) {
@@ -55,14 +56,56 @@ func TestRepositoryUnavailableCauseFixtures(t *testing.T) {
 
 func TestRepositoryCaptureChangeReason(t *testing.T) {
 	t.Parallel()
+	for _, scenario := range []struct {
+		name  string
+		heads []string
+		want  string
+	}{
+		{"never settles", []string{"a", "b", "b", "c", "c", "d", "d", "e"}, ""},
+		{"settles on fourth pair", []string{"a", "b", "b", "c", "c", "d", "e", "e"}, "e"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			reads := 0
+			started := time.Now()
+			observation, err := captureRepository(func() (Observation, error) {
+				if reads == len(scenario.heads) {
+					t.Fatal("capture exceeded the four-pair budget")
+				}
+				head := scenario.heads[reads]
+				reads++
+				return Observation{HeadOID: head}, nil
+			})
+			if reads != len(scenario.heads) {
+				t.Fatalf("capture = %v, reads %d, want %d", err, reads, len(scenario.heads))
+			}
+			if elapsed := time.Since(started); elapsed < 3*time.Second {
+				t.Fatalf("four attempts took %s, want three one-second waits", elapsed)
+			}
+			if scenario.want != "" {
+				if err != nil || observation.HeadOID != scenario.want {
+					t.Fatalf("capture = %#v, %v, want the settled pair %s", observation, err, scenario.want)
+				}
+			} else {
+				var unavailable *RepositoryUnavailableError
+				if !errors.As(err, &unavailable) || unavailable.Reason != "changed-during-capture" || observation.HeadOID != "" {
+					t.Fatalf("capture = %#v, %v, want an unavailable observation", observation, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRepositoryCaptureDoesNotRetryUnsafePath(t *testing.T) {
+	t.Parallel()
 	reads := 0
 	_, err := captureRepository(func() (Observation, error) {
 		reads++
-		return Observation{HeadOID: string(rune('0' + reads))}, nil
+		return Observation{}, unsafeRepositoryReason("unsafe-path", "unsupported path")
 	})
 	var unavailable *RepositoryUnavailableError
-	if !errors.As(err, &unavailable) || unavailable.Reason != "changed-during-capture" || reads != 2 {
-		t.Fatalf("capture = %v, reads %d", err, reads)
+	if reads != 1 || !errors.As(err, &unavailable) || unavailable.Reason != "unsafe-path" {
+		t.Fatalf("unsafe path capture = %v, reads %d, want one refusal", err, reads)
 	}
 }
 

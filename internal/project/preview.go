@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
 // Preview keeps helper-backed Git observations outside the journal lock. Its
@@ -20,15 +22,24 @@ type Preview struct {
 }
 
 func PrepareObservation(root string, headOnly bool) (Preview, error) {
+	if err := lockguard.Check("Git worktree observation"); err != nil {
+		return Preview{}, err
+	}
+	// Retry the whole preview, including the raw state binding, with one
+	// shared budget. Retrying only the pair could leave a stale raw state.
+	return retryCapture(func() (Preview, error) { return prepareObservation(root, headOnly) })
+}
+
+func prepareObservation(root string, headOnly bool) (Preview, error) {
 	before, err := LocalState(root)
 	if err != nil {
 		return Preview{}, err
 	}
-	observe := ObserveRepository
+	observe := observeRepository
 	if headOnly {
-		observe = ObserveHead
+		observe = observeHead
 	}
-	observation, observedErr := observe(root)
+	observation, observedErr := capturePair(func() (Observation, error) { return observe(root) })
 	p := Preview{observation: observation, state: before}
 	if _, err := p.Recheck(root); err != nil {
 		return Preview{}, err

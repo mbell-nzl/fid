@@ -147,7 +147,3 @@ func summary(record checkrecord.Record) checkrecord.Summary {
 	}
 	return checkrecord.Summary{ID: record.Start.ID, Name: record.Start.Name, Outcome: result.Outcome, ExitCode: result.ExitCode, Counts: result.Counts, Reasons: result.Reasons, ArtifactIDs: ids}
 }
-
-func aggregateFailure(response checkrecord.Response) *checkrecord.Refusal {
-	return checkrecord.FailureFor(response)
-}
