@@ -75,7 +75,7 @@ func oidForHandoff(oid string) bool {
 	return true
 }
 
-func validateHandoff(tx *sql.Tx, event Event) error {
+func validateHandoff(tx *sql.Tx, event Event, historical bool) error {
 	if event.CommandName != "task.handoff" || event.Aggregate.Type != "task" || event.Repository != nil || event.ActorV2.ActorType != "agent" && event.ActorV2.ActorType != "human" || len(event.Effects) != 4 {
 		return fmt.Errorf("hand-off requires its command, work actor and four atomic Effects")
 	}
@@ -99,7 +99,7 @@ func validateHandoff(tx *sql.Tx, event Event) error {
 	if record.ID != insert.PK["id"] || record.TaskID != insert.Values["task_id"] || record.HoldID != insert.Values["hold_id"] || !currentValuesEqual(record.PolicySnapshot, insert.Values["policy_snapshot"]) || record.TaskID != event.Aggregate.ID || record.At != event.OccurredAt.UTC().Format(time.RFC3339) || record.Actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID {
 		return fmt.Errorf("hand-off receipt differs from Event")
 	}
-	run, err := epicrun.ValidateTaskTarget(tx, record.TaskID, record.Target)
+	run, err := epicrun.ValidateTaskTarget(tx, record.TaskID, record.Target, historical)
 	if err != nil {
 		return err
 	}

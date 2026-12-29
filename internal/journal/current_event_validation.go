@@ -23,7 +23,7 @@ func currentTableColumns(primary, columns string) currentTable {
 	return result
 }
 
-func validateCurrentEvent(tx *sql.Tx, event Event) error {
+func validateCurrentEvent(tx *sql.Tx, event Event, historical bool) error {
 	if err := ValidateEventShape(event); err != nil {
 		return err
 	}
@@ -182,12 +182,12 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 		return validateReviewRound(tx, event)
 	}
 	if event.EventType == "task.handed-off" {
-		return validateHandoff(tx, event)
+		return validateHandoff(tx, event, historical)
 	}
 	if strings.HasPrefix(event.EventType, "check.") {
-		return validateLeanCheck(tx, event)
+		return validateLeanCheck(tx, event, historical)
 	}
-	if err := validateTaskStart(tx, event); err != nil {
+	if err := validateTaskStart(tx, event, historical); err != nil {
 		return err
 	}
 	if err := validateIssueMutationReceipt(tx, event); err != nil {

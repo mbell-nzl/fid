@@ -3214,9 +3214,10 @@ binding applies. A normal build still cannot issue or use a pre-approval.
 All worktrees resolve a run task's branch from its recorded plan and run
 identity. A task added to the live epic, or moved out of the recorded plan,
 keeps the run's target while the changed plan awaits confirmation. The latest
-confirmed plan governs membership, including after withdrawal. A first start
-uses that approval's ID and committed brief, retaining the run's original
-identity and branch.
+confirmed plan governs membership, including after withdrawal. While the run
+is open, `status` uses that plan when deciding which tasks need individual
+acceptance. A first start uses that approval's ID and committed brief, retaining
+the run's original identity and branch.
 Ordinary plan approval and individual acceptance cannot authorize a paused or
 disabled run. Withdrawal ends permission even before the first start. A
 claim, start, check or hand-off receipt retains its recorded run target.

@@ -73,7 +73,7 @@ func validTaskTargetFields(value any) bool {
 	return runOK && branchOK && (epicrecord.TaskTarget{RunID: runID, Branch: branch}).Valid()
 }
 
-func validateTaskStart(tx *sql.Tx, event Event) error {
+func validateTaskStart(tx *sql.Tx, event Event, historical bool) error {
 	if event.EventType != "task.started" && event.EventType != "task.run-bound" {
 		return nil
 	}
@@ -132,7 +132,7 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if err := json.Unmarshal([]byte(epicChangeJSON(stored.Fields["target"])), &target); err != nil {
 		return err
 	}
-	run, err := epicrun.ValidateTaskTarget(tx, event.Aggregate.ID, target)
+	run, err := epicrun.ValidateTaskTarget(tx, event.Aggregate.ID, target, historical && !claim)
 	if err != nil {
 		return err
 	}

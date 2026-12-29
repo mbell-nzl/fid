@@ -20,13 +20,31 @@ func TestPreApprovalRehearsalReapprovedTaskTarget(t *testing.T) {
 	lifecycleResult(t, f.run("--json", "issue", "update", task, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "brief"), "issue.update")
 	run := approveWithdrawalTestRun(t, f, epic)
 	newCommit := commitPlanDocument(t, f, path, "Reapproved brief\n")
-	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Added by re-approval", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "added"), "issue.create")
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Added by re-approval", "--lane", "routine", "--actor", "agent:planner", "--idempotency-key", "added"), "issue.create")
 	added := created["issue"].(map[string]any)["id"].(string)
 	reapproved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 	if reapproved.err != nil {
 		t.Fatalf("re-approval: %#v", reapproved)
 	}
 	approvalID := decodeCanonicalResult(t, reapproved.stdout)["reapproval"].(map[string]any)["id"]
+	outside, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--title", "Outside the approved plan", "--lane", "routine", "--actor", "agent:planner", "--idempotency-key", "outside"), "issue.create")
+	outsideID := outside["issue"].(map[string]any)["id"]
+	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+	outsidePrompt := false
+	for _, item := range status["needs_you"].([]any) {
+		need := item.(map[string]any)
+		if need["kind"] != "accept" {
+			continue
+		}
+		id := need["subject"].(map[string]any)["id"]
+		if id == added {
+			t.Fatalf("status requests individual acceptance for a newly signed task: %v", need)
+		}
+		outsidePrompt = outsidePrompt || id == outsideID
+	}
+	if !outsidePrompt {
+		t.Fatal("status omitted the acceptance prompt for work outside the signed plan")
+	}
 
 	linked := *f
 	linked.workspace = gittest.AddWorktree(t, f.workspace)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/policy"
 )
 
 func (r Record) Target() *epicrecord.TaskTarget {
@@ -225,7 +226,7 @@ func CurrentForTask(q epicplan.Queryer, root, task string) (*Permission, error) 
 
 // ValidateTaskTarget checks a receipt against the ledger at the time of its
 // admission. Replay needs no local Git objects or rehearsal build permission.
-func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.TaskTarget) (*Permission, error) {
+func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.TaskTarget, historical bool) (*Permission, error) {
 	run, err := ForTask(q, task)
 	if err != nil {
 		return nil, err
@@ -235,6 +236,19 @@ func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.Task
 			return nil, fmt.Errorf("task %s has no recorded epic run", task)
 		}
 		return nil, nil
+	}
+	// The base rehearsal could record ordinary receipts under pre-approval.
+	// Replay those under their original rules, without inventing a run target
+	// or replacing their ordinary plan/check evidence. Every live writer and
+	// every receipt after the target rules were recorded must bind the run.
+	if historical && target == nil {
+		var newest sql.NullInt64
+		if err := q.QueryRow(`SELECT max(json_extract(effective_json, '$.rules_version')) FROM policy_snapshots`).Scan(&newest); err != nil {
+			return nil, err
+		}
+		if newest.Valid && newest.Int64 > 0 && newest.Int64 < policy.EpicTaskTargetRulesVersion {
+			return nil, nil
+		}
 	}
 	if !run.Target().Equal(target) || !run.ContainsTask(task) {
 		return nil, fmt.Errorf("task %s must target %s under run %s", task, run.Branch, run.ID)
