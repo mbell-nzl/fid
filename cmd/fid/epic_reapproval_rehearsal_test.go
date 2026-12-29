@@ -27,9 +27,7 @@ func TestReapprovalRehearsalKeepsRunAndShowsDelta(t *testing.T) {
 	runID := run["id"].(string)
 	addPlanCriterion(t, f, task, "Added requirement", 2)
 	assertPreApprovalPermission(t, f, epic, runID, "paused", task+" criteria changed")
-	if status := f.run("--json", "status"); status.err != nil || !strings.Contains(status.stdout, "fid epic pre-approve "+epic) {
-		t.Fatalf("paused run had no re-approval action: %#v", status)
-	}
+	assertReapprovalStatus(t, f, epic, "fid epic pre-approve "+epic, "send the epic back for a fix, or refuse it")
 	reapproved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 	if reapproved.err != nil {
 		t.Fatalf("re-approval: %#v", reapproved)
@@ -142,6 +140,15 @@ func TestReapprovalRehearsalBriefChoices(t *testing.T) {
 			if r.err != nil {
 				t.Fatalf("second re-approval: %#v", r)
 			}
+			preview = strings.Join(strings.Fields(r.stderr), " ")
+			if !strings.Contains(preview, "New criterion after first re-approval") {
+				t.Fatalf("second delta missing new criterion: %s", preview)
+			}
+			for _, absent := range []string{"-Original instruction", "+Changed instruction"} {
+				if strings.Contains(preview, absent) {
+					t.Fatalf("second delta repeated previously approved change %q: %s", absent, preview)
+				}
+			}
 			assertPreApprovalPermission(t, f, epic, runID, "current")
 			assertGoverningBrief(t, f, task, wantCommit, wantID)
 		})
@@ -184,6 +191,7 @@ func TestReapprovalRehearsalCannotRemoveRunTask(t *testing.T) {
 				lifecycleResult(t, f.run("--json", "issue", "transition", task, "--to", "cancelled", "--actor", "human:mark", "--reason", "Cancel task", "--idempotency-key", "cancel"), "issue.transition")
 			}
 			assertPreApprovalPermission(t, f, epic, runID, "paused")
+			assertReapprovalStatus(t, f, epic, "send the epic back for a fix, or refuse it", "fid epic pre-approve "+epic)
 			before := startEventCount(t, f.workspace)
 			r := runPreApproval(f, runner, "human:mark", epic, epic+"\n", true, true)
 			if r.err == nil || !strings.Contains(r.stderr, "cannot remove "+task+" from the run") || !strings.Contains(r.stderr, "send the epic back for a fix, or refuse it") || strings.Contains(r.stderr, "to re-approve and confirm") || startEventCount(t, f.workspace) != before {
@@ -219,6 +227,18 @@ func TestReapprovalRehearsalCannotRemoveRunTask(t *testing.T) {
 				t.Fatalf("journal admitted removal: %v", err)
 			}
 		})
+	}
+}
+
+// Both status presentations must offer a recovery that the command permits.
+func assertReapprovalStatus(t *testing.T, f *statusFixture, epic, want, absent string) {
+	t.Helper()
+	for _, args := range [][]string{{"--json", "status"}, {"status"}} {
+		status := f.run(args...)
+		output := strings.Join(strings.Fields(status.stdout), " ")
+		if status.err != nil || !strings.Contains(output, want) || strings.Contains(output, absent) {
+			t.Fatalf("%s for %s: want %q and no %q; got %#v", strings.Join(args, " "), epic, want, absent, status)
+		}
 	}
 }
 
