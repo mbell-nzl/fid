@@ -3219,8 +3219,10 @@ is open, `status` uses that plan when deciding which tasks need individual
 acceptance. A first start uses that approval's ID and committed brief, retaining
 the run's original identity and branch.
 Ordinary plan approval and individual acceptance cannot authorize a paused or
-disabled run. Withdrawal ends permission even before the first start. A
-claim, start, check or hand-off receipt retains its recorded run target.
+disabled run. `check` refuses work under a paused, disabled or withdrawn run
+with `transition-not-permitted` and the task as its subject. Withdrawal ends
+permission even before the first start. A claim, start, check or hand-off
+receipt retains its recorded run target.
 Without such a receipt, a task in the withdrawn plan still targets its
 latest withdrawn run unless journal order establishes that a builder hold
 was taken strictly after that withdrawal. This works even when the two

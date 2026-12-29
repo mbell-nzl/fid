@@ -244,7 +244,7 @@ func recordPreApproval(o PreApprovalOptions, approvedPreview string, ci []github
 		if err != nil {
 			return journal.Effect{}, RunResult{}, err
 		}
-		run := epicrun.Record{ID: id, EpicID: o.EpicID, Branch: current.Branch, Base: current.Base, Repository: current.Repository, Plan: current.Plan.Binding, Cancelled: epicrun.CancelledTasks(current.Plan), ProtectedPaths: current.ProtectedPaths, CI: ci, InstallIndependent: true, Actor: o.Actor, Reason: o.Reason, At: at.Format(time.RFC3339)}
+		run := epicrun.Record{Version: epicrun.RecordVersion, ID: id, EpicID: o.EpicID, Branch: current.Branch, Base: current.Base, Repository: current.Repository, Plan: current.Plan.Binding, Cancelled: epicrun.CancelledTasks(current.Plan), ProtectedPaths: current.ProtectedPaths, CI: ci, InstallIndependent: true, Actor: o.Actor, Reason: o.Reason, At: at.Format(time.RFC3339)}
 		effect := journal.Effect{Op: "insert", Table: "epic_runs", PK: map[string]any{"id": id}, Values: map[string]any{"epic_id": o.EpicID, "record_json": encode(run)}}
 		return effect, RunResult{Run: run}, nil
 	})

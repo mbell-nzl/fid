@@ -28,7 +28,7 @@ func decodeCheckJSON(raw any, target any) error {
 	return decoder.Decode(target)
 }
 
-func validateLeanCheck(tx *sql.Tx, event Event, historical bool) error {
+func validateLeanCheck(tx *sql.Tx, event Event) error {
 	_, ok := retainedCurrentRules[event.EventType]
 	if !ok || event.CommandName != "check.execute" || event.Aggregate.Type != "check" || event.Repository != nil || event.ActorV2.ActorType != "agent" && event.ActorV2.ActorType != "human" {
 		return fmt.Errorf("invalid lean check family, command or actor")
@@ -50,13 +50,13 @@ func validateLeanCheck(tx *sql.Tx, event Event, historical bool) error {
 		}
 	}
 	if event.EventType == "check.completed" {
-		return validateEmptyCheck(tx, event, historical)
+		return validateEmptyCheck(tx, event)
 	}
 	if event.EventType == "check.stopped" {
 		return validateCheckStopped(tx, event)
 	}
 	if event.EventType == "check.started" {
-		return validateCheckStart(tx, event, historical)
+		return validateCheckStart(tx, event)
 	}
 	var raw, request string
 	if err := tx.QueryRow(`SELECT start_json,request_id FROM check_starts WHERE id=?`, event.Aggregate.ID).Scan(&raw, &request); err != nil {
@@ -135,7 +135,7 @@ func checkHoldCurrent(tx *sql.Tx, start checkrecord.Start, at time.Time) (bool, 
 	return task == start.TaskID && actor == start.Actor && !ended.Valid && !at.Before(from) && at.Before(until), nil
 }
 
-func validateCheckStart(tx *sql.Tx, event Event, historical bool) error {
+func validateCheckStart(tx *sql.Tx, event Event) error {
 	if len(event.Effects) != 2 && len(event.Effects) != 3 {
 		return fmt.Errorf("check start requires one start and its retry state")
 	}
@@ -171,7 +171,7 @@ func validateCheckStart(tx *sql.Tx, event Event, historical bool) error {
 	if start.Definition.Artifacts == nil || start.ID != event.Aggregate.ID || effect.PK["id"] != start.ID || start.TaskID != effect.Values["task_id"] || start.Name != effect.Values["name"] || start.Actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || start.StartedAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) || start.DefinitionDigest != checkrecord.Digest(start.Definition) || !currentDigest(start.EnvironmentDigest) {
 		return fmt.Errorf("check start bindings differ")
 	}
-	if _, err := epicrun.ValidateTaskTarget(tx, start.TaskID, start.Target, historical); err != nil {
+	if _, err := epicrun.ValidateTaskTarget(tx, start.TaskID, start.Target); err != nil {
 		return err
 	}
 	if err := validateCheckProcess(start.Owner); err != nil {

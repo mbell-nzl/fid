@@ -17,7 +17,12 @@ import (
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
+// RecordVersion identifies pre-approval records written with the task-target
+// admission rules. Unversioned rehearsal records cannot grant permission.
+const RecordVersion = 1
+
 type Record struct {
+	Version            int                  `json:"version"`
 	ID                 string               `json:"id"`
 	EpicID             string               `json:"epic_id"`
 	Branch             string               `json:"branch"`
@@ -100,8 +105,11 @@ func CancelledTasks(p epicplan.Plan) []string {
 
 // Admit validates a historical pre-approval against the ledger at that point.
 // The test-only build gate belongs to runtime permission and writing, not
-// replay: a normal build can read and withdraw a restored rehearsal run.
+// replay: a normal build can read and withdraw a restored, versioned run.
 func Admit(q epicplan.Queryer, r Record) error {
+	if err := r.validateVersion(); err != nil {
+		return err
+	}
 	if r.ID == "" || r.EpicID == "" || r.Branch != "epic/"+r.EpicID || !r.InstallIndependent || !policy.Allows(r.Actor, policy.PersonDecisions) || strings.TrimSpace(r.Reason) == "" || !strings.HasPrefix(r.Base.Ref, "origin/") || r.Base.Ref == "origin/" || r.Base.Ref == "origin/HEAD" {
 		return fmt.Errorf("invalid epic pre-approval identity or confirmation")
 	}
@@ -161,11 +169,29 @@ func read(q epicplan.Queryer, query string, args ...any) (*Record, error) {
 		}
 		return nil, err
 	}
-	var r Record
-	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+	r, err := decodeRecord(raw)
+	if err != nil {
 		return nil, err
 	}
 	return &r, nil
+}
+
+func decodeRecord(raw string) (Record, error) {
+	var r Record
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		return r, err
+	}
+	return r, r.validateVersion()
+}
+
+func (r Record) validateVersion() error {
+	if r.Version == 0 {
+		return fmt.Errorf("epic run %s contains a pre-approval record from an earlier rehearsal build; use a fresh rehearsal ledger", r.ID)
+	}
+	if r.Version != RecordVersion {
+		return fmt.Errorf("epic run %s has unsupported pre-approval record version %d", r.ID, r.Version)
+	}
+	return nil
 }
 
 // Open includes paused runs. They continue to occupy the project's one slot

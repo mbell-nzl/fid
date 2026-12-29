@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -311,6 +312,14 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 
 func taskTarget(db store, task string) (*epicrecord.TaskTarget, error) {
 	run, err := epicrun.CurrentForTask(db.conn, db.options.WorkspaceRoot, task)
+	var unavailable *epicrun.UnavailableError
+	if errors.As(err, &unavailable) {
+		var state string
+		if readErr := db.conn.QueryRow(`SELECT status FROM issues WHERE id=? AND kind='task'`, task).Scan(&state); readErr != nil {
+			return nil, fmt.Errorf("read held task: %w", readErr)
+		}
+		return nil, &holdwork.Refusal{Code: "transition-not-permitted", TaskID: task, Message: err.Error(), Details: map[string]any{"from_state": state, "to_state": "in_progress", "unsatisfied": []string{"epic-run-current"}}}
+	}
 	if err != nil || run == nil {
 		return nil, err
 	}

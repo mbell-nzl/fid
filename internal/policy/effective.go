@@ -11,12 +11,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 )
 
-// EpicTaskTargetRulesVersion is the first policy version requiring run
-// targets on task start, check and hand-off receipts.
-const EpicTaskTargetRulesVersion = 6
-
 // BuiltInRulesVersion changes whenever built-in policy semantics change.
-const BuiltInRulesVersion = 6
+const BuiltInRulesVersion = 5
 
 type ActionSet string
 

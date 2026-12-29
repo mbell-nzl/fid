@@ -76,7 +76,7 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		original = epicrun.Record{ID: "EPR-historical", EpicID: epic, Branch: "epic/" + epic, Base: loaded.Source, Repository: "example/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: loaded.Effective.EpicProtectedPaths, InstallIndependent: true, Actor: "human:mark", Reason: "Rehearsed plan", At: e.OccurredAt.Format(time.RFC3339), CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: loaded.Source.Commit, HeadBranch: "trunk", Status: "completed", Conclusion: "success", URL: "https://github.com/example/practice/actions/runs/1"}}}
+		original = epicrun.Record{Version: epicrun.RecordVersion, ID: "EPR-historical", EpicID: epic, Branch: "epic/" + epic, Base: loaded.Source, Repository: "example/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: loaded.Effective.EpicProtectedPaths, InstallIndependent: true, Actor: "human:mark", Reason: "Rehearsed plan", At: e.OccurredAt.Format(time.RFC3339), CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: loaded.Source.Commit, HeadBranch: "trunk", Status: "completed", Conclusion: "success", URL: "https://github.com/example/practice/actions/runs/1"}}}
 		raw, err := json.Marshal(original)
 		if err != nil {
 			return err
@@ -162,6 +162,9 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 		refused := f.run(command...)
 		if refused.err == nil || !strings.Contains(refused.stderr, "disabled") || !strings.Contains(refused.stderr, original.Branch) || startEventCount(t, f.workspace) != before {
 			t.Fatalf("disabled run %s escaped to ordinary work: %#v", args[0], refused)
+		}
+		if args[0] == "check" {
+			assertJSONFailureCode(t, refused.stderr, "check.execute", "transition-not-permitted")
 		}
 	}
 	archive := filepath.Join(t.TempDir(), "pre-approval.zip")

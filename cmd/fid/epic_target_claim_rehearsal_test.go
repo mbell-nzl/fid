@@ -76,6 +76,11 @@ func TestPreApprovalRehearsalClaimRetainsTarget(t *testing.T) {
 			if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "withdrawn") {
 				t.Fatalf("claimed run check escaped to ordinary work: %#v", refused)
 			}
+			assertJSONFailureCode(t, refused.stderr, "check.execute", "transition-not-permitted")
+			failure := decodeCommandJSONStructure(t, refused.stderr).(map[string]any)["error"].(map[string]any)
+			if details := failure["details"].(map[string]any); details["from_state"] != ordinary["issue"].(map[string]any)["status"] {
+				t.Fatalf("check refusal misstates the task status: %v", failure)
+			}
 			assertWithdrawnClaimTarget(t, f, task, epic, branch, ordinaryHandoff, hold, head, run, ordinary)
 		})
 	}

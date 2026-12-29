@@ -10,7 +10,7 @@ import (
 )
 
 func applyEventEffects(tx *sql.Tx, input ProjectionInput, executor fiddb.ProjectionMetaExecutor) error {
-	if err := validateCurrentEvent(tx, input.Event, !input.liveWrite); err != nil {
+	if err := validateCurrentEvent(tx, input.Event); err != nil {
 		return err
 	}
 	for _, effect := range input.Event.Effects {

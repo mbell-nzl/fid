@@ -1458,10 +1458,8 @@ the historical order. Archive validation of schemas 56 through 58 also
 derives the order during replay, retaining the archive's Event profile.
 The journal's record formats are unchanged.
 
-Built-in policy rules version 6 establishes the task target receipt rules.
-Replaying an earlier rehearsal history preserves ordinary `task.started`,
-`check.started`, `check.completed` and `task.handed-off` records written
-without a run target. This compatibility ends when the journal first records
-rules version 6 or later. New writes and `task.run-bound` always require the
-exact target for run work. The recovered task still follows the run ownership
-rules, and its historical checks and hand-offs retain their original evidence.
+New `epic.pre-approve` records carry `version: 1` inside `record_json`.
+Replay and archive validation reject earlier rehearsal pre-approvals without
+this version, before admitting any of their work receipts. Every claim,
+start, check and hand-off for a run must bind its exact target. Ordinary
+ledgers and current rehearsal records retain their recovery guarantees.

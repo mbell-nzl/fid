@@ -10,7 +10,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
-func validateEmptyCheck(tx *sql.Tx, event Event, historical bool) error {
+func validateEmptyCheck(tx *sql.Tx, event Event) error {
 	if len(event.Effects) != 2 || event.Effects[0].PK["id"] != event.Aggregate.ID {
 		return fmt.Errorf("empty check requires one completed request and its retry state")
 	}
@@ -29,7 +29,7 @@ func validateEmptyCheck(tx *sql.Tx, event Event, historical bool) error {
 	if names == nil || len(names) != 0 || response.TaskID != values["task_id"] || values["actor"] != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || !response.Complete || response.Lane == "" {
 		return fmt.Errorf("invalid empty check request")
 	}
-	if _, err := epicrun.ValidateTaskTarget(tx, response.TaskID, response.Target, historical); err != nil {
+	if _, err := epicrun.ValidateTaskTarget(tx, response.TaskID, response.Target); err != nil {
 		return err
 	}
 	hold, ok := values["hold_id"].(string)

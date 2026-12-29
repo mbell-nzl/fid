@@ -15,7 +15,6 @@ type ProjectionInput struct {
 	EventHash      string
 	LineHash       string
 	skipAdmission  bool
-	liveWrite      bool // the pre-append dry run must enforce current admission rules
 	File           string
 	Line           int
 	Offset         int64
@@ -59,8 +58,7 @@ func DryRunProjectEvent(conn *sql.DB, event Event) error {
 	}
 
 	input := ProjectionInput{
-		Event:     event,
-		liveWrite: true,
+		Event: event,
 	}
 	if input.Event.EventID == "" {
 		input.Event.EventID = "EVT-dry-run"

@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func preApprovalAdmissionFixture(t *testing.T, recipe ...string) ([]Event, epicr
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := epicrun.Record{ID: "EPR-123", EpicID: "FID-e", Branch: "epic/FID-e", Base: policy.Source{Ref: "origin/main", Commit: sha}, Repository: "owner/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: []string{".fid.toml"}, CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: sha, HeadBranch: "main", Status: "completed", Conclusion: "success", URL: "https://github.com/owner/practice/actions/runs/1"}}, InstallIndependent: true, Actor: "human:mark", Reason: "Reviewed the plan", At: admissionStamp(60)}
+	r := epicrun.Record{Version: epicrun.RecordVersion, ID: "EPR-123", EpicID: "FID-e", Branch: "epic/FID-e", Base: policy.Source{Ref: "origin/main", Commit: sha}, Repository: "owner/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: []string{".fid.toml"}, CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: sha, HeadBranch: "main", Status: "completed", Conclusion: "success", URL: "https://github.com/owner/practice/actions/runs/1"}}, InstallIndependent: true, Actor: "human:mark", Reason: "Reviewed the plan", At: admissionStamp(60)}
 	return prefix, r
 }
 
@@ -59,6 +60,7 @@ func TestEpicRunPreApprovalAdmission(t *testing.T) {
 		want   string
 	}{
 		{"valid", func(*epicrun.Record) {}, ""},
+		{"unknown record version", func(r *epicrun.Record) { r.Version = epicrun.RecordVersion + 1 }, "unsupported pre-approval record version"},
 		{"wrong branch", func(r *epicrun.Record) { r.Branch = "main" }, "identity"},
 		{"confirmation missing", func(r *epicrun.Record) { r.InstallIndependent = false }, "confirmation"},
 		{"self unprotected", func(r *epicrun.Record) { r.ProtectedPaths = []string{"internal/**"} }, ".fid.toml"},
@@ -116,6 +118,27 @@ func TestEpicRunWithdrawalAdmission(t *testing.T) {
 						t.Fatalf("admission = %v; want %q", err, tc.want)
 					}
 				})
+			}
+		})
+	}
+}
+
+func TestEarlierRehearsalPreApprovalRefused(t *testing.T) {
+	t.Parallel()
+	prefix, run := preApprovalAdmissionFixture(t)
+	event := preApprovalEvent(run)
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(event.Effects[0].Values["record_json"].(string)), &raw); err != nil {
+		t.Fatal(err)
+	}
+	delete(raw, "version")
+	event.Effects[0].Values["record_json"] = epicChangeJSON(raw)
+	for _, mode := range admissionModes(event) {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			w := newAdmissionWorkspace(t, prefix, mode)
+			if err := w.admit(t, mode, event); err == nil || !strings.Contains(err.Error(), "earlier rehearsal build") {
+				t.Fatalf("unversioned pre-approval must be refused: %v", err)
 			}
 		})
 	}

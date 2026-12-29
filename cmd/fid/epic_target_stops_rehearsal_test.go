@@ -12,6 +12,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
 func TestPreApprovalRehearsalTaskTargetPausedAndWithdrawn(t *testing.T) {
@@ -50,9 +51,15 @@ func TestPreApprovalRehearsalTaskTargetPausedAndWithdrawn(t *testing.T) {
 			if planned["task"] != nil || planned["hold"] != nil || entry["run_state"] != state || entry["target"].(map[string]any)["branch"] != branch {
 				t.Fatalf("stopped run lost its target or offered work: %v", planned)
 			}
+			checked := f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check")
+			assertJSONFailureCode(t, checked.stderr, "check.execute", "transition-not-permitted")
+			failure := decodeCommandJSONStructure(t, checked.stderr).(map[string]any)["error"].(map[string]any)
+			if failure["category"] != "precondition" || !sameJSONMap(failure["subject"].(map[string]any), map[string]any{"type": "issue", "id": task}) {
+				t.Fatalf("stopped check failure = %v", failure)
+			}
 			for _, command := range []commandExecutionResult{
 				f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "resume-start"),
-				f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"),
+				checked,
 				runEpicTargetHandoff(t, f, func(context.Context, []string, []string) github.Result {
 					t.Fatal("stopped run contacted GitHub")
 					return github.Result{}
@@ -64,6 +71,22 @@ func TestPreApprovalRehearsalTaskTargetPausedAndWithdrawn(t *testing.T) {
 			}
 			if startEventCount(t, f.workspace) != before {
 				t.Fatal("stopped run recorded new work")
+			}
+			if state == "withdrawn" {
+				q, err := reviewwork.OpenProjection(f.workspace)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = q.Exec(`UPDATE epic_run_withdrawals SET record_json='{"run_id":1}' WHERE epic_run_id=?`, run["id"])
+				_ = q.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				failed := f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "unreadable-withdrawal")
+				assertJSONFailureCode(t, failed.stderr, "check.execute", "internal-error")
+				if failed.err == nil || !strings.Contains(failed.stderr, "cannot unmarshal") || startEventCount(t, f.workspace) != before {
+					t.Fatalf("unexpected run lookup failure = %#v", failed)
+				}
 			}
 		})
 	}
