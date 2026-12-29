@@ -14,9 +14,10 @@ type RoundView struct {
 
 type FindingView struct {
 	Finding
-	Open      bool       `json:"open"`
-	Responses []Response `json:"responses,omitempty"`
-	Closure   *Closure   `json:"closure,omitempty"`
+	Open                bool       `json:"open"`
+	Responses           []Response `json:"responses,omitempty"`
+	Closure             *Closure   `json:"closure,omitempty"`
+	AnswersAfterChanges []string   `json:"answers_after_changes,omitempty"`
 }
 
 // NoOtherModelReview is the shared Assured disclosure for the approve prompt,

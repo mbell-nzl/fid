@@ -387,8 +387,11 @@ is restored. Unscoped selection is unchanged.
 - `review list`: `task_id` and `rounds[]` with `id`, `handoff_id`, `stream`,
   `profiles`, `verdict`, `current`, and `findings[]` with `id`, `profile`,
   `severity`, `summary`, `location`, `evidence`, `fix`, `open`. A finding may
-  include `responses[]` with `actor`, `text` and `handoff_id`. Pass the declared
-  history to fixers and reviewers, including earlier finding IDs for dispositions.
+  include `responses[]` with `id`, `actor`, `text` and `handoff_id`. An open major
+  may include `answers_after_changes[]`, the IDs of its answers recorded after
+  the task's latest CHANGES round in journal order. An absent list means no
+  such answers. Pass the declared history to fixers and reviewers, including
+  earlier finding IDs for dispositions.
   This existing read command makes a restarted loop independent of local
   agent reports. These and the show fields are additive in `fid-cli.v2`.
 - `finding answer <finding> --actor <builder> --text <text>` and
@@ -403,14 +406,16 @@ is restored. Unscoped selection is unchanged.
   including after a partial recording followed by interruption. A failed
   builder process parks the interruption with its report. An unchanged hand-off
   requires a successful process and an answer to every open major with evidence
-  whose text has not appeared on an earlier hand-off.
+  recorded after the latest CHANGES round, whose text has not appeared on an
+  earlier hand-off or in an answer recorded before that round.
   Record a new answer even when that actor previously responded. Reuse the
-  identical answer already recorded on the preceding hand-off when retrying.
+  identical answer already recorded on the preceding hand-off when retrying
+  only if `answers_after_changes` contains its response ID.
   With no complete fresh answers, the loop parks the interruption with the
   builder's report before recording answers, checking or handing off. It also
   stops if the initially changed head returns to the preceding hand-off during
-  checks or publication. A refused
-  response also stops the loop. A successful record with pending delivery does not.
+  checks or publication. A dirty builder tree also parks with the builder's
+  report. A refused response stops the loop. A successful record with pending delivery does not.
   These additive commands retain `fid-cli.v2`.
 - `backup`: `backup.outcome` (`pushed` or `unchanged` on success). A failed
   backup is a failure envelope and must be reported.
@@ -676,6 +681,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "rounds[].findings[].evidence",
       "rounds[].findings[].fix",
       "rounds[].findings[].open",
+      "rounds[].findings[].responses?[].id",
+      "rounds[].findings[].answers_after_changes?[]",
       "rounds[].findings[].responses?[].actor",
       "rounds[].findings[].responses?[].handoff_id",
       "rounds[].findings[].responses?[].text",

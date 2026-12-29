@@ -10,6 +10,14 @@
     "rounds[].current": [
       true
     ],
+    "rounds[].findings[].answers_after_changes?[]": [
+      [
+        [
+          "\u003cFRS\u003e"
+        ],
+        null
+      ]
+    ],
     "rounds[].findings[].evidence": [
       [
         "Retry is untested",
@@ -63,6 +71,16 @@
         ],
         [
           "\u003cHOF\u003e"
+        ]
+      ]
+    ],
+    "rounds[].findings[].responses?[].id": [
+      [
+        [
+          "\u003cFRS\u003e"
+        ],
+        [
+          "\u003cFRS\u003e"
         ]
       ]
     ],

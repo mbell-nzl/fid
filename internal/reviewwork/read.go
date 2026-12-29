@@ -42,7 +42,25 @@ func List(root, task string) ([]RoundView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return reviewrecord.CurrentViews(conn, task, fingerprint.Result{Algorithm: fp.Algorithm, Fingerprint: fp.Fingerprint})
+	views, err = reviewrecord.CurrentViews(conn, task, fingerprint.Result{Algorithm: fp.Algorithm, Fingerprint: fp.Fingerprint})
+	if err != nil {
+		return nil, err
+	}
+	after, err := reviewrecord.AnswersAfterChanges(conn, views)
+	if err != nil {
+		return nil, err
+	}
+	for i := range views {
+		for j := range views[i].Findings {
+			f := &views[i].Findings[j]
+			for _, response := range f.Responses {
+				if after[response.ID] {
+					f.AnswersAfterChanges = append(f.AnswersAfterChanges, response.ID)
+				}
+			}
+		}
+	}
+	return views, nil
 }
 
 // CurrentViews is the shared freshness/closure reader for done. The caller

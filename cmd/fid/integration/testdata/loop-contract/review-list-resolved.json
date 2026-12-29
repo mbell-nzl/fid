@@ -12,6 +12,12 @@
       false,
       true
     ],
+    "rounds[].findings[].answers_after_changes?[]": [
+      [
+        null
+      ],
+      []
+    ],
     "rounds[].findings[].evidence": [
       [
         "Retry case reproduced"
@@ -60,6 +66,14 @@
       [
         [
           "\u003cHOF\u003e"
+        ]
+      ],
+      []
+    ],
+    "rounds[].findings[].responses?[].id": [
+      [
+        [
+          "\u003cFRS\u003e"
         ]
       ],
       []

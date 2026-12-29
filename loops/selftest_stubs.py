@@ -200,16 +200,17 @@ def stub(name):
                 assert (Path.cwd() / "default.txt").read_text() == "New default commit\n"
             assert not subprocess.check_output([os.environ["STUB_GIT"], "status", "--porcelain"], text=True)
             Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
-        if scenario in ANSWER_SCENARIOS or unchanged_rework and rework_case in ("changed", "changed-back", "nonzero"):
+        if scenario in ANSWER_SCENARIOS or unchanged_rework and rework_case in ("changed", "changed-back", "publication-changed-back", "nonzero"):
             subprocess.run([os.environ["STUB_GIT"], "commit", "--allow-empty", "-qm", "Fix finding"], check=True)
         if unchanged_rework:
             Path(os.environ["LOOP_REPORT"]).write_text("Builder could not reproduce the finding.\n")
             entries = [{"finding_id": "RND-123abc-1", "answer": "New evidence one"},
                        {"finding_id": "RND-123abc-2", "answer": "New evidence two"}]
-            if rework_case in ("empty", "resume-empty", "changed", "changed-back"): entries = []
+            if rework_case in ("empty", "resume-empty", "changed", "changed-back", "publication-changed-back", "dirty"): entries = []
             if rework_case == "partial": entries = entries[:1]
             if rework_case == "repeated": entries[0]["answer"] = "Old evidence"
             Path(os.environ["LOOP_ANSWERS"]).write_text(json.dumps(entries))
+            if rework_case == "dirty": Path("unfinished.txt").write_text("Uncommitted work\n")
             if rework_case == "nonzero": sys.exit(1)
         if scenario in ANSWER_SCENARIOS and scenario != "answers-missing":
             Path(os.environ["LOOP_ANSWERS"]).write_text("{bad-json" if scenario == "answers-invalid" else
@@ -261,6 +262,8 @@ def stub(name):
                 print(json.dumps([{"url": JUDGE_PR["url"]}]))
             else:
                 assert args[:2] == ["pr", "edit"], args
+                if rework_case == "publication-changed-back":
+                    subprocess.run([os.environ["STUB_GIT"], "reset", "--hard", (root / "prior-head").read_text()], check=True, capture_output=True)
             return
         if scenario.startswith("merge-"):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
@@ -492,7 +495,7 @@ def stub(name):
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}
         if unchanged_rework or scenario in ANSWER_SCENARIOS:
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": (root / "prior-head").read_text(), "base": "b" * 40}
-            if unchanged_rework and rework_case not in ("changed", "changed-back"): result["checks"][0]["satisfied"] = True
+            if unchanged_rework and rework_case not in ("changed", "changed-back", "publication-changed-back"): result["checks"][0]["satisfied"] = True
         if scenario.startswith("ci-return") and (root / "ci-head").exists():
             result["handoff"] = {"id": "HOF-654abc" if (root / "handed-off").exists() else "HOF-123abc",
                                  "head": (root / "ci-head").read_text(), "base": (root / "base").read_text(), "pr": JUDGE_PR["url"]}
@@ -591,11 +594,18 @@ def stub(name):
         if unchanged_rework:
             findings = [{"id": f"RND-123abc-{i}", "profile": "code", "severity": "major", "summary": "Retry", "location": None,
                          "evidence": "Missing evidence", "fix": "Show evidence", "open": True, "responses": []} for i in (1, 2)]
-            findings[0]["responses"] = [{"actor": "agent:sol-builder", "text": "Old evidence", "handoff_id": "HOF-old"}]
+            findings[0]["responses"] = [{"id": "FRS-000001", "actor": "agent:sol-builder", "text": "Old evidence", "handoff_id": "HOF-old"}]
+            if rework_case in ("resume-all", "rejected", "repeated-rejected"):
+                findings[0]["responses"].append({"id": "FRS-000002", "actor": "agent:sol-builder", "text": "New evidence one", "handoff_id": "HOF-123abc"})
             if rework_case == "resume-all":
-                findings[0]["responses"].append({"actor": "agent:sol-builder", "text": "New evidence one", "handoff_id": "HOF-123abc"})
-            result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
-                                 "verdict": "CHANGES", "current": True, "findings": findings}]
+                findings[0]["answers_after_changes"] = ["FRS-000002"]
+            if rework_case == "repeated-rejected":
+                findings[0]["responses"].append({"id": "FRS-000003", "actor": "agent:sol-builder", "text": "New evidence one", "handoff_id": "HOF-123abc"})
+                findings[0]["answers_after_changes"] = ["FRS-000003"]
+            result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-old", "stream": "primary", "profiles": ["code"],
+                                 "verdict": "CHANGES", "current": True, "findings": findings},
+                                {"id": "RND-456abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
+                                 "verdict": "CHANGES", "current": True, "findings": []}]
         if scenario in ANSWER_SCENARIOS:
             finding = {"id": "RND-123abc-1", "profile": "code", "severity": "major", "summary": "Retry", "location": None,
                        "evidence": "Missing retry", "fix": "Cover retry", "open": True}

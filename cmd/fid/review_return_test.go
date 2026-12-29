@@ -94,6 +94,85 @@ func TestReviewReturnAdmissionAndInterruptedClaim(t *testing.T) {
 	}
 }
 
+func TestReviewEvidenceMustFollowChangesRound(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, newAnswer string
+		wantReview      bool
+	}{
+		{"rejected", "", false},
+		{"repeated", "The focused test passed.", false},
+		{"fresh", "The replay test also passed.", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// The answer and rejecting round have identical timestamps. Only
+			// journal order can establish which evidence the reviewer saw.
+			now := time.Now().UTC().Truncate(time.Second)
+			f, task := canonicalReviewFixtureWithClock(t, "standard", false, func() time.Time { return now }, func(f *statusFixture) {
+				trustedShowPolicy(t, f, func(raw string) string {
+					return strings.Replace(raw, "[lanes.standard]", "[lanes.standard]\nrework_cap=3", 1)
+				})
+			})
+			first, _ := lifecycleResult(t, recordReviewTask(t, f, changesInput("primary"), "changes", "human:courier", task), "review.record")
+			id := first["round"].(map[string]any)["findings"].([]any)[0].(map[string]any)["id"].(string)
+			prepareSecondReviewHandoff(t, f, task)
+			reviewHandoffTask(t, f, "second", task)
+			answered, _ := lifecycleResult(t, f.run("--json", "finding", "answer", id, "--actor", "agent:builder", "--text", "The focused test passed."), "finding.answer")
+			second := changesInput("primary")
+			second["reviewer"].(map[string]any)["session_id"] = "second-review"
+			second["findings"] = []any{}
+			second["dispositions"] = []any{map[string]any{"finding_id": id, "disposition": "open", "reason": "The answer is insufficient"}}
+			rejected, _ := lifecycleResult(t, recordReviewTask(t, f, second, "rejected", "human:courier", task), "review.record")
+			if answered["response"].(map[string]any)["at"] != rejected["round"].(map[string]any)["at"] {
+				t.Fatal("fixture must record the answer and round at the same time")
+			}
+			prepareSecondReviewHandoff(t, f, task)
+			var newID string
+			if tc.newAnswer != "" {
+				answer, _ := lifecycleResult(t, f.run("--json", "finding", "answer", id, "--actor", "agent:builder", "--text", tc.newAnswer), "finding.answer")
+				newID = answer["response"].(map[string]any)["id"].(string)
+			}
+			reviewHandoffTask(t, f, "third", task)
+			if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
+				t.Fatal(err)
+			}
+			listed, _ := lifecycleResult(t, f.run("--json", "review", "list", task), "review.list")
+			finding := listed["rounds"].([]any)[0].(map[string]any)["findings"].([]any)[0].(map[string]any)
+			after, _ := finding["answers_after_changes"].([]any)
+			if newID == "" && len(after) != 0 || newID != "" && (len(after) != 1 || after[0] != newID) {
+				t.Fatalf("review list identified the wrong answers after CHANGES: %v, new answer %s", after, newID)
+			}
+			builder, reviewer := f.workspace, gittest.AddWorktree(t, f.workspace)
+			wantBuilder, wantReviewer := "rework", "none"
+			if tc.wantReview {
+				wantBuilder, wantReviewer = "none", "review"
+			}
+			if got := selectionNext(t, f, ""); got["kind"] != wantBuilder {
+				t.Errorf("builder got %v, want %s", got["kind"], wantBuilder)
+			}
+			f.workspace = reviewer
+			if got := selectionNext(t, f, ""); got["kind"] != wantReviewer {
+				t.Errorf("reviewer got %v, want %s", got["kind"], wantReviewer)
+			}
+			actor, want := "agent:reviewer", "review"
+			if !tc.wantReview {
+				f.workspace, actor, want = builder, "agent:builder", "rework"
+			}
+			claimed := selectionNext(t, f, actor)
+			if claimed["kind"] != want {
+				t.Fatalf("claim got %v, want %s", claimed, want)
+			}
+			if _, err := journal.RebuildWorkspace(builder, fidmigrations.FS); err != nil {
+				t.Fatal(err)
+			}
+			if got := selectionNext(t, f, actor); got["hold"] == nil || got["hold"].(map[string]any)["id"] != claimed["hold"].(map[string]any)["id"] {
+				t.Fatalf("claim did not survive replay: %v", got)
+			}
+		})
+	}
+}
+
 func TestUnchangedReviewRecoveryRespectsCap(t *testing.T) {
 	t.Parallel()
 	f, task := canonicalReviewFixtureWithClock(t, "standard", false, time.Now, func(f *statusFixture) {

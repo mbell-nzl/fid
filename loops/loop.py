@@ -262,10 +262,12 @@ def record_answers(cwd, actor, task_id, path, *, unchanged_handoff=None):
             finding = findings[finding_id]
             responses = finding.get("responses", [])
             if verb == "answer" and unchanged_handoff is not None:
-                # A response already shown under an earlier hand-off is not new
-                # evidence. A retry of an unhanded response may reuse its receipt.
+                # A response on an earlier hand-off or before the latest CHANGES
+                # is old evidence. Reuse only a still-unreviewed receipt.
                 matching = [r for r in responses if r["text"].strip() == text.strip()]
-                if not any(r["handoff_id"] != unchanged_handoff for r in matching):
+                after_changes = finding.get("answers_after_changes", [])
+                if not any(r["handoff_id"] != unchanged_handoff or
+                           finding["severity"] == "major" and r.get("id") not in after_changes for r in matching):
                     fresh.add(finding_id)
                 if any(r["actor"] == actor for r in matching): continue
             elif any(r["actor"] == actor for r in responses):
@@ -886,7 +888,7 @@ def main():
                 raise RuntimeError("review agent changed the head or left uncommitted changes")
             record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
         elif next_work(cwd, actor, model)["kind"] != "none":
-            if run(cwd, "git", "status", "--porcelain"): raise RuntimeError(f"agent left uncommitted changes; see {output}")
+            if run(cwd, "git", "status", "--porcelain"): raise builder_stop(output, "agent left uncommitted changes")
             shown = fid(cwd, "show", work["task"]["id"])
             head = run(cwd, "git", "rev-parse", "HEAD")
             prior = shown["handoff"]

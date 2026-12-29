@@ -1519,9 +1519,11 @@ nothing stops:
    round's fingerprint and a major finding remains open, the review stream
    that asked for changes is due once when the preceding hand-off has a fresh
    builder answer for every open major. An ordinary missing primary review takes
-   precedence even when the answers are incomplete. The answers must be new to the reviewer, with text
-   that did not appear on an earlier hand-off. They close no finding. A
-   renewed CHANGES round returns the task and counts towards the rework cap.
+   precedence even when the answers are incomplete. Each answer must follow the
+   task's latest CHANGES round in journal order, with text that did not appear
+   on an earlier hand-off or in an answer recorded before that round. They close
+   no finding. A renewed CHANGES round returns the task and counts towards the
+   rework cap.
    If the answers are incomplete, `next` returns the task to its kept builder
    worktree as `rework`, with the usual cap and reservation rules. A claim
    records `task.review-returned` once, naming the hand-off and prior CHANGES
@@ -2574,8 +2576,10 @@ All accept `--project` and `--json`, with operations `finding.answer`,
 that held its task to build it, or by a person. Blank answers refuse. An answer
 never closes a finding, including a minor or nit. Review list exposes each
 finding’s `responses` in journal order, and text names the answer’s actor and
-reasoning. Served review work includes earlier `review.findings`, with closure
-state and responses, for the next reviewer.
+reasoning. Its JSON also lists `answers_after_changes` for open majors when
+there are answers recorded after the task's latest CHANGES round in journal
+order, using the answer IDs. Served review work includes earlier
+`review.findings`, with closure state and responses, for the next reviewer.
 
 Deferral is for minor/nit findings, with the same actor rule. It creates a
 `todo` task, inheriting the reviewed task’s epic unless overridden. The parent

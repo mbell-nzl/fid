@@ -47,9 +47,13 @@ func ReadReviewFollowup(conn reviewrecord.Queryer, s Snapshot) (*ReviewFollowup,
 	if err := conn.QueryRow(`SELECT id FROM handoffs WHERE task_id=? ORDER BY rowid DESC LIMIT 1 OFFSET 1`, s.Task.ID).Scan(&prior); err != nil {
 		return nil, fmt.Errorf("read preceding hand-off: %w", err)
 	}
+	after, err := reviewrecord.AnswersAfterChanges(conn, s.Rounds)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range s.Rounds {
 		for _, f := range r.Findings {
-			if f.Open && f.Severity == "major" && !freshAnswer(f.Responses, prior, s.Handoff.ID, s.Handoff.Actor) {
+			if f.Open && f.Severity == "major" && !freshAnswer(f.Responses, after, prior, s.Handoff.ID, s.Handoff.Actor) {
 				return result, nil
 			}
 		}
@@ -62,10 +66,10 @@ func ReadReviewFollowup(conn reviewrecord.Queryer, s Snapshot) (*ReviewFollowup,
 	return result, nil
 }
 
-func freshAnswer(responses []reviewrecord.Response, prior, current, actor string) bool {
+func freshAnswer(responses []reviewrecord.Response, after map[string]bool, prior, current, actor string) bool {
 	older := map[string]bool{}
 	for _, r := range responses {
-		if r.HandoffID != prior && r.HandoffID != current {
+		if !after[r.ID] || (r.HandoffID != prior && r.HandoffID != current) {
 			older[strings.TrimSpace(r.Text)] = true
 		}
 	}
