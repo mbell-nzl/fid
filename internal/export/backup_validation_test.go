@@ -59,6 +59,41 @@ func TestBackupValidationRequiresTheSameBuildAndIntactCheckpoint(t *testing.T) {
 	requireBackupValidation(t, &options, "incremental")
 }
 
+func TestBackupValidationOpensOnlyTheVerifiedCheckpoint(t *testing.T) {
+	t.Parallel()
+	fixture := newExportSourceFixture(t, nil)
+	options := backupOptionsForTest(t, fixture.workspace)
+	dir := filepath.Join(filepath.Dir(options.ArchivePath), "cache?test")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A raw SQLite filename containing '?' can open this neighboring file
+	// instead of the scratch copy whose digest was checked.
+	sibling := options
+	sibling.CachePath = filepath.Join(filepath.Dir(dir), "cache")
+	requireBackupValidation(t, &sibling, "full")
+	before, err := os.ReadFile(sibling.CachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.ArchivePath = filepath.Join(dir, "backup.zip")
+	options.CachePath = filepath.Join(dir, "validated.sqlite")
+	options.Now = options.Now.Add(time.Minute)
+	requireBackupValidation(t, &options, "full")
+	if options.CacheDigest == sibling.CacheDigest {
+		t.Fatal("fixture checkpoints must have different digests")
+	}
+
+	requireBackupValidation(t, &options, "incremental")
+	after, err := os.ReadFile(sibling.CachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("backup changed a neighboring checkpoint")
+	}
+}
+
 func TestBackupValidationChecksNewEventsAgainstTheVerifiedPrefix(t *testing.T) {
 	t.Parallel()
 	fixture := newExportSourceFixture(t, nil)
@@ -113,6 +148,19 @@ func TestBackupValidationChecksNewEventsAgainstTheVerifiedPrefix(t *testing.T) {
 			}
 		})
 	}
+	t.Run("noncanonical appended Event", func(t *testing.T) {
+		// The same Event, with a leading space on its line, still decodes
+		// and replays semantically but is no longer canonical journal data.
+		start := bytes.LastIndexByte(bytes.TrimSuffix(original, []byte{'\n'}), '\n') + 1
+		changed := append(append(bytes.Clone(original[:start]), ' '), original[start:]...)
+		if err := os.WriteFile(path, changed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, backupErr := CreateBackup(options)
+		_, validateErr := Validate(ValidateOptions{ArchivePath: options.ArchivePath, MigrationsFS: options.MigrationsFS})
+		assertArchiveCheck(t, validateErr, "journal-invalid")
+		assertArchiveCheck(t, backupErr, "journal-invalid")
+	})
 	if err := os.WriteFile(path, original, 0o600); err != nil {
 		t.Fatal(err)
 	}

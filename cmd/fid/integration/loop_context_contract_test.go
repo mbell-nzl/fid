@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -124,4 +125,15 @@ func TestLoopBackupContract(t *testing.T) {
 		run.expectExit(t, 0)
 		c.observe("backup-"+outcome, p23Envelope(t, run.stdout.String()), 0)
 	}
+	status := backupJourneyFID(t, j.env, j.workspace, "--json", "status")
+	status.expectExit(t, 0)
+	c.observe("status-backup-unchanged", p23Envelope(t, status.stdout.String()), 0)
+
+	if err := os.Remove(j.configPath); err != nil {
+		t.Fatal(err)
+	}
+	backupJourneyFID(t, j.env, j.workspace, "--json", "backup").expectExit(t, 2)
+	status = backupJourneyFID(t, j.env, j.workspace, "--json", "status")
+	status.expectExit(t, 0)
+	c.observe("status-backup-failed", p23Envelope(t, status.stdout.String()), 0)
 }

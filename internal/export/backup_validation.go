@@ -89,7 +89,7 @@ func (backup *backupValidation) resume(eventCount int) *journalValidationState {
 	if err := copyCheckpoint(backup.options.CachePath, path, backup.options.CacheDigest); err != nil {
 		return nil
 	}
-	conn, err := sql.Open("sqlite", path)
+	conn, err := fiddb.OpenForRebuild(path)
 	if err != nil {
 		return nil
 	}
@@ -125,11 +125,6 @@ func (backup *backupValidation) readCheckpoint(conn *sql.DB, eventCount int) (ba
 	// The receipt is local bookkeeping, never a table an Event can use.
 	if _, err := conn.Exec("DROP TABLE backup_validation_checkpoint"); err != nil {
 		return checkpoint, err
-	}
-	for _, pragma := range []string{"foreign_keys = ON", "recursive_triggers = ON", "journal_mode = MEMORY"} {
-		if _, err := conn.Exec("PRAGMA " + pragma); err != nil {
-			return checkpoint, err
-		}
 	}
 	return checkpoint, nil
 }

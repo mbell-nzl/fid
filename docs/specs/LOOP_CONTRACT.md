@@ -397,6 +397,12 @@ is restored. Unscoped selection is unchanged.
   includes `kind`, `summary` and `next_action`. Print `review-post-pending`
   warnings after recording finding responses and during reconciliation;
   pending GitHub delivery does not stop the loop. Other warning kinds may grow.
+  The required `backup` object contains `consecutive_failures` (integer),
+  `record_error` (nullable string) and `latest` (nullable record). A latest
+  record contains `outcome` and nullable `failure`, whose `kind` names a
+  recorded failure. After a retryable backup timeout, the loop uses these
+  fields to decide whether it may continue. An unreadable or absent latest
+  record stops it.
   Task entries under `in_progress` and `ready`, including `epics[].tasks[]`,
   and `needs_you[]` items with task subjects add the same nullable `lane`
   field as `next`. The `merged` digest keeps its existing lane field.
@@ -678,6 +684,10 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "judge_rounds?[].agrees?"
     ],
     "project.status": [
+      "backup.consecutive_failures",
+      "backup.record_error",
+      "backup.latest.outcome",
+      "backup.latest.failure.kind",
       "ci_candidates?[].task_id",
       "ci_candidates?[].epic_id",
       "ci_candidates?[].handoff_id",

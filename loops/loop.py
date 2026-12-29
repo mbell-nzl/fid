@@ -22,6 +22,7 @@ def required(value, path):
 class FidFailure(RuntimeError):
     def __init__(self, args, reply, raw):
         self.code = reply["error"]["code"]
+        self.retryable = reply["error"]["retryable"]
         details = reply["error"].get("details")
         self.reason = details.get("reason") if isinstance(details, dict) else None
         super().__init__(f"fid {args}: {self.code}; reply={raw!r}")
@@ -89,7 +90,7 @@ def backup_after_step(cwd):
     try:
         result = fid(cwd, "backup")
     except FidFailure as error:
-        if error.code != "repository-unavailable" or error.reason != "backup-timeout":
+        if not error.retryable or error.code != "repository-unavailable" or error.reason != "backup-timeout":
             raise
         # The shared record also counts failures across loops and restarts.
         health = fid(cwd, "status")["backup"]
