@@ -17,9 +17,9 @@ import (
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
-// RecordVersion identifies pre-approval records written with the task-target
-// admission rules. Unversioned rehearsal records cannot grant permission.
-const RecordVersion = 1
+// RecordVersion identifies rehearsal records whose task evidence uses the
+// epic branch. Earlier rehearsals could record comparisons against main.
+const RecordVersion = 2
 
 type Record struct {
 	Version            int                  `json:"version"`
@@ -191,7 +191,7 @@ func decodeRecord(raw string) (Record, error) {
 }
 
 func (r Record) validateVersion() error {
-	if r.Version == 0 {
+	if r.Version >= 0 && r.Version < RecordVersion {
 		return fmt.Errorf("epic run %s contains a pre-approval record from an earlier rehearsal build; use a fresh rehearsal ledger", r.ID)
 	}
 	if r.Version != RecordVersion {

@@ -69,7 +69,7 @@ func TestRequiredChecksComparisonIgnoresLocalDiffConfig(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			comparison, err := policy.Compare(root, "FID-9f13aa")
+			comparison, err := policy.Compare(root, "FID-9f13aa", nil)
 			if err != nil {
 				t.Fatal(err)
 			}

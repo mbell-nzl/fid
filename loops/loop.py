@@ -88,8 +88,23 @@ def task_branch(task):
     stem = task_stem(task)
     title = task["title"].removeprefix(stem)
     return "reset-" + stem + "-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
-def pr_title(cwd, task):
-    base = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD")
+def pr_title(cwd, task, target=None):
+    if target is None:
+        base = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD")
+    else:
+        ref = "refs/remotes/origin/" + target["branch"]
+        refs = run(cwd, "git", "for-each-ref", "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)", ref)
+        for line in refs.splitlines():
+            name, base, kind, symbolic = line.split("\0")
+            if name != ref:
+                continue
+            if symbolic:
+                raise RuntimeError(f"task target {ref} is a symbolic ref")
+            if kind != "commit":
+                raise RuntimeError(f"task target {ref} does not name a commit")
+            break
+        else:
+            raise RuntimeError(f"task target {ref} is unavailable")
     subjects = run(cwd, "git", "log", "--reverse", "--format=%s", base + "..HEAD").splitlines()
     if not subjects: raise RuntimeError("PR title requires a commit on the task branch")
     subject = next((s for s in subjects if re.match(r"^feat(?:\([^)]+\))?!?:", s)), subjects[0])
@@ -924,7 +939,7 @@ def main():
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
             run(cwd, "git", "push", "-u", "origin", branch)
             prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
-            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(body))
+            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"], work.get("target")), "--body-file", str(body))
             if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
             stop_if_head_returned(cwd, previous_head, head, output)
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")

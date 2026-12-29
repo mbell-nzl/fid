@@ -1458,8 +1458,16 @@ the historical order. Archive validation of schemas 56 through 58 also
 derives the order during replay, retaining the archive's Event profile.
 The journal's record formats are unchanged.
 
-New `epic.pre-approve` records carry `version: 1` inside `record_json`.
-Replay and archive validation reject earlier rehearsal pre-approvals without
-this version, before admitting any of their work receipts. Every claim,
-start, check and hand-off for a run must bind its exact target. Ordinary
-ledgers and current rehearsal records retain their recovery guarantees.
+Every claim, start, check and hand-off for a run must bind its exact target.
+This introduced `version: 1` inside `epic.pre-approve`'s `record_json`.
+
+### FID-5f0d11 — Epic task comparison
+
+New pre-approvals carry `version: 2`, since earlier rehearsals could bind a
+run hand-off to an incorrect default-branch comparison. Replay and archive
+validation refuse unversioned and version 1 pre-approvals before admitting
+any of their work receipts. Run hand-offs use the existing base, head and
+changed paths with the epic target as their comparison branch. Ordinary
+`task.default-conflict` events (including `default-behind`) cannot return run
+work to its builder. There is no new Event family or projection migration.
+Ordinary ledgers and current rehearsal records retain their recovery guarantees.

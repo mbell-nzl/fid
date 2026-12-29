@@ -160,7 +160,14 @@ func (text textWriter) nothing(result Result, explain bool) []string {
 		return append(text.item(display.RoleWarning, display.SymbolWarning, message), text.step("fid show "+task.ID)...)
 	}
 	if result.Unavailable != "" && explain {
-		return text.prose(indent, "Default update unavailable: "+result.Unavailable)
+		label := "Default update unavailable: "
+		if result.Waiting != nil {
+			h := result.Observations[result.Waiting.TaskID].Snapshot.Handoff
+			if h != nil && h.Target != nil {
+				label = "Epic target comparison: "
+			}
+		}
+		return text.prose(indent, label+result.Unavailable)
 	}
 	if waiting := result.Waiting; waiting != nil {
 		if waiting.Kind == "default-behind-cap" {

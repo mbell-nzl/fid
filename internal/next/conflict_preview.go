@@ -5,25 +5,37 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/policy"
 )
 
 func prepareConflicts(options Options) (Options, error) {
-	type key struct{ handoff, head string }
+	type key struct {
+		handoff, head string
+		target        epicrecord.TaskTarget
+	}
+	keyFor := func(handoff, head string, target *epicrecord.TaskTarget) key {
+		k := key{handoff: handoff, head: head}
+		if target != nil {
+			k.target = *target
+		}
+		return k
+	}
 	type captured struct {
 		preview mergePreview
 		err     error
 	}
 	previews := map[key]captured{}
 	read := options
-	read.inspectConflict = func(root, handoff, head string) (*defaultconflict.Evidence, error) {
-		p, err := prepareConflict(root, handoff, head)
-		previews[key{handoff, head}] = captured{p, err}
+	read.inspectConflict = func(root, handoff, head string, target *epicrecord.TaskTarget) (policy.Source, *defaultconflict.Evidence, error) {
+		p, err := prepareConflict(root, handoff, head, target)
+		previews[keyFor(handoff, head, target)] = captured{p, err}
 		if err != nil {
-			return nil, err
+			return policy.Source{}, nil, err
 		}
-		return p.evidence, nil
+		return p.source, p.evidence, nil
 	}
 	if _, err := journal.EnsureProjectionFresh(options.WorkspaceRoot, options.MigrationsFS); err != nil {
 		return options, err
@@ -42,15 +54,15 @@ func prepareConflicts(options Options) (Options, error) {
 	if _, err := readReviews(conn, read, work, time.Now()); err != nil {
 		return options, err
 	}
-	options.inspectConflict = func(root, handoff, head string) (*defaultconflict.Evidence, error) {
-		p, ok := previews[key{handoff, head}]
+	options.inspectConflict = func(root, handoff, head string, target *epicrecord.TaskTarget) (policy.Source, *defaultconflict.Evidence, error) {
+		p, ok := previews[keyFor(handoff, head, target)]
 		if !ok {
-			return nil, fmt.Errorf("hand-off changed before merge inspection; retry next")
+			return policy.Source{}, nil, fmt.Errorf("hand-off changed before merge inspection; retry next")
 		}
 		if p.err != nil {
-			return nil, p.err
+			return policy.Source{}, nil, p.err
 		}
-		return p.preview.Recheck(root)
+		return p.preview.Recheck(root, target)
 	}
 	return options, nil
 }

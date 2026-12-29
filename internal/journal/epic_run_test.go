@@ -130,19 +130,31 @@ func TestEpicRunWithdrawalAdmission(t *testing.T) {
 func TestEarlierRehearsalPreApprovalRefused(t *testing.T) {
 	t.Parallel()
 	prefix, run := preApprovalAdmissionFixture(t)
-	event := preApprovalEvent(run)
-	var raw map[string]any
-	if err := json.Unmarshal([]byte(event.Effects[0].Values["record_json"].(string)), &raw); err != nil {
-		t.Fatal(err)
-	}
-	delete(raw, "version")
-	event.Effects[0].Values["record_json"] = epicChangeJSON(raw)
-	for _, mode := range admissionModes(event) {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version any
+	}{{"unversioned", nil}, {"default-comparison", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			w := newAdmissionWorkspace(t, prefix, mode)
-			if err := w.admit(t, mode, event); err == nil || !strings.Contains(err.Error(), "earlier rehearsal build") {
-				t.Fatalf("unversioned pre-approval must be refused: %v", err)
+			event := preApprovalEvent(run)
+			var raw map[string]any
+			if err := json.Unmarshal([]byte(event.Effects[0].Values["record_json"].(string)), &raw); err != nil {
+				t.Fatal(err)
+			}
+			if tc.version == nil {
+				delete(raw, "version")
+			} else {
+				raw["version"] = tc.version
+			}
+			event.Effects[0].Values["record_json"] = epicChangeJSON(raw)
+			for _, mode := range admissionModes(event) {
+				t.Run(mode, func(t *testing.T) {
+					t.Parallel()
+					w := newAdmissionWorkspace(t, prefix, mode)
+					if err := w.admit(t, mode, event); err == nil || !strings.Contains(err.Error(), "earlier rehearsal build") {
+						t.Fatalf("earlier pre-approval must be refused: %v", err)
+					}
+				})
 			}
 		})
 	}

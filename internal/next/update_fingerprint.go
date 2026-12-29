@@ -39,7 +39,7 @@ func observeDefaultUpdate(root string, conn reviewrecord.Queryer, task string) (
 		return nil, nil, nil
 	}
 	unchanged := false
-	comparison, err := policy.Compare(root, task)
+	comparison, err := policy.Compare(root, task, nil)
 	if err == nil && comparison.Base == r.DefaultCommit {
 		fp, err := fingerprint.Compute(root, comparison.Base, comparison.Head)
 		unchanged = err == nil && fp.Algorithm == r.Binding.Algorithm && fp.Fingerprint == r.Binding.Fingerprint

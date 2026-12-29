@@ -64,7 +64,7 @@ func (result *Result) requiredChecks(root string, effective policy.Effective) (m
 	if result.Issue.Lane != nil {
 		lane = *result.Issue.Lane
 	}
-	comparison, comparisonErr := policy.Compare(root, result.Issue.ID)
+	comparison, comparisonErr := policy.Compare(root, result.Issue.ID, result.Target)
 	if comparisonErr == nil {
 		floor, err := policy.ComputeFloor(effective, comparison.Paths)
 		if err != nil {
@@ -149,8 +149,12 @@ func (result *Result) comparisonWarning(cause error) {
 	if errors.As(cause, &refused) && refused.Code == "comparison-unavailable" {
 		details = refused.Details
 	}
+	action := "check origin's default branch and fetch enough history to find a common ancestor"
+	if result.Target != nil {
+		action = "check origin/" + result.Target.Branch + " and fetch enough history to find a common ancestor"
+	}
 	result.Warnings = append(result.Warnings, status.NewWarning("comparison-unavailable", "Comparison unavailable: "+fmt.Sprint(details["problem"]),
-		"check origin's default branch and fetch enough history to find a common ancestor", details))
+		action, details))
 }
 
 func boolPointer(value bool) *bool { return &value }

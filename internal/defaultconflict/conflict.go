@@ -1,4 +1,4 @@
-// Package defaultconflict tests a hand-off against the locally known default
+// Package defaultconflict tests a hand-off against its locally known target
 // branch. It never fetches or changes the worktree, index or refs.
 package defaultconflict
 
@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/lockguard"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -37,17 +38,24 @@ type Record struct {
 	Policy *policy.Effective `json:"policy,omitempty"`
 }
 
-// Inspect uses the same origin/HEAD resolution as policy. A missing ref or
-// object is unavailable evidence, never proof of a conflict.
+// Inspect observes the ordinary default-branch route.
 func Inspect(root, handoff, head string) (*Evidence, error) {
+	_, evidence, err := InspectTarget(root, handoff, head, nil)
+	return evidence, err
+}
+
+// InspectTarget returns the observed target even for a clean merge. A missing
+// ref or object is unavailable evidence, never proof of a conflict.
+func InspectTarget(root, handoff, head string, target *epicrecord.TaskTarget) (policy.Source, *Evidence, error) {
 	if err := lockguard.Check("Git merge inspection"); err != nil {
-		return nil, err
+		return policy.Source{}, nil, err
 	}
-	source, err := policy.DefaultSource(root)
+	source, err := policy.ComparisonSource(root, target)
 	if err != nil {
-		return nil, err
+		return source, nil, err
 	}
-	return inspect(root, handoff, head, source)
+	evidence, err := inspect(root, handoff, head, source)
+	return source, evidence, err
 }
 
 func inspect(root, handoff, head string, source policy.Source) (*Evidence, error) {
