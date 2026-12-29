@@ -50,6 +50,9 @@ type Options struct {
 // Result is what fid next shows. Hold and Event are set only when --claim
 // takes or keeps a hold; the rest serves the text.
 type Result struct {
+	// stoppedRun identifies the task occupying this worktree when the run
+	// cannot proceed, even if other tasks remain ready in the queue.
+	stoppedRun *issues.WorkTask
 	// Lanes includes every open task, including started tasks outside Queue.
 	Lanes map[string]*string
 	// Observations belong to this read's projection snapshot. Status reuses
@@ -213,7 +216,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	}
 	planned := planInScope(work, open, project.WorktreeID(options.WorkspaceRoot), now, reviews, options.Epic)
 	result := Result{Kind: planned.kind, Worktree: options.WorkspaceRoot, Queue: planned.queue, Now: now,
-		Served: planned.served, Observations: map[string]ReviewObservation{}, LatestQuestions: latest}
+		Served: planned.served, stoppedRun: planned.stoppedRun, Observations: map[string]ReviewObservation{}, LatestQuestions: latest}
 	result.Lanes, err = readLanes(options.WorkspaceRoot, conn, work.Tasks, reviews)
 	if err != nil {
 		return Result{}, order{}, fmt.Errorf("read task lanes: %w", err)

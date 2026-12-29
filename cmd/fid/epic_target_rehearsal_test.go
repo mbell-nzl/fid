@@ -288,7 +288,7 @@ func markTargetMerged(t *testing.T, f *statusFixture, facts *doneeval.GitHubFact
 
 func TestPreApprovalRehearsalOtherEpicDefaultRoute(t *testing.T) {
 	t.Parallel()
-	for _, state := range []string{"current", "paused"} {
+	for _, state := range []string{"current", "paused", "withdrawn"} {
 		t.Run(state, func(t *testing.T) {
 			t.Parallel()
 			assertOtherEpicDefaultRoute(t, state)
@@ -311,13 +311,25 @@ func assertOtherEpicDefaultRoute(t *testing.T, state string) {
 	approveTestEpic(t, f, otherID)
 	if state == "paused" {
 		assertPausedRunHoldExpires(t, f, epic, runTask, otherID, task)
+	} else if state == "withdrawn" {
+		reportStart(t, f, epic, runTask)
+		lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Stop while building"), "epic.withdraw")
+		if rebuilt := f.run("rebuild"); rebuilt.err != nil {
+			t.Fatalf("rebuild: %#v", rebuilt)
+		}
+		assertStoppedRunOccupiesWorktree(t, f, epic, runTask, task, state)
+		// Started work keeps its original worktree. The other epic can
+		// still proceed from a different one.
+		linked := *f
+		linked.workspace = gittest.AddWorktree(t, f.workspace)
+		f = &linked
 	}
 	claimed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", otherID, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
 	if claimed["target"] != nil || claimed["task"].(map[string]any)["id"] != task {
 		t.Fatalf("ordinary claim: %v", claimed)
 	}
 	hold := claimed["hold"].(map[string]any)["id"].(string)
-	started, _ := lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
+	started, _ := lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "ordinary-start"), "task.start")
 	head := reportCommit(t, f, "ordinary.md")
 	checked, _ := lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
 	pr := "https://github.com/example/practice/pull/63"
@@ -379,6 +391,45 @@ func assertPausedRunHoldExpires(t *testing.T, f *statusFixture, epic, runTask, o
 		if preview["kind"] != "none" || claimed["kind"] != "none" || claimed["hold"] != nil {
 			t.Fatalf("live paused-run hold did not occupy the worktree: %v, %v", preview, claimed)
 		}
+		assertStoppedRunOccupiesWorktree(t, f, epic, runTask, task, "paused")
+	}
+}
+
+// An occupied worktree has no selected task even though some queue entries
+// are ready. Text must tell the builder what holds this worktree up.
+func assertStoppedRunOccupiesWorktree(t *testing.T, f *statusFixture, epic, runTask, otherTask, state string) {
+	t.Helper()
+	before := startEventCount(t, f.workspace)
+	preview, _ := lifecycleResult(t, f.run("--json", "next"), "next.get")
+	if preview["kind"] != "none" || preview["task"] != nil || preview["hold"] != nil {
+		t.Fatalf("stopped run allowed another task here: %v", preview)
+	}
+	foundReady := false
+	for _, raw := range preview["queue"].([]any) {
+		entry := raw.(map[string]any)
+		if entry["id"] == otherTask && entry["reason"] == nil {
+			foundReady = true
+		}
+	}
+	if !foundReady {
+		t.Fatalf("unrelated task no longer ready: %v", preview)
+	}
+	for _, args := range [][]string{
+		{"next"},
+		{"next", "--explain"},
+		{"next", "--claim", "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"},
+	} {
+		result := f.run(args...)
+		if result.err != nil || !strings.Contains(result.stdout, "Worktree occupied by "+runTask) ||
+			!strings.Contains(result.stdout, "epic run "+state) || !strings.Contains(result.stdout, "epic/"+epic) {
+			t.Fatalf("%v must explain stopped run occupying the worktree: %#v", args, result)
+		}
+		if slices.Contains(args, "--explain") && (!strings.Contains(result.stdout, otherTask) || !strings.Contains(result.stdout, "ready")) {
+			t.Fatalf("explanation lost ready task: %s", result.stdout)
+		}
+	}
+	if startEventCount(t, f.workspace) != before {
+		t.Fatal("stopped run claim wrote new work")
 	}
 }
 

@@ -70,9 +70,10 @@ type order struct {
 	// own is the worktree's open hold, if it has one.
 	own *holds.Hold
 	// held is each task's open hold.
-	held      map[string]holds.Hold
-	reviews   map[string]reviewCandidate
-	ownReview *reviewrecord.Claim
+	held       map[string]holds.Hold
+	reviews    map[string]reviewCandidate
+	ownReview  *reviewrecord.Claim
+	stoppedRun *issues.WorkTask
 }
 
 // planInScope serves this worktree's build resume or rework, then its live review,
@@ -177,6 +178,9 @@ func planInScope(work issues.Work, open []holds.Hold, worktreeID string, now tim
 		// worktree. An expired, unstarted hold can be replaced by new work.
 		owned := task.ID == resume || planned.ownReview != nil && task.ID == planned.ownReview.TaskID
 		if owned && (task.UnacceptedBy != "" || runUnavailable(task) || task.ID == resume && needsEpicApproval(work, task)) {
+			if runUnavailable(task) {
+				planned.stoppedRun = &task
+			}
 			planned.kind, planned.served = KindNone, -1
 			return planned
 		}

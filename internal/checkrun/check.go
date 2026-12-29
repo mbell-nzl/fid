@@ -212,7 +212,10 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 				if admission == nil {
 					target, err := taskTarget(db, ex.response.TaskID)
 					admission = err
-					if err == nil && !target.Equal(ex.response.Target) {
+					// A known unavailable run still has a target. A refusal
+					// about a replacement run cannot complete the old request
+					// as though that run were its own.
+					if (err == nil || target != nil) && !target.Equal(ex.response.Target) {
 						admission = fmt.Errorf("task target changed during checks; retry check")
 					}
 				}
@@ -318,7 +321,7 @@ func taskTarget(db store, task string) (*epicrecord.TaskTarget, error) {
 		if readErr := db.conn.QueryRow(`SELECT status FROM issues WHERE id=? AND kind='task'`, task).Scan(&state); readErr != nil {
 			return nil, fmt.Errorf("read held task: %w", readErr)
 		}
-		return nil, &holdwork.Refusal{Code: "transition-not-permitted", TaskID: task, Message: err.Error(), Details: map[string]any{"from_state": state, "to_state": "in_progress", "unsatisfied": []string{"epic-run-current"}}}
+		return run.Target(), &holdwork.Refusal{Code: "transition-not-permitted", TaskID: task, Message: err.Error(), Details: map[string]any{"from_state": state, "to_state": "in_progress", "unsatisfied": []string{"epic-run-current"}}}
 	}
 	if err != nil || run == nil {
 		return nil, err

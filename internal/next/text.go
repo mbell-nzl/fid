@@ -155,6 +155,10 @@ func (text textWriter) ciFailureMessage(result Result) []string {
 // nothing says nothing is ready, counting what stops each task by kind, in
 // the order each kind first appears.
 func (text textWriter) nothing(result Result, explain bool) []string {
+	if task := result.stoppedRun; task != nil {
+		message := fmt.Sprintf("Worktree occupied by %s: epic run %s (%s)", task.ID, task.RunState, task.Target.Branch)
+		return append(text.item(display.RoleWarning, display.SymbolWarning, message), text.step("fid show "+task.ID)...)
+	}
 	if result.Unavailable != "" && explain {
 		return text.prose(indent, "Default update unavailable: "+result.Unavailable)
 	}
