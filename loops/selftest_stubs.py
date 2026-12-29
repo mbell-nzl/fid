@@ -610,7 +610,8 @@ def stub(name):
             finding = {"id": "RND-123abc-1", "profile": "code", "severity": "major", "summary": "Retry", "location": None,
                        "evidence": "Missing retry", "fix": "Cover retry", "open": True}
             if scenario == "answer-other-actor":
-                finding["responses"] = [{"actor": "human:mark", "text": "Please fix this.", "handoff_id": "HOF-123abc"}]
+                finding["responses"] = [{"id": "FRS-456abc", "actor": "human:mark", "text": "Please fix this.", "handoff_id": "HOF-123abc"}]
+                finding["answers_after_changes"] = ["FRS-456abc"]
             result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
                                  "verdict": "CHANGES", "current": True, "findings": [finding]}]
         if args[1]=="record":
