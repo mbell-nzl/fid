@@ -493,8 +493,13 @@ def stub(name):
         if unchanged_rework or scenario in ANSWER_SCENARIOS:
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": (root / "prior-head").read_text(), "base": "b" * 40}
             if unchanged_rework and rework_case not in ("changed", "changed-back"): result["checks"][0]["satisfied"] = True
+        if scenario.startswith("ci-return") and (root / "ci-head").exists():
+            result["handoff"] = {"id": "HOF-654abc" if (root / "handed-off").exists() else "HOF-123abc",
+                                 "head": (root / "ci-head").read_text(), "base": (root / "base").read_text(), "pr": JUDGE_PR["url"]}
         if scenario.startswith("merge-") or late_merge_ci:
-            head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
+            # The hand-off names the immutable CI head; the builder's commit
+            # does not change this fact until fid records the next hand-off.
+            head = (root / "ci-head").read_text() if late_merge_ci else subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
                                    "routine" if scenario == "merge-routine" else "standard", parent_id=None if late_merge_ci else "FID-epic")
             pr = "https://github.com/test/other/pull/17" if scenario == "merge-wrong-repo" else JUDGE_PR["url"]

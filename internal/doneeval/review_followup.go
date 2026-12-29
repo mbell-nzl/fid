@@ -20,6 +20,12 @@ func ReadReviewFollowup(conn reviewrecord.Queryer, s Snapshot) (*ReviewFollowup,
 	if s.Task.State != "in_review" || s.Handoff == nil || s.Policy == nil || len(s.OpenMajors) == 0 {
 		return nil, nil
 	}
+	// A missing primary round can still review the change and address the
+	// finding, for example after a couriered separate CHANGES or a waiver.
+	// Recovery is needed when the earlier CHANGES has occupied the gate.
+	if due := DueReview(s); due != nil && due.Stream == "primary" {
+		return nil, nil
+	}
 	// CHANGES can carry an earlier major without introducing a new finding.
 	// Find the latest current CHANGES made while a still-open major existed.
 	var changes *reviewrecord.RoundView
@@ -52,13 +58,7 @@ func ReadReviewFollowup(conn reviewrecord.Queryer, s Snapshot) (*ReviewFollowup,
 	if err != nil {
 		return nil, err
 	}
-	// If a policy change also made the primary profiles stale, renew them
-	// first. Otherwise revisit the stream that requested the evidence.
-	stream := changes.Stream
-	if due := DueReview(s); due != nil && due.Stream == "primary" {
-		stream = due.Stream
-	}
-	result.Review = reviewWork(s, stream, profiles)
+	result.Review = reviewWork(s, changes.Stream, profiles)
 	return result, nil
 }
 

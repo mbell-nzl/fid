@@ -1518,7 +1518,8 @@ nothing stops:
    creates none until the next hand-off. If that hand-off retains a CHANGES
    round's fingerprint and a major finding remains open, the review stream
    that asked for changes is due once when the preceding hand-off has a fresh
-   builder answer for every open major. Missing primary profiles take precedence. The answers must be new to the reviewer, with text
+   builder answer for every open major. An ordinary missing primary review takes
+   precedence even when the answers are incomplete. The answers must be new to the reviewer, with text
    that did not appear on an earlier hand-off. They close no finding. A
    renewed CHANGES round returns the task and counts towards the rework cap.
    If the answers are incomplete, `next` returns the task to its kept builder

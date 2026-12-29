@@ -142,8 +142,9 @@ The answer remains on subsequent selections until a newer question replaces it.
 
 A hand-off that retains a prior CHANGES round's fingerprint while a major
 remains open offers one fresh `review` when the builder supplied new evidence
-for every open major on the preceding hand-off. Otherwise it offers `rework`
-only to the kept builder worktree, with the usual rework cap and linked hold.
+for every open major on the preceding hand-off. An ordinary missing primary
+review takes precedence. Otherwise it offers `rework` only to the kept builder
+worktree, with the usual rework cap and linked hold.
 This recovery adds no CHANGES round or cap charge. The optional default-update
 `rework` object is absent. An existing live review reservation is preserved.
 
