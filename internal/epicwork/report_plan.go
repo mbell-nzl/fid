@@ -97,11 +97,26 @@ func (r *reportReader) readPreApproval() error {
 	}
 	r.add(reportPlanChanges, "", "pre-approval %s (%s) · %s · %s · %s", run.Run.ID, run.State, run.Run.Actor, run.Run.At, run.Run.Reason)
 	r.add(reportPlanChanges, "", "epic branch %s · starting %s %s · green push CI recorded", run.Run.Branch, run.Run.Base.Ref, run.Run.Base.Commit)
-	for _, pattern := range run.Run.ProtectedPaths {
+	approved := epicrun.Approved(run.Run, run.Reapprovals)
+	for _, pattern := range approved.ProtectedPaths {
 		r.add(reportRules, "", "Protected path %s", pattern)
 	}
+	for i, approval := range run.Reapprovals {
+		r.add(reportPlanChanges, "", "re-approval %s · %s · %s · %s · plan source %s %s · green push CI recorded", approval.ID, approval.Actor, approval.At, approval.Reason, approval.Source.Ref, approval.Source.Commit)
+		prior := epicrun.Approved(run.Run, run.Reapprovals[:i])
+		for _, change := range epicrun.PlanChanges(prior, approval.Plan, approval.Cancelled, approval.ProtectedPaths) {
+			r.add(reportPlanChanges, "", "%s · confirmed by re-approval %s (since %s)", change, approval.ID, prior.ApprovalID)
+		}
+		for _, c := range approval.Confirmations {
+			brief := "no linked brief"
+			if c.Brief.Path != "" {
+				brief = c.Brief.Path + " · " + c.Brief.Commit + " · " + c.Brief.Digest
+			}
+			r.add(reportPlanChanges, c.TaskID, "still counts · %s brief %s · confirmed by re-approval %s", c.BriefVersion, brief, approval.ID)
+		}
+	}
 	for _, change := range run.Changes {
-		r.add(reportPlanChanges, "", "%s · under pre-approval %s", change, run.Run.ID)
+		r.add(reportPlanChanges, "", "%s · under pre-approval %s", change, approved.ApprovalID)
 	}
 	if w := run.Withdrawal; w != nil {
 		r.add(reportPlanChanges, "", "withdrawn by %s · %s · %s", w.Actor, w.At, w.Reason)

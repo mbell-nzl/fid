@@ -30,8 +30,8 @@ func (r Record) ContainsTask(task string) bool {
 // TaskRuns holds the run records for one projection read. The planner reuses
 // the same lookup for all tasks, including tasks outside the current run.
 type TaskRuns struct {
-	open      *Record
-	withdrawn []Record
+	open      *Permission
+	withdrawn []Permission
 }
 
 func ReadTaskRuns(q epicplan.Queryer) (TaskRuns, error) {
@@ -59,21 +59,49 @@ func ReadTaskRuns(q epicplan.Queryer) (TaskRuns, error) {
 			return runs, fmt.Errorf("epic run %s has no valid target and full plan binding", id)
 		}
 		if withdrawn {
-			runs.withdrawn = append(runs.withdrawn, run)
+			runs.withdrawn = append(runs.withdrawn, Approved(run, nil))
 		} else {
 			if runs.open != nil {
 				return runs, fmt.Errorf("multiple open epic runs")
 			}
-			runs.open = &run
+			approved := Approved(run, nil)
+			runs.open = &approved
 		}
 	}
-	return runs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return runs, err
+	}
+	if err := rows.Close(); err != nil {
+		return runs, err
+	}
+	// Re-approval can extend the signed membership and change the brief.
+	// Close the run query before reading history on the same connection.
+	if runs.open != nil {
+		if err := loadTaskApproval(q, runs.open); err != nil {
+			return runs, err
+		}
+	}
+	for i := range runs.withdrawn {
+		if err := loadTaskApproval(q, &runs.withdrawn[i]); err != nil {
+			return runs, err
+		}
+	}
+	return runs, nil
+}
+
+func loadTaskApproval(q epicplan.Queryer, run *Permission) error {
+	history, err := ReadReapprovals(q, run.ID)
+	if err != nil {
+		return err
+	}
+	*run = Approved(run.Record, history)
+	return nil
 }
 
 // ForTask finds the run that owns a task's work from the shared ledger. A
 // withdrawal ends permission, but cannot turn work covered by a run into
 // ordinary work eligible to merge into the default branch.
-func ForTask(q epicplan.Queryer, task string) (*Record, error) {
+func ForTask(q epicplan.Queryer, task string) (*Permission, error) {
 	runs, err := ReadTaskRuns(q)
 	if err != nil {
 		return nil, err
@@ -93,11 +121,11 @@ func storageInstalled(q epicplan.Queryer) (bool, error) {
 	return installed, err
 }
 
-func (runs TaskRuns) ForTask(q epicplan.Queryer, task, parent string) (*Record, error) {
+func (runs TaskRuns) ForTask(q epicplan.Queryer, task, parent string) (*Permission, error) {
 	if runs.open != nil && (runs.open.ContainsTask(task) || parent == runs.open.EpicID) {
 		return runs.open, nil
 	}
-	var candidates []Record
+	var candidates []Permission
 	for _, run := range runs.withdrawn {
 		if run.ContainsTask(task) {
 			candidates = append(candidates, run)
@@ -133,12 +161,12 @@ func (runs TaskRuns) ForTask(q epicplan.Queryer, task, parent string) (*Record, 
 }
 
 // HasTaskReceipt reports whether work for this run is already durably bound.
-func (r Record) HasTaskReceipt(q epicplan.Queryer, task string) (bool, error) {
-	bound, err := recordedTaskRun(q, task, []Record{r})
+func (r Permission) HasTaskReceipt(q epicplan.Queryer, task string) (bool, error) {
+	bound, err := recordedTaskRun(q, task, []Permission{r})
 	return bound != nil, err
 }
 
-func recordedTaskRun(q epicplan.Queryer, task string, candidates []Record) (*Record, error) {
+func recordedTaskRun(q epicplan.Queryer, task string, candidates []Permission) (*Permission, error) {
 	// Decode receipts using the same Go JSON keys as their admission readers.
 	// A claim, a start, any check request and any hand-off can bind run work.
 	rows, err := q.Query(`SELECT result_json FROM idempotency_results WHERE result_entity_id=? AND (operation_scope LIKE 'task.start:%' OR operation_scope LIKE 'next.claim:%')
@@ -183,20 +211,21 @@ func recordedTaskRun(q epicplan.Queryer, task string, candidates []Record) (*Rec
 
 // CurrentForTask is the live admission gate for build work. The target's
 // identity remains available to callers even while the run is paused.
-func CurrentForTask(q epicplan.Queryer, root, task string) (*Record, error) {
+func CurrentForTask(q epicplan.Queryer, root, task string) (*Permission, error) {
 	run, err := ForTask(q, task)
 	if err != nil || run == nil {
 		return run, err
 	}
-	if _, err := RequireCurrent(q, root, run.EpicID, run.ID); err != nil {
+	current, err := RequireCurrent(q, root, run.EpicID, run.ID)
+	if err != nil {
 		return run, fmt.Errorf("%s targets %s: %w", task, run.Branch, err)
 	}
-	return run, nil
+	return &current, nil
 }
 
 // ValidateTaskTarget checks a receipt against the ledger at the time of its
 // admission. Replay needs no local Git objects or rehearsal build permission.
-func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.TaskTarget) (*Record, error) {
+func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.TaskTarget) (*Permission, error) {
 	run, err := ForTask(q, task)
 	if err != nil {
 		return nil, err

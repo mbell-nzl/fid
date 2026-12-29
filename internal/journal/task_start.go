@@ -154,7 +154,7 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if parent.Valid {
 		var a epicplan.Approval
 		if run != nil {
-			a = epicplan.Approval{ID: run.ID, Binding: run.Plan}
+			a = epicplan.Approval{ID: run.ApprovalID, Binding: run.Plan}
 		} else {
 			a, err = epicplan.LatestApproval(tx, parent.String)
 			if err != nil {

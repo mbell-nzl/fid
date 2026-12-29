@@ -83,7 +83,7 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 			// These historical Events predate automatic merges, hand-off lane
 			// raises, CI returns, full-plan blocker exceptions and pre-approved runs,
 			// and have no historical blocker start. The new tables are empty.
-			for _, table := range []string{"automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations", "epic_runs", "epic_run_withdrawals"} {
+			for _, table := range []string{"automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations", "epic_runs", "epic_run_withdrawals", "epic_run_reapprovals"} {
 				if len(after[table]) != 1 {
 					t.Fatalf("historical Events populated %s: %v", table, after[table])
 				}

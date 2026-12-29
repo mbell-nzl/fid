@@ -21,8 +21,9 @@ import (
 
 type PreApprovalOptions struct {
 	Options
-	Runner     github.Runner
-	ConfirmRun func(PreApprovalPreview) (bool, error)
+	Runner         github.Runner
+	ConfirmRun     func(PreApprovalPreview) (bool, error)
+	ConfirmChanges func(PreApprovalPreview) ([]TaskAnswer, bool, error)
 }
 
 type PreApprovalPreview struct {
@@ -32,10 +33,14 @@ type PreApprovalPreview struct {
 	Branch         string
 	ProtectedPaths []string
 	Documents      map[string]string
+	Prior          *epicrun.Permission
+	Choices        []epicrun.TaskBriefChoices
+	Delta          []string
 }
 
 type RunResult struct {
 	Run        epicrun.Record      `json:"run"`
+	Reapproval *epicrun.Reapproval `json:"reapproval,omitempty"`
 	Withdrawal *epicrun.Withdrawal `json:"withdrawal,omitempty"`
 	EventID    string              `json:"-"`
 }
@@ -57,19 +62,32 @@ func PreApprove(ctx context.Context, o PreApprovalOptions) (RunResult, error) {
 	if err := checkRunPerson(o.Options); err != nil {
 		return RunResult{}, err
 	}
-	if o.ConfirmRun == nil {
+	if o.ConfirmRun == nil && o.ConfirmChanges == nil {
 		return RunResult{}, fmt.Errorf("pre-approval requires interactive confirmation")
 	}
 	preview, err := loadRunPreview(o)
 	if err != nil {
 		return RunResult{}, err
 	}
+	reapproval := preview.Prior != nil
+	if reapproval && o.ConfirmChanges == nil {
+		return RunResult{}, fmt.Errorf("re-approval requires interactive confirmation of the changed plan and started tasks")
+	}
+	if !reapproval && o.ConfirmRun == nil {
+		return RunResult{}, fmt.Errorf("pre-approval requires interactive confirmation")
+	}
 	if _, err := observeStartingCI(ctx, o.Runner, preview); err != nil {
 		return RunResult{}, err
 	}
 	// Keep the exact preview even if a confirmation callback modifies its copy.
 	approvedPreview := encode(preview)
-	yes, err := o.ConfirmRun(preview)
+	var answers []TaskAnswer
+	var yes bool
+	if reapproval {
+		answers, yes, err = o.ConfirmChanges(preview)
+	} else {
+		yes, err = o.ConfirmRun(preview)
+	}
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -83,7 +101,7 @@ func PreApprove(ctx context.Context, o PreApprovalOptions) (RunResult, error) {
 	if err != nil {
 		return RunResult{}, err
 	}
-	return recordPreApproval(o, approvedPreview, ci)
+	return recordPreApproval(o, approvedPreview, ci, reapproval, answers)
 }
 
 func loadRunPreview(o PreApprovalOptions) (PreApprovalPreview, error) {
@@ -106,12 +124,25 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 	if err != nil {
 		return preview, err
 	}
-	if open != nil {
+	if open != nil && open.EpicID != o.EpicID {
 		return preview, fmt.Errorf("open epic run already exists for %s", open.EpicID)
 	}
 	p, err := epicplan.Preview(q, o.EpicID)
 	if err != nil {
 		return preview, err
+	}
+	var prior *epicrun.Permission
+	var history []epicrun.Reapproval
+	if open != nil {
+		history, err = epicrun.ReadReapprovals(q, open.ID)
+		if err != nil {
+			return preview, err
+		}
+		approved := epicrun.Approved(*open, history)
+		if err := epicrun.ValidateContinuation(approved, p, epicrun.CancelledTasks(p)); err != nil {
+			return preview, err
+		}
+		prior = &approved
 	}
 	if err := epicrun.ValidatePlan(p); err != nil {
 		return preview, err
@@ -138,21 +169,32 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 	for i := range p.Tasks {
 		p.Tasks[i].Accept = false
 	}
-	preview = PreApprovalPreview{Plan: p, Base: loaded.Source, Repository: repo.String(), Branch: "epic/" + o.EpicID, ProtectedPaths: loaded.Effective.EpicProtectedPaths, Documents: map[string]string{}}
+	preview = PreApprovalPreview{Plan: p, Base: loaded.Source, Repository: repo.String(), Branch: "epic/" + o.EpicID, ProtectedPaths: loaded.Effective.EpicProtectedPaths, Documents: map[string]string{}, Prior: prior}
 	for _, d := range p.Binding.Snapshot.Documents.Files {
 		if _, exists := preview.Documents[d.Path]; exists {
 			continue
 		}
-		read, data, err := epicplan.ReadDocumentContent(o.WorkspaceRoot, loaded.Source.Commit, d.Path)
+		content, err := readablePlanDocument(o.WorkspaceRoot, loaded.Source.Commit, d.Path, d.Digest)
 		if err != nil {
 			return preview, err
 		}
-		if read.Missing || read.Digest != d.Digest || !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
-			return preview, fmt.Errorf("pre-approval requires readable, committed plan document %s", d.Path)
-		}
-		preview.Documents[d.Path] = string(data)
+		preview.Documents[d.Path] = content
 	}
-	return preview, nil
+	if prior != nil {
+		err = prepareReapproval(q, o.WorkspaceRoot, history, &preview)
+	}
+	return preview, err
+}
+
+func readablePlanDocument(root, commit, path, digest string) (string, error) {
+	read, data, err := epicplan.ReadDocumentContent(root, commit, path)
+	if err != nil {
+		return "", err
+	}
+	if read.Missing || read.Digest != digest || !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+		return "", fmt.Errorf("pre-approval requires readable, committed plan document %s", path)
+	}
+	return string(data), nil
 }
 
 func observeStartingCI(ctx context.Context, runner github.Runner, p PreApprovalPreview) ([]github.WorkflowRun, error) {
@@ -178,14 +220,21 @@ func observeStartingCI(ctx context.Context, runner github.Runner, p PreApprovalP
 	return ci.Runs, nil
 }
 
-func recordPreApproval(o PreApprovalOptions, approvedPreview string, ci []github.WorkflowRun) (RunResult, error) {
-	return writeRun(o.Options, "epic.pre-approve", func(q *sql.DB, at time.Time) (journal.Effect, RunResult, error) {
+func recordPreApproval(o PreApprovalOptions, approvedPreview string, ci []github.WorkflowRun, reapproval bool, answers []TaskAnswer) (RunResult, error) {
+	operation := "epic.pre-approve"
+	if reapproval {
+		operation = "epic.reapprove"
+	}
+	return writeRun(o.Options, operation, func(q *sql.DB, at time.Time) (journal.Effect, RunResult, error) {
 		current, err := runPreview(q, o.Options)
 		if err != nil {
 			return journal.Effect{}, RunResult{}, err
 		}
 		if encode(current) != approvedPreview {
 			return journal.Effect{}, RunResult{}, fmt.Errorf("epic plan changed after preview; retry pre-approval")
+		}
+		if reapproval {
+			return reapprovalEffect(q, o, current, ci, answers, at)
 		}
 		id, err := journal.GenerateID("EPR", func(id string) (bool, error) {
 			var count int
@@ -227,7 +276,11 @@ func Withdraw(o Options) (RunResult, error) {
 
 func writeRun(o Options, operation string, prepare func(*sql.DB, time.Time) (journal.Effect, RunResult, error)) (RunResult, error) {
 	var result RunResult
-	err := journal.WithLock(o.WorkspaceRoot, journal.LockOwner{Command: "fid " + strings.ReplaceAll(operation, ".", " ")}, func(lock *journal.WriteLock) error {
+	command := operation
+	if operation == "epic.reapprove" {
+		command = "epic.pre-approve"
+	}
+	err := journal.WithLock(o.WorkspaceRoot, journal.LockOwner{Command: "fid " + strings.ReplaceAll(command, ".", " ")}, func(lock *journal.WriteLock) error {
 		if _, err := journal.EnsureProjectionFreshWithLock(lock, o.MigrationsFS); err != nil {
 			return err
 		}
@@ -247,7 +300,7 @@ func writeRun(o Options, operation string, prepare func(*sql.DB, time.Time) (jou
 			return err
 		}
 		typ, actor, _ := strings.Cut(o.Actor, ":")
-		event := journal.Event{EventSchema: 2, EventType: operation, CommandName: operation, OccurredAt: at, Aggregate: agg, ActorV2: journal.EventActor{ActorType: typ, ActorID: actor, Producer: "fid-standalone", ProvenanceRef: "project-local-attribution"}, Effects: []journal.Effect{effect}}
+		event := journal.Event{EventSchema: 2, EventType: operation, CommandName: command, OccurredAt: at, Aggregate: agg, ActorV2: journal.EventActor{ActorType: typ, ActorID: actor, Producer: "fid-standalone", ProvenanceRef: "project-local-attribution"}, Effects: []journal.Effect{effect}}
 		appended, err := journal.CommitEvent(lock, q, event)
 		result = r
 		result.EventID = appended.EventID

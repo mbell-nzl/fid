@@ -66,7 +66,7 @@ func prepareHandoffObservation(o Options) (handoffObservation, error) {
 		return observation, err
 	}
 	observation.target = run.Target()
-	pr, err := observeRunPR(o, *run)
+	pr, err := observeRunPR(o, run.Record)
 	if err != nil {
 		return observation, handoffTargetRefusal(hold.TaskID, fmt.Sprintf("PR must target %s: %v", run.Branch, err))
 	}
@@ -92,7 +92,7 @@ func observeRunPR(o Options, run epicrun.Record) (github.PullRequest, error) {
 	return client.PR(ctx, o.PR)
 }
 
-func (o handoffObservation) requireTarget(task string, run *epicrun.Record) error {
+func (o handoffObservation) requireTarget(task string, run *epicrun.Permission) error {
 	if run == nil && o.target == nil {
 		return nil
 	}

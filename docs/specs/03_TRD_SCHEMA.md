@@ -1449,11 +1449,11 @@ The journal remains canonical.
 
 ### FID-2286dd — Epic task target order
 
-Migration `0058_epic_work_order` and projection cache version 41 add the
+Migration `0059_epic_work_order` and projection cache version 42 add the
 derived `projection_epic_work_order` table. Its integer sequence orders
 builder hold inserts and run withdrawals as the journal applies them.
 Triggers populate it in the same projection transaction as the source
 records, including during replay and dry runs. A cache rebuild supplies
-the historical order. Archive validation of schemas 56 and 57 also
+the historical order. Archive validation of schemas 56 through 58 also
 derives the order during replay, retaining the archive's Event profile.
 The journal's record formats are unchanged.

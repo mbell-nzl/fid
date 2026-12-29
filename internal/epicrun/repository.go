@@ -20,3 +20,19 @@ func Repository(root string) (github.Repository, error) {
 	}
 	return github.ParseOrigin(strings.TrimSpace(string(out)))
 }
+
+// CheckIdentity compares the run's starting repository and default branch
+// with the local identities, giving the pause reasons and re-approval refusal.
+func CheckIdentity(run Record, repository, defaultRef string) ([]string, error) {
+	var changes []string
+	if repository != run.Repository {
+		changes = append(changes, "origin repository changed or unavailable")
+	}
+	if defaultRef != run.Base.Ref {
+		changes = append(changes, "default branch changed")
+	}
+	if len(changes) != 0 {
+		return changes, fmt.Errorf("the run's repository or default branch changed; send the epic back for a fix, or refuse it")
+	}
+	return nil, nil
+}

@@ -11,7 +11,11 @@ import (
 )
 
 func validateEpicRun(tx *sql.Tx, event Event) error {
-	if event.CommandName != event.EventType || event.Repository != nil || event.Idempotency != nil || len(event.Effects) != 1 {
+	command := event.EventType
+	if event.EventType == "epic.reapprove" {
+		command = "epic.pre-approve"
+	}
+	if event.CommandName != command || event.Repository != nil || event.Idempotency != nil || len(event.Effects) != 1 {
 		return fmt.Errorf("invalid epic run Event envelope")
 	}
 	e := event.Effects[0]
@@ -29,6 +33,16 @@ func validateEpicRun(tx *sql.Tx, event Event) error {
 			return fmt.Errorf("pre-approval record differs from Event")
 		}
 		return epicrun.Admit(tx, run)
+	}
+	if event.EventType == "epic.reapprove" {
+		var a epicrun.Reapproval
+		if err := decodeCheckJSON(e.Values["record_json"], &a); err != nil {
+			return err
+		}
+		if a.ID != e.PK["id"] || a.RunID != e.Values["epic_run_id"] || a.EpicID != event.Aggregate.ID || a.Actor != actor || a.At != at {
+			return fmt.Errorf("re-approval record differs from Event")
+		}
+		return epicrun.AdmitReapproval(tx, a)
 	}
 	var w epicrun.Withdrawal
 	if err := decodeCheckJSON(e.Values["record_json"], &w); err != nil {

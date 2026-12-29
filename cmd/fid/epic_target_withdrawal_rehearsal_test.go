@@ -220,6 +220,18 @@ func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 				if rebuilt := f.run("rebuild"); rebuilt.err != nil {
 					t.Fatalf("rebuild order evidence: %#v", rebuilt)
 				}
+				// Simulate opening the projection installed from main
+				// before the order index existed. Reading must rebuild
+				// the order from the journal, including the later hold.
+				startSQL(t, f, `DROP TRIGGER project_epic_work_claim;
+					DROP TRIGGER project_epic_work_withdrawal;
+					DROP TABLE projection_epic_work_order;
+					UPDATE schema_migrations SET version=58;
+					UPDATE projection_meta SET projection_schema_version=41`)
+				shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+				if shown["target"] != nil {
+					t.Fatalf("upgraded projection lost the later claim: %v", shown)
+				}
 			}
 			start := f.run(startArgs...)
 			if tc.ordinary {
@@ -256,9 +268,9 @@ func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 				lifecycleResult(t, f.run("--json", "export", "create", archive), "export.create")
 				assertImportedOrdinaryClaim(t, archive, task)
 				if tc.name == "later-claim" {
-					// The same canonical Events were valid in both older
+					// The same canonical Events were valid in all older
 					// archive profiles before the derived order existed.
-					for _, schema := range []int{56, 57} {
+					for _, schema := range []int{56, 57, 58} {
 						assertImportedOrdinaryClaim(t, archiveWithProjectionSchema(t, archive, schema), task)
 					}
 				}

@@ -8,7 +8,7 @@ rehearsal build tag and a stub GitHub reader. The normal-build recovery journey
 proves the restored record cannot grant permission.
 
 ```sh
-go test -tags fid_epic_rehearsal ./cmd/fid -run '^TestPreApprovalRehearsal' -count=1
+go test -tags fid_epic_rehearsal ./cmd/fid -run '^Test(PreApproval|Reapproval)Rehearsal' -count=1
 go test ./cmd/fid -run '^TestPreApprovalDisabled' -count=1
 ```
 
@@ -16,7 +16,9 @@ The task-target journeys also use two linked worktrees, check and hand-off recei
 export/import and backup/restore. They refuse PRs targeting the default or another
 epic branch, refuse ordinary merging and completion of run work, and prove that an
 ordinary epic can still finish on the default branch. They cover a plan edit, a move
-of a signed task, and withdrawal while a PR observation is being read.
+of a signed task, and withdrawal while a PR observation is being read. They
+withdraw and rebuild at each work entry, test later claims when the clock
+moves backwards, and keep newly confirmed tasks on their run after re-approval.
 
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
@@ -32,7 +34,7 @@ failure below, push the commit straight to the local repository's epic branch.
 | Someone pushes a commit to the epic branch by hand | The run stops and names the commit |
 | A pull request is pointed at another branch at the last moment | The run stops and names the merge |
 | A task changes a protected path | It isn't merged |
-| A criterion is edited in the middle of a run | The run pauses and shows what changed |
+| A criterion is edited in the middle of a run | The run pauses, a new pre-approval shows only the changes, every started or built task needs a confirmation and a brief choice, and a task cannot be removed from the run |
 
 1. For each row, read what fid said. Without other help, say what stopped and what would
    clear it.

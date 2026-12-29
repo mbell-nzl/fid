@@ -78,6 +78,10 @@ func (text textWriter) epic(e *EpicPlan) []string {
 	lines := text.value("Approval", a)
 	if v := e.PreApproval; v != nil {
 		lines = append(lines, text.value("Pre-approval", v.State+" · "+v.Run.ID+" · "+v.Run.Branch+" · "+v.Run.Base.Commit)...)
+		if len(v.Reapprovals) != 0 {
+			a := v.Reapprovals[len(v.Reapprovals)-1]
+			lines = append(lines, text.value("Re-approved", a.ID+" · "+a.Actor+" · "+a.At+" · "+a.Reason)...)
+		}
 		for _, change := range v.Changes {
 			lines = append(lines, text.value("", change)...)
 		}

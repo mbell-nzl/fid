@@ -94,8 +94,8 @@ func newSemanticValidator(migrationsFS fs.FS, projectionSchema int) (*semanticVa
 	}
 	// Earlier archives containing epic runs also need the derived claim and
 	// withdrawal order during replay. Keep their original Effect profile.
-	if projectionSchema >= 56 && projectionSchema < 58 {
-		if err := migrateSemanticProjection(conn, migrationsFS, 58); err != nil {
+	if projectionSchema >= 56 && projectionSchema < 59 {
+		if err := migrateSemanticProjection(conn, migrationsFS, 59); err != nil {
 			_ = conn.Close()
 			return nil, err
 		}
