@@ -12,7 +12,7 @@ import (
 func init() { rootFlagCapabilities["rework allow"] = rootFlagCapability{Project: true, JSON: true} }
 
 func newReworkCommand() *cobra.Command {
-	parent := &cobra.Command{Use: "rework", Short: "Record a person's rework allowance"}
+	parent := &cobra.Command{Use: "rework", Short: "Return work or record a person's rework allowance"}
 	var actor, reason string
 	var rounds int64
 	cmd := &cobra.Command{Use: "allow <task>", Short: "Allow more rework rounds for one task", RunE: func(cmd *cobra.Command, args []string) error {
@@ -42,6 +42,6 @@ func newReworkCommand() *cobra.Command {
 	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the allowance to this person")
 	cmd.Flags().StringVar(&reason, "reason", "", "Give the builder this guidance")
 	cmd.Flags().Int64Var(&rounds, "rounds", 0, "Allow this many additional rounds (at least 1)")
-	parent.AddCommand(cmd)
+	parent.AddCommand(cmd, newCIFailureCommand())
 	return parent
 }

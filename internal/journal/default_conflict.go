@@ -19,20 +19,16 @@ import (
 // DefaultConflictEffects records the observation and returns the kept hand-off
 // reservation atomically. The following hold.taken uses the usual rework path.
 func DefaultConflictEffects(conn reviewrecord.Queryer, task, hold, id string, evidence defaultconflict.Record, at time.Time) ([]Effect, error) {
-	var revision int
-	if err := conn.QueryRow(`SELECT revision FROM issues WHERE id=?`, task).Scan(&revision); err != nil {
-		return nil, err
-	}
 	raw, err := json.Marshal(evidence)
 	if err != nil {
 		return nil, err
 	}
-	stamp := at.UTC().Format(time.RFC3339)
-	return []Effect{
-		{Op: "insert", Table: "default_conflicts", PK: map[string]any{"id": id}, Values: map[string]any{"task_id": task, "hold_id": hold, "record_json": string(raw)}},
-		{Op: "update", Table: "issues", PK: map[string]any{"id": task}, Values: map[string]any{"status": "in_progress", "revision": revision + 1, "updated_at": stamp}, Preconditions: map[string]any{"status": "in_review", "revision": revision}},
-		{Op: "update", Table: "holds", PK: map[string]any{"id": hold}, Values: map[string]any{"rework_at": stamp}, Preconditions: map[string]any{"kept": true, "end_reason": "review", "rework_at": nil}},
-	}, nil
+	effects, err := returnReworkEffects(conn, task, hold, at)
+	if err != nil {
+		return nil, err
+	}
+	insert := Effect{Op: "insert", Table: "default_conflicts", PK: map[string]any{"id": id}, Values: map[string]any{"task_id": task, "hold_id": hold, "record_json": string(raw)}}
+	return append([]Effect{insert}, effects...), nil
 }
 
 // Admission verifies the recorded evidence and its ownership, never rerunning

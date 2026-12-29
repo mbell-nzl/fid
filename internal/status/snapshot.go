@@ -12,6 +12,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/next"
+	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/questions"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -65,6 +66,7 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	for _, epic := range overview.InProgress.Epics {
 		tasks = append(tasks, epic.Tasks...)
 	}
+	loaded, policyErr := policy.Load(options.WorkspaceRoot)
 	for _, task := range tasks {
 		result.judges[task.ID], err = reviewrecord.JudgeViews(options.WorkspaceRoot, tx, task.ID)
 		if err != nil {
@@ -82,6 +84,13 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 			return issues.Overview{}, next.Result{}, nil, err
 		}
 		if task.Status == "in_review" {
+			if policyErr == nil && state == nil && observation.Snapshot.Handoff != nil && len(loaded.Effective.RequiredGitHubChecks) != 0 {
+				h := observation.Snapshot.Handoff
+				result.CICandidates = append(result.CICandidates, CICandidate{
+					TaskID: task.ID, EpicID: task.EpicID, HandoffID: h.ID, Head: h.Head, PR: h.PR,
+					RequiredChecks: loaded.Effective.RequiredGitHubChecks,
+				})
+			}
 			if err := result.addReviewAction(options.WorkspaceRoot, tx, task.ID, observation); err != nil {
 				return issues.Overview{}, next.Result{}, nil, err
 			}
@@ -96,6 +105,8 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	if err := result.readMerged(tx, options); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
+	// CI candidates and policy warnings share the same trusted policy read.
+	result.Warnings = append(policyWarnings(loaded, policyErr), result.Warnings...)
 	return overview, planned, result, nil
 }
 

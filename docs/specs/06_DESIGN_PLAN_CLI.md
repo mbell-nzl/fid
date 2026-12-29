@@ -666,7 +666,7 @@ columns takes its own line under the existing rule. The box is headed
   without a person's call. Sealed calls never reach text or JSON.
   Holds count `fid hold` records on any of the task's hand-offs at or before
   its merge: `held once` or `held <n> times`, omitted for zero. Reworks count
-  every task review round with verdict CHANGES, in any stream: `1 rework`
+  every task review round with verdict CHANGES, in any stream, and every CI-failure return: `1 rework`
   or `<n> reworks`, omitted for zero. Tokens sum all task usage sessions:
   raw integers below 1,000, whole thousands (`950K tokens`), or millions to
   one decimal (`82.5M tokens`). They are omitted when no session exists.
@@ -1558,7 +1558,7 @@ passed over with a typed reason, the first that applies:
 | `held-elsewhere` | another worktree's live build hold or review reservation |
 | `built-by-actor` | the claiming actor ever held this task to build it, including ended holds |
 | `default-behind-cap-reached` | consecutive clean default-behind updates reached the current trusted merge cap plus person allowances; see LOOP_CONTRACT.md |
-| `rework-cap-reached` | changes rounds exceed the latest hand-off policy's cap for its recorded lane |
+| `rework-cap-reached` | changes rounds and CI-failure returns exceed the latest hand-off policy's cap for its recorded lane |
 | `interrupted-elsewhere` | another worktree's lapsed or parked started work, or its kept rework |
 | `epic-closed` | the task's epic is completed or cancelled |
 | `epic-blocked` | the task's epic has a blocker that isn't completed or cancelled |
@@ -1738,13 +1738,14 @@ without a reservation remains supported, including a courier recording an
 independent review. Append, replay, import and restore validate the same
 reservation rules.
 
-The rework cap counts all `CHANGES` rounds, in both streams and across every
-hand-off. It uses `rework_cap` from the latest hand-off's policy and lane,
+The rework cap counts all `CHANGES` rounds, in both streams, and CI-failure
+returns across every hand-off. It uses `rework_cap` from the latest hand-off's policy and lane,
 including a raised lane. Rework is served at the cap; past it, next skips the
 task as `rework-cap-reached`. Cap zero stops the first automatic rework.
 The builder worktree gets `none` with `waiting: {kind: "rework-cap", task_id}`;
 other worktrees continue. Status adds one `rework-cap` NEEDS YOU item:
 `<task> reached its rework cap (<count> rounds asked for changes; cap <cap>)`.
+When CI failures contributed, the count says how many returns were CI failures.
 Its first next action is `fid rework allow <task> --rounds <n> --actor
 human:<name> --reason <text>`, followed by takeover or cancellation. Every
 person's allowance adds to the frozen lane cap without resetting the count;
@@ -2074,6 +2075,30 @@ unstarted task get no `hold-lapsed` item. The latter remains free for
 anyone to take. Status remains read-only and offline; JSON adds this
 kind to the existing item shape and keeps contract version `fid-cli.v2`.
 
+**Returning a failed CI check (FID-19e1f9).**
+
+```bash
+fid rework ci-failure <task> --handoff <id> --head <sha> --check <name> \
+  --run <id> --attempt <n> --url <link> --actor human:<name>
+```
+
+The caller observes a completed, failed, policy-required GitHub Actions check
+on the open PR's exact hand-off head. The loop can record this with its agent
+actor after it confirms the same remote observation twice. fid checks the
+current trusted policy and latest hand-off under the journal lock, including
+the task state, kept hold, live review claims and recorded merges. It refuses
+an unresolved automatic merge request. The CLI makes no network call.
+It accepts the run link, a link to its exact attempt or a job link containing
+the run ID in the hand-off's repository. The loop resolves shorter job links
+through GitHub's Actions job API. The record contains the caller's actor and
+current policy. JSON operation `rework.ci-failure` returns `{task_id, id, returned}`.
+The same failure returns its original receipt ID with `returned: false`.
+An old hand-off ID, changed head, active review or recorded merge refuses
+with `transition-not-permitted`. The CI receipt, state move and kept
+reservation change are one Event. `next` serves the task as rework and
+includes `ci_failure` on both rework and resume through interruption, until
+the next hand-off. The receipt consumes one round of the task's rework cap.
+
 **Accepted work and rework allowances (RESET 2.1b).**
 
 ```bash
@@ -2121,7 +2146,7 @@ consecutive clean default-behind updates (default 3). At that separate cap,
 `next` waits with `default-behind-cap` and `status` names the count and cap and
 offers allowance, takeover or manual merge after checking the PR. Both caps
 use the same task-wide allowances; no new command is added. All
-`CHANGES` rounds across streams and hand-offs still count. The effective cap
+`CHANGES` rounds and CI-failure returns across streams and hand-offs count. The effective cap
 saturates at MaxInt64, which no representable count exceeds. At or below the
 new cap, rework is served again in the reserved builder worktree; other
 worktrees cannot take it. The `rework-cap` item clears when no longer capped.

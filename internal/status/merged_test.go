@@ -32,6 +32,7 @@ func mergedDB(t *testing.T) *sql.DB {
 		`CREATE TABLE merge_calls(handoff_id TEXT,verdict TEXT,actor TEXT,reason TEXT,source_id TEXT,at TEXT)`,
 		`CREATE TABLE usage_sessions(task_id TEXT,record_json TEXT)`,
 		`CREATE TABLE ci_results(task_id TEXT,merge_id TEXT,record_json TEXT)`,
+		`CREATE TABLE ci_rework_returns(task_id TEXT)`,
 		`CREATE TABLE completions(task_id TEXT,record_json TEXT)`,
 		`CREATE TABLE person_decisions(id TEXT,kind TEXT,subject_id TEXT,actor TEXT,reason TEXT,decided_at TEXT,binding_json TEXT)`,
 	} {
@@ -98,6 +99,7 @@ func TestMergedDigest(t *testing.T) {
 	} {
 		mergedExec(t, q, `INSERT INTO review_rounds VALUES(?,?)`, r.TaskID, mergedJSON(t, r))
 	}
+	mergedExec(t, q, `INSERT INTO ci_rework_returns VALUES(?)`, "FID-held")
 	// Later task history must not replace the lane or judge of the merged hand-off.
 	laterHandoff := handoffrecord.Record{View: handoffrecord.View{ID: "H-later"}, TaskID: "FID-held", Lane: "routine"}
 	mergedExec(t, q, `INSERT INTO handoffs VALUES(?,?,?)`, laterHandoff.ID, laterHandoff.TaskID, mergedJSON(t, laterHandoff))
@@ -127,7 +129,7 @@ func TestMergedDigest(t *testing.T) {
 		}
 	}
 	held := entries[1]
-	for key, want := range map[string]any{"lane": "standard", "pr_number": float64(63), "pr_url": "https://github.com/mbell-nzl/fid/pull/63", "hold_count": float64(2), "rework_count": float64(2), "tokens": float64(82500000), "judge_call": "MERGE", "judge_agrees": false, "done": true, "done_state": "done"} {
+	for key, want := range map[string]any{"lane": "standard", "pr_number": float64(63), "pr_url": "https://github.com/mbell-nzl/fid/pull/63", "hold_count": float64(2), "rework_count": float64(3), "tokens": float64(82500000), "judge_call": "MERGE", "judge_agrees": false, "done": true, "done_state": "done"} {
 		if held[key] != want {
 			t.Errorf("%s=%v want %v", key, held[key], want)
 		}
@@ -140,7 +142,7 @@ func TestMergedDigest(t *testing.T) {
 		t.Fatalf("sealed judge leaked: %s", text)
 	}
 	details := strings.Join(strings.Fields(text), " ")
-	if !strings.Contains(details, "MERGED last 24 hours") || !strings.Contains(details, "no judge") || !strings.Contains(details, "judge sealed") || !strings.Contains(details, "judge MERGE, disagrees") || !strings.Contains(details, "held once") || !strings.Contains(details, "held 2 times") || !strings.Contains(details, "2 reworks") || !strings.Contains(details, "82.5M tokens") {
+	if !strings.Contains(details, "MERGED last 24 hours") || !strings.Contains(details, "no judge") || !strings.Contains(details, "judge sealed") || !strings.Contains(details, "judge MERGE, disagrees") || !strings.Contains(details, "held once") || !strings.Contains(details, "held 2 times") || !strings.Contains(details, "3 reworks") || !strings.Contains(details, "82.5M tokens") {
 		t.Fatalf("digest text: %s", text)
 	}
 	assertRowsFitTheBox(t, text)

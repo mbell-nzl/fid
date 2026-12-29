@@ -22,7 +22,7 @@ const (
 type fixedMove struct{ kind, from, to string }
 
 // fixedMoves names the original owner of each fixed state move. OwnsMove
-// also admits the default-conflict update as a second cause of rework.
+// also admits default-branch and CI-failure returns for rework.
 // From "" is creation. No command makes a move missing here.
 var fixedMoves = map[fixedMove]string{
 	{"task", "", "todo"}:                 FamilyCreate,
@@ -89,8 +89,8 @@ func FinishedCancellation(kind, from, to string) bool {
 
 const FinishedWorkMessage = "finished work stays done; undoing merged work is a new task that follows the original PR's ## Rollback section"
 
-// OwnsMove includes the two admitted causes returning a task for rework.
+// OwnsMove includes each admitted cause returning a task for rework.
 func OwnsMove(family, kind, from, to string) bool {
 	owner, ok := MoveOwner(kind, from, to)
-	return ok && (owner == FamilyEpicDone && family == "epic.validated-close" || owner == family || owner == FamilyRework && family == "task.default-conflict")
+	return ok && (owner == FamilyEpicDone && family == "epic.validated-close" || owner == family || owner == FamilyRework && (family == "task.default-conflict" || family == "task.ci-failed"))
 }

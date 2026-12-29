@@ -41,6 +41,9 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, explain bo
 		blocks = append(blocks, text.row(indent, served.OverviewTask, len([]rune(cli.EscapeControlText(served.ID))), display.StateText(served.Status), display.RoleMuted))
 		rows := text.rows(result, served)
 		message := text.message(result, explain)
+		if result.Kind == KindResume && result.CIFailure != nil {
+			message = append(text.ciFailureMessage(result), message...)
+		}
 		if message == nil && (result.Claimed || !explain) {
 			rows = append(rows, text.step("fid show "+served.ID)...)
 		}
@@ -106,6 +109,8 @@ func (text textWriter) message(result Result, explain bool) []string {
 		lines := text.prose(indent, "Review "+review.Stream+": "+strings.Join(review.RequiredProfiles, ", "))
 		lines = append(lines, text.prose(indent, "Hand-off "+review.Handoff.ID+" · head "+review.Handoff.Head+" · base "+review.Handoff.Base)...)
 		return append(lines, text.step(review.Handoff.PR)...)
+	case result.CIFailure != nil && result.Kind == KindRework:
+		return append(text.ciFailureMessage(result), text.step("fid show "+id)...)
 	case result.Kind == KindRework:
 		message := "Rework here: fix the review findings, then check and hand off again."
 		if result.Rework != nil {
@@ -135,6 +140,16 @@ func (text textWriter) message(result Result, explain bool) []string {
 		return append(text.prose(indent, "Passed over "+plural(result.Served, "task", "tasks")+" ahead of this one"), text.step("fid next --explain")...)
 	}
 	return nil
+}
+
+func (text textWriter) ciFailureMessage(result Result) []string {
+	f := result.CIFailure
+	lines := text.prose(indent, fmt.Sprintf("CI rework: %s failed on hand-off %s (run %d, attempt %d). Fix the failure, then check and hand off again.", f.Check, f.HandoffID, f.RunID, f.Attempt))
+	lines = append(lines, text.step(f.URL)...)
+	if result.ReworkAllowance != nil {
+		lines = append(lines, text.prose(indent, "Guidance: "+result.ReworkAllowance.Reason)...)
+	}
+	return lines
 }
 
 // nothing says nothing is ready, counting what stops each task by kind, in

@@ -10,7 +10,7 @@
 
   ✓ FID-held    Title of FID-held
       standard · PR #63 · merged 2026-11-30 12:00 · merged manually ·
-      judge MERGE, disagrees · held 2 times · 2 reworks · 82.5M tokens
+      judge MERGE, disagrees · held 2 times · 3 reworks · 82.5M tokens
 
   ✓ FID-new     Title of FID-new       merged manually, waiting for CI
       standard · PR #63 · merged 2026-11-30 15:00 · merged manually ·

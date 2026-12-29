@@ -60,6 +60,7 @@ var embeddedJSONTypes = map[string]reflect.Type{
 	"epic_validation_results.record_json":            reflect.TypeFor[epicplan.Pass](),
 	"usage_sessions.record_json":                     reflect.TypeFor[usagerecord.Record](),
 	"finding_responses.record_json":                  reflect.TypeFor[reviewrecord.Response](),
+	"ci_rework_returns.record_json":                  reflect.TypeFor[mergerecord.CIReturn](),
 	"default_conflicts.record_json":                  reflect.TypeFor[defaultconflict.Record](),
 	"review_claims.binding_json":                     reflect.TypeFor[fingerprint.Result](),
 	"completions.record_json":                        reflect.TypeFor[completionrecord.Record](),
