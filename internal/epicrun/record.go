@@ -42,10 +42,11 @@ type Withdrawal struct {
 }
 
 type View struct {
-	Run        Record      `json:"run"`
-	State      string      `json:"state"`
-	Changes    []string    `json:"changes,omitempty"`
-	Withdrawal *Withdrawal `json:"withdrawal,omitempty"`
+	Run         Record       `json:"run"`
+	State       string       `json:"state"`
+	Changes     []string     `json:"changes,omitempty"`
+	Withdrawal  *Withdrawal  `json:"withdrawal,omitempty"`
+	Reapprovals []Reapproval `json:"reapprovals,omitempty"`
 }
 
 func RequireEnabled() error {
@@ -124,24 +125,28 @@ func Admit(q epicplan.Queryer, r Record) error {
 	if err != nil {
 		return err
 	}
+	return validateApprovedPlan(q, p, r.Plan, r.Cancelled, r.Base.Commit)
+}
+
+func validateApprovedPlan(q epicplan.Queryer, p epicplan.Plan, approved epicplan.Binding, cancelled []string, commit string) error {
 	if err := ValidatePlan(p); err != nil {
 		return err
 	}
-	if r.Plan.Snapshot == nil || r.Plan.Snapshot.Documents == nil || !slices.Equal(CancelledTasks(p), r.Cancelled) {
+	if approved.Snapshot == nil || approved.Snapshot.Documents == nil || !slices.Equal(CancelledTasks(p), cancelled) {
 		return fmt.Errorf("pre-approval requires the full current plan")
 	}
-	docs := r.Plan.Snapshot.Documents
-	if len(docs.Files) > 0 && docs.Commit != r.Base.Commit {
+	docs := approved.Snapshot.Documents
+	if len(docs.Files) > 0 && docs.Commit != commit {
 		return fmt.Errorf("pre-approval documents differ from starting commit")
 	}
 	if slices.ContainsFunc(docs.Files, func(d epicplan.Document) bool { return d.Missing }) {
 		return fmt.Errorf("pre-approval requires all linked plan documents")
 	}
-	binding, err := epicplan.BoundRunDocuments(q, r.EpicID, p.Binding, docs)
+	binding, err := epicplan.BoundRunDocuments(q, p.EpicID, p.Binding, docs)
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(binding, r.Plan) {
+	if !reflect.DeepEqual(binding, approved) {
 		return fmt.Errorf("pre-approval plan differs from the current plan")
 	}
 	return nil

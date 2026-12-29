@@ -8,7 +8,7 @@ rehearsal build tag and a stub GitHub reader. The normal-build recovery journey
 proves the restored record cannot grant permission.
 
 ```sh
-go test -tags fid_epic_rehearsal ./cmd/fid -run '^TestPreApprovalRehearsal' -count=1
+go test -tags fid_epic_rehearsal ./cmd/fid -run '^Test(PreApproval|Reapproval)Rehearsal' -count=1
 go test ./cmd/fid -run '^TestPreApprovalDisabled' -count=1
 ```
 
@@ -26,7 +26,7 @@ failure below, push the commit straight to the local repository's epic branch.
 | Someone pushes a commit to the epic branch by hand | The run stops and names the commit |
 | A pull request is pointed at another branch at the last moment | The run stops and names the merge |
 | A task changes a protected path | It isn't merged |
-| A criterion is edited in the middle of a run | The run pauses and shows what changed |
+| A criterion is edited in the middle of a run | The run pauses, a new pre-approval shows only the changes, every started or built task needs a confirmation and a brief choice, and a task cannot be removed from the run |
 
 1. For each row, read what fid said. Without other help, say what stopped and what would
    clear it.

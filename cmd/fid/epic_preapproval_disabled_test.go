@@ -60,7 +60,14 @@ func TestPreApprovalDisabledInNormalBuild(t *testing.T) {
 // actual export/import and backup/restore paths with the normal build.
 func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 	t.Parallel()
-	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	const path = "docs/brief.md"
+	originalCommit := commitPlanDocument(t, f, path, "Original brief\n")
+	lifecycleResult(t, f.run("--json", "issue", "update", task, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "brief"), "issue.update")
+	approveTestEpic(t, f, epic)
+	taken := selectionNext(t, f, "agent:builder")
+	hold := taken["hold"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
 	var original epicrun.Record
 	writeHistoricalBlockerEvent(t, f, "epic.pre-approve", "epic.pre-approve", "epic", epic, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
 		loaded, err := policy.Load(f.workspace)
@@ -80,6 +87,30 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 		_, err = journal.CommitEvent(lock, q, e)
 		return err
 	})
+	newCommit := commitPlanDocument(t, f, path, "New brief\n")
+	var reapproved epicrun.Reapproval
+	writeHistoricalBlockerEvent(t, f, "epic.reapprove", "epic.pre-approve", "epic", epic, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
+		binding, err := epicplan.RunBindingAt(q, epic, f.workspace, newCommit)
+		if err != nil {
+			return err
+		}
+		ci := append([]github.WorkflowRun(nil), original.CI...)
+		ci[0].HeadSHA = newCommit
+		const id = "ERA-historical"
+		doc := binding.Snapshot.Documents.Files[0]
+		reapproved = epicrun.Reapproval{ID: id, RunID: original.ID, EpicID: epic, PreviousApprovalID: original.ID,
+			Source: policy.Source{Ref: original.Base.Ref, Commit: newCommit}, Plan: binding, Cancelled: []string{},
+			ProtectedPaths: original.ProtectedPaths, CI: ci, InstallIndependent: true, Actor: "human:mark", Reason: "Reviewed changed plan", At: e.OccurredAt.Format(time.RFC3339),
+			Confirmations: []epicrun.TaskConfirmation{{TaskID: task, Counts: true, BriefVersion: "current",
+				Brief: epicplan.ApprovedBrief{ApprovalID: id, Commit: newCommit, Path: path, Digest: doc.Digest}}}}
+		raw, err := json.Marshal(reapproved)
+		if err != nil {
+			return err
+		}
+		e.Effects = []journal.Effect{{Op: "insert", Table: "epic_run_reapprovals", PK: map[string]any{"id": id}, Values: map[string]any{"epic_run_id": original.ID, "record_json": string(raw)}}}
+		_, err = journal.CommitEvent(lock, q, e)
+		return err
+	})
 	assertDisabled := func(root string) {
 		t.Helper()
 		shown, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "show", epic), "issue.show")
@@ -95,6 +126,14 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 		got, err := epicrun.Latest(q, epic)
 		if err != nil || got == nil || !reflect.DeepEqual(original, *got) {
 			t.Fatalf("recovered run = %+v, %v; want %+v", got, err, original)
+		}
+		history, err := epicrun.ReadReapprovals(q, original.ID)
+		if err != nil || len(history) != 1 || !reflect.DeepEqual(history[0], reapproved) {
+			t.Fatalf("recovered approval history = %+v, %v; want %+v", history, err, reapproved)
+		}
+		taskView, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "show", task), "issue.show")
+		if brief := taskView["approved_brief"].(map[string]any); brief["commit"] != originalCommit {
+			t.Fatalf("disabled run changed the governing brief: %v", brief)
 		}
 		if _, err := epicrun.RequireCurrent(q, root, epic, original.ID); err == nil || !strings.Contains(err.Error(), "disabled") {
 			t.Fatalf("recovered run granted permission: %v", err)

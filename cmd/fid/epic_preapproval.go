@@ -39,17 +39,23 @@ func newEpicPreApproveCommand(terminal func(any) bool, runner github.Runner) *co
 		}
 		o.Runner = runner
 		cancelled := false
+		reader := bufio.NewReader(cmd.InOrStdin())
 		o.ConfirmRun = func(p epicwork.PreApprovalPreview) (bool, error) {
 			if err := writeEpicPreviewWithRun(cmd, p.Plan, &p); err != nil {
 				return false, err
 			}
-			line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+			line, err := reader.ReadString('\n')
 			if err != nil && !errors.Is(err, io.EOF) {
 				return false, fmt.Errorf("read epic pre-approval confirmation: %w", err)
 			}
 			yes := err == nil && strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") == p.Plan.EpicID
 			cancelled = !yes
 			return yes, nil
+		}
+		o.ConfirmChanges = func(p epicwork.PreApprovalPreview) ([]epicwork.TaskAnswer, bool, error) {
+			answers, yes, err := confirmChangedRun(cmd, reader, p)
+			cancelled = err == nil && !yes
+			return answers, yes, err
 		}
 		r, err := epicwork.PreApprove(cmd.Context(), o)
 		if cancelled {
@@ -110,6 +116,10 @@ func writeRunResult(cmd *cobra.Command, op string, r epicwork.RunResult) error {
 	}
 	at, verb, details := r.Run.At, "Pre-approved epic", r.Run.Branch
 	fields := map[string]any{"run": r.Run}
+	if r.Reapproval != nil {
+		at, verb, details = r.Reapproval.At, "Re-approved epic", r.Reapproval.ID+" · "+r.Run.Branch
+		fields["reapproval"] = r.Reapproval
+	}
 	if r.Withdrawal != nil {
 		at, verb, details = r.Withdrawal.At, "Withdrew pre-approval", "No epic merge attempt has been sent"
 		fields["withdrawal"] = r.Withdrawal

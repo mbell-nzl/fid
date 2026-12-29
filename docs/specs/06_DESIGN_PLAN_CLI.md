@@ -3148,6 +3148,42 @@ without the ordinary approval's discovered-blocker exception. Automatic lane
 raises retain the planned lane. A changed origin, default-branch identity or
 protected list also pauses permission.
 
+Running `fid epic pre-approve` again for the same paused run previews changes
+against its last pre-approval, including changed criterion and validation
+values, document links and changed lines of committed text. The original run
+ID, branch and starting commit stay fixed. The new default-branch commit
+must have green push CI and still be the default tip before and after
+confirmation. The repository and default-branch identity must match the
+run's starting identity.
+
+For every started or completed member of the proposed plan, the person sees
+its state and the previous governing brief and proposed brief, with their
+commits and digests (or no linked brief). They type `yes previous` or
+`yes current` to confirm that the work still counts and choose the version
+for its remaining work. Previous means the last confirmed version or the
+version from the task's start receipt, with the prior plan's version used
+if there was no start binding. A missing previous brief cannot be selected.
+Typing the epic ID then confirms the changed plan and installation condition.
+Declining or leaving a confirmation incomplete cancels the approval. Removing
+or newly cancelling a member of the previously approved plan is refused,
+with the instruction to send the epic back for a fix or refuse it. The
+preview, prior approval identity and required task confirmations are checked
+again under the journal lock.
+
+The `epic.reapprove` Event (command `epic.pre-approve`) appends a record in
+`epic_run_reapprovals` (migration 57). It links the preceding approval,
+records the person's actor, reason, exact revised plan, document source,
+green CI, protected paths and each confirmation with its selected brief
+binding. Replay validates membership and confirmations against the preceding
+and proposed plans without Git. The CLI receipt adds `reapproval`. The epic
+show JSON includes the ordered `pre_approval.reapprovals` history, and its
+report names each confirmed change and task choice. The run currency gate
+uses the latest approval's plan and approval ID, retaining the original run
+identity. While a rehearsal run is open, a confirmed brief is exposed as the
+task's `approved_brief` for subsequent agent sessions. The original start
+receipt remains in history. With no such confirmation, the usual start
+binding applies. A normal build still cannot issue or use a pre-approval.
+
 ### Epic evidence report (FID-6b87d5)
 
 ```text

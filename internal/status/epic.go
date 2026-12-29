@@ -88,7 +88,11 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) error {
 	}
 	if run != nil && (run.State == "paused" || run.State == "disabled") {
 		summary := open.EpicID + " pre-approval is " + run.State + ". " + strings.Join(run.Changes, ". ")
-		action := fmt.Sprintf(`fid epic withdraw %s --actor human:<name> --reason "<why>"`, open.EpicID)
+		command := "withdraw"
+		if run.State == "paused" {
+			command = "pre-approve"
+		}
+		action := fmt.Sprintf(`fid epic %s %s --actor human:<name> --reason "<why>"`, command, open.EpicID)
 		r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-pre-approval", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: summary, NextAction: &action})
 	}
 	return nil
