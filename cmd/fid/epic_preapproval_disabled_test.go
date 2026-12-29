@@ -65,9 +65,7 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 	originalCommit := commitPlanDocument(t, f, path, "Original brief\n")
 	lifecycleResult(t, f.run("--json", "issue", "update", task, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "brief"), "issue.update")
 	approveTestEpic(t, f, epic)
-	taken := selectionNext(t, f, "agent:builder")
-	hold := taken["hold"].(map[string]any)["id"].(string)
-	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
+	hold := reportStart(t, f, epic, task)
 	var original epicrun.Record
 	writeHistoricalBlockerEvent(t, f, "epic.pre-approve", "epic.pre-approve", "epic", epic, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
 		loaded, err := policy.Load(f.workspace)
@@ -78,7 +76,7 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		original = epicrun.Record{ID: "EPR-historical", EpicID: epic, Branch: "epic/" + epic, Base: loaded.Source, Repository: "example/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: loaded.Effective.EpicProtectedPaths, InstallIndependent: true, Actor: "human:mark", Reason: "Rehearsed plan", At: e.OccurredAt.Format(time.RFC3339), CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: loaded.Source.Commit, HeadBranch: "trunk", Status: "completed", Conclusion: "success", URL: "https://github.com/example/practice/actions/runs/1"}}}
+		original = epicrun.Record{Version: epicrun.RecordVersion, ID: "EPR-historical", EpicID: epic, Branch: "epic/" + epic, Base: loaded.Source, Repository: "example/practice", Plan: binding, Cancelled: []string{}, ProtectedPaths: loaded.Effective.EpicProtectedPaths, InstallIndependent: true, Actor: "human:mark", Reason: "Rehearsed plan", At: e.OccurredAt.Format(time.RFC3339), CI: []github.WorkflowRun{{ID: 1, Attempt: 1, WorkflowID: 1, Name: "CI", Path: ".github/workflows/ci.yml", Event: "push", HeadSHA: loaded.Source.Commit, HeadBranch: "trunk", Status: "completed", Conclusion: "success", URL: "https://github.com/example/practice/actions/runs/1"}}}
 		raw, err := json.Marshal(original)
 		if err != nil {
 			return err
@@ -139,12 +137,36 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 			t.Fatalf("recovered run granted permission: %v", err)
 		}
 		before := startEventCount(t, root)
+		planned, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "next", "--epic", epic), "next.get")
+		if planned["task"] != nil || planned["kind"] != "none" {
+			t.Fatalf("disabled run offered ordinary work: %v", planned)
+		}
+		entry := planned["queue"].([]any)[0].(map[string]any)
+		if entry["id"] != task || entry["run_state"] != "disabled" || entry["target"].(map[string]any)["branch"] != original.Branch {
+			t.Fatalf("disabled run target lost: %v", entry)
+		}
 		r := executeCommandForTest(root, "--json", "epic", "pre-approve", epic, "--actor", "human:mark", "--reason", "Try again")
 		if r.err == nil || !strings.Contains(r.stderr, "disabled") || startEventCount(t, root) != before {
 			t.Fatalf("recovered pre-approval allowed: %#v", r)
 		}
 	}
 	assertDisabled(f.workspace)
+	before := startEventCount(t, f.workspace)
+	for _, args := range [][]string{
+		{"start", "--idempotency-key", "disabled-start"},
+		{"check", "--idempotency-key", "disabled-check"},
+		{"handoff", "--idempotency-key", "disabled-handoff", "--pr", "https://github.com/example/practice/pull/63"},
+	} {
+		command := append([]string{"--json"}, args...)
+		command = append(command, "--hold", hold, "--actor", "agent:builder")
+		refused := f.run(command...)
+		if refused.err == nil || !strings.Contains(refused.stderr, "disabled") || !strings.Contains(refused.stderr, original.Branch) || startEventCount(t, f.workspace) != before {
+			t.Fatalf("disabled run %s escaped to ordinary work: %#v", args[0], refused)
+		}
+		if args[0] == "check" {
+			assertJSONFailureCode(t, refused.stderr, "check.execute", "transition-not-permitted")
+		}
+	}
 	archive := filepath.Join(t.TempDir(), "pre-approval.zip")
 	lifecycleResult(t, f.run("--json", "export", "create", archive), "export.create")
 	imported := gittest.NewWorkspace(t)
@@ -166,5 +188,15 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 	shown, _ := lifecycleResult(t, executeCommandForTest(restored, "--json", "show", epic), "issue.show")
 	if shown["pre_approval"].(map[string]any)["state"] != "withdrawn" {
 		t.Fatalf("withdrawal lost after rebuild: %v", shown)
+	}
+	// The recovered ordinary hold predates withdrawal and has no run
+	// receipt. A normal build must still retain the signed task target.
+	shown, _ = lifecycleResult(t, executeCommandForTest(restored, "--json", "show", task), "issue.show")
+	if target, ok := shown["target"].(map[string]any); !ok || target["run_id"] != original.ID || target["branch"] != original.Branch {
+		t.Fatalf("withdrawn run task lost its target in a normal build: %v", shown)
+	}
+	planned, _ := lifecycleResult(t, executeCommandForTest(restored, "--json", "next", "--epic", epic), "next.get")
+	if planned["kind"] != "none" || planned["task"] != nil {
+		t.Fatalf("withdrawn run offered ordinary work: %v", planned)
 	}
 }

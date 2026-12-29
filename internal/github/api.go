@@ -21,7 +21,11 @@ const (
 // api names both host and repository explicitly. gh api has no --repo flag;
 // it uses a literal repos/owner/name path rather than inferred placeholders.
 func (client *Client) api(ctx context.Context, path, projection string) ([]byte, error) {
-	return client.request(ctx, []string{"api", "--hostname", "github.com", "--method", "GET", "repos/" + client.repo.String() + "/" + path, "--jq", projection}, false)
+	endpoint := "repos/" + client.repo.String()
+	if path != "" {
+		endpoint += "/" + path
+	}
+	return client.request(ctx, []string{"api", "--hostname", "github.com", "--method", "GET", endpoint, "--jq", projection}, false)
 }
 
 // CommitTree validates the returned commit identity as well as its tree. It

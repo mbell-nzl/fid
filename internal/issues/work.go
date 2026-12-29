@@ -5,6 +5,8 @@ import (
 
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/issuestate"
 	"github.com/mbell-nzl/fid/internal/workrecord"
 )
@@ -42,10 +44,12 @@ type WorkTask struct {
 	Unblocks bool
 	// UnacceptedBy names the agent creator while this work awaits a person.
 	UnacceptedBy string
+	Target       *epicrecord.TaskTarget
+	RunState     string
 }
 
 // ReadWork reads the epics and open tasks from the projection on conn.
-func ReadWork(conn fiddb.Queryer, roots ...string) (Work, error) {
+func ReadWork(conn epicplan.Queryer, roots ...string) (Work, error) {
 	registry, err := issuestate.LoadFrom(conn)
 	if err != nil {
 		return Work{}, fmt.Errorf("read work: load workflow registry: %w", err)
@@ -92,6 +96,15 @@ func ReadWork(conn fiddb.Queryer, roots ...string) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
+	runs, err := epicrun.ReadTaskRuns(conn)
+	if err != nil {
+		return Work{}, err
+	}
+	root := ""
+	if len(roots) != 0 {
+		root = roots[0]
+	}
+	runViews := map[string]*epicrun.View{}
 	listed := map[string][]WorkTask{}
 	rest := []WorkTask{}
 	for _, task := range tasks {
@@ -99,6 +112,27 @@ func ReadWork(conn fiddb.Queryer, roots ...string) (Work, error) {
 			continue
 		}
 		listedTask := WorkTask{OverviewTask: task, Unblocks: waitedOn[task.ID], UnacceptedBy: unaccepted[task.ID]}
+		run, err := runs.ForTask(conn, task.ID, epicOf(task))
+		if err != nil {
+			return Work{}, err
+		}
+		if run != nil {
+			view, found := runViews[run.ID]
+			if !found {
+				view, err = epicrun.Current(conn, root, run.EpicID)
+				if err != nil {
+					return Work{}, err
+				}
+				runViews[run.ID] = view
+			}
+			listedTask.Target, listedTask.RunState = run.Target(), "withdrawn"
+			if view != nil && view.Run.ID == run.ID {
+				listedTask.RunState = view.State
+			}
+			if listedTask.RunState == "current" {
+				listedTask.UnacceptedBy = ""
+			}
+		}
 		if epic, found := work.Epics[epicOf(task)]; found && isOpen(epic.StatusCategory) {
 			listed[epic.ID] = append(listed[epic.ID], listedTask)
 			continue

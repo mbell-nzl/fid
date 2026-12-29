@@ -127,7 +127,7 @@ func (r *reportReader) readChecks(t taskReport) error {
 		}
 		records = bound
 	}
-	evaluation := checkread.Evaluate(t.ID, h.Tree, h.RequiredChecks, t.frozen.Checks, records)
+	evaluation := checkread.EvaluateTarget(t.ID, h.Tree, h.Target, h.RequiredChecks, t.frozen.Checks, records)
 	for _, name := range evaluation.Missing {
 		r.add(reportChecks, t.ID, "%s · counting pass missing for hand-off at %s", name, h.Head)
 	}
@@ -158,7 +158,7 @@ func (r *reportReader) readWaivedChecks(t taskReport, records []checkrecord.Reco
 			return err
 		}
 	}
-	evaluation := checkread.Evaluate(t.ID, h.Tree, required, t.frozen.Checks, records)
+	evaluation := checkread.EvaluateTarget(t.ID, h.Tree, h.Target, required, t.frozen.Checks, records)
 	for _, name := range evaluation.Missing {
 		r.add(reportChecks, t.ID, "%s · counting pass missing for effective lane %s at hand-off %s", name, t.effectiveLane, h.Head)
 	}

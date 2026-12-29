@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/cli"
+	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
@@ -12,7 +13,7 @@ import (
 
 func init() { rootFlagCapabilities["handoff"] = rootFlagCapability{Project: true, JSON: true} }
 
-func newHandoffCommand() *cobra.Command {
+func newHandoffCommand(runner github.Runner) *cobra.Command {
 	var hold, actor, pr, key string
 	cmd := &cobra.Command{Use: "handoff", Short: "Hand the held task to review with its recorded checks", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, flag := range []string{"hold", "actor", "pr", "idempotency-key"} {
@@ -27,7 +28,7 @@ func newHandoffCommand() *cobra.Command {
 		if err != nil {
 			return renderCheckOperationFailure(cmd, "task.handoff", err)
 		}
-		result, err := holdwork.Handoff(holdwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, HoldID: hold, Actor: actor, PR: pr, IdempotencyKey: key, Clock: commandDisplayEnvironment(cmd).now})
+		result, err := holdwork.Handoff(holdwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, HoldID: hold, Actor: actor, PR: pr, IdempotencyKey: key, Clock: commandDisplayEnvironment(cmd).now, Context: cmd.Context(), Runner: runner})
 		if err != nil {
 			return renderCheckOperationFailure(cmd, "task.handoff", err)
 		}
@@ -45,7 +46,11 @@ func newHandoffCommand() *cobra.Command {
 		} else if len(names) > 1 {
 			checks = fmt.Sprintf("%d checks passed", len(names))
 		}
-		return writeSessionReceipt(cmd, "Handed", result.Fields["task_id"].(string), " to review · "+checks+" · PR #"+handoffrecord.PRNumber(result.Fields["pr"].(string)))
+		suffix := " to review · " + checks + " · PR #" + handoffrecord.PRNumber(result.Fields["pr"].(string))
+		if target, ok := result.Fields["target"].(map[string]any); ok {
+			suffix += " · target " + target["branch"].(string)
+		}
+		return writeSessionReceipt(cmd, "Handed", result.Fields["task_id"].(string), suffix)
 	}}
 	cmd.Flags().StringVar(&hold, "hold", "", "Use this session's hold ID")
 	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")

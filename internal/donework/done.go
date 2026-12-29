@@ -12,6 +12,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/completionrecord"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -165,6 +166,13 @@ func readObserved(o Options, conn *sql.DB, target doneeval.Target) (observed, er
 		return observed{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	run, err := epicrun.ForTask(tx, o.TaskID)
+	if err != nil {
+		return observed{}, err
+	}
+	if run != nil {
+		return observed{}, &Refusal{Code: "done-evidence-required", Message: fmt.Sprintf("task %s targets %s under epic run %s; completion waits for epic landing", o.TaskID, run.Branch, run.ID), Details: map[string]any{"gate": string(doneeval.MergeGate), "reason": "epic-run-target", "record_ids": []string{run.ID}}}
+	}
 	s, err := doneeval.Gather(o.WorkspaceRoot, tx, o.TaskID, target, doneeval.GitHubFacts{})
 	if err != nil {
 		var unavailable *fingerprint.Failure

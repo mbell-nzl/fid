@@ -17,6 +17,7 @@ import (
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -49,6 +50,9 @@ type Options struct {
 // Result is what fid next shows. Hold and Event are set only when --claim
 // takes or keeps a hold; the rest serves the text.
 type Result struct {
+	// stoppedRun identifies the task occupying this worktree when the run
+	// cannot proceed, even if other tasks remain ready in the queue.
+	stoppedRun *issues.WorkTask
 	// Lanes includes every open task, including started tasks outside Queue.
 	Lanes map[string]*string
 	// Observations belong to this read's projection snapshot. Status reuses
@@ -70,6 +74,7 @@ type Result struct {
 	Worktree        string
 	Hold            *holds.Hold
 	Task            *issues.OverviewTask
+	Target          *epicrecord.TaskTarget
 	Queue           []Entry
 	Event           *Event
 	Now             time.Time
@@ -91,7 +96,8 @@ type Waiting struct {
 	Question   string `json:"question,omitempty"`
 }
 
-// Event is the Event a hold was taken in.
+// Event is the hold-taking Event, or the run-binding Event when a live hold
+// is first bound to a run.
 type Event struct {
 	ID         string
 	OccurredAt time.Time
@@ -131,8 +137,9 @@ func Read(options Options) (Result, error) {
 
 // Claim is fid next --claim: it takes the task Read would hand out as a
 // hold, ending this worktree's earlier hold and any lapsed hold on the task,
-// in one Event under the write lock. A live hold here is returned as it is,
-// with no Event.
+// in one Event under the write lock. A live hold here is returned as it is.
+// Claiming already-started work also records a missing run binding before
+// returning the hold.
 func Claim(options Options) (Result, error) {
 	if err := CheckActor(options.Actor); err != nil {
 		return Result{}, err
@@ -209,7 +216,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	}
 	planned := planInScope(work, open, project.WorktreeID(options.WorkspaceRoot), now, reviews, options.Epic)
 	result := Result{Kind: planned.kind, Worktree: options.WorkspaceRoot, Queue: planned.queue, Now: now,
-		Served: planned.served, Observations: map[string]ReviewObservation{}, LatestQuestions: latest}
+		Served: planned.served, stoppedRun: planned.stoppedRun, Observations: map[string]ReviewObservation{}, LatestQuestions: latest}
 	result.Lanes, err = readLanes(options.WorkspaceRoot, conn, work.Tasks, reviews)
 	if err != nil {
 		return Result{}, order{}, fmt.Errorf("read task lanes: %w", err)
@@ -228,15 +235,16 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	if planned.served >= 0 {
 		task := result.Queue[result.Served].OverviewTask
 		result.Task = &task
+		result.Target = result.Queue[result.Served].Target
 		if c := reviews[task.ID].conflict; planned.kind == KindRework && c != nil {
 			result.Rework = &c.Evidence
-		} else if planned.kind == KindRework {
+		} else if planned.kind == KindRework && result.Target == nil {
 			result.Rework, err = readDefaultConflict(conn, planned.own.ID)
 			if err != nil {
 				return Result{}, order{}, err
 			}
 		}
-		if task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
+		if result.Target == nil && task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
 			result.CIFailure, err = mergerecord.LatestCIFailure(conn, task.ID)
 			if err != nil {
 				return Result{}, order{}, err
@@ -283,8 +291,8 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	return result, planned, nil
 }
 
-// take records the hold on the served task at the time the order was
-// walked, unless there is none or this worktree's live hold is it.
+// take records or reuses the hold on the served task at the time the order
+// was walked, with any first run binding for the task.
 func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result, planned order) error {
 	if planned.kind == KindNone {
 		return nil
@@ -294,7 +302,7 @@ func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result
 	}
 	if planned.kind == KindResume && planned.own.Live(result.Now) {
 		result.Hold = planned.own
-		return nil
+		return bindClaimTarget(lock, conn, options, result)
 	}
 	if planned.kind == KindRework && planned.own.InReview() {
 		if candidate := planned.reviews[result.Task.ID]; candidate.returnRound != "" {
@@ -348,7 +356,7 @@ func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result
 	}
 	result.Queue[result.Served].Kept = nil
 	result.Queue[result.Served].Working = working(hold, hold.WorktreeID, result.Now)
-	return nil
+	return bindClaimTarget(lock, conn, options, result)
 }
 
 func sortedKeys(set map[string]bool) []string {
@@ -373,6 +381,9 @@ func (result Result) Fields() map[string]any {
 		epic = map[string]any{"id": result.Epic.ID, "title": result.Epic.Title, "summary": result.Epic.Summary, "progress": result.Epic.Progress}
 	}
 	fields := map[string]any{"waiting": result.Waiting, "answer": result.Answer, "kind": result.Kind, "worktree": result.Worktree, "hold": hold, "task": result.Task, "epic": epic, "queue": result.Queue}
+	if result.Target != nil {
+		fields["target"] = result.Target
+	}
 	if result.ReworkUnchanged != nil {
 		fields["rework_fingerprint_unchanged"] = *result.ReworkUnchanged
 	}

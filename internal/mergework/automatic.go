@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergeready"
@@ -25,6 +26,9 @@ func RecordAutomatic(o Options, handoff, head, attemptKey string) (mergerecord.I
 		return result, fmt.Errorf("invalid merge attempt key")
 	}
 	err := withWrite(o, func(ctx writeContext) (journal.Event, error) {
+		if err := epicrun.RefuseOrdinary(ctx.conn, o.TaskID); err != nil {
+			return journal.Event{}, err
+		}
 		existing, err := mergerecord.IntentByKey(ctx.conn, attemptKey)
 		if err == nil {
 			if existing.Actor != o.Actor || existing.TaskID != o.TaskID || existing.HandoffID != handoff || existing.Head != head {

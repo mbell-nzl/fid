@@ -36,3 +36,15 @@ func CheckIdentity(run Record, repository, defaultRef string) ([]string, error) 
 	}
 	return nil, nil
 }
+
+// ValidateBranch requires a run's target to be a branch of its own, distinct
+// from the recorded default ref even when both point at the same commit.
+func ValidateBranch(epic, branch, defaultRef string) error {
+	if epic == "" || branch != "epic/"+epic || !strings.HasPrefix(defaultRef, "origin/") || defaultRef == "origin/" || defaultRef == "origin/HEAD" {
+		return fmt.Errorf("invalid epic pre-approval branch identity")
+	}
+	if defaultRef == "origin/"+branch {
+		return fmt.Errorf("epic branch %s is the default branch; pre-approval requires its own branch", branch)
+	}
+	return nil
+}

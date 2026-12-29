@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/completionrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -71,6 +72,9 @@ func validateCompletion(tx *sql.Tx, event Event) error {
 	}
 	if r.TaskID != event.Aggregate.ID || r.Actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || r.At != event.OccurredAt.UTC().Format(time.RFC3339) || first.PK["id"] != r.ID || first.Values["task_id"] != r.TaskID || first.Values["handoff_id"] != r.HandoffID || first.Values["merge_id"] != r.MergeID {
 		return fmt.Errorf("completion record differs from Event")
+	}
+	if err := epicrun.RefuseOrdinary(tx, r.TaskID); err != nil {
+		return err
 	}
 	if err := completionrecord.Admit(tx, r); err != nil {
 		return err

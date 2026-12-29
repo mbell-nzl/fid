@@ -66,6 +66,7 @@ func TestShowMergeReadiness(t *testing.T) {
 		{"judge hold", "standard", "judge-not-merge"},
 		{"merge hold", "standard", "merge-held"},
 		{"base behind", "standard", "base-not-current"},
+		{"fingerprint unavailable", "routine", "reviews-not-approved"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -102,6 +103,9 @@ func TestShowMergeReadiness(t *testing.T) {
 				runGitForTest(t, f.workspace, "add", "unrelated.md")
 				runGitForTest(t, f.workspace, "commit", "-m", "Advance known default")
 				runGitForTest(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+			case "fingerprint unavailable":
+				head := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+				removeReportCommit(t, f, head)
 			}
 			before := startEventCount(t, f.workspace)
 			shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")

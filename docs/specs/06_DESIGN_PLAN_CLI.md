@@ -3162,13 +3162,17 @@ readable text at that commit. Typing the exact epic ID confirms the plan and
 that no task needs an earlier task installed first. Other input or EOF
 cancels without an Event. The epic must be open and sequential, with at least
 one validation due before landing. Only one run may be open in a project.
-The `epic.protected_paths` list must cover `.fid.toml`.
+The `epic.protected_paths` list must cover `.fid.toml`. The epic branch must
+have a different name from the default branch, even if the two refs would
+point to the same commit. Admission and permission readers refuse a recorded
+collision as well.
 
 GitHub must show green push CI on the exact locally known default-branch
-commit, and that commit must still be its default-ref tip. fid reads these
-facts before and after the terminal prompt, and compares the preview and
-open-run condition again under the journal lock before recording. The
-command fetches no refs and creates no branch or merge.
+commit, and that commit must still be its default-ref tip. The repository's
+current default branch on GitHub must match the locally known default branch.
+fid reads these facts before and after the terminal prompt, and compares
+the preview and open-run condition again under the journal lock before
+recording. The command fetches no refs and creates no branch or merge.
 
 The immutable `epic.pre-approve` Event creates an `epic_runs` record with its
 run ID, actor, reason, time, base, CI observation, protected paths, plan
@@ -3225,6 +3229,55 @@ identity. While a rehearsal run is open, a confirmed brief is exposed as the
 task's `approved_brief` for subsequent agent sessions. The original start
 receipt remains in history. With no such confirmation, the usual start
 binding applies. A normal build still cannot issue or use a pre-approval.
+
+### Task targets in a pre-approved run
+
+All worktrees resolve a run task's branch from its recorded plan and run
+identity. A task added to the live epic, or moved out of the recorded plan,
+keeps the run's target while the changed plan awaits confirmation. The latest
+confirmed plan governs membership, including after withdrawal. While the run
+is open, `status` uses that plan when deciding which tasks need individual
+acceptance. A first start uses that approval's ID and committed brief, retaining
+the run's original identity and branch.
+Ordinary plan approval and individual acceptance cannot authorize a paused or
+disabled run. `check` refuses work under a paused, disabled or withdrawn run
+with `transition-not-permitted` and the task as its subject. Withdrawal ends
+permission even before the first start. A claim, start, check or hand-off
+receipt retains its recorded run target.
+Without such a receipt, a task in the withdrawn plan still targets its
+latest withdrawn run unless journal order establishes that a builder hold
+was taken strictly after that withdrawal. This works even when the two
+timestamps are equal or the clock moves backwards. An older hold, a renewed
+heartbeat or a review reservation cannot establish ordinary work.
+
+For run work, `next` includes `target` on queue entries and on the selected
+result, and `run_state` on queue entries. `start`, `check` and `handoff` include
+the same `target` object, with `run_id` and `branch` (the branch name, without
+`origin/`). Claim, start, check and hand-off receipts retain it through
+replay and portable recovery. When the run has no receipt for a task,
+`next --claim` records a `task.run-bound` receipt before returning its new,
+live, resumed or rework hold, including a takeover of an `in_review` task.
+A direct `start` under an existing hold also
+binds already-started work if needed. These bindings preserve the task's
+status, revision and first approved brief. `next` offers or reserves review
+and judge work for a run only when the hand-off has that run's target. Checks
+count for a hand-off when their target, tree and check definition agree. `show`
+also names the target. Ordinary work omits these fields and follows its
+existing default-branch route.
+
+For a run task, `handoff` reads the PR from GitHub before taking the journal
+lock. It requires the recorded run repository, base branch and local head,
+and confirms that GitHub still names the run's recorded default branch.
+This catches a default-branch change even when the local tracking ref is
+stale. It then rechecks the run under the lock. A wrong base, including
+`main`, is refused with the expected epic branch. Ordinary hand-offs remain
+offline.
+The ordinary `merge record`, merge observation and `done` paths refuse run
+work with the expected branch in their message; ordinary merge readiness is
+false with `epic-run-target` in `missing`. The subsequent epic merge and
+landing tasks supply the distinct permission and completion records. Task
+comparison against the epic branch is introduced by FID-5f0d11; policy remains
+from the default branch.
 
 ### Epic evidence report (FID-6b87d5)
 

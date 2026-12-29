@@ -8,6 +8,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
@@ -78,7 +79,11 @@ func (result *Result) addReviewAction(root string, conn reviewrecord.Queryer, ta
 		result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "held", Summary: summary, Subject: &Subject{Type: "task", ID: task}})
 		return nil
 	}
-	if result.merges[task] != nil || !doneeval.ReviewsDone(s) {
+	run, err := epicrun.ForTask(conn, task)
+	if err != nil {
+		return err
+	}
+	if run != nil || result.merges[task] != nil || !doneeval.ReviewsDone(s) {
 		return nil
 	}
 	// A takeover releases this reservation, so next no longer returns the

@@ -12,6 +12,14 @@ go test -tags fid_epic_rehearsal ./cmd/fid -run '^Test(PreApproval|Reapproval)Re
 go test ./cmd/fid -run '^TestPreApprovalDisabled' -count=1
 ```
 
+The task-target journeys also use two linked worktrees, check and hand-off receipts,
+export/import and backup/restore. They refuse PRs targeting the default or another
+epic branch, refuse ordinary merging and completion of run work, and prove that an
+ordinary epic can still finish on the default branch. They cover a plan edit, a move
+of a signed task, and withdrawal while a PR observation is being read. They
+withdraw and rebuild at each work entry, test later claims when the clock
+moves backwards, and keep newly confirmed tasks on their run after re-approval.
+
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
 failure below, push the commit straight to the local repository's epic branch.

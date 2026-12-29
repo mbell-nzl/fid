@@ -1446,3 +1446,20 @@ identity, policy requirement, task state, reservation, absence of a live
 review and merge state, uniqueness and exact Effects for live writes,
 replay and archive import. The down migration drops the receipt table.
 The journal remains canonical.
+
+### FID-2286dd — Epic task target order
+
+Migration `0059_epic_work_order` and projection cache version 42 add the
+derived `projection_epic_work_order` table. Its integer sequence orders
+builder hold inserts and run withdrawals as the journal applies them.
+Triggers populate it in the same projection transaction as the source
+records, including during replay and dry runs. A cache rebuild supplies
+the historical order. Archive validation of schemas 56 through 58 also
+derives the order during replay, retaining the archive's Event profile.
+The journal's record formats are unchanged.
+
+New `epic.pre-approve` records carry `version: 1` inside `record_json`.
+Replay and archive validation reject earlier rehearsal pre-approvals without
+this version, before admitting any of their work receipts. Every claim,
+start, check and hand-off for a run must bind its exact target. Ordinary
+ledgers and current rehearsal records retain their recovery guarantees.

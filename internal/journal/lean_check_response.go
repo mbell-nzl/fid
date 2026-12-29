@@ -74,7 +74,7 @@ func validateCheckResponse(tx *sql.Tx, event Event) error {
 	if response.TaskID != task || !slices.Equal(response.Names, names) || response.Replayed || response.CheckIDs == nil || response.Checks == nil || response.NotStarted == nil {
 		return fmt.Errorf("check retry response differs from its request")
 	}
-	rows, err := tx.Query(`SELECT s.id,s.name,r.result_json FROM check_starts s LEFT JOIN check_results r ON r.check_id=s.id WHERE s.request_id=? ORDER BY s.rowid`, requestID)
+	rows, err := tx.Query(`SELECT s.id,s.name,s.start_json,r.result_json FROM check_starts s LEFT JOIN check_results r ON r.check_id=s.id WHERE s.request_id=? ORDER BY s.rowid`, requestID)
 	if err != nil {
 		return err
 	}
@@ -82,10 +82,17 @@ func validateCheckResponse(tx *sql.Tx, event Event) error {
 	ids := []string{}
 	summaries := []checkrecord.Summary{}
 	for rows.Next() {
-		var id, name string
+		var id, name, startJSON string
 		var raw sql.NullString
-		if err := rows.Scan(&id, &name, &raw); err != nil {
+		if err := rows.Scan(&id, &name, &startJSON, &raw); err != nil {
 			return err
+		}
+		var start checkrecord.Start
+		if err := decodeCheckJSON(startJSON, &start); err != nil {
+			return err
+		}
+		if !response.Target.Equal(start.Target) {
+			return fmt.Errorf("check retry response differs from recorded target")
 		}
 		ids = append(ids, id)
 		if raw.Valid {
@@ -118,8 +125,11 @@ func validateCheckResponse(tx *sql.Tx, event Event) error {
 				}
 			}
 		} else if event.EventType == "check.stopped" {
-			if response.Failure == nil || !slices.Contains([]string{"hold-not-current", "check-still-running", "internal-error"}, response.Failure.Code) {
+			if response.Failure == nil || !slices.Contains([]string{"hold-not-current", "check-still-running", "internal-error", "transition-not-permitted"}, response.Failure.Code) {
 				return fmt.Errorf("invalid stopped request refusal")
+			}
+			if response.Failure.Code == "transition-not-permitted" {
+				return validateCheckRunFailure(tx, response)
 			}
 		} else if response.Failure == nil || response.Failure.Code != "hold-not-current" {
 			if len(summaries) == 0 || summaries[len(summaries)-1].Outcome != "cancelled" || checkrecord.Digest(checkrecord.FailureFor(response)) != checkrecord.Digest(response.Failure) {
@@ -166,6 +176,27 @@ func validateCheckOwnershipFailure(tx *sql.Tx, response checkrecord.Response, ho
 	}
 	if !ended.Valid && at.Before(until) || failure.TaskID != response.TaskID || failure.Details["hold_id"] != hold || failure.Details["reason"] != reason || len(failure.Details) != 2 || !strings.Contains(failure.Message, "hold") {
 		return fmt.Errorf("check ownership failure differs from its hold")
+	}
+	return nil
+}
+
+// The response target has already been checked against every recorded start.
+// Run currency can depend on Git objects or the rehearsal build flag, so
+// replay verifies the refusal's task, recorded branch and precondition
+// without trying to reconstruct the live permission check.
+func validateCheckRunFailure(tx *sql.Tx, response checkrecord.Response) error {
+	failure := response.Failure
+	if response.Target == nil || failure.TaskID != response.TaskID || failure.Next != "" ||
+		!strings.HasPrefix(failure.Message, response.TaskID+" targets "+response.Target.Branch+": ") {
+		return fmt.Errorf("stopped check run refusal differs from its task or target")
+	}
+	var state string
+	if err := tx.QueryRow(`SELECT status FROM issues WHERE id=? AND kind='task'`, response.TaskID).Scan(&state); err != nil {
+		return fmt.Errorf("read stopped check task: %w", err)
+	}
+	expected := map[string]any{"from_state": state, "to_state": "in_progress", "unsatisfied": []any{"epic-run-current"}}
+	if !reflect.DeepEqual(failure.Details, expected) {
+		return fmt.Errorf("stopped check run refusal differs from its task precondition")
 	}
 	return nil
 }

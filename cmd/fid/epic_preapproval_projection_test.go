@@ -93,7 +93,7 @@ func TestPreApprovalRehearsalRestoredCancelledTask(t *testing.T) {
 
 func TestPreApprovalRehearsalUnreadableRecord(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"approval", "withdrawal", "non-epic subject"} {
+	for _, kind := range []string{"approval", "withdrawal", "non-epic subject", "earlier version"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
@@ -114,6 +114,9 @@ func TestPreApprovalRehearsalUnreadableRecord(t *testing.T) {
 				probe = "UPDATE epic_runs SET epic_id=? WHERE id=?"
 				args = []any{task, runID}
 				queryEpic, want = task, "no rows"
+			} else if kind == "earlier version" {
+				probe = "UPDATE epic_runs SET record_json=json_remove(record_json, '$.version') WHERE id=?"
+				want = "earlier rehearsal build"
 			}
 			q, err := reviewwork.OpenProjection(f.workspace)
 			if err != nil {
@@ -130,6 +133,11 @@ func TestPreApprovalRehearsalUnreadableRecord(t *testing.T) {
 			}
 			if _, err := epicrun.RequireCurrent(tx, f.workspace, queryEpic, runID); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("permission with unreadable %s record: %v; want %q", kind, err, want)
+			}
+			if kind == "earlier version" {
+				if run, err := epicrun.ForTask(tx, task); run != nil || err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("earlier rehearsal projection supplied a task target: %v, %v", run, err)
+				}
 			}
 		})
 	}

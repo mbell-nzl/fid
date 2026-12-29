@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 )
 
 const (
@@ -63,19 +65,20 @@ func (process Process) Validate() error {
 }
 
 type Start struct {
-	ChangedPathBytes  [][]byte   `json:"changed_path_bytes,omitempty"`
-	ID                string     `json:"id"`
-	TaskID            string     `json:"task_id"`
-	HoldID            string     `json:"hold_id"`
-	Actor             string     `json:"actor"`
-	Name              string     `json:"name"`
-	Definition        Definition `json:"definition"`
-	DefinitionDigest  string     `json:"definition_digest"`
-	PolicySnapshot    int        `json:"policy_snapshot"`
-	EnvironmentDigest string     `json:"environment_digest"`
-	StartedAt         string     `json:"started_at"`
-	Tree              Tree       `json:"tree"`
-	Owner             Process    `json:"owner"`
+	Target            *epicrecord.TaskTarget `json:"target,omitempty"`
+	ChangedPathBytes  [][]byte               `json:"changed_path_bytes,omitempty"`
+	ID                string                 `json:"id"`
+	TaskID            string                 `json:"task_id"`
+	HoldID            string                 `json:"hold_id"`
+	Actor             string                 `json:"actor"`
+	Name              string                 `json:"name"`
+	Definition        Definition             `json:"definition"`
+	DefinitionDigest  string                 `json:"definition_digest"`
+	PolicySnapshot    int                    `json:"policy_snapshot"`
+	EnvironmentDigest string                 `json:"environment_digest"`
+	StartedAt         string                 `json:"started_at"`
+	Tree              Tree                   `json:"tree"`
+	Owner             Process                `json:"owner"`
 }
 
 type Toolchain struct {
