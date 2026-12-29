@@ -92,6 +92,14 @@ func newSemanticValidator(migrationsFS fs.FS, projectionSchema int) (*semanticVa
 		_ = conn.Close()
 		return nil, err
 	}
+	// Earlier archives containing epic runs also need the derived claim and
+	// withdrawal order during replay. Keep their original Effect profile.
+	if projectionSchema >= 56 && projectionSchema < 58 {
+		if err := migrateSemanticProjection(conn, migrationsFS, 58); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
 	return &semanticValidator{
 		conn:       conn,
 		profile:    projectionSchema,
@@ -125,7 +133,7 @@ func migrateSemanticProjection(conn *sql.DB, migrationsFS fs.FS, projectionSchem
 }
 
 func loadSemanticTables(conn *sql.DB) (map[string]semanticTable, error) {
-	rows, err := conn.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_migrations', 'projection_meta', 'projection_files', 'projection_validation', 'projection_event_ids', 'projection_aggregates', 'projection_dates', 'projection_issue_edits') ORDER BY name`)
+	rows, err := conn.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_migrations', 'projection_meta', 'projection_files', 'projection_validation', 'projection_event_ids', 'projection_aggregates', 'projection_dates', 'projection_issue_edits', 'projection_epic_work_order') ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("semantic archive validation: list trusted tables: %w", err)
 	}

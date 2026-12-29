@@ -3183,9 +3183,10 @@ Ordinary plan approval and individual acceptance cannot authorize a paused or
 disabled run. Withdrawal ends permission even before the first start. A
 claim, start, check or hand-off receipt retains its recorded run target.
 Without such a receipt, a task in the withdrawn plan still targets its
-latest withdrawn run unless a builder hold was taken strictly after that
-withdrawal. An older hold, a renewed heartbeat, a review reservation or a
-claim with the same recorded second cannot establish ordinary work.
+latest withdrawn run unless journal order establishes that a builder hold
+was taken strictly after that withdrawal. This works even when the two
+timestamps are equal or the clock moves backwards. An older hold, a renewed
+heartbeat or a review reservation cannot establish ordinary work.
 
 For run work, `next` includes `target` on queue entries and on the selected
 result, and `run_state` on queue entries. `start`, `check` and `handoff` include
@@ -3193,7 +3194,8 @@ the same `target` object, with `run_id` and `branch` (the branch name, without
 `origin/`). Claim, start, check and hand-off receipts retain it through
 replay and portable recovery. When the run has no receipt for a task,
 `next --claim` records a `task.run-bound` receipt before returning its new,
-live, resumed or rework hold. A direct `start` under an existing hold also
+live, resumed or rework hold, including a takeover of an `in_review` task.
+A direct `start` under an existing hold also
 binds already-started work if needed. These bindings preserve the task's
 status, revision and first approved brief. `next` offers or reserves review
 and judge work for a run only when the hand-off has that run's target. Checks

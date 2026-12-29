@@ -106,7 +106,10 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if err := tx.QueryRow(`SELECT kind,status,lane,parent_id FROM issues WHERE id=?`, event.Aggregate.ID).Scan(&kind, &status, &lane, &parent); err != nil {
 		return fmt.Errorf("read starting task: %w", err)
 	}
-	if kind != "task" || (status != "todo" && status != "in_progress") || stored.Fields["task_id"] != event.Aggregate.ID || !currentValuesEqual(stored.Fields["lane"], lane) || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
+	// Takeover preserves in_review and can resume under a builder hold.
+	// Only a claim receipt can bind that state; start still moves todo.
+	validStatus := status == "todo" || status == "in_progress" || claim && status == "in_review"
+	if kind != "task" || !validStatus || stored.Fields["task_id"] != event.Aggregate.ID || !currentValuesEqual(stored.Fields["lane"], lane) || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("task start result differs from planned task")
 	}
 	expectedStatus := "in_progress"

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ import (
 // receipt. The signed membership must remain authoritative after withdrawal.
 func TestPreApprovalRehearsalUnboundWorkWithdrawn(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"unclaimed", "claim", "start", "rework", "merge-record", "done"} {
+	for _, stage := range []string{"unclaimed", "claim", "start", "rework", "merge-record", "done", "done-clock-reversal"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
 			assertUnboundWorkWithdrawn(t, stage)
@@ -27,6 +28,10 @@ func TestPreApprovalRehearsalUnboundWorkWithdrawn(t *testing.T) {
 
 func assertUnboundWorkWithdrawn(t *testing.T, stage string) {
 	t.Helper()
+	clockReversal := stage == "done-clock-reversal"
+	if clockReversal {
+		stage = "done"
+	}
 	lane, path := "routine", "notes.md"
 	if stage == "rework" {
 		lane, path = "standard", "work.go"
@@ -38,6 +43,9 @@ func assertUnboundWorkWithdrawn(t *testing.T, stage string) {
 	empty, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
 	assertNoRunReviewWork(t, empty)
 	approveTestEpic(t, f, epic)
+	// Leave room for a one-second reversal even at the UTC day boundary.
+	now := f.clock().UTC().Truncate(time.Minute).Add(time.Minute + time.Second)
+	f.clock = func() time.Time { return now }
 	var hold, handoff string
 	if stage == "claim" {
 		hold = claimReportTask(t, f, epic, task)
@@ -77,7 +85,11 @@ func assertUnboundWorkWithdrawn(t *testing.T, stage string) {
 	if startEventCount(t, f.workspace) != before {
 		t.Fatal("active run admitted an ordinary merge or completion")
 	}
+	if clockReversal {
+		now = now.Add(-time.Second)
+	}
 	withdrawTestRun(t, f, epic)
+	now = now.Add(time.Minute)
 	assertWithdrawnRunTarget(t, f, task, run)
 	linked := *f
 	linked.workspace = gittest.AddWorktree(t, f.workspace)
@@ -155,7 +167,7 @@ func unexpectedWithdrawalGitHub(t *testing.T) github.Runner {
 }
 
 // A person's later takeover can establish ordinary work for an unbound task.
-// Equal timestamps cannot prove that the claim followed withdrawal.
+// Journal order proves this even with equal or reversed timestamps.
 func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -165,8 +177,9 @@ func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 		ordinary  bool
 		secondRun bool
 	}{
-		{name: "same-second"},
+		{name: "same-second", ordinary: true},
 		{name: "later-claim", delay: time.Minute, ordinary: true},
+		{name: "later-claim-clock-reversed", delay: -time.Second, ordinary: true},
 		{name: "bound-later-claim", delay: time.Minute, bound: true},
 		{name: "later-claim-second-run", delay: time.Minute, secondRun: true},
 	} {
@@ -175,7 +188,7 @@ func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 			configureEpicTargetMerge(t, f)
 			approveTestEpic(t, f, epic)
-			now := f.clock().UTC().Truncate(time.Second)
+			now := f.clock().UTC().Truncate(time.Minute).Add(time.Minute + time.Second)
 			f.clock = func() time.Time { return now }
 			run := approveWithdrawalTestRun(t, f, epic)
 			if tc.bound {
@@ -193,7 +206,22 @@ func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 			if rebuilt := f.run("rebuild"); rebuilt.err != nil {
 				t.Fatalf("rebuild after takeover: %#v", rebuilt)
 			}
-			start := f.run("--json", "start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "new-start")
+			startArgs := []string{"--json", "start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "new-start"}
+			if tc.name == "later-claim" {
+				// Missing derived evidence cannot prove a later claim.
+				// A rebuild must recover that proof from the journal.
+				startSQL(t, f, `DELETE FROM projection_epic_work_order WHERE kind='withdrawal'`)
+				assertWithdrawnRunTarget(t, f, task, run)
+				before := startEventCount(t, f.workspace)
+				assertRunRefusal(t, f.run(startArgs...), "epic/"+epic)
+				if startEventCount(t, f.workspace) != before {
+					t.Fatal("missing order evidence admitted an ordinary start")
+				}
+				if rebuilt := f.run("rebuild"); rebuilt.err != nil {
+					t.Fatalf("rebuild order evidence: %#v", rebuilt)
+				}
+			}
+			start := f.run(startArgs...)
 			if tc.ordinary {
 				started, _ := lifecycleResult(t, start, "task.start")
 				shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
@@ -224,6 +252,16 @@ func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 				if shown["target"] != nil || shown["issue"].(map[string]any)["status"] != "done" {
 					t.Fatalf("ordinary work changed after rebuild: %v", shown)
 				}
+				archive := filepath.Join(t.TempDir(), "later-claim.zip")
+				lifecycleResult(t, f.run("--json", "export", "create", archive), "export.create")
+				assertImportedOrdinaryClaim(t, archive, task)
+				if tc.name == "later-claim" {
+					// The same canonical Events were valid in both older
+					// archive profiles before the derived order existed.
+					for _, schema := range []int{56, 57} {
+						assertImportedOrdinaryClaim(t, archiveWithProjectionSchema(t, archive, schema), task)
+					}
+				}
 				return
 			}
 			assertWithdrawnRunTarget(t, f, task, run)
@@ -236,14 +274,31 @@ func TestPreApprovalRehearsalWithdrawalClaimBoundary(t *testing.T) {
 // receipt. Renewing the same hold after withdrawal does not make it new work.
 func TestPreApprovalRehearsalWithdrawnTakeoverHeartbeat(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		adjustment time.Duration
+	}{
+		{"same-second", 0},
+		{"clock-reversal", -time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertWithdrawnTakeoverHeartbeat(t, tc.adjustment)
+		})
+	}
+}
+
+func assertWithdrawnTakeoverHeartbeat(t *testing.T, adjustment time.Duration) {
+	t.Helper()
 	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 	configureEpicTargetMerge(t, f)
 	approveTestEpic(t, f, epic)
-	now := f.clock().UTC().Truncate(time.Second)
+	now := f.clock().UTC().Truncate(time.Minute).Add(time.Minute + time.Second)
 	f.clock = func() time.Time { return now }
 	run := approveWithdrawalTestRun(t, f, epic)
 	claimed, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:mark", "--reason", "Build under pre-approval"), "task.takeover")
 	hold := claimed["hold_id"].(string)
+	now = now.Add(adjustment)
 	withdrawTestRun(t, f, epic)
 	assertWithdrawnRunTarget(t, f, task, run)
 	now = now.Add(time.Minute)

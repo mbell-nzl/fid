@@ -115,18 +115,15 @@ func (runs TaskRuns) ForTask(q epicplan.Queryer, task, parent string) (*Record, 
 	// been interrupted before its binding was recorded. Only a new builder
 	// claim demonstrably after the latest withdrawal permits ordinary work.
 	latest := candidates[0]
-	withdrawal, err := ReadWithdrawal(q, latest.ID)
-	if err != nil {
-		return nil, err
-	}
-	if withdrawal == nil {
-		return nil, fmt.Errorf("missing withdrawal for epic run %s", latest.ID)
-	}
 	var claimedLater bool
-	// Both timestamps are recorded in UTC to the second. Equal timestamps
-	// cannot establish that the hold was taken after withdrawal. Review
-	// reservations and heartbeats do not establish a new builder claim.
-	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM holds WHERE task_id=? AND since>?)`, task, withdrawal.At).Scan(&claimedLater); err != nil {
+	// The projection records insert order during live admission and replay.
+	// Missing order evidence cannot establish a later claim. Review
+	// reservations and heartbeats do not create builder holds.
+	if err := q.QueryRow(`SELECT EXISTS(
+ SELECT 1 FROM holds h
+ JOIN projection_epic_work_order claim ON claim.kind='claim' AND claim.entity_id=h.id
+ JOIN projection_epic_work_order withdrawal ON withdrawal.kind='withdrawal' AND withdrawal.entity_id=?
+ WHERE h.task_id=? AND claim.sequence>withdrawal.sequence)`, latest.ID, task).Scan(&claimedLater); err != nil {
 		return nil, err
 	}
 	if claimedLater {

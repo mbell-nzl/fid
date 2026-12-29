@@ -1,0 +1,3 @@
+DROP TRIGGER project_epic_work_withdrawal;
+DROP TRIGGER project_epic_work_claim;
+DROP TABLE projection_epic_work_order;
