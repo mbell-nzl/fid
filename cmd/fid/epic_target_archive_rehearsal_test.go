@@ -79,11 +79,24 @@ func writeTargetArchive(t *testing.T, members map[string][]byte) string {
 	return result
 }
 
-// A prior rehearsal could write a pre-approval without the task-target rules.
-// Remove the version from a newly generated record, keeping the archive's
-// hashes valid so only semantic admission can reject it.
+// Older rehearsals lacked task targets, or recorded the task comparison
+// against the default branch. Keep the archive hashes valid so only semantic
+// admission can reject the old run.
 func TestPreApprovalRehearsalRejectsEarlierArchive(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		version any
+	}{{"unversioned", nil}, {"default-comparison", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertEarlierArchiveRefused(t, tc.version)
+		})
+	}
+}
+
+func assertEarlierArchiveRefused(t *testing.T, version any) {
+	t.Helper()
 	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 	approveWithdrawalTestRun(t, f, epic)
 	archive, _ := exportForTest(t, f.workspace)
@@ -106,7 +119,11 @@ func TestPreApprovalRehearsalRejectsEarlierArchive(t *testing.T) {
 	if err := json.Unmarshal([]byte(event.Effects[0].Values["record_json"].(string)), &record); err != nil {
 		t.Fatal(err)
 	}
-	delete(record, "version")
+	if version == nil {
+		delete(record, "version")
+	} else {
+		record["version"] = version
+	}
 	event.Effects[0].Values["record_json"] = mergeAdmissionJSON(t, record)
 	lines[last] = mergeAdmissionJSON(t, event)
 	members[path] = []byte(strings.Join(lines, "\n") + "\n")

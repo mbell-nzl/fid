@@ -54,7 +54,14 @@ func read(root string, conn reviewrecord.Queryer, task string, fp *fingerprint.R
 		return nil, runErr
 	}
 	if run != nil {
-		return &Result{Head: s.Handoff.Head, Target: run.Target(), Missing: []string{"epic-run-target"}, RequiredGitHubChecks: []string{}}, nil
+		result := &Result{Head: s.Handoff.Head, Target: run.Target(), Missing: []string{"epic-run-target"}, RequiredGitHubChecks: []string{}}
+		if recorded == nil {
+			source, err := policy.ComparisonSource(root, result.Target)
+			if err != nil || !result.Target.Equal(s.Handoff.Target) || s.Handoff.Base != source.Commit {
+				result.Missing = append(result.Missing, "base-not-current")
+			}
+		}
+		return result, nil
 	}
 	input := snapshot{reviews: s, reviewsAvailable: err == nil}
 	if recorded != nil {

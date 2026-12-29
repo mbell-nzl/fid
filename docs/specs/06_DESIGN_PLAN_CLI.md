@@ -3294,9 +3294,24 @@ offline.
 The ordinary `merge record`, merge observation and `done` paths refuse run
 work with the expected branch in their message; ordinary merge readiness is
 false with `epic-run-target` in `missing`. The subsequent epic merge and
-landing tasks supply the distinct permission and completion records. Task
-comparison against the epic branch is introduced by FID-5f0d11; policy remains
-from the default branch.
+landing tasks supply the distinct permission and completion records.
+
+Checks, the lane floor in `show`, and hand-off compare committed work with
+`refs/remotes/origin/<target.branch>` when there is a run target (FID-5f0d11).
+They use its merge-base with HEAD. The hand-off pins that base and head for
+review and judge fingerprints. The tracking ref must name an available
+commit directly. A missing or symbolic target is unavailable evidence, and
+hand-off also requires its observed GitHub base tip to match the local target
+tip. Policy, including lanes, check definitions, review profiles and protected
+paths, still comes from `origin/<default>`. Explicitly named checks retain
+their existing comparison-independent selection. Run work retains ordinary
+merge readiness's `epic-run-target` refusal; `base-not-current` also appears
+when the target tip is unavailable or differs from the hand-off base (or the
+hand-off targets another run). `next` inspects reviewed run work against its
+epic target, naming a conflict, behind base or unavailable comparison in the
+kept builder worktree's waiting diagnostic. It sends no ordinary default-update
+return for that work, and journal admission refuses such a return. Epic branch
+reconciliation and permission are separate subsequent steps.
 
 ### Epic evidence report (FID-6b87d5)
 

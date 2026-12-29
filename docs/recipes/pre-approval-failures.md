@@ -19,6 +19,14 @@ ordinary epic can still finish on the default branch. They cover a plan edit, a 
 of a signed task, and withdrawal while a PR observation is being read. They
 withdraw and rebuild at each work entry, test later claims when the clock
 moves backwards, and keep newly confirmed tasks on their run after re-approval.
+The task-comparison journey advances a local epic tracking branch to stand in
+for earlier task merges. A new task's changed paths, required checks, lane and
+judge fingerprint describe its own change. It deliberately changes the epic's
+policy to confirm that only the default branch supplies rules, and moves both
+branches separately to test conflict and base currency. Missing and symbolic
+target refs, and a GitHub base tip different from the locally known epic tip,
+refuse hand-off. Earlier rehearsal records using default-branch comparisons
+are refused on portable recovery.
 
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit

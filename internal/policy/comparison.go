@@ -9,14 +9,16 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/pathglob"
 )
 
-// Comparison describes committed changes against the current local default
-// branch. Recompute it for each check and hand-off; start retains no base.
+// Comparison describes committed changes against the locally known task target.
+// Tip pins the observed tracking commit for run work. Recompute the comparison
+// for each check and hand-off; start retains no base.
 type Comparison struct {
-	Ref, Base, Head string
-	Paths           []string
+	Ref, Tip, Base, Head string
+	Paths                []string
 }
 
 // HeadTree reads only the committed tree, independently of worktree dirt or
@@ -28,7 +30,7 @@ func HeadTree(root string) (string, error) {
 
 // Compare never fetches. Disabling rename detection includes both names as a
 // deletion and an addition, and -z preserves literal repository path bytes.
-func Compare(root, task string) (Comparison, error) {
+func Compare(root, task string, target *epicrecord.TaskTarget) (Comparison, error) {
 	comparison := Comparison{}
 	fail := func(problem string) (Comparison, error) {
 		var ref any
@@ -37,18 +39,30 @@ func Compare(root, task string) (Comparison, error) {
 		}
 		return Comparison{}, &checkrecord.Refusal{Code: "comparison-unavailable", TaskID: task, Message: "cannot compare this task's committed changes", Details: map[string]any{"ref": ref, "problem": problem}}
 	}
-	target, err := gitPolicy(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
-	ref := strings.TrimSpace(string(target))
-	if err != nil || !strings.HasPrefix(ref, "refs/remotes/origin/") || ref == "refs/remotes/origin/HEAD" {
-		return fail("origin's default branch is unknown")
+	var revision string
+	if target == nil {
+		ref, err := defaultRef(root)
+		if err != nil {
+			return fail(err.Error())
+		}
+		comparison.Ref = strings.TrimPrefix(ref, "refs/remotes/")
+		// Ordinary work needs only the merge-base, so let Git resolve the
+		// default ref in that command without another process for the tip.
+		revision = ref
+	} else {
+		source, err := ComparisonSource(root, target)
+		comparison.Ref = source.Ref
+		if err != nil {
+			return fail(err.Error())
+		}
+		comparison.Tip, revision = source.Commit, source.Commit
 	}
-	comparison.Ref = strings.TrimPrefix(ref, "refs/remotes/")
 	head, err := gitPolicy(root, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return fail(err.Error())
 	}
 	comparison.Head = strings.TrimSpace(string(head))
-	base, err := gitPolicy(root, "merge-base", comparison.Head, ref)
+	base, err := gitPolicy(root, "merge-base", comparison.Head, revision)
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {

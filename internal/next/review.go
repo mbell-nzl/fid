@@ -9,6 +9,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
@@ -119,12 +120,15 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 		if err != nil {
 			return nil, err
 		}
+		if awaiting && task.Target != nil && task.RunState == "current" {
+			candidate.inspectEpicTarget(options, task.Target)
+		}
 		if awaiting && task.Target == nil {
 			inspect := options.inspectConflict
 			if inspect == nil {
-				inspect = defaultconflict.Inspect
+				inspect = defaultconflict.InspectTarget
 			}
-			evidence, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head)
+			_, evidence, err := inspect(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head, nil)
 			candidate.observation.MergeInspected = true
 			if err == nil && evidence == nil {
 				candidate.conflict, err = defaultBehind(options, conn, candidate.observation.Snapshot)
@@ -182,6 +186,31 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 		reviews[task.ID] = candidate
 	}
 	return reviews, nil
+}
+
+// Run work never enters the ordinary default-return path. Observe its target
+// for the builder's waiting diagnostic while the epic reconciliation and
+// merge permission own any subsequent action.
+func (candidate *reviewCandidate) inspectEpicTarget(options Options, target *epicrecord.TaskTarget) {
+	h := candidate.observation.Snapshot.Handoff
+	inspect := options.inspectConflict
+	if inspect == nil {
+		inspect = defaultconflict.InspectTarget
+	}
+	source, evidence, err := inspect(options.WorkspaceRoot, h.ID, h.Head, target)
+	candidate.observation.MergeInspected = true
+	candidate.observation.Conflict = evidence
+	switch {
+	case err != nil:
+		candidate.unavailable = err.Error()
+	case evidence != nil:
+		candidate.unavailable = fmt.Sprintf("PR conflicts with %s: %q", source.Ref, evidence.ConflictingPaths)
+	case h.Base != source.Commit:
+		candidate.unavailable = "PR base is behind " + source.Ref
+	}
+	if candidate.unavailable != "" && candidate.work != nil && candidate.work.Stream == "judge" {
+		candidate.work = nil
+	}
 }
 
 // Preserve an already-running review. Otherwise the earlier CHANGES round

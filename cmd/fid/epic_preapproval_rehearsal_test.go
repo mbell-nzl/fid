@@ -36,6 +36,16 @@ func runPreApproval(f *statusFixture, runner github.Runner, actor, epic, answer 
 	cmd.SetIn(input)
 	cmd.SetArgs([]string{"--json", "epic", "pre-approve", epic, "--actor", actor, "--reason", "Reviewed plan"})
 	err := cmd.Execute()
+	// Existing task-target journeys stand in for the future loop's creation
+	// and fetch of the branch at the approved starting commit. Re-approval
+	// keeps the existing branch tip. No fixture contacts a real remote.
+	if err == nil && out.Len() != 0 {
+		result := decodeCanonicalResult(f.t, out.String())
+		if result["reapproval"] == nil {
+			run := result["run"].(map[string]any)
+			identityGit(f.t, f.workspace, "update-ref", "refs/remotes/origin/"+run["branch"].(string), run["base"].(map[string]any)["commit"].(string))
+		}
+	}
 	return commandExecutionResult{stdout: out.String(), stderr: errout.String(), err: err}
 }
 
