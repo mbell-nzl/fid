@@ -7,10 +7,16 @@ import (
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
-func (result *Result) addReworkLimit(conn reviewrecord.Queryer, task string) error {
-	r, err := doneeval.ReadReworkLimit(conn, task)
-	if err != nil || r == nil || !r.Reached() {
-		return err
+func (result *Result) addReworkLimit(conn reviewrecord.Queryer, task string, r *doneeval.ReworkLimit) error {
+	if r == nil {
+		var err error
+		r, err = doneeval.ReadReworkLimit(conn, task)
+		if err != nil {
+			return err
+		}
+	}
+	if r == nil || !r.Reached() {
+		return nil
 	}
 	summary := fmt.Sprintf("%s reached its rework cap (%d rounds asked for changes; cap %d)", task, r.Count, r.Cap)
 	if r.CIFailures > 0 {

@@ -13,6 +13,7 @@
     "rounds[].findings[].open": [],
     "rounds[].findings[].profile": [],
     "rounds[].findings[].responses?[].actor": [],
+    "rounds[].findings[].responses?[].handoff_id": [],
     "rounds[].findings[].responses?[].text": [],
     "rounds[].findings[].severity": [],
     "rounds[].findings[].summary": [],

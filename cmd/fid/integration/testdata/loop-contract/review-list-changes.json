@@ -45,6 +45,11 @@
         null
       ]
     ],
+    "rounds[].findings[].responses?[].handoff_id": [
+      [
+        null
+      ]
+    ],
     "rounds[].findings[].responses?[].text": [
       [
         null

@@ -40,6 +40,10 @@
       [],
       []
     ],
+    "rounds[].findings[].responses?[].handoff_id": [
+      [],
+      []
+    ],
     "rounds[].findings[].responses?[].text": [
       [],
       []

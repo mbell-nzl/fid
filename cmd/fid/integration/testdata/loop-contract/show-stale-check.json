@@ -18,6 +18,8 @@
     "checks[].satisfied": [
       false
     ],
+    "handoff.head": "\u003ccommit\u003e",
+    "handoff.id": "\u003cHOF\u003e",
     "handoff.pr": "https://github.com/mbell-nzl/fid/pull/63",
     "issue.acceptance_criteria[].id": [
       "\u003cAC\u003e"

@@ -140,6 +140,13 @@ answer text and actual answering actor, when present, to the resumed agent.
 Earlier `fid-cli.v2` binaries omit `actor`; the answering actor is then unknown.
 The answer remains on subsequent selections until a newer question replaces it.
 
+A hand-off that retains a prior CHANGES round's fingerprint while a major
+remains open offers one fresh `review` when the builder supplied new evidence
+for every open major on the preceding hand-off. Otherwise it offers `rework`
+only to the kept builder worktree, with the usual rework cap and linked hold.
+This recovery adds no CHANGES round or cap charge. The optional default-update
+`rework` object is absent. An existing live review reservation is preserved.
+
 Approved work whose latest hand-off no longer merges into the locally known
 `origin/<default>` returns only to its kept builder worktree as `rework`.
 When current trusted policy enables `auto_merge` for the task's lane, a
@@ -275,8 +282,8 @@ is restored. Unscoped selection is unchanged.
   historical starts and tasks outside epics) use the linked worktree brief,
   with an explicit message that no approved version was recorded.
   Briefs use `docs/briefs/<RESET row ID, else fid ID>.md`.
-  `handoff` is null before hand-off; otherwise `handoff.pr` is the latest
-  recorded hand-off's PR URL.
+  `handoff` is null before hand-off; otherwise its `id`, `head` and `pr`
+  identify the latest recorded hand-off, its commit and its PR URL.
   `checks[]` carries `name` (string), `required` and `satisfied` (each boolean
   or null when unavailable). A required check with no result still appears,
   with `satisfied: false`. Satisfaction uses the same evaluator as hand-off
@@ -379,8 +386,8 @@ is restored. Unscoped selection is unchanged.
 - `review list`: `task_id` and `rounds[]` with `id`, `handoff_id`, `stream`,
   `profiles`, `verdict`, `current`, and `findings[]` with `id`, `profile`,
   `severity`, `summary`, `location`, `evidence`, `fix`, `open`. A finding may
-  include `responses[]` with `actor` and `text`. Pass the declared history
-  to fixers and reviewers, including earlier finding IDs for dispositions.
+  include `responses[]` with `actor`, `text` and `handoff_id`. Pass the declared
+  history to fixers and reviewers, including earlier finding IDs for dispositions.
   This existing read command makes a restarted loop independent of local
   agent reports. These and the show fields are additive in `fid-cli.v2`.
 - `finding answer <finding> --actor <builder> --text <text>` and
@@ -392,8 +399,17 @@ is restored. Unscoped selection is unchanged.
   files discovered work awaiting a person's acceptance. After a fixer session,
   record its answers before `check`. These commands have no retry key: skip
   a finding when `review list` already has this builder's actor in `responses`,
-  including after a partial recording followed by interruption. A refused
-  response stops the loop; a successful record with pending delivery does not.
+  including after a partial recording followed by interruption. A failed
+  builder process parks the interruption with its report. An unchanged hand-off
+  requires a successful process and an answer to every open major with evidence
+  whose text has not appeared on an earlier hand-off.
+  Record a new answer even when that actor previously responded. Reuse the
+  identical answer already recorded on the preceding hand-off when retrying.
+  With no complete fresh answers, the loop parks the interruption with the
+  builder's report before recording answers, checking or handing off. It also
+  stops if the initially changed head returns to the preceding hand-off during
+  checks or publication. A refused
+  response also stops the loop. A successful record with pending delivery does not.
   These additive commands retain `fid-cli.v2`.
 - `backup`: `backup.outcome` (`pushed` or `unchanged` on success). A failed
   backup is a failure envelope and must be reported.
@@ -540,10 +556,11 @@ also reveals the inherited round. The receipts must retain the judged
 fingerprint throughout the chain, including any interrupted or lapsed hold
 replacements. The called hand-off must also have its own observed fingerprint
 matching the judge: a return receipt only describes the pre-update change.
-New hand-offs with an existing judge record this optional `judge_binding`
-observation (algorithm, fingerprint and exact base/head) in their immutable
-receipt, so reveal works after rebuild or import without Git objects. An
-unavailable observation provides no proof for inherited reveal. An edited
+New hand-offs with an existing judge or CHANGES round record this optional
+`judge_binding` observation (algorithm, fingerprint and exact base/head) in
+their immutable receipt, so reveal and review return admission work after
+rebuild or import without Git objects. An unavailable observation provides no
+proof for inherited reveal. An edited
 update's first person call leaves the stale judge sealed. The earliest
 qualifying call in journal order supplies the comparison; later updates and
 calls never replace it. An ordinary new
@@ -616,6 +633,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "checks[].name",
       "checks[].required",
       "checks[].satisfied",
+      "handoff.id",
+      "handoff.head",
       "handoff.pr",
       "merge_readiness?.ready",
       "merge_readiness?.head",
@@ -657,6 +676,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "rounds[].findings[].fix",
       "rounds[].findings[].open",
       "rounds[].findings[].responses?[].actor",
+      "rounds[].findings[].responses?[].handoff_id",
       "rounds[].findings[].responses?[].text",
       "rounds[].sealed?",
       "rounds[].reason?",

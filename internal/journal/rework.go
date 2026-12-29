@@ -119,7 +119,7 @@ func validReworkColumn(event Event, effect Effect, value any) bool {
 	}
 	switch effect.Op {
 	case "update":
-		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict" || event.EventType == "task.ci-failed"
+		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict" || event.EventType == "task.ci-failed" || event.EventType == "task.review-returned"
 	case "insert":
 		return currentEventValue(value) == nil && (event.EventType == "hold.taken" || event.EventType == "task.taken-over")
 	}

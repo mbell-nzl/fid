@@ -1421,7 +1421,7 @@ else:
                 kept = Path(tmp) / "kept build"
                 subprocess.run(["git", "-C", str(root), "worktree", "add", "--detach", str(kept), "HEAD"], env=git_env, check=True, capture_output=True)
                 (Path(tmp) / "kept alias").symlink_to(kept, target_is_directory=True)
-            if scenario.startswith(("merge-", "default-behind", "ci-return")):
+            if scenario.startswith(("merge-", "default-behind", "ci-return", "unchanged-rework")):
                 base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip()
                 (root / ".git/base").write_text(base)
                 for key, value in (("user.name", "fid test"), ("user.email", "fid@example.test")):
@@ -1433,7 +1433,7 @@ else:
                 remote = Path(tmp) / "remote.git"
                 subprocess.run(["git", "clone", "--bare", "-q", str(root), str(remote)], env=git_env, check=True)
                 subprocess.run(["git", "-C", str(root), "remote", "add", "origin", str(remote)], env=git_env, check=True)
-                if scenario.startswith("default-behind"):
+                if scenario.startswith(("default-behind", "unchanged-rework")):
                     subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], env=git_env, check=True)
                 subprocess.run(["git", "-C", str(root), "switch", "-qc", "reset-test-task", base], env=git_env, check=True)
                 (root / "task.txt").write_text("Task commit\n")
@@ -1441,6 +1441,10 @@ else:
                 subprocess.run(["git", "-C", str(root), "commit", "-qm", "feat: task"], env=git_env, check=True)
             if scenario in ANSWER_SCENARIOS:
                 subprocess.run(["git", "-C", str(root), "switch", "-qc", "reset-test-task"], env=git_env, check=True)
+                for key, value in (("user.name", "fid test"), ("user.email", "fid@example.test")):
+                    subprocess.run(["git", "-C", str(root), "config", key, value], env=git_env, check=True)
+            if scenario in ANSWER_SCENARIOS or scenario.startswith("unchanged-rework"):
+                (root / ".git/prior-head").write_text(subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip())
             bin_dir = root / ".git" / "stubs"
             bin_dir.mkdir()
             if review_text is not None:
@@ -1449,7 +1453,7 @@ else:
                 for name in ("agent-ready", "renewing", "agent-exit"):
                     os.mkfifo(root / ".git" / name)
             names = ("fid", "gh", "agent", "codex", "claude")
-            if scenario.startswith(("merge-", "default-behind", "ci-return")): names += ("git",)
+            if scenario.startswith(("merge-", "default-behind", "ci-return", "unchanged-rework")): names += ("git",)
             for name in names:
                 script = bin_dir / name
                 script.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(STUB_SOURCE), name]) + ' "$@"\n')
@@ -2110,6 +2114,36 @@ else:
                 self.assertEqual(args[args.index("--hostname") + 1], "github.com", args)
         self.assertEqual(apis[-1][apis[-1].index("--method") + 1], "PUT")
 
+    def test_unchanged_rework_requires_new_evidence_for_every_major(self):
+        for case in ("empty", "partial", "repeated", "resume-empty", "nonzero", "all", "resume-all", "changed", "changed-back"):
+            with self.subTest(case=case):
+                result, calls = self.run_loop("unchanged-rework-" + case, usage="none")
+                commands = [c[2][1] for c in calls if c[0] == "fid"]
+                handoffs = [c for c in calls if c[0] == "fid" and c[2][1] == "handoff"]
+                pushes = [c for c in calls if c[0] == "git" and c[2][0] == "push"]
+                answers = [c[2][3] for c in calls if c[0] == "fid" and c[2][1:3] == ["finding", "answer"]]
+                if case in ("all", "resume-all", "changed"):
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(len(handoffs), 1, calls)
+                    self.assertEqual(len(pushes), 1, calls)
+                    self.assertCountEqual(answers, [] if case == "changed" else
+                                          ["RND-123abc-2"] if case == "resume-all" else ["RND-123abc-1", "RND-123abc-2"])
+                    self.assertNotIn("park", commands)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("Builder could not reproduce the finding", result.stderr)
+                    self.assertFalse(handoffs or pushes or answers, calls)
+                    if case == "changed-back":
+                        self.assertEqual(commands.count("check"), 1)
+                    else:
+                        self.assertNotIn("check", commands)
+                    self.assertFalse(any(c[0] == "gh" for c in calls), calls)
+                    self.assertEqual(commands[-2:], ["park", "backup"])
+                    park = next(c[2] for c in calls if c[0] == "fid" and c[2][1] == "park")
+                    self.assertIn("--interrupted", park)
+                    self.assertIn("Builder could not reproduce the finding", park[park.index("--reason") + 1])
+                    self.assertIn("agent failed" if case == "nonzero" else "unchanged", result.stderr)
+
     def test_default_behind_rework_checks_and_hands_off(self):
         result, calls = self.run_loop("default-behind", usage="none")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -2181,7 +2215,9 @@ else:
                     finding = args[2]
                     self.assertNotIn(finding, recorded, "retry must skip a recorded response")
                     attempts.append(args)
-                    recorded[finding] = {"actor": "agent:builder"}
+                    recorded[finding] = {"actor": "agent:builder", "handoff_id": "HOF-current",
+                                         "text": args[args.index("--text") + 1] if args[1] == "answer" else "Deferral criterion"}
+                    if args[1] == "defer": recorded[finding]["deferred_task"] = {"id": "FID-deferred"}
                     if len(recorded) == stop_after:
                         raise RuntimeError("lost reply after durable write")
                     return {"response": recorded[finding]}

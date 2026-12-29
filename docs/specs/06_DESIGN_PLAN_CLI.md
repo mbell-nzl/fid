@@ -1515,7 +1515,19 @@ nothing stops:
    the separate stream for Assured work. Required profiles come from the
    hand-off's frozen lane, paths and policy, as in done. Routine work without
    required profiles creates no review work. A task returned for rework
-   creates none until the next hand-off.
+   creates none until the next hand-off. If that hand-off retains a CHANGES
+   round's fingerprint and a major finding remains open, the review stream
+   that asked for changes is due once when the preceding hand-off has a fresh
+   builder answer for every open major. Missing primary profiles take precedence. The answers must be new to the reviewer, with text
+   that did not appear on an earlier hand-off. They close no finding. A
+   renewed CHANGES round returns the task and counts towards the rework cap.
+   If the answers are incomplete, `next` returns the task to its kept builder
+   worktree as `rework`, with the usual cap and reservation rules. A claim
+   records `task.review-returned` once, naming the hand-off and prior CHANGES
+   round and restoring the kept reservation to rework before taking the
+   linked hold. The return's aggregate identifies both immutable records;
+   its Effects restore only the issue state and the hand-off hold's `rework_at`.
+   No review is recorded and no cap charge is added.
 4. **Unblocking work:** tasks that another open task waits on, by a
    `blocks` or `blocked_by` link, directly or through its open epic: a task
    that blocks an epic counts only while the epic has open tasks. Until
