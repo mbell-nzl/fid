@@ -6,6 +6,7 @@
   "result": {
     "rounds[].agrees?": [],
     "rounds[].current": [],
+    "rounds[].findings[].answers_after_changes?[]": [],
     "rounds[].findings[].evidence": [],
     "rounds[].findings[].fix": [],
     "rounds[].findings[].id": [],
@@ -13,6 +14,8 @@
     "rounds[].findings[].open": [],
     "rounds[].findings[].profile": [],
     "rounds[].findings[].responses?[].actor": [],
+    "rounds[].findings[].responses?[].handoff_id": [],
+    "rounds[].findings[].responses?[].id": [],
     "rounds[].findings[].responses?[].text": [],
     "rounds[].findings[].severity": [],
     "rounds[].findings[].summary": [],

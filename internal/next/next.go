@@ -276,7 +276,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 		result.Waiting = &Waiting{Kind: "default-behind-cap", TaskID: planned.own.TaskID}
 	} else if planned.own != nil && reviews[planned.own.TaskID].capped {
 		result.Waiting = &Waiting{Kind: "rework-cap", TaskID: planned.own.TaskID}
-	} else if planned.own != nil && planned.own.InReview() && result.Rework == nil {
+	} else if planned.own != nil && planned.own.InReview() && !reviews[planned.own.TaskID].returnsToBuilder() {
 		result.Unavailable = reviews[planned.own.TaskID].unavailable
 		result.Waiting = &Waiting{Kind: "review", TaskID: planned.own.TaskID}
 	} else if planned.own != nil && planned.own.Question != nil {
@@ -304,9 +304,15 @@ func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result
 		result.Hold = planned.own
 		return bindClaimTarget(lock, conn, options, result)
 	}
-	if result.Rework != nil && planned.own.InReview() {
-		if err := returnDefaultConflict(lock, conn, options, result, planned); err != nil {
-			return err
+	if planned.kind == KindRework && planned.own.InReview() {
+		if candidate := planned.reviews[result.Task.ID]; candidate.returnRound != "" {
+			if err := returnReview(lock, conn, options, result, candidate); err != nil {
+				return err
+			}
+		} else if result.Rework != nil {
+			if err := returnDefaultConflict(lock, conn, options, result, planned); err != nil {
+				return err
+			}
 		}
 	}
 	ended := map[string]bool{}

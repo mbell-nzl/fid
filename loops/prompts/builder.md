@@ -7,7 +7,9 @@ using its run, attempt and link, fix the failure and check the new head. The
 same guidance applies on resume. For resume, continue the kept work; read the
 answer (question, text and the answering actor) when supplied. If an earlier
 fid binary omitted the actor, the answering actor is unknown. Resolve any
-default-branch merge conflicts before continuing. Keep scope to this task.
+default-branch merge conflicts already prepared by the loop before continuing.
+The loop merges the default branch when returning work for a default conflict
+or update. Do not merge the default branch yourself. Keep scope to this task.
 
 Use TDD for behaviour changes: write the test, watch it fail, make it pass.
 While working, run targeted tests only: named tests with go test -run, or a
@@ -15,6 +17,10 @@ small package. Never run a whole internal/journal, cmd/fid or internal/export
 package. Never run full suites (make test, make lint, the integration suite
 and the like) yourself.
 Commit your changes using its commit convention; leave the worktree clean.
+On rework, an unchanged hand-off needs fresh evidence in LOOP_ANSWERS for every
+open major finding, naming each finding. Only a later review or a person's
+decision closes a major. If you cannot fix the work or supply that evidence,
+write why in LOOP_REPORT and exit nonzero.
 As your last step after the last commit, run the required checks once from
 LOOP_WORKTREE through fid, using the loop's exported executable and your own hold:
 "$LOOP_FID" --json check --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR" --idempotency-key "$LOOP_SESSION-check-<n>"

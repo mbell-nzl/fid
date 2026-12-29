@@ -12,6 +12,10 @@
       true,
       true
     ],
+    "rounds[].findings[].answers_after_changes?[]": [
+      [],
+      []
+    ],
     "rounds[].findings[].evidence": [
       [],
       []
@@ -37,6 +41,14 @@
       []
     ],
     "rounds[].findings[].responses?[].actor": [
+      [],
+      []
+    ],
+    "rounds[].findings[].responses?[].handoff_id": [
+      [],
+      []
+    ],
+    "rounds[].findings[].responses?[].id": [
       [],
       []
     ],

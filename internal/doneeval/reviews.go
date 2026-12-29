@@ -58,6 +58,10 @@ func DueReview(s Snapshot) *ReviewWork {
 	if stream == "" {
 		return nil
 	}
+	return reviewWork(s, stream, profiles)
+}
+
+func reviewWork(s Snapshot, stream string, profiles []string) *ReviewWork {
 	w := &ReviewWork{Stream: stream, RequiredProfiles: profiles}
 	for _, round := range s.Rounds {
 		w.Findings = append(w.Findings, round.Findings...)

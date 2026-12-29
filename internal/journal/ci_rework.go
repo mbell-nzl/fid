@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -36,36 +37,46 @@ func CIFailureTarget(conn reviewrecord.Queryer, task string, f mergerecord.CIFai
 	if err := f.Validate(h); err != nil {
 		return state, "", &CIReturnRefusal{err.Error()}
 	}
+	kept, err := returnableHandoff(conn, h, at)
+	if err != nil {
+		return state, "", err
+	}
+	if state == "in_review" && kept {
+		hold = h.HoldID
+	}
+	return state, hold, nil
+}
+
+// returnableHandoff checks the shared exclusions for returning handed-off
+// work. An outstanding merge request may already have landed.
+func returnableHandoff(conn reviewrecord.Queryer, h handoffrecord.Record, at time.Time) (bool, error) {
 	var merged, reviewing, kept int
 	stamp := at.UTC().Format(time.RFC3339)
 	if err := conn.QueryRow(`SELECT
  (SELECT count(*) FROM merge_observations WHERE task_id=?),
  (SELECT count(*) FROM review_claims WHERE task_id=? AND handoff_id=? AND ended_at IS NULL AND expires_at>?),
  (SELECT count(*) FROM holds WHERE id=? AND task_id=? AND kept=1 AND end_reason='review' AND ended_at IS NOT NULL AND rework_at IS NULL)`,
-		task, task, h.ID, stamp, h.HoldID, task).Scan(&merged, &reviewing, &kept); err != nil {
-		return state, "", err
+		h.TaskID, h.TaskID, h.ID, stamp, h.HoldID, h.TaskID).Scan(&merged, &reviewing, &kept); err != nil {
+		return false, err
 	}
 	if merged != 0 {
-		return state, "", &CIReturnRefusal{"a merge is already recorded"}
+		return false, &CIReturnRefusal{"a merge is already recorded"}
 	}
 	// An unresolved automatic merge request might already have landed.
 	var attempts int
 	if err := conn.QueryRow(`SELECT count(*) FROM automatic_merge_intents i WHERE i.task_id=?
  AND ((json_extract(i.record_json,'$.attempt_key') IS NOT NULL AND NOT EXISTS
  (SELECT 1 FROM automatic_merge_outcomes o WHERE o.intent_id=i.id AND o.outcome='refused'))
- OR EXISTS (SELECT 1 FROM automatic_merge_outcomes o WHERE o.intent_id=i.id AND o.outcome='merged'))`, task).Scan(&attempts); err != nil {
-		return state, "", err
+ OR EXISTS (SELECT 1 FROM automatic_merge_outcomes o WHERE o.intent_id=i.id AND o.outcome='merged'))`, h.TaskID).Scan(&attempts); err != nil {
+		return false, err
 	}
 	if attempts != 0 {
-		return state, "", &CIReturnRefusal{"an automatic merge may already have landed"}
+		return false, &CIReturnRefusal{"an automatic merge may already have landed"}
 	}
 	if reviewing != 0 {
-		return state, "", &CIReturnRefusal{"a review is under way"}
+		return false, &CIReturnRefusal{"a review is under way"}
 	}
-	if state == "in_review" && kept == 1 {
-		hold = h.HoldID
-	}
-	return state, hold, nil
+	return kept == 1, nil
 }
 
 // CIReturnEffects records the observation and returns the builder's

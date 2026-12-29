@@ -115,6 +115,17 @@ func validateReviewClaim(tx *sql.Tx, event Event) error {
 			due = &doneeval.ReviewWork{Stream: "judge"}
 		}
 	}
+	if stream != "judge" && (due == nil || due.Stream != stream) {
+		// Preserve historical primary/separate reservations admitted by the
+		// original gates. New evidence also permits one review of CHANGES.
+		followup, err := doneeval.ReadReviewFollowup(tx, s)
+		if err != nil {
+			return err
+		}
+		if followup != nil {
+			due = followup.Review
+		}
+	}
 	if due == nil || due.Stream != stream {
 		return fmt.Errorf("review reservation stream is not due")
 	}

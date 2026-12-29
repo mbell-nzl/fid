@@ -31,7 +31,7 @@ func Handoff(options Options) (Result, error) {
 		if err != nil {
 			return journal.Event{}, nil, err
 		}
-		if err := ctx.observeJudgeBinding(&record); err != nil {
+		if err := ctx.observeReviewBinding(&record); err != nil {
 			return journal.Event{}, nil, err
 		}
 		raw, err := json.Marshal(record)

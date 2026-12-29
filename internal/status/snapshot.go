@@ -95,7 +95,7 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 				return issues.Overview{}, next.Result{}, nil, err
 			}
 		}
-		if err := result.addReworkLimit(tx, task.ID); err != nil {
+		if err := result.addReworkLimit(tx, task.ID, observation.ReworkLimit); err != nil {
 			return issues.Overview{}, next.Result{}, nil, err
 		}
 	}

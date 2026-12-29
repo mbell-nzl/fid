@@ -68,6 +68,10 @@
                 "text": "Regression added in the next change",
                 "at": "<TIME>"
               }
+            ],
+            "answers_after_changes": [
+              "FRS-<new>",
+              "FRS-<new>"
             ]
           },
           {

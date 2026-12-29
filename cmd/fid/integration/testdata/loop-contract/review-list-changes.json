@@ -10,6 +10,11 @@
     "rounds[].current": [
       true
     ],
+    "rounds[].findings[].answers_after_changes?[]": [
+      [
+        null
+      ]
+    ],
     "rounds[].findings[].evidence": [
       [
         "Retry case reproduced"
@@ -41,6 +46,16 @@
       ]
     ],
     "rounds[].findings[].responses?[].actor": [
+      [
+        null
+      ]
+    ],
+    "rounds[].findings[].responses?[].handoff_id": [
+      [
+        null
+      ]
+    ],
+    "rounds[].findings[].responses?[].id": [
       [
         null
       ]
