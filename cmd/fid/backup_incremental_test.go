@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/backup"
 	"github.com/mbell-nzl/fid/internal/config"
+	fiddb "github.com/mbell-nzl/fid/internal/db"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
 
@@ -60,11 +61,65 @@ func TestBackupValidationInterval(t *testing.T) {
 	}
 	run("full")
 	run("incremental")
+	// An unknown validation kind in the latest record must force a full
+	// check, even when its checkpoint digest is intact.
+	path := filepath.Join(config.LedgerDir(root), backup.RecordFileName)
+	data := mustReadCommandFile(t, path)
+	damaged := strings.Replace(string(data), `"validation":"incremental"`, `"validation":"unknown"`, 1)
+	if damaged == string(data) {
+		t.Fatal("missing incremental validation record")
+	}
+	if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("full")
+	run("incremental")
 	// A missing cache must be harmless and force another complete check.
 	if err := os.RemoveAll(filepath.Dir(fixture.clone())); err != nil {
 		t.Fatal(err)
 	}
 	run("full")
+}
+
+func TestBackupValidationRejectsMissingJournalArtifact(t *testing.T) {
+	t.Parallel()
+	fixture := newBackupFixture(t)
+	root, _ := v8Ledger(t)
+	fixture.setTarget(fixture.target)
+	first, _ := decodeBackupSuccess(t, fixture.backup(root, "--json"))
+	if first.Validation != "full" {
+		t.Fatalf("first backup validation = %q, want full", first.Validation)
+	}
+	runFIDCommand(t, root, "issue", "create", "--kind", "task", "--title", "New Event with retained Artifact", "--actor", "agent:developer")
+	second, _ := decodeBackupSuccess(t, fixture.backup(root, "--json"))
+	if second.Validation != "incremental" || second.Outcome != "pushed" {
+		t.Fatalf("second backup = %+v, want incremental push", second)
+	}
+	// Model a snapshot whose projection omits a retained Artifact while
+	// the canonical journal still says its body is available.
+	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(root), "fid.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeCommandDB(t, conn)
+	result, err := conn.Exec(`UPDATE referenced_artifacts SET availability = 'missing' WHERE availability = 'available'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		t.Fatalf("changed %d available Artifacts: %v", count, err)
+	}
+	failure := decodeBackupFailure(t, fixture.backup(root, "--json"), 7)
+	if failure.Code != "internal-error" || !strings.Contains(failure.Message, "entry-missing: available journal Artifact body is absent") {
+		t.Fatalf("backup failure = %+v, want missing journal Artifact refusal", failure)
+	}
+	if got := fixture.targetMain(); got != *second.Commit {
+		t.Fatalf("refused backup changed target to %s, want %s", got, *second.Commit)
+	}
+	records := backupRecords(t, root)
+	if len(records) != 3 || records[2].Outcome != "failed" || records[2].Failure == nil || records[2].Failure.Kind != "export-failed" {
+		t.Fatalf("backup records = %+v, want recorded export failure", records)
+	}
 }
 
 func TestBackupRevalidatesAnEditedPrefix(t *testing.T) {

@@ -458,12 +458,14 @@ Projection access and write-lock acquisition also check it. Every linked
 worktree shares the registered location. Only an executable whose digest
 matches `current_digest` or `previous_digest` can access a registered ledger.
 fid hashes the running image through the kernel's executable handle, including
-when its original pathname has been replaced. It computes the digest only
-when protection is configured or a build is explicitly accepted. If the
-running image cannot be read, access is refused with
-`accepted-build-unavailable`. Other builds can still use unrelated ledgers
-and replay independent copies elsewhere. The
-guard also checks resolved locations of linked members on both sides, including
+when its original pathname has been replaced. It computes the digest when
+protection is configured, a build is explicitly accepted or a backup checks
+which executable validated its checkpoint. If the running image cannot be
+read, access to protected locations is refused with
+`accepted-build-unavailable`. A backup without a build digest validates every
+Event. Other builds can still use unrelated ledgers and replay independent
+copies elsewhere. The guard also checks resolved locations of linked members
+on both sides, including
 targets outside a protected ledger's registered directory, dangling targets
 and the SQLite rollback journal, WAL and shared memory files beside either
 side's linked projection, before SQLite opens the database. It checks regular files
@@ -593,9 +595,14 @@ named by the project ID in `.fid.toml`:
 and the export's `manifest_schema`,
 `event_count`, `terminal_event_hash`, `projection_schema` and `entry_count`,
 plus `genesis_event_hash`, which names the ledger that wrote the folder
-(below). It holds nothing that changes unless the export does. fid validates
-the archive as `export validate` does before it commits, so a pushed backup is
-one that `fid restore` can import. The folder holds the archive's members
+(below). It holds nothing that changes unless the export does. Before it
+commits, fid validates the archive as described in ADR-0015 point 3, including
+confirming the previously validated Event prefix by digest and checking new
+Events against a private replay checkpoint. It validates every Event if the
+prefix, checkpoint or record cannot be confirmed, the last full validation
+is more than 24 hours old, the clock precedes that validation or the build
+has changed. Archive member, Artifact and manifest validation runs every
+time, and restore checks every Event. The folder holds the archive's members
 unzipped and byte for byte, including the export's journal pieces of at most
 64 MiB. fid owns its ledger's folder and replaces its complete contents on
 every backup; it never changes another path in the repository. The older
@@ -629,11 +636,12 @@ of an Event in this ledger's journal. Otherwise, including when the folder
 has no `backup.json` or one that names no genesis or terminal Event, the
 backup refuses with
 `repository-unavailable` / `different-ledger`, records the attempt and
-pushes nothing, because the folder may be another ledger's only copy. fid
-checks after reading the target's tip and before exporting. It never forces
-the push, so if another backup changes the target after the check, git
-rejects the push, which is recorded as `push-rejected`, and the next backup
-checks the new tip. To clear the refusal, keep one
+pushes nothing, because the folder may be another ledger's only copy. After
+reading the target's tip, fid checks the genesis hash before exporting and
+confirms the terminal hash against the validated archive before committing.
+It never forces the push, so if another backup changes the target after the
+check, git rejects the push, which is recorded as `push-rejected`, and the
+next backup checks the new tip. To clear the refusal, keep one
 ledger for the project: restore this project from the folder with
 `fid restore` in place of this ledger, or, if the folder's backup is no longer
 needed, remove the folder from the backup repository's `main` by hand, and
@@ -681,9 +689,13 @@ Deleting the directory is safe: the next backup makes it again.
 Each git network command (`ls-remote`, `fetch`, `push` or `clone`) has a
 two-minute timeout, shared by backup and restore. A timeout stops the git
 process group, including transport and credential helpers, and bounds the
-wait for inherited output pipes. It reports the existing unreachable-target
-failure with the timeout in its detail; backup records `target-unreachable`
-and releases the clone lock. Local git plumbing uses no network deadline.
+wait for inherited output pipes. A backup timeout with successful cleanup
+reports retryable `repository-unavailable` with reason `backup-timeout` and
+the timeout in its detail, records `timeout` and releases the clone lock.
+If process cleanup fails, backup retains the `target-unreachable` failure.
+Restore reports its existing unreachable-target failure with the timeout in
+its detail and writes no backup record. Local git plumbing uses no network
+deadline.
 
 Plumbing commands don't trigger git's automatic packing. After fetching and
 before exporting, fid counts the clone's loose objects. At 256 or more it

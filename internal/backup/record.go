@@ -123,8 +123,13 @@ func (run *attempt) validationCheckpoint() string {
 		return ""
 	}
 	for index := len(records) - 1; index >= 0; index-- {
-		if records[index].Validation != "" {
+		switch records[index].Validation {
+		case "":
+			continue
+		case "full", "incremental":
 			return records[index].ValidationCheckpoint
+		default:
+			return ""
 		}
 	}
 	return ""

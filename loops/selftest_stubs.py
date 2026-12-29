@@ -702,6 +702,11 @@ def stub(name):
                 state.write_text(json.dumps({"consecutive_failures": previous + 1 if timeout else 0,
                                              "record_error": None, "latest": {"outcome": "failed" if timeout else "pushed",
                                                  "failure": {"kind": "timeout"} if timeout else None}}))
+            if outcome in ("timeout-recovered-pushed", "timeout-recovered-unchanged"):
+                # Another backup finishes after this timeout is recorded,
+                # before the loop can read its status.
+                state.write_text(json.dumps({"consecutive_failures": 0, "record_error": None,
+                                             "latest": {"outcome": outcome.removeprefix("timeout-recovered-"), "failure": None}}))
             if timeout:
                 print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                                   "error": {"code": "repository-unavailable", "retryable": outcome != "timeout-nonretryable",
