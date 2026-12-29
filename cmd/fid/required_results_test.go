@@ -36,7 +36,7 @@ func evaluateRequired(t *testing.T, f *statusFixture, task string) checkread.Eva
 	if err != nil {
 		t.Fatal(err)
 	}
-	comparison, err := policy.Compare(f.workspace, task)
+	comparison, err := policy.Compare(f.workspace, task, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

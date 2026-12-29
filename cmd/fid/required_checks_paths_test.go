@@ -36,7 +36,7 @@ func TestRequiredChecksConservativelyMatchUnsupportedGitPaths(t *testing.T) {
 			writeBackupTestFile(t, filepath.Join(f.workspace, row.path), "committed task file\n")
 			runGitForTest(t, f.workspace, "add", ".")
 			runGitForTest(t, f.workspace, "commit", "-m", "Task path")
-			comparison, err := policy.Compare(f.workspace, "FID-9f13aa")
+			comparison, err := policy.Compare(f.workspace, "FID-9f13aa", nil)
 			if err != nil || !slices.Equal(comparison.Paths, []string{row.path}) {
 				t.Fatalf("committed path bytes=%q/%v, want %q", comparison.Paths, err, row.path)
 			}

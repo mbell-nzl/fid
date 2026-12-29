@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/mergeready"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -48,13 +49,20 @@ func validateDefaultConflict(tx *sql.Tx, event Event) error {
 	if insert.PK["id"] != event.Aggregate.ID || !strings.HasPrefix(evidence.DefaultRef, "origin/") || evidence.DefaultRef == "origin/HEAD" || !oidForHandoff(evidence.DefaultCommit) || !oidForHandoff(evidence.Head) {
 		return fmt.Errorf("invalid default conflict evidence")
 	}
+	task, _ := insert.Values["task_id"].(string)
+	run, err := epicrun.ForTask(tx, task)
+	if err != nil {
+		return err
+	}
+	if run != nil {
+		return fmt.Errorf("task %s targets %s; ordinary default update is unavailable", task, run.Branch)
+	}
 	if err := validateDefaultReturn(tx, insert, evidence); err != nil {
 		return err
 	}
 	if err := validateConflictPaths(evidence.Evidence); err != nil {
 		return err
 	}
-	task, _ := insert.Values["task_id"].(string)
 	hold, _ := insert.Values["hold_id"].(string)
 	h, err := reviewrecord.LatestHandoff(tx, task)
 	if err != nil {

@@ -22,7 +22,7 @@ func defaultBehind(options Options, conn reviewrecord.Queryer, s doneeval.Snapsh
 	// A claim uses a cached pre-lock merge preview. Recheck it after loading
 	// policy too, so a newer default cannot be paired with an older preview.
 	if options.inspectConflict != nil {
-		if _, err := options.inspectConflict(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head); err != nil {
+		if _, _, err := options.inspectConflict(options.WorkspaceRoot, s.Handoff.ID, s.Handoff.Head, nil); err != nil {
 			return nil, err
 		}
 	}

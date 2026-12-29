@@ -129,7 +129,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		ex.response.TaskID, ex.response.Target = hold.TaskID, target
 		var comparison policy.Comparison
 		if len(options.Names) == 0 {
-			comparison, err = policy.Compare(options.WorkspaceRoot, hold.TaskID)
+			comparison, err = policy.Compare(options.WorkspaceRoot, hold.TaskID, target)
 			if err != nil {
 				return err
 			}

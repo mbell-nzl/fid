@@ -44,7 +44,7 @@ type Options struct {
 	Model string
 	// Epic limits every kind of work to tasks in this epic; empty is unscoped.
 	Epic            string
-	inspectConflict func(root, handoff, head string) (*defaultconflict.Evidence, error)
+	inspectConflict func(root, handoff, head string, target *epicrecord.TaskTarget) (policy.Source, *defaultconflict.Evidence, error)
 }
 
 // Result is what fid next shows. Hold and Event are set only when --claim

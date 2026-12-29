@@ -100,9 +100,12 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, preview handoffObservati
 	if observation.Dirty {
 		return record, &checkrecord.Refusal{Code: "tree-dirty", TaskID: hold.TaskID, Message: hold.TaskID + " has uncommitted changes; commit them before hand-off", Details: map[string]any{"worktree": ctx.options.WorkspaceRoot}}
 	}
-	comparison, err := policy.Compare(ctx.options.WorkspaceRoot, hold.TaskID)
+	comparison, err := policy.Compare(ctx.options.WorkspaceRoot, hold.TaskID, preview.target)
 	if err != nil {
 		return record, err
+	}
+	if preview.pr != nil && preview.pr.BaseSHA != comparison.Tip {
+		return record, handoffTargetRefusal(hold.TaskID, "PR base differs from "+comparison.Ref+"; fetch the epic branch and retry hand-off")
 	}
 	if comparison.Head != observation.HeadOID {
 		return record, fmt.Errorf("repository changed during hand-off")

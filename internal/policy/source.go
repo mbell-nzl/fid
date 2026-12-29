@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 )
 
 type Source struct {
@@ -134,4 +135,46 @@ func DefaultSource(root string) (Source, error) {
 	}
 	commit := strings.TrimSpace(string(commitBytes))
 	return Source{Ref: strings.TrimPrefix(ref, "refs/remotes/"), Commit: commit}, nil
+}
+
+// ComparisonSource resolves a task's remote-tracking target. A recorded epic
+// branch must exist locally in its own right. Policy callers use Load instead.
+func ComparisonSource(root string, target *epicrecord.TaskTarget) (Source, error) {
+	if target == nil {
+		source, err := DefaultSource(root)
+		if problem, ok := err.(*SourceError); ok {
+			source.Ref = problem.Ref
+		}
+		return source, err
+	}
+	source := Source{Ref: "origin/" + target.Branch}
+	ref := "refs/remotes/" + source.Ref
+	if !target.Valid() {
+		return source, fmt.Errorf("invalid task target %s", source.Ref)
+	}
+	if _, err := gitPolicy(root, "check-ref-format", ref); err != nil {
+		return source, fmt.Errorf("invalid task target %s: %w", source.Ref, err)
+	}
+	// Read the exact ref and its type together. rev-parse alone can DWIM a
+	// missing full ref into a tag with that spelling. for-each-ref can list
+	// descendants too, so require the exact name.
+	raw, err := gitPolicy(root, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)", ref)
+	if err != nil {
+		return source, fmt.Errorf("task target %s is unavailable: %w", source.Ref, err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Split(line, "\x00")
+		if len(fields) != 4 || fields[0] != ref {
+			continue
+		}
+		if fields[3] != "" {
+			return source, fmt.Errorf("task target %s is a symbolic ref", source.Ref)
+		}
+		if fields[2] != "commit" {
+			return source, fmt.Errorf("task target %s does not name a commit", source.Ref)
+		}
+		source.Commit = fields[1]
+		return source, nil
+	}
+	return source, fmt.Errorf("task target %s is unavailable", source.Ref)
 }

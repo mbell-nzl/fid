@@ -111,7 +111,7 @@ func TestLaneFloorChecksAndAtomicHandoff(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			comparison, err := policy.Compare(f.workspace, record.TaskID)
+			comparison, err := policy.Compare(f.workspace, record.TaskID, nil)
 			if err != nil || !slices.Equal(record.Paths(), comparison.Paths) {
 				t.Fatalf("receipt lost Git path bytes: %q / %q / %v", record.Paths(), comparison.Paths, err)
 			}

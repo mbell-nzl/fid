@@ -163,6 +163,12 @@ For `default-behind`, `conflicting_paths` is empty.
 Non-UTF-8 paths also have optional `conflicting_path_bytes` (base64 per path).
 The loop merges the default branch, checks and hands off again. No review
 round is created by this return and it consumes zero review rework rounds.
+For a recorded epic run target, fid compares against that epic's locally
+known tracking ref instead. Its kept builder sees `rework_unavailable` for a
+conflict, a behind base or unavailable target evidence while awaiting merge.
+It receives no ordinary `rework` return for the epic base; epic reconciliation
+and merge permission will be supplied by the later run tasks. The PR title's
+commit range also uses the recorded target when present.
 The review rework cap counts CHANGES rounds and CI-failure returns. A separate
 trusted `merge.max_behind_updates` cap (positive integer, default 3) bounds consecutive completed clean default-behind updates.
 fid counts the linked ledger receipts, including resumed holds, and resets
