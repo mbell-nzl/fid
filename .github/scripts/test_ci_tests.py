@@ -74,6 +74,8 @@ class ShardTests(unittest.TestCase):
             ("run", "p", "TestMixed", None),
             ("run", "p", "TestMixed/case/with/slash", None),
             ("pause", "p", "TestMixed/case/with/slash", None),
+            ("run", "p", "TestMixed/sibling", None),
+            ("pause", "p", "TestMixed/sibling", None),
             ("run", "q", "TestMixed", None),
             ("run", "q", "TestMixed/case/with/slash", None),
             ("pass", "q", "TestMixed/case/with/slash", 1.0),
@@ -92,6 +94,8 @@ class ShardTests(unittest.TestCase):
             ("cont", "p", "TestMixed/case/with/slash/parallel", None),
             ("pass", "p", "TestMixed/case/with/slash/parallel", 3.0),
             ("pass", "p", "TestMixed/case/with/slash", 2.5),
+            ("cont", "p", "TestMixed/sibling", None),
+            ("pass", "p", "TestMixed/sibling", 1.8),
             ("pass", "p", "TestMixed", 1.2),
             ("run", "p", "TestSmall", None),
             ("run", "p", "TestSmall/parallel", None),
@@ -113,10 +117,10 @@ class ShardTests(unittest.TestCase):
             result = subprocess.run([sys.executable, SCRIPT, "durations", "--out", output, log],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            # p: 1.2 + 2.5 + 3.0; q: the serial child is already included.
+            # p: 1.2 + 2.5 + 3.0 + 1.8; q: the serial child is already included.
             # TestSmall crosses the default 0.5 s threshold only after aggregation.
             self.assertEqual(json.loads(output.read_text()),
-                             {"p": {"TestMixed": 6.7, "TestSmall": 0.6}, "q": {"TestMixed": 4.0}})
+                             {"p": {"TestMixed": 8.5, "TestSmall": 0.6}, "q": {"TestMixed": 4.0}})
 
     def test_checked_in_durations_are_well_formed(self):
         durations = ci.load_durations()
