@@ -3,7 +3,9 @@ package main
 import (
 	"database/sql"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,26 +86,13 @@ func TestEpicHistoricalBlockerEventOrders(t *testing.T) {
 		history{name: "move into full approval", order: []string{"file", "takeover", "start", "link", "move", "unlink"}, targetInDestination: true, destinationApproval: "full"},
 		history{name: "move into unapproved epic", order: []string{"file", "takeover", "start", "link", "move", "unlink"}, targetInDestination: true, destinationApproval: "missing"},
 	)
+	if len(histories) != 226 {
+		t.Fatalf("got %d histories, want 226", len(histories))
+	}
 	for _, tc := range histories {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f, source := newEpicCancellationFixture(t)
-			f.clock = time.Now
-			created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--title", "Destination", "--scheduling", "prioritised", "--actor", "human:mark", "--idempotency-key", "destination"), "issue.create")
-			destination := created["issue"].(map[string]any)["id"].(string)
-			targetEpic := source
-			if tc.targetInDestination {
-				targetEpic = destination
-			}
-			target := epicDoneChild(t, f, targetEpic, "target")
-			recordHistoricalEpicApproval(t, f, source)
-			switch tc.destinationApproval {
-			case "full":
-				approveTestEpic(t, f, destination)
-			case "missing":
-			default:
-				recordHistoricalEpicApproval(t, f, destination)
-			}
+			f, source, destination, target := historicalBlockerFixture(t, tc.targetInDestination, tc.destinationApproval)
 			var task, hold string
 			for _, step := range tc.order {
 				switch step {
@@ -143,6 +132,96 @@ func TestEpicHistoricalBlockerEventOrders(t *testing.T) {
 				t.Fatalf("rebuild: %#v", rebuilt)
 			}
 			assertHistoricalBlockerResume(t, f, task, hold, started, tc.wantResume)
+		})
+	}
+}
+
+// The shared start ends before filing the blocker or taking its worktree hold.
+func historicalBlockerFixture(t *testing.T, targetInDestination bool, destinationApproval string) (*statusFixture, string, string, string) {
+	t.Helper()
+	key := "historical-blocker:" + strconv.FormatBool(targetInDestination) + ":" + destinationApproval
+	workspace, ids := cloneReusableWorkspaceFixture(t, key, func() (string, []string) {
+		f, source := newEpicCancellationFixture(t)
+		f.clock = time.Now
+		created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "epic", "--title", "Destination", "--scheduling", "prioritised", "--actor", "human:mark", "--idempotency-key", "destination"), "issue.create")
+		destination := created["issue"].(map[string]any)["id"].(string)
+		targetEpic := source
+		if targetInDestination {
+			targetEpic = destination
+		}
+		target := epicDoneChild(t, f, targetEpic, "target")
+		recordHistoricalEpicApproval(t, f, source)
+		switch destinationApproval {
+		case "full":
+			approveTestEpic(t, f, destination)
+		case "missing":
+		default:
+			recordHistoricalEpicApproval(t, f, destination)
+		}
+		return f.workspace, []string{source, destination, target}
+	})
+	identityGit(t, workspace, "remote", "set-url", "origin", privateFixtureOrigin(workspace))
+	f := journalStatusFixtureAt(t, workspace)
+	f.clock = time.Now
+	return f, ids[0], ids[1], ids[2]
+}
+
+func TestHistoricalBlockerFixtureCopiesPreparedStart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                string
+		targetInDestination bool
+		destinationApproval string
+		wantDecision        bool
+		wantSnapshot        bool
+	}{
+		{name: "target in source", wantDecision: true},
+		{name: "target in destination", targetInDestination: true, wantDecision: true},
+		{name: "full approval", targetInDestination: true, destinationApproval: "full", wantDecision: true, wantSnapshot: true},
+		{name: "missing approval", targetInDestination: true, destinationApproval: "missing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			first, source, destination, target := historicalBlockerFixture(t, tc.targetInDestination, tc.destinationApproval)
+			before := snapshotStatusWorkspace(t, first.workspace)
+			epicDoneChild(t, first, source, "private task")
+			second, secondSource, secondDestination, secondTarget := historicalBlockerFixture(t, tc.targetInDestination, tc.destinationApproval)
+			if source != secondSource || destination != secondDestination || target != secondTarget {
+				t.Fatal("historical blocker fixtures came from different preparations")
+			}
+			if first.workspace == second.workspace || first.configHome == second.configHome || first.home == second.home {
+				t.Fatal("historical blocker fixtures share writable paths")
+			}
+			if got := strings.TrimSpace(identityGit(t, second.workspace, "remote", "get-url", "origin")); got != privateFixtureOrigin(second.workspace) {
+				t.Fatalf("second fixture origin = %q, want private origin", got)
+			}
+			if got := snapshotStatusWorkspace(t, second.workspace); !reflect.DeepEqual(got, before) {
+				t.Fatal("later historical blocker fixture differs from prepared start")
+			}
+
+			conn, err := reviewwork.OpenProjection(second.workspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			approval, err := epicplan.LatestApproval(conn, destination)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (approval.ID != "") != tc.wantDecision || (approval.Binding.Snapshot != nil) != tc.wantSnapshot {
+				t.Fatalf("destination approval = %+v, want decision=%t, full snapshot=%t", approval, tc.wantDecision, tc.wantSnapshot)
+			}
+			wantParent := source
+			if tc.targetInDestination {
+				wantParent = destination
+			}
+			var parent string
+			if err := conn.QueryRow(`SELECT parent_id FROM issues WHERE id=?`, target).Scan(&parent); err != nil {
+				t.Fatal(err)
+			}
+			if parent != wantParent {
+				t.Fatalf("target parent = %s, want %s", parent, wantParent)
+			}
 		})
 	}
 }
