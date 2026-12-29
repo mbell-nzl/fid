@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,6 +135,9 @@ func TestCheckRetriesRepositoryCapture(t *testing.T) {
 			if len(checks) != 1 || checks[0].(map[string]any)["counts"] != true {
 				t.Fatalf("fresh check did not count: %v", checks)
 			}
+			if scenario.name == "after-child-with-later-name" {
+				assertRebuildRefusesUnfinishedUnavailableEndTree(t, pair.root, args[len(args)-1])
+			}
 		})
 	}
 }
@@ -257,5 +261,74 @@ func TestRebuildRefusesCountingUnavailableEndTree(t *testing.T) {
 	_, err := journal.RebuildWorkspace(pair.root, fidmigrations.FS)
 	if err == nil || !strings.Contains(err.Error(), "check qualification differs from observations") {
 		t.Fatalf("rebuild accepted a counting pass with no end tree: %v", err)
+	}
+}
+
+// A non-counting result with an unavailable end tree must also close its
+// request. Keep the recorded result and its matching retry summary, but forge
+// an unfinished response that would otherwise be valid between check names.
+func assertRebuildRefusesUnfinishedUnavailableEndTree(t *testing.T, root, key string) {
+	t.Helper()
+	changed := false
+	for file, data := range closureJournalFileBytes(t, root) {
+		lines := bytes.Split(data, []byte("\n"))
+		for index, raw := range lines {
+			if len(raw) == 0 {
+				continue
+			}
+			var event journal.Event
+			if err := json.Unmarshal(raw, &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.EventType != "check.result-recorded" || event.Idempotency == nil || event.Idempotency.Key != key {
+				continue
+			}
+			effects := slices.DeleteFunc(event.Effects, func(effect journal.Effect) bool {
+				return effect.Table == "check_requests"
+			})
+			if changed || len(effects) != len(event.Effects)-1 {
+				t.Fatal("fixture should have exactly one result completing its request")
+			}
+			event.Effects = effects
+			for _, effect := range event.Effects {
+				if effect.Table != "idempotency_results" {
+					continue
+				}
+				var response checkrecord.Response
+				if err := json.Unmarshal([]byte(effect.Values["result_json"].(string)), &response); err != nil {
+					t.Fatal(err)
+				}
+				if !response.Complete || response.Failure == nil || response.Failure.Code != "repository-unavailable" ||
+					!slices.Equal(response.NotStarted, []string{"slow"}) {
+					t.Fatalf("fixture lacked a closed capture refusal with a later name: %+v", response)
+				}
+				response.Complete = false
+				response.Failure = nil
+				response.EventID = ""
+				response.OccurredAt = ""
+				response.NotStarted = []string{}
+				payload, err := json.Marshal(response)
+				if err != nil {
+					t.Fatal(err)
+				}
+				effect.Values["result_json"] = string(payload)
+				changed = true
+			}
+			var err error
+			lines[index], err = json.Marshal(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(config.LedgerDir(root), "journal", file), bytes.Join(lines, []byte("\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !changed {
+		t.Fatal("no completed check response to mutate")
+	}
+	_, err := journal.RebuildWorkspace(root, fidmigrations.FS)
+	if err == nil || !strings.Contains(err.Error(), "missing end tree must complete the check request") {
+		t.Fatalf("rebuild accepted or misdiagnosed an unfinished request with no end tree: %v", err)
 	}
 }

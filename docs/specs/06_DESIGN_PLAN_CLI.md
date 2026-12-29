@@ -3666,7 +3666,9 @@ code/signal, second tree observation, bounded output digest/excerpt/total byte
 count/truncation, resolved executable/digest/platform/fid version, kept and
 refused files, `counts` and `reasons`. Qualification requires success, a clean
 unchanged tree, current ownership at completion and every listed file kept.
-Reasons are `tree-dirty`, `tree-changed`, `ownership-lost`, `artifact-not-kept`.
+Reasons are `tree-dirty`, `tree-changed`, `tree-unavailable`, `ownership-lost`,
+`artifact-not-kept`. For `tree-unavailable`, the second tree observation uses
+the empty end-tree representation described above.
 
 Show's text adds, for example:
 
