@@ -110,8 +110,11 @@ func Admit(q epicplan.Queryer, r Record) error {
 	if err := r.validateVersion(); err != nil {
 		return err
 	}
-	if r.ID == "" || r.EpicID == "" || r.Branch != "epic/"+r.EpicID || !r.InstallIndependent || !policy.Allows(r.Actor, policy.PersonDecisions) || strings.TrimSpace(r.Reason) == "" || !strings.HasPrefix(r.Base.Ref, "origin/") || r.Base.Ref == "origin/" || r.Base.Ref == "origin/HEAD" {
+	if r.ID == "" || !r.InstallIndependent || !policy.Allows(r.Actor, policy.PersonDecisions) || strings.TrimSpace(r.Reason) == "" {
 		return fmt.Errorf("invalid epic pre-approval identity or confirmation")
+	}
+	if err := ValidateBranch(r.EpicID, r.Branch, r.Base.Ref); err != nil {
+		return err
 	}
 	if err := ProtectedPaths(r.ProtectedPaths); err != nil {
 		return err
@@ -181,7 +184,10 @@ func decodeRecord(raw string) (Record, error) {
 	if err := json.Unmarshal([]byte(raw), &r); err != nil {
 		return r, err
 	}
-	return r, r.validateVersion()
+	if err := r.validateVersion(); err != nil {
+		return r, err
+	}
+	return r, ValidateBranch(r.EpicID, r.Branch, r.Base.Ref)
 }
 
 func (r Record) validateVersion() error {

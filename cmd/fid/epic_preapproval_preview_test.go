@@ -76,7 +76,7 @@ func TestPreApprovalRehearsalPreviewEvidenceUnavailable(t *testing.T) {
 
 func TestPreApprovalRehearsalGitHubUnavailable(t *testing.T) {
 	t.Parallel()
-	for _, request := range []string{"actions/runs?", "git/ref/heads/"} {
+	for _, request := range []string{"actions/runs?", "git/ref/heads/", "repos/example/practice --jq"} {
 		t.Run(request, func(t *testing.T) {
 			t.Parallel()
 			f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
@@ -89,7 +90,14 @@ func observeRunPR(o Options, run epicrun.Record) (github.PullRequest, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return client.PR(ctx, o.PR)
+	pr, err := client.PR(ctx, o.PR)
+	if err != nil {
+		return github.PullRequest{}, err
+	}
+	if err := client.RequireDefaultBranch(ctx, strings.TrimPrefix(run.Base.Ref, "origin/")); err != nil {
+		return github.PullRequest{}, err
+	}
+	return pr, nil
 }
 
 func (o handoffObservation) requireTarget(task string, run *epicrun.Permission) error {

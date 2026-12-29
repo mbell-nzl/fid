@@ -87,7 +87,7 @@ func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 	args := []string{"--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", facts.PR.URL}
 	assertExpiredRunHandoffRefused(t, &linked, args)
 	before := startEventCount(t, f.workspace)
-	for _, wrong := range []string{"trunk", "main", "epic/other"} {
+	for _, wrong := range []string{"trunk", "main", "epic/other", strings.ToLower(branch)} {
 		facts.PR.BaseRef = wrong
 		refused := runEpicTargetHandoff(t, &linked, doneRunner(t, facts, nil), args...)
 		if refused.err == nil || !strings.Contains(refused.stderr, branch) || startEventCount(t, f.workspace) != before {
@@ -101,6 +101,26 @@ func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 		t.Fatalf("handoff with a different PR head = %#v, want refusal naming %s and no event", refused, branch)
 	}
 	facts.PR.HeadSHA = head
+	// The canonical response must confirm the repository named in the run.
+	url := facts.PR.URL
+	facts.PR.URL = "https://github.com/example/other/pull/63"
+	refused = runEpicTargetHandoff(t, &linked, doneRunner(t, facts, nil), args...)
+	if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "repository mismatch") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("handoff with another base repository = %#v", refused)
+	}
+	facts.PR.URL = url
+	// A GitHub default branch change might be invisible to local Git. Even
+	// a PR with the exact expected base and head cannot be handed off then.
+	greenPR := doneRunner(t, facts, nil)
+	refused = runEpicTargetHandoff(t, &linked, func(ctx context.Context, args, env []string) github.Result {
+		if len(args) > 5 && args[0] == "api" && args[5] == "repos/example/practice" {
+			return practiceDefaultBranch(branch)
+		}
+		return greenPR(ctx, args, env)
+	}, args...)
+	if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "default branch") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("handoff to newly designated default branch = %#v", refused)
+	}
 	first := runEpicTargetHandoff(t, &linked, doneRunner(t, facts, nil), args...)
 	handoff, _ := lifecycleResult(t, first, "task.handoff")
 	assertTarget(handoff)

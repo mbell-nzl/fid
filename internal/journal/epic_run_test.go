@@ -62,6 +62,10 @@ func TestEpicRunPreApprovalAdmission(t *testing.T) {
 		{"valid", func(*epicrun.Record) {}, ""},
 		{"unknown record version", func(r *epicrun.Record) { r.Version = epicrun.RecordVersion + 1 }, "unsupported pre-approval record version"},
 		{"wrong branch", func(r *epicrun.Record) { r.Branch = "main" }, "identity"},
+		{"default branch collision", func(r *epicrun.Record) {
+			r.Base.Ref = "origin/" + r.Branch
+			r.CI[0].HeadBranch = r.Branch
+		}, "default branch"},
 		{"confirmation missing", func(r *epicrun.Record) { r.InstallIndependent = false }, "confirmation"},
 		{"self unprotected", func(r *epicrun.Record) { r.ProtectedPaths = []string{"internal/**"} }, ".fid.toml"},
 		{"non-green CI", func(r *epicrun.Record) { r.CI[0].Conclusion = "failure" }, "CI is not green"},

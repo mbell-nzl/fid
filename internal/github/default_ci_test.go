@@ -135,3 +135,34 @@ func TestDefaultTipRejectsIncompleteResponse(t *testing.T) {
 		t.Fatalf("incomplete default ref response: %v", err)
 	}
 }
+
+func TestRequireDefaultBranch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, response, want string
+	}{
+		{"match", `{"full_name":"MBell-NZL/fid","default_branch":"main"}`, ""},
+		{"changed", `{"full_name":"mbell-nzl/fid","default_branch":"epic/FID-a"}`, "default branch changed: expected main, got epic/FID-a"},
+		{"case sensitive branch", `{"full_name":"mbell-nzl/fid","default_branch":"Main"}`, "default branch changed"},
+		{"other repository", `{"full_name":"other/fid","default_branch":"main"}`, "another repository"},
+		{"missing repository", `{"default_branch":"main"}`, "missing response field full_name"},
+		{"missing branch", `{"full_name":"mbell-nzl/fid"}`, "missing response field default_branch"},
+		{"empty branch", `{"full_name":"mbell-nzl/fid","default_branch":""}`, "default branch is empty"},
+		{"ambiguous branch", `{"full_name":"mbell-nzl/fid","default_branch":"main","Default_Branch":"epic/FID-a"}`, "ambiguous JSON"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client, err := New(Repository{Owner: "mbell-nzl", Name: "fid"}, "epic/FID-a", func(ctx context.Context, args, env []string) Result {
+				assertRead(t, ctx, args, env, apiArgs("repos/mbell-nzl/fid", "{full_name, default_branch}"))
+				return Result{Stdout: []byte(tc.response)}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = client.RequireDefaultBranch(t.Context(), "main")
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("repository default branch = %v; want %q", err, tc.want)
+			}
+		})
+	}
+}

@@ -189,6 +189,8 @@ func preApprovalRunner(t *testing.T, f *statusFixture, conclusion string) github
 		request := strings.Join(args, " ")
 		var response any
 		switch {
+		case len(args) > 5 && args[0] == "api" && args[5] == "repos/example/practice":
+			return practiceDefaultBranch("trunk")
 		case strings.Contains(request, "repos/example/practice/git/ref/heads/trunk"):
 			response = map[string]any{"ref": "refs/heads/trunk", "object": map[string]any{"type": "commit", "sha": sha}}
 		case strings.Contains(request, "repos/example/practice/actions/runs?head_sha="+sha):

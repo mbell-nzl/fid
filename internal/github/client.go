@@ -15,8 +15,9 @@ import (
 
 // Client is immutable after construction and supports concurrent reads. The
 // target branch comes from the caller: local refs/remotes/origin/HEAD for
-// ordinary work or the ledger for epic-run work. This adapter never discovers
-// it over the network or invokes git.
+// ordinary work or the ledger for epic-run work. Repository metadata can
+// confirm the locally known default branch; it never selects a PR target.
+// This adapter does not invoke git.
 type Client struct {
 	repo        Repository
 	branch      string

@@ -3162,13 +3162,17 @@ readable text at that commit. Typing the exact epic ID confirms the plan and
 that no task needs an earlier task installed first. Other input or EOF
 cancels without an Event. The epic must be open and sequential, with at least
 one validation due before landing. Only one run may be open in a project.
-The `epic.protected_paths` list must cover `.fid.toml`.
+The `epic.protected_paths` list must cover `.fid.toml`. The epic branch must
+have a different name from the default branch, even if the two refs would
+point to the same commit. Admission and permission readers refuse a recorded
+collision as well.
 
 GitHub must show green push CI on the exact locally known default-branch
-commit, and that commit must still be its default-ref tip. fid reads these
-facts before and after the terminal prompt, and compares the preview and
-open-run condition again under the journal lock before recording. The
-command fetches no refs and creates no branch or merge.
+commit, and that commit must still be its default-ref tip. The repository's
+current default branch on GitHub must match the locally known default branch.
+fid reads these facts before and after the terminal prompt, and compares
+the preview and open-run condition again under the journal lock before
+recording. The command fetches no refs and creates no branch or merge.
 
 The immutable `epic.pre-approve` Event creates an `epic_runs` record with its
 run ID, actor, reason, time, base, CI observation, protected paths, plan
@@ -3263,8 +3267,11 @@ existing default-branch route.
 
 For a run task, `handoff` reads the PR from GitHub before taking the journal
 lock. It requires the recorded run repository, base branch and local head,
-then rechecks the run under the lock. A wrong base, including `main`, is
-refused with the expected epic branch. Ordinary hand-offs remain offline.
+and confirms that GitHub still names the run's recorded default branch.
+This catches a default-branch change even when the local tracking ref is
+stale. It then rechecks the run under the lock. A wrong base, including
+`main`, is refused with the expected epic branch. Ordinary hand-offs remain
+offline.
 The ordinary `merge record`, merge observation and `done` paths refuse run
 work with the expected branch in their message; ordinary merge readiness is
 false with `epic-run-target` in `missing`. The subsequent epic merge and
