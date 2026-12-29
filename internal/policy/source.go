@@ -74,6 +74,24 @@ func Load(root string) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, err
 	}
+	return loadAt(root, source)
+}
+
+// EpicBlockedPathsAt reads only additional path restrictions from a resolved
+// comparison source. The target branch can retain definitions of checks that
+// main has since changed. Only Load can supply policy that grants permission.
+func EpicBlockedPathsAt(root string, source Source) ([]string, error) {
+	loaded, err := loadAt(root, source)
+	if err != nil {
+		return nil, err
+	}
+	if loaded.Source != source {
+		return nil, sourceError(source, "epic branch check policy unavailable")
+	}
+	return loaded.Effective.EpicBlockedPaths(), nil
+}
+
+func loadAt(root string, source Source) (Loaded, error) {
 	commit := source.Commit
 	entry, err := gitPolicy(root, "ls-tree", commit, "--", config.ProjectIdentityFileName)
 	if err != nil {

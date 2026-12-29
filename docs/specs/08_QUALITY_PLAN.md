@@ -309,7 +309,8 @@ force-pushes. The rule permits initial branch creation and has no bypass actors.
 The six names must all report an explicit success before a pre-approved merge.
 See the [epic branch protection runbook](../recipes/epic-branch-protection.md)
 for setup, readback and rehearsal. Changing CI job names or the test shard count
-means updating both rulesets and the audit script too.
+means updating both rulesets, the audit script and the epic merge permission
+reader in `internal/github/epic_rules.go` too.
 
 Under Phase22 DEC-217, the full-size archive byte/count matrices are an explicit
 phase-end and archive-limiter-change gate, run locally on the qualification

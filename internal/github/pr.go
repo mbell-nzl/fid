@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 )
@@ -38,6 +39,16 @@ type prResponse struct {
 }
 
 func (client *Client) PR(ctx context.Context, value string) (PullRequest, error) {
+	return client.readPR(ctx, value, false)
+}
+
+// EpicPR requires a published, open PR in the run's own repository and target.
+// Ordinary observations also need to read closed and merged PRs.
+func (client *Client) EpicPR(ctx context.Context, value string) (PullRequest, error) {
+	return client.readPR(ctx, value, true)
+}
+
+func (client *Client) readPR(ctx context.Context, value string, epic bool) (PullRequest, error) {
 	identity, err := ParsePRURL(value)
 	if err != nil {
 		return PullRequest{}, err
@@ -45,11 +56,28 @@ func (client *Client) PR(ctx context.Context, value string) (PullRequest, error)
 	if !identity.Repository.Equal(client.repo) {
 		return PullRequest{}, client.repoMismatch(identity.Repository)
 	}
-	data, err := client.request(ctx, []string{"pr", "view", strconv.FormatInt(identity.Number, 10), "--repo", client.repo.String(), "--json", prJSONFields}, true)
+	fields := prJSONFields
+	if epic {
+		fields += ",isDraft"
+	}
+	data, err := client.request(ctx, []string{"pr", "view", strconv.FormatInt(identity.Number, 10), "--repo", client.repo.String(), "--json", fields}, true)
 	if err != nil {
 		return PullRequest{}, err
 	}
-	return client.decodePR(data, identity)
+	pr, err := client.decodePR(data, identity)
+	if err != nil || !epic {
+		return pr, err
+	}
+	var draft struct {
+		IsDraft bool `json:"isDraft"`
+	}
+	if err := requiredObject(data, &draft, "isDraft"); err != nil {
+		return PullRequest{}, err
+	}
+	if draft.IsDraft || pr.State != "OPEN" || pr.CrossRepository {
+		return PullRequest{}, fmt.Errorf("epic merge requires an open, ready pull request in the run's repository")
+	}
+	return pr, nil
 }
 
 func (client *Client) decodePR(data []byte, identity PRIdentity) (PullRequest, error) {

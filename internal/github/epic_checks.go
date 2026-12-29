@@ -1,0 +1,107 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+)
+
+type epicCheckRun struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Head        string    `json:"head_sha"`
+	Status      string    `json:"status"`
+	Conclusion  string    `json:"conclusion"`
+	CompletedAt time.Time `json:"completed_at"`
+	App         struct {
+		ID int64 `json:"id"`
+	} `json:"app"`
+}
+
+// epicHeadChecks applies the ordinary loop's latest-completed check rule and
+// requires all six Actions checks to have passed explicitly. Unfinished runs
+// block even when an older attempt passed. Commit statuses may satisfy other
+// configured checks, but cannot stand in for the six trusted Actions jobs.
+func (client *Client) epicHeadChecks(ctx context.Context, head string, required []string) (map[string]epicCheckRun, error) {
+	endpoint := "commits/" + head
+	pages, err := client.epicPages(ctx, endpoint+"/check-runs?filter=all&per_page=100")
+	if err != nil {
+		return nil, err
+	}
+	runs, err := epicCollection[epicCheckRun](pages, "check_runs")
+	if err != nil {
+		return nil, err
+	}
+	latest := map[string]epicCheckRun{}
+	seen := map[int64]bool{}
+	for _, run := range runs {
+		if run.Head != head || run.ID <= 0 || run.Name == "" || seen[run.ID] {
+			return nil, unavailable(MalformedResponse, "invalid check run identity", nil)
+		}
+		seen[run.ID] = true
+		if run.Status != "completed" || run.CompletedAt.IsZero() {
+			return nil, fmt.Errorf("GitHub check %s is unfinished", run.Name)
+		}
+		prior := latest[run.Name]
+		if run.CompletedAt.After(prior.CompletedAt) || run.CompletedAt.Equal(prior.CompletedAt) && run.ID > prior.ID {
+			latest[run.Name] = run
+		}
+	}
+	passed := map[string]bool{}
+	for name, run := range latest {
+		if run.Conclusion == "skipped" && !slices.Contains(required, name) {
+			continue
+		}
+		if run.Conclusion != "success" {
+			return nil, fmt.Errorf("GitHub check %s: %s", name, run.Conclusion)
+		}
+		passed[name] = true
+	}
+	for _, name := range EpicRequiredChecks() {
+		if !passed[name] || latest[name].App.ID != actionsAppID {
+			return nil, fmt.Errorf("missing successful GitHub Actions check %s", name)
+		}
+	}
+	if err := client.epicCommitStatuses(ctx, endpoint, head, passed); err != nil {
+		return nil, err
+	}
+	for _, name := range required {
+		if !passed[name] {
+			return nil, fmt.Errorf("missing successful GitHub check %s", name)
+		}
+	}
+	return latest, nil
+}
+
+func (client *Client) epicCommitStatuses(ctx context.Context, endpoint, head string, passed map[string]bool) error {
+	pages, err := client.epicPages(ctx, endpoint+"/status?per_page=100")
+	if err != nil {
+		return err
+	}
+	for _, page := range pages {
+		var identity struct {
+			SHA string `json:"sha"`
+		}
+		if err := json.Unmarshal(page, &identity); err != nil || identity.SHA != head {
+			return unavailable(MalformedResponse, "commit status head differs", err)
+		}
+	}
+	statuses, err := epicCollection[struct {
+		Context string `json:"context"`
+		State   string `json:"state"`
+	}](pages, "statuses")
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, status := range statuses {
+		if status.Context == "" || seen[status.Context] || status.State != "success" {
+			return fmt.Errorf("GitHub status %s lacks a unique successful result (%s)", status.Context, status.State)
+		}
+		seen[status.Context] = true
+		passed[status.Context] = true
+	}
+	return nil
+}
