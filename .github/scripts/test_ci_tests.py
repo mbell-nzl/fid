@@ -66,6 +66,62 @@ class ShardTests(unittest.TestCase):
                   {"Action": "pass", "Package": "p", "Elapsed": 12.0}, {"Action": "output", "Package": "p", "Test": "TestA", "Output": "x"}]
         self.assertEqual(ci.collect_durations(events), {"p": {"TestA": 1.3, "TestB": 0.0}})
 
+    def test_durations_command_adds_only_parallel_work_outside_parent_elapsed(self):
+        # Go includes synchronous children in their parent's elapsed time,
+        # but stops the parent's timer before releasing parallel children.
+        # Names can contain literal slashes, and packages can interleave.
+        events = [
+            ("run", "p", "TestMixed", None),
+            ("run", "p", "TestMixed/case/with/slash", None),
+            ("pause", "p", "TestMixed/case/with/slash", None),
+            ("run", "p", "TestMixed/sibling", None),
+            ("pause", "p", "TestMixed/sibling", None),
+            ("run", "q", "TestMixed", None),
+            ("run", "q", "TestMixed/case/with/slash", None),
+            ("pass", "q", "TestMixed/case/with/slash", 1.0),
+            ("run", "p", "TestMixed/serial", None),
+            ("run", "p", "TestMixed/serial/parallel", None),
+            ("pause", "p", "TestMixed/serial/parallel", None),
+            ("cont", "p", "TestMixed/serial/parallel", None),
+            ("pass", "p", "TestMixed/serial/parallel", 0.3),
+            ("pass", "p", "TestMixed/serial", 0.7),
+            ("pass", "q", "TestMixed", 4.0),
+            ("cont", "p", "TestMixed/case/with/slash", None),
+            ("run", "p", "TestMixed/case/with/slash/serial", None),
+            ("pass", "p", "TestMixed/case/with/slash/serial", 1.1),
+            ("run", "p", "TestMixed/case/with/slash/parallel", None),
+            ("pause", "p", "TestMixed/case/with/slash/parallel", None),
+            ("cont", "p", "TestMixed/case/with/slash/parallel", None),
+            ("pass", "p", "TestMixed/case/with/slash/parallel", 3.0),
+            ("pass", "p", "TestMixed/case/with/slash", 2.5),
+            ("cont", "p", "TestMixed/sibling", None),
+            ("pass", "p", "TestMixed/sibling", 1.8),
+            ("pass", "p", "TestMixed", 1.2),
+            ("run", "p", "TestSmall", None),
+            ("run", "p", "TestSmall/parallel", None),
+            ("pause", "p", "TestSmall/parallel", None),
+            ("cont", "p", "TestSmall/parallel", None),
+            ("skip", "p", "TestSmall/parallel", 0.4),
+            ("pass", "p", "TestSmall", 0.2),
+            ("run", "p", "TestFast", None),
+            ("pass", "p", "TestFast", 0.1),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            log, output = Path(directory) / "tests.jsonl", Path(directory) / "durations.json"
+            with log.open("w") as stream:
+                for action, package, name, elapsed in events:
+                    event = {"Action": action, "Package": package, "Test": name}
+                    if elapsed is not None:
+                        event["Elapsed"] = elapsed
+                    stream.write(json.dumps(event) + "\n")
+            result = subprocess.run([sys.executable, SCRIPT, "durations", "--out", output, log],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # p: 1.2 + 2.5 + 3.0 + 1.8; q: the serial child is already included.
+            # TestSmall crosses the default 0.5 s threshold only after aggregation.
+            self.assertEqual(json.loads(output.read_text()),
+                             {"p": {"TestMixed": 8.5, "TestSmall": 0.6}, "q": {"TestMixed": 4.0}})
+
     def test_checked_in_durations_are_well_formed(self):
         durations = ci.load_durations()
         self.assertTrue(durations)
@@ -78,6 +134,10 @@ class ShardTests(unittest.TestCase):
 
     def test_checked_in_durations_include_the_loop_selftest(self):
         seconds = ci.load_durations().get("github.com/mbell-nzl/fid/loops", {}).get("TestV9LoopSelftest", 0)
+        self.assertGreater(seconds, 0.5)
+
+    def test_checked_in_durations_include_the_parallel_blocker_history(self):
+        seconds = ci.load_durations().get("github.com/mbell-nzl/fid/cmd/fid", {}).get("TestEpicHistoricalBlockerEventOrders", 0)
         self.assertGreater(seconds, 0.5)
 
     def test_race_packages_run_with_the_race_detector_and_the_rest_without(self):
@@ -427,6 +487,30 @@ class TimingSummaryTests(unittest.TestCase):
         self.assertNotIn("`TestMeasured`", unmeasured)
         self.assertIn("`TestJustOverFive`", unmeasured)
         self.assertNotIn("`TestSlow5`", unmeasured)
+
+    def test_summary_ranks_parallel_work_as_part_of_the_top_level_test(self):
+        self.root.mkdir()
+        package = "example/plain"
+        events = [{"Action": "start", "Package": package, "Time": "2026-12-23T22:00:00Z"}]
+        for action, name, elapsed in [
+                ("run", "TestParallel", None),
+                ("run", "TestParallel/child", None),
+                ("pause", "TestParallel/child", None),
+                ("cont", "TestParallel/child", None),
+                ("fail", "TestParallel/child", 64),
+                ("fail", "TestParallel", 0.2)]:
+            event = {"Action": action, "Package": package, "Test": name}
+            if elapsed is not None:
+                event["Elapsed"] = elapsed
+            events.append(event)
+        events.append({"Action": "fail", "Package": package, "Time": "2026-12-23T22:01:05Z"})
+        (self.root / "tests-0-plain.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+
+        report = self.summarize(1)
+        self.assertIn("| 0 | 65.00 s |", report)
+        self.assertIn("| `example/plain` | `TestParallel` | 0 | 64.20 s |", report)
+        self.assertIn("Warning: `example/plain` `TestParallel` took 64.20 s", report)
+        self.assertNotIn("TestParallel/child", report)
 
     def test_summary_warns_only_above_each_limit(self):
         self.write_log(0, "plain", "example/a", "2026-12-23T22:04:00Z", [("TestAtLimit", 60)])
