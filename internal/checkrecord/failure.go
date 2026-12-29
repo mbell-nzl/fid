@@ -8,14 +8,27 @@ import (
 
 // RepositoryChanged refuses a check whose observation could not settle. The
 // code and reason also identify the loop's single fresh-key retry.
-func RepositoryChanged() *Refusal {
+func RepositoryChanged(detail string) *Refusal {
 	return &Refusal{Code: "repository-unavailable", Message: "repository observation is unsafe: changed-during-capture",
-		Details: map[string]any{"reason": "changed-during-capture", "detail": "repository evidence changed; retry"}}
+		Details: map[string]any{"reason": "changed-during-capture", "detail": detail}}
 }
 
-func FailureFor(response Response) *Refusal {
+// RepositoryChangeDetail accepts only the recorded capture refusal shape.
+// The detail is an observation of the failed capture, not derivable on replay.
+func (refusal *Refusal) RepositoryChangeDetail() string {
+	if refusal == nil {
+		return ""
+	}
+	detail, _ := refusal.Details["detail"].(string)
+	if detail != "" && Digest(refusal) == Digest(RepositoryChanged(detail)) {
+		return detail
+	}
+	return ""
+}
+
+func FailureFor(response Response, captureDetail string) *Refusal {
 	if len(response.Checks) != 0 && slices.Contains(response.Checks[len(response.Checks)-1].Reasons, "tree-unavailable") {
-		return RepositoryChanged()
+		return RepositoryChanged(captureDetail)
 	}
 	ids, outcomes, names, reasons := []string{}, []string{}, []string{}, []string{}
 	for _, check := range response.Checks {

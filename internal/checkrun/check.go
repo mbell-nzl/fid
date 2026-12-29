@@ -229,7 +229,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 				var err error
 				record = checkrecord.Record{}
 				record.Start, err = ex.start(db, name, observe)
-				if isCaptureRefusal(err) {
+				if captureFailureDetail(err) != "" {
 					stopped = true
 					return ex.stop(db, index, err)
 				}
@@ -266,7 +266,8 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		result := process.Result
 		err = options.writeObserved(false, func(db store, observe func() (project.Observation, error)) error {
 			observation, err := observe()
-			captureFailed := isCaptureRefusal(err)
+			captureDetail := captureFailureDetail(err)
+			captureFailed := captureDetail != ""
 			if err != nil && !captureFailed {
 				return err
 			}
@@ -293,7 +294,7 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			if complete {
 				ex.response.Complete = true
 				ex.response.NotStarted = append([]string{}, ex.options.Names[index+1:]...)
-				ex.response.Failure = aggregateFailure(ex.response)
+				ex.response.Failure = checkrecord.FailureFor(ex.response, captureDetail)
 				if process.StopError != nil {
 					var refused *holdwork.Refusal
 					if asHoldRefusal(process.StopError, &refused) {
@@ -455,9 +456,12 @@ func (ex *execution) start(db store, name string, observe func() (project.Observ
 	return start, err
 }
 
-func isCaptureRefusal(err error) bool {
+func captureFailureDetail(err error) string {
 	var refused *checkrecord.Refusal
-	return errors.As(err, &refused) && refused.Code == "repository-unavailable" && refused.Details["reason"] == "changed-during-capture"
+	if errors.As(err, &refused) {
+		return refused.RepositoryChangeDetail()
+	}
+	return ""
 }
 
 func responseError(response checkrecord.Response) error {

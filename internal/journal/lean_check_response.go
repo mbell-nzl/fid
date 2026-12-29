@@ -117,8 +117,12 @@ func validateCheckResponse(tx *sql.Tx, event Event) error {
 		if !final.Valid || !currentValuesEqualJSON(final.String, effect.Values["result_json"]) || response.EventID != event.EventID || response.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339Nano) || len(summaries) != len(ids) || !slices.Equal(response.NotStarted, names[len(ids):]) {
 			return fmt.Errorf("invalid completed check response")
 		}
-		expected := checkrecord.FailureFor(response)
-		captureFailed := checkrecord.Digest(response.Failure) == checkrecord.Digest(checkrecord.RepositoryChanged())
+		captureDetail := response.Failure.RepositoryChangeDetail()
+		captureFailed := captureDetail != ""
+		if response.Failure != nil && response.Failure.Code == "repository-unavailable" && !captureFailed {
+			return fmt.Errorf("invalid repository capture refusal")
+		}
+		expected := checkrecord.FailureFor(response, captureDetail)
 		if len(response.NotStarted) == 0 {
 			if response.Failure == nil || response.Failure.Code != "hold-not-current" {
 				if checkrecord.Digest(expected) != checkrecord.Digest(response.Failure) {

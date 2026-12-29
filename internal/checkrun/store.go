@@ -3,6 +3,7 @@ package checkrun
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"time"
@@ -51,8 +52,9 @@ func (options Options) writeObserved(initial bool, action func(store, func() (pr
 }
 
 func captureRefusal(err error) error {
-	if project.ChangedDuringCapture(err) {
-		return checkrecord.RepositoryChanged()
+	var unavailable *project.RepositoryUnavailableError
+	if errors.As(err, &unavailable) && unavailable.Reason == "changed-during-capture" {
+		return checkrecord.RepositoryChanged(unavailable.Detail)
 	}
 	return err
 }

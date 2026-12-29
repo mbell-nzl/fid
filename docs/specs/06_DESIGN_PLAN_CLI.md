@@ -3689,7 +3689,8 @@ no end-tree observation, `counts: false` and qualification reason
 `tree-unavailable`. Its end tree uses empty `head` and `tree`, false
 `dirty` and null `dirty_digest` to represent the unavailable observation.
 Close the request, stop later names and return retryable
-`repository-unavailable` with the capture reason. A capture refusal before
+`repository-unavailable` with the capture reason and original diagnostic detail.
+A capture refusal before
 a later check starts also closes the request; a refusal before the first
 start records no check. Replaying a closed request with the same key returns
 the original refusal. Retry execution once with a fresh key, as specified
