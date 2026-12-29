@@ -20,7 +20,7 @@ func TestPreApprovalRehearsalReviewClaimTarget(t *testing.T) {
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			t.Parallel()
-			for _, binding := range []string{"ordinary", "current", "prior-run"} {
+			for _, binding := range []string{"ordinary", "ordinary-recorded", "current", "current-recorded", "prior-run"} {
 				t.Run(binding, func(t *testing.T) {
 					t.Parallel()
 					assertRunReviewClaim(t, tc.kind, tc.lane, tc.path, tc.stream, binding)
@@ -50,9 +50,10 @@ func assertRunReviewClaim(t *testing.T, kind, lane, path, stream, binding string
 			t.Fatalf("rebuild after withdrawal: %#v", rebuilt)
 		}
 	}
-	var run map[string]any
+	var run, originalRun map[string]any
+	ordinary := binding == "ordinary" || binding == "ordinary-recorded"
 	branch := "epic/" + epic
-	if binding != "ordinary" {
+	if !ordinary {
 		run = preApprove()
 	}
 	hold := reportStart(t, f, epic, task)
@@ -60,13 +61,14 @@ func assertRunReviewClaim(t *testing.T, kind, lane, path, stream, binding string
 	url := "https://github.com/example/practice/pull/63"
 	args := []string{"--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", url}
 	var handed map[string]any
-	if binding == "ordinary" {
+	if ordinary {
 		handed, _ = lifecycleResult(t, f.run(args...), "task.handoff")
 		run = preApprove()
 	} else {
 		facts := doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: url, State: "OPEN", HeadSHA: head, BaseSHA: run["base"].(map[string]any)["commit"].(string), BaseRef: branch}}
 		handed, _ = lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, facts, nil), args...), "task.handoff")
 		if binding == "prior-run" {
+			originalRun = run
 			withdraw()
 			run = preApprove()
 		}
@@ -78,7 +80,7 @@ func assertRunReviewClaim(t *testing.T, kind, lane, path, stream, binding string
 	before := startEventCount(t, f.workspace)
 	preview, _ := lifecycleResult(t, linked.run(previewArgs...), "next.get")
 	claimed, _ := lifecycleResult(t, linked.run(claimArgs...), "next.claim")
-	if binding == "current" {
+	if binding == "current" || binding == "current-recorded" {
 		for _, got := range []map[string]any{preview, claimed} {
 			assertRunReviewWork(t, got, task, kind, stream, handed["handoff_id"])
 			target := got["target"].(map[string]any)
@@ -89,6 +91,7 @@ func assertRunReviewClaim(t *testing.T, kind, lane, path, stream, binding string
 		if claimed["hold"] == nil {
 			t.Fatalf("matching review work was not reserved: %v", claimed)
 		}
+
 	} else {
 		assertNoRunReviewWork(t, preview)
 		assertNoRunReviewWork(t, claimed)
@@ -96,22 +99,34 @@ func assertRunReviewClaim(t *testing.T, kind, lane, path, stream, binding string
 			t.Fatal("mismatched hand-off recorded a review claim")
 		}
 	}
-	withdraw()
-	after, _ := lifecycleResult(t, linked.run(claimArgs...), "next.claim")
-	if binding == "ordinary" {
-		// The original hand-off never became part of a run. Once withdrawn,
-		// it may be reviewed ordinarily, without acquiring a run target.
-		assertRunReviewWork(t, after, task, kind, stream, handed["handoff_id"])
-		if after["target"] != nil || after["hold"] == nil {
-			t.Fatalf("ordinary review after withdrawal: %v", after)
+	// Review evidence can also be recorded directly for an earlier hand-off.
+	// Even a MERGE call for an old ordinary hand-off cannot make the work
+	// eligible for the default branch after the run is withdrawn.
+	if binding == "ordinary-recorded" || binding == "current-recorded" {
+		in := reviewInput()
+		in["reviewer"] = map[string]any{"actor": "agent:sol-judge", "model": "openai/gpt-6.1-sol", "session_id": "run-review"}
+		if kind == "judge" {
+			in = judgeInput("MERGE")
+			delete(in, "lane_raise")
 		}
-		shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
-		if shown["merge_readiness"].(map[string]any)["ready"] != false {
-			t.Fatalf("unreviewed ordinary hand-off ready to merge: %v", shown)
-		}
-	} else {
-		assertNoRunReviewWork(t, after)
+		lifecycleResult(t, recordReviewTask(t, &linked, in, "run-round", "agent:sol-judge", task), "review.record")
 	}
+	withdraw()
+	before = startEventCount(t, f.workspace)
+	after, _ := lifecycleResult(t, linked.run(claimArgs...), "next.claim")
+	assertNoRunReviewWork(t, after)
+	if startEventCount(t, f.workspace) != before {
+		t.Fatal("withdrawn run recorded a review claim")
+	}
+	if originalRun != nil {
+		// With two withdrawn runs, the existing receipt still identifies
+		// the first run that actually received the hand-off.
+		run = originalRun
+	}
+	assertWithdrawnRunTarget(t, f, task, run)
+	facts := doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: url, HeadSHA: head, BaseSHA: handed["base"].(string), BaseRef: "trunk"}}
+	markTargetMerged(t, f, &facts, head)
+	assertRunCannotFinish(t, &linked, task, handed["handoff_id"].(string), branch, facts)
 }
 
 func assertRunReviewWork(t *testing.T, got map[string]any, task, kind, stream string, handoff any) {

@@ -3180,9 +3180,12 @@ identity. A task added to the live epic, or moved out of the recorded plan,
 keeps the run's target while the changed plan awaits confirmation. A current
 pre-approval supplies the plan and committed brief for starting its tasks.
 Ordinary plan approval and individual acceptance cannot authorize a paused or
-disabled run. Work bound to a run by a claim, start, check or hand-off
-receipt also retains that target after withdrawal, with its permission
-withdrawn even before its first start.
+disabled run. Withdrawal ends permission even before the first start. A
+claim, start, check or hand-off receipt retains its recorded run target.
+Without such a receipt, a task in the withdrawn plan still targets its
+latest withdrawn run unless a builder hold was taken strictly after that
+withdrawal. An older hold, a renewed heartbeat, a review reservation or a
+claim with the same recorded second cannot establish ordinary work.
 
 For run work, `next` includes `target` on queue entries and on the selected
 result, and `run_state` on queue entries. `start`, `check` and `handoff` include
@@ -3192,8 +3195,9 @@ replay and portable recovery. When the run has no receipt for a task,
 `next --claim` records a `task.run-bound` receipt before returning its new,
 live, resumed or rework hold. A direct `start` under an existing hold also
 binds already-started work if needed. These bindings preserve the task's
-status, revision and first approved brief. Checks count for a hand-off when their
-target, tree and check definition agree. `show`
+status, revision and first approved brief. `next` offers or reserves review
+and judge work for a run only when the hand-off has that run's target. Checks
+count for a hand-off when their target, tree and check definition agree. `show`
 also names the target. Ordinary work omits these fields and follows its
 existing default-branch route.
 

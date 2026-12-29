@@ -151,4 +151,14 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 	if shown["pre_approval"].(map[string]any)["state"] != "withdrawn" {
 		t.Fatalf("withdrawal lost after rebuild: %v", shown)
 	}
+	// The recovered ordinary hold predates withdrawal and has no run
+	// receipt. A normal build must still retain the signed task target.
+	shown, _ = lifecycleResult(t, executeCommandForTest(restored, "--json", "show", task), "issue.show")
+	if target, ok := shown["target"].(map[string]any); !ok || target["run_id"] != original.ID || target["branch"] != original.Branch {
+		t.Fatalf("withdrawn run task lost its target in a normal build: %v", shown)
+	}
+	planned, _ := lifecycleResult(t, executeCommandForTest(restored, "--json", "next", "--epic", epic), "next.get")
+	if planned["kind"] != "none" || planned["task"] != nil {
+		t.Fatalf("withdrawn run offered ordinary work: %v", planned)
+	}
 }

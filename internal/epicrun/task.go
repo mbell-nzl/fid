@@ -71,8 +71,8 @@ func ReadTaskRuns(q epicplan.Queryer) (TaskRuns, error) {
 }
 
 // ForTask finds the run that owns a task's work from the shared ledger. A
-// withdrawal ends permission, but cannot turn recorded run work into ordinary
-// work eligible to merge into the default branch.
+// withdrawal ends permission, but cannot turn work covered by a run into
+// ordinary work eligible to merge into the default branch.
 func ForTask(q epicplan.Queryer, task string) (*Record, error) {
 	runs, err := ReadTaskRuns(q)
 	if err != nil {
@@ -106,7 +106,33 @@ func (runs TaskRuns) ForTask(q epicplan.Queryer, task, parent string) (*Record, 
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	return recordedTaskRun(q, task, candidates)
+	bound, err := recordedTaskRun(q, task, candidates)
+	if err != nil || bound != nil {
+		return bound, err
+	}
+	// Even without a target-bearing receipt, the frozen plan covered this
+	// task. A builder may have held it before approval, or a claim may have
+	// been interrupted before its binding was recorded. Only a new builder
+	// claim demonstrably after the latest withdrawal permits ordinary work.
+	latest := candidates[0]
+	withdrawal, err := ReadWithdrawal(q, latest.ID)
+	if err != nil {
+		return nil, err
+	}
+	if withdrawal == nil {
+		return nil, fmt.Errorf("missing withdrawal for epic run %s", latest.ID)
+	}
+	var claimedLater bool
+	// Both timestamps are recorded in UTC to the second. Equal timestamps
+	// cannot establish that the hold was taken after withdrawal. Review
+	// reservations and heartbeats do not establish a new builder claim.
+	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM holds WHERE task_id=? AND since>?)`, task, withdrawal.At).Scan(&claimedLater); err != nil {
+		return nil, err
+	}
+	if claimedLater {
+		return nil, nil
+	}
+	return &latest, nil
 }
 
 // HasTaskReceipt reports whether work for this run is already durably bound.
