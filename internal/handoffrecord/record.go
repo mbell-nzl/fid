@@ -36,7 +36,8 @@ type View struct {
 type Record struct {
 	View
 	// JudgeBinding observes this resulting comparison, independently of the
-	// default-return receipt's pre-update fingerprint. Optional for history.
+	// default-return receipt's pre-update fingerprint. It also binds rework
+	// after CHANGES; the JSON name is retained for history.
 	JudgeBinding      *fingerprint.Result `json:"judge_binding,omitempty"`
 	TaskID            string              `json:"task_id"`
 	HoldID            string              `json:"hold_id"`

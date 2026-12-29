@@ -69,12 +69,14 @@ def stub(name):
     scenario = os.environ["STUB_SCENARIO"]
     update_case = scenario.replace("-resume", "")
     late_merge_ci = scenario.startswith("ci-return-merge-gate")
+    unchanged_rework = scenario.startswith("unchanged-rework-")
+    rework_case = scenario.removeprefix("unchanged-rework-")
     args = sys.argv[2:]
     with (root / "calls").open("a") as log:
         log.write(json.dumps([name, str(Path.cwd()), args]) + "\n")
     if name == "git":
         if args[:1] == ["push"]:
-            assert scenario.startswith(("default-behind", "ci-return")), "tests never push"
+            assert scenario.startswith(("default-behind", "ci-return", "unchanged-rework")), "tests never push"
             return
         if args[:2] == ["merge", "--no-edit"] and update_case == "default-behind-conflict":
             print("Merge conflict", file=sys.stderr)
@@ -198,6 +200,18 @@ def stub(name):
                 assert (Path.cwd() / "default.txt").read_text() == "New default commit\n"
             assert not subprocess.check_output([os.environ["STUB_GIT"], "status", "--porcelain"], text=True)
             Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
+        if scenario in ANSWER_SCENARIOS or unchanged_rework and rework_case in ("changed", "changed-back", "publication-changed-back", "nonzero"):
+            subprocess.run([os.environ["STUB_GIT"], "commit", "--allow-empty", "-qm", "Fix finding"], check=True)
+        if unchanged_rework:
+            Path(os.environ["LOOP_REPORT"]).write_text("Builder could not reproduce the finding.\n")
+            entries = [{"finding_id": "RND-123abc-1", "answer": "New evidence one"},
+                       {"finding_id": "RND-123abc-2", "answer": "New evidence two"}]
+            if rework_case in ("empty", "no-open-majors", "resume-empty", "changed", "changed-back", "publication-changed-back", "dirty"): entries = []
+            if rework_case == "partial": entries = entries[:1]
+            if rework_case == "repeated": entries[0]["answer"] = "Old evidence"
+            Path(os.environ["LOOP_ANSWERS"]).write_text(json.dumps(entries))
+            if rework_case == "dirty": Path("unfinished.txt").write_text("Uncommitted work\n")
+            if rework_case == "nonzero": sys.exit(1)
         if scenario in ANSWER_SCENARIOS and scenario != "answers-missing":
             Path(os.environ["LOOP_ANSWERS"]).write_text("{bad-json" if scenario == "answers-invalid" else
                 json.dumps([{"finding_id": "RND-123abc-1", "answer": "Fixed in `abc123`."}]))
@@ -243,11 +257,13 @@ def stub(name):
             else:
                 raise AssertionError(args)
             return
-        if scenario.startswith("default-behind"):
+        if scenario.startswith(("default-behind", "unchanged-rework")):
             if args[:2] == ["pr", "list"]:
                 print(json.dumps([{"url": JUDGE_PR["url"]}]))
             else:
                 assert args[:2] == ["pr", "edit"], args
+                if rework_case == "publication-changed-back":
+                    subprocess.run([os.environ["STUB_GIT"], "reset", "--hard", (root / "prior-head").read_text()], check=True, capture_output=True)
             return
         if scenario.startswith("merge-"):
             head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
@@ -367,6 +383,8 @@ def stub(name):
                 (root / "none-claimed").touch()
         if scenario in ANSWER_SCENARIOS and Path.cwd().name == "build":
             kind = "rework"
+        if unchanged_rework and Path.cwd().name == "build" and not (root / "handed-off").exists():
+            kind = "resume" if rework_case.startswith("resume-") else "rework"
         if scenario.startswith("default-behind") and scenario != "default-behind-capped" and Path.cwd().name == "build" and not (root / "handed-off").exists():
             kind = "resume" if "-resume" in scenario else "rework"
         if scenario in JUDGE_SCENARIOS and Path.cwd().name != "build" and not (root / "judged").exists():
@@ -475,8 +493,16 @@ def stub(name):
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
         if scenario.startswith("default-behind"):
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}
+        if unchanged_rework or scenario in ANSWER_SCENARIOS:
+            result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": (root / "prior-head").read_text(), "base": "b" * 40}
+            if unchanged_rework and rework_case not in ("no-open-majors", "changed", "changed-back", "publication-changed-back"): result["checks"][0]["satisfied"] = True
+        if scenario.startswith("ci-return") and (root / "ci-head").exists():
+            result["handoff"] = {"id": "HOF-654abc" if (root / "handed-off").exists() else "HOF-123abc",
+                                 "head": (root / "ci-head").read_text(), "base": (root / "base").read_text(), "pr": JUDGE_PR["url"]}
         if scenario.startswith("merge-") or late_merge_ci:
-            head = subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
+            # The hand-off names the immutable CI head; the builder's commit
+            # does not change this fact until fid records the next hand-off.
+            head = (root / "ci-head").read_text() if late_merge_ci else subprocess.check_output([os.environ["STUB_GIT"], "rev-parse", "HEAD"], text=True).strip()
             result["issue"].update(lane="assured" if scenario in ("merge-assured-lane", "merge-assured-ready") else
                                    "routine" if scenario == "merge-routine" else "standard", parent_id=None if late_merge_ci else "FID-epic")
             pr = "https://github.com/test/other/pull/17" if scenario == "merge-wrong-repo" else JUDGE_PR["url"]
@@ -490,7 +516,7 @@ def stub(name):
         if scenario.startswith("ready-"):
             task = args[1]
             result["issue"].update(id=task, parent_id=READY_TASKS[task][1])
-            result["handoff"] = {"pr": "https://github.com/test/project/pull/" + task}
+            result["handoff"] = {"id": "HOF-123abc", "head": "a" * 40, "pr": "https://github.com/test/project/pull/" + task}
     if command == "status":
         result = {"needs_you": []}
         if scenario.startswith("ci-return") and (not (root / "ci-returned").exists() or (root / "handed-off").exists()):
@@ -542,7 +568,9 @@ def stub(name):
         (root / "handed-off").touch()
         result = {"task_id": "FID-123abc", "status": "in_review", "handoff_id": "HOF-123abc", "pr": JUDGE_PR["url"],
                   "head": "a" * 40, "base": "b" * 40, "required_checks": [], "result_ids": []}
-    if command == "check" and scenario.startswith(("default-behind", "ci-return")):
+    if command == "check" and scenario.startswith(("default-behind", "ci-return", "unchanged-rework")):
+        if unchanged_rework and rework_case == "changed-back":
+            subprocess.run([os.environ["STUB_GIT"], "reset", "--hard", (root / "prior-head").read_text()], check=True, capture_output=True)
         if update_case == "default-behind-check-failed" and not (root / "check-failed").exists():
             (root / "check-failed").touch()
             print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
@@ -563,11 +591,27 @@ def stub(name):
                         for i in range(1, 7)]
             result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
                                  "verdict": "APPROVE", "current": False, "findings": findings}]
+        if unchanged_rework:
+            findings = [{"id": f"RND-123abc-{i}", "profile": "code", "severity": "major", "summary": "Retry", "location": None,
+                         "evidence": "Missing evidence", "fix": "Show evidence", "open": rework_case != "no-open-majors", "responses": []} for i in (1, 2)]
+            findings[0]["responses"] = [{"id": "FRS-000001", "actor": "agent:sol-builder", "text": "Old evidence", "handoff_id": "HOF-old"}]
+            if rework_case in ("resume-all", "rejected", "repeated-rejected"):
+                findings[0]["responses"].append({"id": "FRS-000002", "actor": "agent:sol-builder", "text": "New evidence one", "handoff_id": "HOF-123abc"})
+            if rework_case == "resume-all":
+                findings[0]["answers_after_changes"] = ["FRS-000002"]
+            if rework_case == "repeated-rejected":
+                findings[0]["responses"].append({"id": "FRS-000003", "actor": "agent:sol-builder", "text": "New evidence one", "handoff_id": "HOF-123abc"})
+                findings[0]["answers_after_changes"] = ["FRS-000003"]
+            result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-old", "stream": "primary", "profiles": ["code"],
+                                 "verdict": "CHANGES", "current": True, "findings": findings},
+                                {"id": "RND-456abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
+                                 "verdict": "CHANGES", "current": True, "findings": []}]
         if scenario in ANSWER_SCENARIOS:
             finding = {"id": "RND-123abc-1", "profile": "code", "severity": "major", "summary": "Retry", "location": None,
                        "evidence": "Missing retry", "fix": "Cover retry", "open": True}
             if scenario == "answer-other-actor":
-                finding["responses"] = [{"actor": "human:mark", "text": "Please fix this."}]
+                finding["responses"] = [{"id": "FRS-456abc", "actor": "human:mark", "text": "Please fix this.", "handoff_id": "HOF-123abc"}]
+                finding["answers_after_changes"] = ["FRS-456abc"]
             result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
                                  "verdict": "CHANGES", "current": True, "findings": [finding]}]
         if args[1]=="record":
@@ -602,7 +646,7 @@ def stub(name):
             operation = "finding.defer"
         if scenario == "answer-missing-field":
             del result["response"]["text"]
-    if command == "check" and not scenario.startswith(("default-behind", "ci-return")) or command == "finding" and scenario == "answer-refused":
+    if command == "check" and not scenario.startswith(("default-behind", "ci-return", "unchanged-rework")) or command == "finding" and scenario == "answer-refused":
         print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                           "error": {"code": "check-probe-stopped" if command == "check" else "invalid-argument", "retryable": False}}), file=sys.stderr)
         sys.exit(4)
@@ -659,7 +703,7 @@ def stub(name):
             sys.exit(4)
         count.touch()
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "last_heartbeat_at": "2026-11-25T00:00:00Z",
-                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario in REVIEW_SCENARIOS or scenario.startswith(("default-behind", "ci-return")) else 0.01}
+                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario in REVIEW_SCENARIOS or scenario.startswith(("default-behind", "ci-return", "unchanged-rework")) else 0.01}
     if command == "next" and scenario in ("empty", "malformed"):
         print("" if scenario == "empty" else "{bad-json")
         return

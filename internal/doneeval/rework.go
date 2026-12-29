@@ -20,9 +20,19 @@ func (r ReworkLimit) Reached() bool { return int64(r.Count) > r.Cap }
 // allowance. No git is needed.
 func ReadReworkLimit(conn reviewrecord.Queryer, task string) (*ReworkLimit, error) {
 	s, err := reviewBase(conn, task)
-	if err != nil || s.Handoff == nil || s.Policy == nil || s.Task.State != "in_progress" {
+	if err != nil || s.Task.State != "in_progress" {
 		return nil, err
 	}
+	return ReworkLimitForHandoff(conn, s)
+}
+
+// ReworkLimitForHandoff also serves a legacy in-review task about to return
+// to its builder. Its earlier CHANGES rounds already count toward the cap.
+func ReworkLimitForHandoff(conn reviewrecord.Queryer, s Snapshot) (*ReworkLimit, error) {
+	if s.Handoff == nil || s.Policy == nil {
+		return nil, nil
+	}
+	task := s.Task.ID
 	rounds, err := reviewrecord.Read(conn, task)
 	if err != nil {
 		return nil, err

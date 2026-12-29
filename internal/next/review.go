@@ -21,6 +21,7 @@ import (
 type reviewCandidate struct {
 	observation ReviewObservation
 	conflict    *defaultconflict.Record
+	returnRound string
 	unavailable string
 	work        *doneeval.ReviewWork
 	claim       *reviewrecord.Claim
@@ -35,6 +36,7 @@ type ReviewObservation struct {
 	Err            error
 	Conflict       *defaultconflict.Evidence
 	BehindLimit    *defaultconflict.UpdateLimit
+	ReworkLimit    *doneeval.ReworkLimit
 	MergeInspected bool
 }
 
@@ -76,7 +78,16 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			return nil, err
 		}
 		candidate.work = doneeval.DueReview(s)
-		if candidate.work == nil && s.Handoff != nil {
+		followup, err := doneeval.ReadReviewFollowup(conn, s)
+		if err != nil {
+			return nil, err
+		}
+		if followup != nil {
+			if err := candidate.selectFollowup(conn, followup, now); err != nil {
+				return nil, err
+			}
+		}
+		if followup == nil && candidate.work == nil && s.Handoff != nil {
 			fp := s.Fingerprint
 			if fp.Algorithm == "" {
 				fp, err = fingerprint.Compute(options.WorkspaceRoot, s.Handoff.Base, s.Handoff.Head)
@@ -163,6 +174,53 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 		reviews[task.ID] = candidate
 	}
 	return reviews, nil
+}
+
+// Preserve an already-running review. Otherwise the earlier CHANGES round
+// either earns a fresh review from newly recorded evidence or returns to build.
+func (c *reviewCandidate) selectFollowup(conn reviewrecord.Queryer, followup *doneeval.ReviewFollowup, now time.Time) error {
+	if c.claim != nil {
+		if followup.Review != nil && followup.Review.Stream == c.claim.Stream {
+			c.work = followup.Review
+		} else if c.work == nil || c.work.Stream != c.claim.Stream {
+			c.work = nil
+		}
+		return nil
+	}
+	c.work = followup.Review
+	if c.work != nil {
+		return nil
+	}
+	s := c.observation.Snapshot
+	available, err := journal.ReviewReturnAvailable(conn, *s.Handoff, now)
+	if err != nil || !available {
+		return err
+	}
+	c.returnRound = followup.RoundID
+	limit, err := doneeval.ReworkLimitForHandoff(conn, s)
+	if err != nil {
+		return err
+	}
+	c.observation.ReworkLimit = limit
+	c.capped = limit != nil && limit.Reached()
+	return nil
+}
+
+func (c reviewCandidate) returnsToBuilder() bool {
+	return c.conflict != nil || c.returnRound != ""
+}
+
+func returnReview(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result, candidate reviewCandidate) error {
+	event, err := journal.ReviewReturnEvent(conn, *candidate.observation.Snapshot.Handoff, candidate.returnRound, options.Actor, result.Now)
+	if err != nil {
+		return err
+	}
+	if _, err := journal.CommitEvent(lock, conn, event); err != nil {
+		return err
+	}
+	result.Task.Status = "in_progress"
+	result.Queue[result.Served].Status = "in_progress"
+	return nil
 }
 
 func claimHold(c reviewrecord.Claim) *holds.Hold {

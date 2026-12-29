@@ -18,6 +18,8 @@
     "checks[].satisfied": [
       false
     ],
+    "handoff.head": null,
+    "handoff.id": null,
     "handoff.pr": null,
     "issue.acceptance_criteria[].id": [
       "\u003cAC\u003e"

@@ -243,12 +243,12 @@ def file_leftovers(cwd, actor, task_id, report_path):
     body = report_path.with_name("pr-body.md")
     body.write_text("".join(chunks))
     return body
-def record_answers(cwd, actor, task_id, path):
+def record_answers(cwd, actor, task_id, path, *, unchanged_handoff=None):
     try:
         entries = json.loads(path.read_text())
         if not isinstance(entries, list): raise ValueError("expected a JSON list")
         findings = {f["id"]: f for r in fid(cwd, "review", "list", task_id)["rounds"] for f in r["findings"]}
-        seen, pending = set(), []
+        seen, fresh, pending = set(), set(), []
         # Validate the entire file before recording any entry.
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) not in ({"finding_id", "answer"}, {"finding_id", "defer"}, {"finding_id", "defer", "summary"}):
@@ -260,11 +260,28 @@ def record_answers(cwd, actor, task_id, path):
             if not isinstance(text, str) or not text.strip(): raise ValueError(f"blank or invalid {verb} for {finding_id}")
             seen.add(finding_id)
             finding = findings[finding_id]
-            if any(r["actor"] == actor for r in finding.get("responses", [])): continue
+            responses = finding.get("responses", [])
+            if verb == "answer" and unchanged_handoff is not None:
+                # A response on an earlier hand-off or before the latest CHANGES
+                # is old evidence. Reuse only a still-unreviewed receipt.
+                matching = [r for r in responses if r["text"].strip() == text.strip()]
+                after_changes = finding.get("answers_after_changes", [])
+                if not any(r["handoff_id"] != unchanged_handoff or
+                           finding["severity"] == "major" and r.get("id") not in after_changes for r in matching):
+                    fresh.add(finding_id)
+                if any(r["actor"] == actor for r in matching): continue
+            elif any(r["actor"] == actor for r in responses):
+                continue
             if not finding["open"]: raise ValueError(f"finding is closed: {finding_id}")
             if verb == "defer" and finding["severity"] not in ("minor", "nit"):
                 raise ValueError(f"only a minor or nit can be deferred: {finding_id}")
             pending.append((verb, finding_id, text, normalize_issue_summary(entry.get("summary"))))
+        if unchanged_handoff is not None:
+            majors = {f["id"] for f in findings.values() if f["open"] and f["severity"] == "major"}
+            if not majors:
+                raise ValueError("unchanged rework has no open major findings to answer")
+            if missing := majors - fresh:
+                raise ValueError("unchanged rework needs new evidence for " + ", ".join(sorted(missing)))
     except (OSError, ValueError) as error:
         raise RuntimeError(f"invalid answers file {path}: {error}") from error
     for verb, finding_id, text, summary in pending:
@@ -778,6 +795,18 @@ def clean_default_update(cwd, actor, model, work, hold, output, branch):
     print(f"updated {work['task']['id']} without a builder session", flush=True)
     return True
 
+def builder_stop(output, message):
+    report = output / "report.md"
+    try:
+        excerpt = report.read_text(encoding="utf-8", errors="replace").strip()[:300]
+    except OSError:
+        excerpt = "No report written."
+    return RuntimeError(f"{message}; builder report {report}: {excerpt}")
+
+def stop_if_head_returned(cwd, previous_head, validated_head, output):
+    if previous_head and previous_head != validated_head and run(cwd, "git", "rev-parse", "HEAD") == previous_head:
+        raise builder_stop(output, "unchanged hand-off: HEAD returned to the preceding hand-off after the builder session")
+
 def main():
     global ACTIVE
     for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
@@ -849,26 +878,42 @@ def main():
                     continue
             elif cause == "default-conflict":
                 run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
-        context = agent(cwd, role, actor, model, work, output, worktrees=(build, review))
+        try:
+            context = agent(cwd, role, actor, model, work, output, worktrees=(build, review))
+        except RuntimeError as error:
+            if is_review: raise
+            raise builder_stop(output, str(error)) from error
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
                 raise RuntimeError("review agent changed the head or left uncommitted changes")
             record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
         elif next_work(cwd, actor, model)["kind"] != "none":
-            if run(cwd, "git", "status", "--porcelain"): raise RuntimeError(f"agent left uncommitted changes; see {output}")
-            if work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):
-                record_answers(cwd, actor, work["task"]["id"], output / "answers.json")
-            checks = fid(cwd, "show", work["task"]["id"])["checks"]
+            if run(cwd, "git", "status", "--porcelain"): raise builder_stop(output, "agent left uncommitted changes")
+            shown = fid(cwd, "show", work["task"]["id"])
+            head = run(cwd, "git", "rev-parse", "HEAD")
+            prior = shown["handoff"]
+            previous_head = prior["head"] if prior is not None else None
+            unchanged = head == previous_head
+            if unchanged or work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):
+                try:
+                    record_answers(cwd, actor, work["task"]["id"], output / "answers.json",
+                                   unchanged_handoff=prior["id"] if unchanged else None)
+                except RuntimeError as error:
+                    if not unchanged: raise
+                    raise builder_stop(output, f"unchanged hand-off: {error}") from error
+            checks = shown["checks"]
             if all(c["satisfied"] is True for c in checks if c["required"] is True):
                 print(f"reusing required checks for {work['task']['id']} on the current tree", flush=True)
             else:
                 fid(cwd, "check", *hold, "--idempotency-key", output.name + "-check")
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
+            stop_if_head_returned(cwd, previous_head, head, output)
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
             run(cwd, "git", "push", "-u", "origin", branch)
             prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
             pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"]), "--body-file", str(body))
             if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+            stop_if_head_returned(cwd, previous_head, head, output)
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
         ACTIVE = None
         return_failed_ci(build, actors[0], fid(build, "status"))

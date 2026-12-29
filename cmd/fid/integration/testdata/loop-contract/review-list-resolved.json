@@ -12,6 +12,12 @@
       false,
       true
     ],
+    "rounds[].findings[].answers_after_changes?[]": [
+      [
+        null
+      ],
+      []
+    ],
     "rounds[].findings[].evidence": [
       [
         "Retry case reproduced"
@@ -52,6 +58,22 @@
       [
         [
           "agent:builder"
+        ]
+      ],
+      []
+    ],
+    "rounds[].findings[].responses?[].handoff_id": [
+      [
+        [
+          "\u003cHOF\u003e"
+        ]
+      ],
+      []
+    ],
+    "rounds[].findings[].responses?[].id": [
+      [
+        [
+          "\u003cFRS\u003e"
         ]
       ],
       []
