@@ -42,7 +42,8 @@ func recordClaimTarget(lock *journal.WriteLock, conn *sql.DB, options Options, r
 	if err != nil {
 		return err
 	}
-	var lane string
+	// A claim can precede setting a lane; start still requires one.
+	var lane *string
 	if err := conn.QueryRow(`SELECT lane FROM issues WHERE id=?`, result.Task.ID).Scan(&lane); err != nil {
 		return err
 	}

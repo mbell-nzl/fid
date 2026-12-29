@@ -26,7 +26,7 @@ import (
 
 func TestPreApprovalRehearsalTaskTarget(t *testing.T) {
 	t.Parallel()
-	f, epic, task := preApprovalFixtureWithTaskActor(t, "sequential", `[".fid.toml"]`, "", "agent:planner")
+	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml"]`, "", "agent:planner", "routine")
 	configureEpicTargetMerge(t, f)
 	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Agent-filed work", "--lane", "routine", "--actor", "agent:planner", "--idempotency-key", "agent-task"), "issue.create")
 	agentTask := created["issue"].(map[string]any)["id"].(string)

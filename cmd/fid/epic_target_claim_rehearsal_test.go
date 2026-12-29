@@ -153,6 +153,25 @@ func assertClaimBindingReplayRefusesWrongReceipt(t *testing.T, root, branch stri
 				t.Fatalf("replay accepted claim with wrong status: %v", err)
 			}
 			fields["status"] = status
+			lane := fields["lane"]
+			fields["lane"] = nil
+			if lane == nil {
+				fields["lane"] = "routine"
+			}
+			effect.Values["result_json"] = mergeAdmissionJSON(t, receipt)
+			lines[i] = mergeAdmissionJSON(t, event)
+			writeBackupTestFile(t, path, strings.Join(lines, "\n")+"\n")
+			if _, err := journal.RebuildWorkspace(root, fidmigrations.FS); err == nil || !strings.Contains(err.Error(), "task start result differs from planned task") {
+				t.Fatalf("replay accepted claim with wrong lane: %v", err)
+			}
+			delete(fields, "lane")
+			effect.Values["result_json"] = mergeAdmissionJSON(t, receipt)
+			lines[i] = mergeAdmissionJSON(t, event)
+			writeBackupTestFile(t, path, strings.Join(lines, "\n")+"\n")
+			if _, err := journal.RebuildWorkspace(root, fidmigrations.FS); err == nil || !strings.Contains(err.Error(), "task start result") {
+				t.Fatalf("replay accepted claim with missing lane field: %v", err)
+			}
+			fields["lane"] = lane
 			fields["target"].(map[string]any)["branch"] = "epic/FID-000000"
 			effect.Values["result_json"] = mergeAdmissionJSON(t, receipt)
 			lines[i] = mergeAdmissionJSON(t, event)
@@ -164,4 +183,49 @@ func assertClaimBindingReplayRefusesWrongReceipt(t *testing.T, root, branch stri
 		}
 	}
 	t.Fatal("imported claim binding event missing")
+}
+
+func TestPreApprovalRehearsalClaimWithoutLaneRetainsTarget(t *testing.T) {
+	t.Parallel()
+	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml"]`, "", "human:mark", "")
+	configureEpicTargetMerge(t, f)
+	approveTestEpic(t, f, epic)
+	ordinary, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if approved.err != nil {
+		t.Fatalf("pre-approval: %#v", approved)
+	}
+	run := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)
+	branch := "epic/" + epic
+	claim := []string{"--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"}
+	claimed, _ := lifecycleResult(t, f.run(claim...), "next.claim")
+	hold := claimed["hold"].(map[string]any)["id"].(string)
+	target := claimed["target"].(map[string]any)
+	if claimed["kind"] != "new" || target["run_id"] != run["id"] || target["branch"] != branch || claimed["task"].(map[string]any)["lane"] != nil {
+		t.Fatalf("claim without a planned lane: %v", claimed)
+	}
+	before := startEventCount(t, f.workspace)
+	start := f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start")
+	assertJSONFailureCode(t, start.stderr, "task.start", "lane-not-set")
+	if start.err == nil || startEventCount(t, f.workspace) != before {
+		t.Fatalf("start without a planned lane: %#v", start)
+	}
+	if rebuilt := f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild: %#v", rebuilt)
+	}
+	repeated, _ := lifecycleResult(t, f.run(claim...), "next.claim")
+	if repeated["hold"].(map[string]any)["id"] != hold || !reflect.DeepEqual(repeated["target"], target) || startEventCount(t, f.workspace) != before {
+		t.Fatalf("claim retry lost its target or wrote another event: %v", repeated)
+	}
+	head := reportCommit(t, f, "notes.md")
+	lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Stop before planning lane"), "epic.withdraw")
+	if rebuilt := f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild after withdrawal: %#v", rebuilt)
+	}
+	before = startEventCount(t, f.workspace)
+	refused := f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "run-check")
+	if refused.err == nil || !strings.Contains(refused.stderr, branch) || !strings.Contains(refused.stderr, "withdrawn") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("claim without a lane escaped to the ordinary check route: %#v", refused)
+	}
+	assertWithdrawnClaimTarget(t, f, task, epic, branch, "", hold, head, run, ordinary)
 }

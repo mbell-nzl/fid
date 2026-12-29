@@ -16,10 +16,10 @@ import (
 // ValidateTaskStartResult checks every field consumed by the start renderer,
 // including when an original result is read back without replaying its Event.
 func ValidateTaskStartResult(raw string) error {
-	return validateTaskWorkResult(raw, "in_progress")
+	return validateTaskWorkResult(raw, "in_progress", false)
 }
 
-func validateTaskWorkResult(raw, status string) error {
+func validateTaskWorkResult(raw, status string, claim bool) error {
 	var stored struct {
 		Fields     map[string]any `json:"fields"`
 		OccurredAt string         `json:"occurred_at"`
@@ -27,7 +27,8 @@ func validateTaskWorkResult(raw, status string) error {
 	if err := unmarshalCurrentJSON(raw, &stored); err != nil {
 		return fmt.Errorf("decode task start result: %w", err)
 	}
-	if stored.Fields["status"] != status || !validTaskLane(stored.Fields["lane"]) {
+	lane, present := stored.Fields["lane"]
+	if stored.Fields["status"] != status || !present || !(validTaskLane(lane) || claim && lane == nil) {
 		return fmt.Errorf("invalid task start result: requires task_id, hold_id, %s status and a planned lane", status)
 	}
 	for _, field := range []string{"task_id", "hold_id"} {
@@ -98,19 +99,20 @@ func validateTaskStart(tx *sql.Tx, event Event) error {
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 		return fmt.Errorf("decode task start result: %w", err)
 	}
-	var parent, lane sql.NullString
+	var parent sql.NullString
+	var lane *string
 	var kind, status string
 	if err := tx.QueryRow(`SELECT kind,status,lane,parent_id FROM issues WHERE id=?`, event.Aggregate.ID).Scan(&kind, &status, &lane, &parent); err != nil {
 		return fmt.Errorf("read starting task: %w", err)
 	}
-	if kind != "task" || (status != "todo" && status != "in_progress") || !lane.Valid || stored.Fields["task_id"] != event.Aggregate.ID || stored.Fields["lane"] != lane.String || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
+	if kind != "task" || (status != "todo" && status != "in_progress") || stored.Fields["task_id"] != event.Aggregate.ID || !currentValuesEqual(stored.Fields["lane"], lane) || stored.OccurredAt != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("task start result differs from planned task")
 	}
 	expectedStatus := "in_progress"
 	if claim {
 		expectedStatus = status
 	}
-	if err := validateTaskWorkResult(raw, expectedStatus); err != nil {
+	if err := validateTaskWorkResult(raw, expectedStatus, claim); err != nil {
 		return err
 	}
 	var task, actor, since, expires string

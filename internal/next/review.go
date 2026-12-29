@@ -75,6 +75,14 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			}
 			return nil, err
 		}
+		// A hand-off from ordinary work or a previous run cannot supply
+		// review or judge work for the current run. Keep any existing
+		// reservation occupied, but offer no work against that hand-off.
+		if task.Target != nil && (s.Handoff == nil || !task.Target.Equal(s.Handoff.Target)) {
+			candidate.unavailable = fmt.Sprintf("%s requires a hand-off targeting %s under run %s", task.ID, task.Target.Branch, task.Target.RunID)
+			reviews[task.ID] = candidate
+			continue
+		}
 		candidate.work = doneeval.DueReview(s)
 		if candidate.work == nil && s.Handoff != nil {
 			fp := s.Fingerprint
