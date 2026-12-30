@@ -1,9 +1,8 @@
 # Epic: faster tests and CI, with evidence just as strong
 
 Status: Mark approved the first six tasks on 2026-12-23, then five more, FID-851d47
-to FID-e21647, and validation V7 later that day. All eleven are done. FID-703fd0 and
-V2's new docs-only sample were added on 2026-12-25 and await his approval of
-FID-ad060c.
+to FID-e21647, and validation V7 later that day. All eleven are done. Later tasks,
+and the plan's current approval, are in fid.
 
 ## Goal
 
@@ -233,7 +232,7 @@ the human passes. An unmet starting condition is blocked, not a pass.
 | V1 | A pass is honest: a result is never reused after something it depends on has changed. | Human, `docs/recipes/test-speed.md`: run `make check-fresh-test-results` on main, then change one loop file in a scratch clone and run `make test`'s loop package. | The check passes, and the changed loop file makes the self-test run again. |
 | V2 | Builders wait less on real work. | Human, same recipe: take `test` receipts from the first five Go changes built after FID-39a61a merged and the first three docs-only changes built after FID-703fd0 merged, in the order they ran. Count every run, including failures and timeouts, and note which overlapped another project's checks. | Median 7 minutes or less for Go changes, and 3 or less for the first three docs-only changes built after FID-703fd0 merged. None timed out. |
 | V3 | CI is faster on real pull requests. | Human, same recipe: the first ten full pull request runs after FID-39a61a merged. | Median 5 minutes or less from start to finish. |
-| V4 | Nothing was given up for speed. | Human, same recipe: compare the tests listed at the epic's first commit with those on main, including the loop self-test's own tests, and total coverage. | Every test is still there and still runs in CI, or the PR that removed it says why for a reason other than speed. Coverage is no more than 0.5 points lower. |
+| V4 | Nothing was given up for speed. | Human, same recipe: compare the tests listed at the epic's first commit with those on main, including the loop self-test's own tests, and the coverage of the functions in both. | Every test is still there and still runs in CI, or the PR that removed it says why for a reason other than speed. Code that was there at the start is covered no more than 0.5 points less. |
 | V5 | Growth gets noticed. | Human, same recipe: open the latest full CI run. | The summary shows shard times and the slowest tests without searching the logs, and warns if a limit was passed. |
 | V6 | The loop's own tests still pass as a whole. | `check:loop-selftest`. | Passes on main. |
 | V7 | fid's everyday commands start `git` far less often, and that can't creep back unnoticed. | Human, same recipe: run `python3 .github/scripts/named_test.py ./cmd/fid TestGitStartsStayWithinLimits` on main and compare its limits with the table under FID-e21647. | The test passes, and no limit is above the table's. |
@@ -243,6 +242,11 @@ Mark the measured gap and what would close it, rather than changing the target.
 V2's docs-only half was heading for a miss on 2026-12-25: FID-b4de79's median was
 303 s. Mark kept the target and chose to add FID-703fd0, then count again. FID-b4de79
 stays on record as the miss behind it and doesn't count in the new sample.
+
+V4 compared total coverage until 2026-12-30, when it missed: 60.4% at the start,
+55.2% on 5f92984a. CI credits a test only to its own package, and the new epic
+packages are mostly tested from `cmd/fid`. Mark chose to compare only the code that
+was there at the start, which went from 59.9% to 60.3%.
 
 A Go change here is one whose diff touches a `.go` file and whose receipt shows
 `cmd/fid`'s tests really ran. Docs-only means no Go, Python, migration, test
