@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -31,6 +32,11 @@ func ReviewReworkEffects(conn reviewrecord.Queryer, r reviewrecord.Round) ([]Eff
 	}
 	if state == "in_progress" {
 		return nil, nil
+	}
+	// The hand-off may already have merged on GitHub. Preserve its
+	// reservation until the durable attempt has a confirmed unmerged outcome.
+	if err := epicrecord.RequireReconciledTaskMerge(conn, r.TaskID); err != nil {
+		return nil, err
 	}
 	var hold string
 	if err := conn.QueryRow(`SELECT h.id FROM holds h JOIN handoffs f ON f.hold_id=h.id

@@ -332,13 +332,13 @@ func validateStateMove(tx *sql.Tx, event Event, effect Effect) error {
 	case !issuestate.OwnsMove(event.EventType, move.Kind, move.From, move.To):
 	case owner == issuestate.FamilyTransition && issuestate.HasFixedStates(move.Kind) && cancelDecisions(event) != 1:
 		move.Undecided = true
-	case owner == issuestate.FamilyTransition && move.Kind == "task" && move.To == "cancelled":
-		attempt, err := epicrecord.UnreconciledMergeAttempt(tx, move.IssueID, "", "")
+	case owner == issuestate.FamilyTransition && issuestate.HasFixedStates(move.Kind) && move.To == "cancelled":
+		attempt, err := epicrecord.UnreconciledMergeAttempt(tx, move.IssueID, move.IssueID, "")
 		if err != nil {
 			return err
 		}
 		if attempt != "" {
-			return fmt.Errorf("reconcile the GitHub outcome of epic merge attempt %s before cancelling the task", attempt)
+			return fmt.Errorf("reconcile the GitHub outcome of epic merge attempt %s before cancelling the %s", attempt, move.Kind)
 		}
 		return nil
 	default:

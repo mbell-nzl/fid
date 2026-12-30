@@ -126,8 +126,8 @@ func ValidateContinuation(q epicplan.Queryer, prior Permission, plan epicplan.Pl
 			return fmt.Errorf("re-approval cannot remove %s from the run; send the epic back for a fix, or refuse it", task.ID)
 		}
 	}
-	// A task moved into the epic may still have a merge pending in an
-	// earlier run. Only this run's attempts belong to its renewed plan.
+	// Check for foreign attempts even if task membership is inconsistent.
+	// Only this run's attempts can belong to its renewed plan.
 	attempt, err := epicrecord.UnreconciledMergeAttempt(q, "", prior.EpicID, prior.ID)
 	if err != nil {
 		return err

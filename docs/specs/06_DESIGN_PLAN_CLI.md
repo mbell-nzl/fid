@@ -3240,8 +3240,8 @@ withdrawal receipt's `merge_attempts` list. An attempt whose outcome has not
 been observed is identified as awaiting GitHub observation.
 A fresh pre-approval is refused while an earlier run for that epic has an
 unobserved attempt or a recorded merge requiring reconciliation, including
-work already in the epic. A task moved to another epic also carries an
-unreconciled attempt into that epic's pre-approval check. The refusal names
+work already in the epic. The check also covers any task in the proposed
+epic with an unreconciled attempt from a different epic. The refusal names
 the attempt. A confirmed closed, unmerged PR permits a fresh pre-approval.
 
 `fid show <epic>` includes an optional `pre_approval` object with the record,
@@ -3372,9 +3372,10 @@ head and the merge's two parents match the attempt, the tree equals the tested
 hand-off tree, the target tip is the merge commit, the reported merge time is
 at or after the attempt time, and the hand-off still has its review reservation.
 Both recorded times have second resolution. Earlier reported merges require
-reconciliation even if clock skew is possible. If a takeover has released
-that reservation, the merge observation survives without changing the task's
-state or its replacement hold. A mismatch or a PR closed without merging is
+reconciliation even if clock skew is possible. The observation independently
+checks that the exact review reservation still exists. If the reservation
+differs, the observation retains the reported merge facts and leaves the
+task state and reservation as found. A mismatch or a PR closed without merging is
 retained as an observation requiring reconciliation. An open PR or a failed
 read leaves the attempt pending. Retrying observation returns its existing
 receipt, or reads GitHub if no observation is yet recorded. Observation of an already
@@ -3386,16 +3387,30 @@ review reservation in the same Event. The task remains started and counts as
 open for epic closure and global dependency checks. Within the same current
 run, its sequence and direct dependencies are satisfied, allowing the next
 task to start. The state cannot be entered by an issue transition; a task in
-this state cannot be cancelled, moved or taken over. Cancellation is also
-refused while a task's merge attempt awaits observation or records a merge
-requiring reconciliation. The `transition-not-permitted` refusal names
-`epic-merge-unreconciled` and the attempt. A confirmed unmerged closure
-permits cancellation.
+this state cannot be cancelled, moved or taken over. For a task that remains
+in review while its attempt awaits observation or records a merge requiring
+reconciliation, fid refuses cancellation, a task move, takeover, replacement
+or release of its review reservation, and a CHANGES review that would return
+it for rework. A delayed CI failure return is refused too. Its epic cannot
+be cancelled while an outstanding attempt or work already in the epic
+awaits landing. These refusals name the attempt. Cancellation and takeover
+use `transition-not-permitted` with `epic-merge-unreconciled`. Journal
+admission enforces these rules on replay and import as well. A confirmed
+unmerged closure permits the ordinary commands again when their other
+prerequisites hold.
+
+A planned lane edit pauses the run for re-approval. Its previously sent
+merge remains bound to the original permit, including the check lane and
+any waiver at the time of the attempt. A subsequent waiver leaves those
+recorded facts intact.
+
 `fid status` uses outstanding blockers within the current run, and `fid show`
 text omits satisfied same-run blockers while its JSON retains every link.
 After withdrawal, merged work does not prompt for individual acceptance.
 An acceptance prompt for a task whose merge attempt is still pending or
 requires reconciliation names that attempt and omits the cancellation command.
+A missing review worktree in that state also names the attempt and directs
+the person to its receipt in `fid show`.
 Re-approval of an open run refuses a newly added task with an unreconciled
 merge attempt from a different run, before preview and at journal admission.
 Status names the attempt that must be reconciled before re-approval. A

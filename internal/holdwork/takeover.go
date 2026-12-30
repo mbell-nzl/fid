@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -36,6 +37,13 @@ func Takeover(options Options) (Result, error) {
 		}
 		if category == "completed" || category == "cancelled" {
 			return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: options.TaskID, Message: "this task is closed", Details: map[string]any{"from_state": status, "to_state": status, "unsatisfied": []string{"task-open"}}}
+		}
+		attempt, err := epicrecord.UnreconciledMergeAttempt(ctx.conn, options.TaskID, "", "")
+		if err != nil {
+			return journal.Event{}, nil, err
+		}
+		if attempt != "" {
+			return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: options.TaskID, Message: "epic merge attempt " + attempt + " requires reconciliation before takeover", Details: map[string]any{"from_state": status, "to_state": status, "unsatisfied": []string{"epic-merge-unreconciled"}}}
 		}
 		if category == "unstarted" {
 			if err := ctx.rejectLapsedAcceptance(options.TaskID, status, status); err != nil {

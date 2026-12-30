@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/modelid"
 )
 
@@ -213,7 +214,9 @@ func validateHoldUpdate(tx *sql.Tx, event Event, effect Effect) error {
 		if kept != 1 || len(effect.Values) != 1 || !currentValuesEqual(effect.Values["kept"], false) {
 			return fmt.Errorf("only a kept reservation can be released")
 		}
-		return nil
+		// Check the released task, even when the Event claims a different
+		// one. A sent merge still owns its review reservation.
+		return epicrecord.RequireReconciledTaskMerge(tx, task)
 	} else {
 		if len(effect.Values) != 2 {
 			return fmt.Errorf("hold end changes immutable fields")

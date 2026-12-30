@@ -204,39 +204,6 @@ func assertOtherRunDependency(t *testing.T, m *epicPermitFixture, other string) 
 	}
 }
 
-func TestPreApprovalRehearsalEpicTaskMergeMovedPending(t *testing.T) {
-	t.Parallel()
-	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
-	ctx := context.Background()
-	attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lifecycleResult(t, m.f.run("--json", "epic", "withdraw", m.epic, "--actor", "human:mark", "--reason", "Stop during send"), "epic.withdraw")
-	other, _ := lifecycleResult(t, m.f.run("--json", "issue", "create", "--kind", "epic", "--title", "Other epic", "--scheduling", "sequential", "--actor", "human:mark", "--idempotency-key", "other-epic"), "issue.create")
-	id := other["issue"].(map[string]any)["id"].(string)
-	lifecycleResult(t, m.f.run("--json", "epic", "validation", "add", id, "--claim", "Other work", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "other-validation"), "epic.validation.add")
-	lifecycleResult(t, m.f.run("--json", "issue", "move", m.task, "--epic", id, "--actor", "human:mark", "--reason", "Move before merge observed", "--idempotency-key", "move-pending"), "issue.move")
-
-	refuseNewRun := func() {
-		t.Helper()
-		for _, epic := range []string{m.epic, id} {
-			before := startEventCount(t, m.f.workspace)
-			refused := runPreApproval(m.f, preApprovalRunner(t, m.f, "success"), "human:mark", epic, epic+"\n", true, true)
-			if refused.err == nil || !strings.Contains(refused.stderr, attempt.ID) || !strings.Contains(refused.stderr, "reconcile") || startEventCount(t, m.f.workspace) != before {
-				t.Fatalf("moved task escaped prior merge attempt for %s: %#v", epic, refused)
-			}
-		}
-	}
-	refuseNewRun()
-	m.mergedResponse(attempt)
-	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
-	if err == nil || observed.ID == "" || observed.InEpic {
-		t.Fatalf("moved task counted in its new epic: %+v, %v", observed, err)
-	}
-	refuseNewRun()
-}
-
 func TestPreApprovalRehearsalEpicTaskMergeMovedIntoOpenRun(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"MERGED", "CLOSED"} {
@@ -253,33 +220,58 @@ func TestPreApprovalRehearsalEpicTaskMergeMovedIntoOpenRun(t *testing.T) {
 			id := other["issue"].(map[string]any)["id"].(string)
 			lifecycleResult(t, m.f.run("--json", "issue", "create", "--kind", "task", "--epic", id, "--sequence", "2", "--title", "Other work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "other-work"), "issue.create")
 			lifecycleResult(t, m.f.run("--json", "epic", "validation", "add", id, "--claim", "Other work", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "other-validation"), "epic.validation.add")
+
+			// Moves of sent work are now refused. The fresh-run and renewal
+			// guards still have to fail closed if they encounter a foreign
+			// attempt. Exercise that defence on a deliberately altered
+			// temporary projection, then rebuild before any write.
+			simulateMovedMergeProjection(t, m, id)
 			runner := preApprovalRunner(t, m.f, "success")
+			for _, epic := range []string{m.epic, id} {
+				before := startEventCount(t, m.f.workspace)
+				refused := runPreApproval(m.f, runner, "human:mark", epic, epic+"\n", true, true)
+				if refused.err == nil || !strings.Contains(refused.stderr, attempt.ID) || !strings.Contains(refused.stderr, "reconcile") || startEventCount(t, m.f.workspace) != before {
+					t.Fatalf("foreign attempt escaped fresh-run guard for %s: %#v", epic, refused)
+				}
+			}
+			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild: %#v", rebuilt)
+			}
 			approved := runPreApproval(m.f, runner, "human:mark", id, id+"\n", true, true)
 			if approved.err != nil {
 				t.Fatalf("destination pre-approval: %#v", approved)
 			}
 			runID := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)["id"].(string)
-			lifecycleResult(t, m.f.run("--json", "issue", "move", m.task, "--epic", id, "--sequence", "1", "--actor", "human:mark", "--reason", "Move during earlier merge", "--idempotency-key", "move-into-open"), "issue.move")
+			simulateMovedMergeProjection(t, m, id)
 			assertPreApprovalPermission(t, m.f, id, runID, "paused")
 			assertMovedMergeReapprovalRefused(t, m, id, attempt.ID)
+			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild: %#v", rebuilt)
+			}
 
 			if state == "MERGED" {
 				m.mergedResponse(attempt)
+				m.remote["pr"].(map[string]any)["baseRefName"] = "trunk"
 			} else {
 				m.remote["pr"].(map[string]any)["state"] = "CLOSED"
 			}
 			observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
 			if err == nil || observed.ID == "" || observed.InEpic || observed.State != state {
-				t.Fatalf("moved task outcome: %+v, %v", observed, err)
+				t.Fatalf("expected uncounted outcome: %+v, %v", observed, err)
 			}
 			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
 				t.Fatalf("rebuild: %#v", rebuilt)
 			}
 			if state == "MERGED" {
+				simulateMovedMergeProjection(t, m, id)
 				assertMovedMergeReapprovalRefused(t, m, id, attempt.ID)
 				assertPreApprovalPermission(t, m.f, id, runID, "paused")
+				if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+					t.Fatalf("rebuild: %#v", rebuilt)
+				}
 				return
 			}
+			lifecycleResult(t, m.f.run(pendingMoveArgs(m.task, id)...), "issue.move")
 			if err := dryRunMovedMergeReapproval(t, m, id); err != nil {
 				t.Fatalf("closed unmerged attempt blocked re-approval in journal: %v", err)
 			}
@@ -289,6 +281,18 @@ func TestPreApprovalRehearsalEpicTaskMergeMovedIntoOpenRun(t *testing.T) {
 			}
 			assertPreApprovalPermission(t, m.f, id, runID, "current")
 		})
+	}
+}
+
+func simulateMovedMergeProjection(t *testing.T, m *epicPermitFixture, target string) {
+	t.Helper()
+	q, err := reviewwork.OpenProjection(m.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeCommandDB(t, q)
+	if _, err := q.Exec("UPDATE issues SET parent_id=?,sequence=1 WHERE id=?", target, m.task); err != nil {
+		t.Fatal(err)
 	}
 }
 

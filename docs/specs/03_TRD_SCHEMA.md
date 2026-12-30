@@ -1517,6 +1517,9 @@ A closed unmerged PR has no merge commit, tree, parents or merge time.
 attempt and its hand-off retains the review reservation, the same Event
 moves the task to `in_epic` and releases that reservation. Admission checks
 both families and their exact Effects on append, replay and archive import.
+The attempt also protects the task and its epic from cancellation, the task
+from a parent change or review return, and the kept review reservation
+from release or replacement until a confirmed unmerged closure or landing.
 The archive schema advances to 61. The down migration removes the new tables
 and state before records exist. After writes of these families, fix forward
 from the canonical journal.

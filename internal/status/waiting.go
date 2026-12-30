@@ -28,7 +28,12 @@ func (result *Result) checkWorktrees(root string, planned next.Result) {
 			result.Warnings = append(result.Warnings, Warning{Kind: "worktree-unverified", Summary: fmt.Sprintf("Couldn't check the worktree kept for %s: %s", entry.ID, worktree), NextAction: "look at " + worktree + ", then fid status", details: map[string]any{"task_id": entry.ID, "worktree": worktree}})
 		} else if !present {
 			action := fmt.Sprintf(`fid takeover %s --actor human:<name> --reason "<why>"`, entry.ID)
-			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "worktree-missing", Subject: &Subject{Type: "task", ID: entry.ID}, Summary: fmt.Sprintf("%s is kept for a worktree that no longer exists: %s", entry.ID, worktree), NextAction: &action})
+			summary := fmt.Sprintf("%s is kept for a worktree that no longer exists: %s", entry.ID, worktree)
+			if receipt := result.epicMerges[entry.ID]; receipt != nil && (receipt.Observation == nil || receipt.Observation.State != "CLOSED") {
+				summary += ". Reconcile epic merge attempt " + receipt.Attempt.ID + " before takeover"
+				action = "fid show " + entry.ID
+			}
+			result.NeedsYou = append(result.NeedsYou, NeedsYouItem{Kind: "worktree-missing", Subject: &Subject{Type: "task", ID: entry.ID}, Summary: summary, NextAction: &action})
 			continue
 		}
 		if hold := entry.Working; hold != nil && hold.Lapsed && entry.StatusCategory == "started" && entry.Kept.Mode == "interrupted" {

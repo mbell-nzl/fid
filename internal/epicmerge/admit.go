@@ -118,8 +118,9 @@ func validateCountingEvidence(q reviewrecord.Queryer, p Permit, s doneeval.Snaps
 }
 
 // Reservation returns the revision and exact hand-off reservation that a
-// matching observation may release. A concurrent takeover or newer hand-off
-// leaves the observation as a fact but cannot finish that work.
+// matching observation may release. The return and takeover guards preserve
+// that reservation after an attempt. If it still differs for any reason,
+// the observation retains the fact without finishing the work.
 func Reservation(q reviewrecord.Queryer, a Attempt) (int, string, error) {
 	var revision int
 	var hold string

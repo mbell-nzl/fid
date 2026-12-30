@@ -1,11 +1,14 @@
 package epicrecord
 
-import "database/sql"
+import (
+	"database/sql"
+	"fmt"
+)
 
-// UnreconciledMergeAttempt names an attempt for a task or epic (leave the
-// other ID empty) whose outcome is unknown or records work merged before
-// landing. A confirmed unmerged closure needs no reconciliation for these
-// purposes. Pass the current run ID as exceptRunID when renewing its plan.
+// UnreconciledMergeAttempt names an attempt for a task or epic whose outcome
+// is unknown or records work merged before landing. Leave the other ID empty
+// to narrow the lookup. A confirmed unmerged closure needs no reconciliation
+// for these purposes. Pass the current run ID as exceptRunID when renewing its plan.
 // Historical archive projections can predate the attempt tables.
 func UnreconciledMergeAttempt(q interface{ QueryRow(string, ...any) *sql.Row }, taskID, epicID, exceptRunID string) (string, error) {
 	var installed bool
@@ -23,4 +26,17 @@ func UnreconciledMergeAttempt(q interface{ QueryRow(string, ...any) *sql.Row }, 
 		return "", nil
 	}
 	return id, err
+}
+
+// RequireReconciledTaskMerge protects the hand-off and its reservation from
+// being returned or replaced while an attempt may already have landed.
+func RequireReconciledTaskMerge(q interface{ QueryRow(string, ...any) *sql.Row }, taskID string) error {
+	attempt, err := UnreconciledMergeAttempt(q, taskID, "", "")
+	if err != nil {
+		return err
+	}
+	if attempt != "" {
+		return fmt.Errorf("epic merge attempt %s requires reconciliation", attempt)
+	}
+	return nil
 }
