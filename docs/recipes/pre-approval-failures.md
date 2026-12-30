@@ -41,9 +41,12 @@ The task merge receipt journeys (`TestPreApprovalRehearsalEpicTaskMerge`)
 record the intent before the simulated merge reply, reconcile a lost or
 unconfirmed reply without allowing a second send, and refuse to count a
 wrong head, parent, tree, target or branch tip. They withdraw the approval
-while an attempt is pending, then observe its result. A verified merge
-releases the worktree and satisfies dependencies within its run, while
-outside work remains blocked. The journeys check the state, attribution,
+while an attempt is pending, then observe its result. They refuse task
+cancellation while the outcome is pending or a merge requires reconciliation,
+and retain the uncounted observation and replacement hold after takeover.
+A fresh run for the same epic is refused until the earlier attempt is
+reconciled. A verified merge releases the worktree and satisfies dependencies within its run,
+while outside work remains blocked. The journeys check the state, attribution,
 exact Event Effects and portable recovery. They use the same rehearsal tag
 and stub GitHub reader as the preceding journeys.
 

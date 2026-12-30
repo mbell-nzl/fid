@@ -9,6 +9,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issuestate"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -199,6 +200,15 @@ func Transition(options TransitionOptions) (TransitionResult, error) {
 		}
 		if err := fixedTransition(current, toState); err != nil {
 			return err
+		}
+		if cancelling && current.Kind == "task" {
+			attempt, err := epicrecord.UnreconciledMergeAttempt(conn, current.ID, "")
+			if err != nil {
+				return err
+			}
+			if attempt != "" {
+				return &CommandTransitionError{IssueID: current.ID, From: current.Status, To: toState, Rule: "epic-merge-unreconciled", Message: "reconcile the GitHub outcome of epic merge attempt " + attempt + " before cancelling the task"}
+			}
 		}
 		rules, allowed := registry.RulesForEdge(current.WorkflowID, current.Status, toState)
 		if !known || !allowed {

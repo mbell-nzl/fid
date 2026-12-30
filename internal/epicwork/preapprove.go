@@ -129,6 +129,11 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 	if open != nil && open.EpicID != o.EpicID {
 		return preview, fmt.Errorf("open epic run already exists for %s", open.EpicID)
 	}
+	if open == nil {
+		if err := epicrun.RequireFreshRun(q, o.EpicID); err != nil {
+			return preview, err
+		}
+	}
 	p, err := epicplan.Preview(q, o.EpicID)
 	if err != nil {
 		return preview, err

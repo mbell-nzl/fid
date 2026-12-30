@@ -72,12 +72,12 @@ func newEpicPermitFixture(t *testing.T, lane, path string, primary, separate, ju
 
 func newEpicPermitFixtureWithMainMove(t *testing.T, lane, path string, primary, separate, judge bool, mainMove func(*statusFixture, string), policyEdits ...func(string) string) *epicPermitFixture {
 	t.Helper()
-	return newEpicPermitFixtureWithSetup(t, lane, path, primary, separate, judge, mainMove, nil, policyEdits...)
+	return newEpicPermitFixtureWithSetup(t, "human:mark", lane, path, primary, separate, judge, mainMove, nil, policyEdits...)
 }
 
-func newEpicPermitFixtureWithSetup(t *testing.T, lane, path string, primary, separate, judge bool, mainMove func(*statusFixture, string), setup func(*statusFixture, string, string), policyEdits ...func(string) string) *epicPermitFixture {
+func newEpicPermitFixtureWithSetup(t *testing.T, taskActor, lane, path string, primary, separate, judge bool, mainMove func(*statusFixture, string), setup func(*statusFixture, string, string), policyEdits ...func(string) string) *epicPermitFixture {
 	t.Helper()
-	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml", "protected/**"]`, "", "human:mark", lane)
+	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml", "protected/**"]`, "", taskActor, lane)
 	policyPath := filepath.Join(f.workspace, ".fid.toml")
 	original, err := os.ReadFile(policyPath)
 	if err != nil {

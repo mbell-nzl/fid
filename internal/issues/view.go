@@ -61,6 +61,8 @@ type IssueReference struct {
 	Summary        *string `json:"summary"`
 	Status         string  `json:"status"`
 	StatusCategory string  `json:"status_category"`
+	// SatisfiedInRun marks a blocker's verified merge in this task's current run.
+	SatisfiedInRun bool `json:"-"`
 }
 
 // EpicReference is an issue's epic, with its tasks' progress.
@@ -127,6 +129,9 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 			}
 			if run != nil {
 				view.Target = run.Target()
+				if err := markSatisfiedRunBlockers(options.WorkspaceRoot, conn, run, view.BlockedBy); err != nil {
+					return IssueView{}, err
+				}
 			}
 		}
 		if view.Target != nil {
@@ -176,6 +181,28 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 		view.Scheduling = nullStringPointer(scheduling)
 	}
 	return view, nil
+}
+
+// Keep all block links for the JSON view, marking the ones the current run
+// satisfies so that the human view can list only outstanding blockers.
+func markSatisfiedRunBlockers(root string, q *sql.DB, run *epicrun.Permission, blockers []IssueReference) error {
+	if !slices.ContainsFunc(blockers, func(ref IssueReference) bool { return ref.Status == "in_epic" }) {
+		return nil
+	}
+	current, err := epicrun.Current(q, root, run.EpicID)
+	if err != nil || current == nil || current.Run.ID != run.ID || current.State != "current" {
+		return err
+	}
+	for i := range blockers {
+		ref := &blockers[i]
+		if ref.Status == "in_epic" {
+			ref.SatisfiedInRun, err = epicmerge.InRun(q, run.ID, ref.ID)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Read the listed children, blockers and effective lanes on one snapshot.

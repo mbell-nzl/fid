@@ -30,7 +30,7 @@ func (m *epicPermitFixture) mergedResponse() {
 func TestPreApprovalRehearsalEpicTaskMergeReceipts(t *testing.T) {
 	t.Parallel()
 	var next, outside string
-	m := newEpicPermitFixtureWithSetup(t, "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, task string) {
+	m := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, task string) {
 		created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Next work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "next"), "issue.create")
 		next = created["issue"].(map[string]any)["id"].(string)
 		outside = f.createTask("Outside work")
@@ -75,6 +75,8 @@ func TestPreApprovalRehearsalEpicTaskMergeReceipts(t *testing.T) {
 	}
 	assertEpicMergeQueue(t, m, next, outside)
 	assertEpicMergeRecovery(t, m)
+	addPlanCriterion(t, m.f, next, "Changed criterion pauses the run", 1)
+	assertMergeDependencyViews(t, m, next, outside, "in_progress", false)
 }
 
 func assertEpicTaskState(t *testing.T, root, task, state string) {
@@ -162,8 +164,42 @@ func assertEpicMergeQueue(t *testing.T, m *epicPermitFixture, next, outside stri
 	if closed := m.f.run("--json", "done", m.epic, "--actor", "human:mark", "--reason", "try close"); closed.err == nil {
 		t.Fatalf("epic closed early: %#v", closed)
 	}
+	assertMergeDependencyViews(t, m, next, outside, "ready", true)
 	hold := claimReportTask(t, m.f, m.epic, next)
 	lifecycleResult(t, m.f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start-next"), "task.start")
+	assertMergeDependencyViews(t, m, next, outside, "in_progress", true)
+}
+
+func assertMergeDependencyViews(t *testing.T, m *epicPermitFixture, next, outside, section string, satisfied bool) {
+	t.Helper()
+	for _, task := range []string{next, outside} {
+		shown, _ := lifecycleResult(t, m.f.run("--json", "show", task), "issue.show")
+		links := shown["blocked_by"].([]any)
+		if len(links) != 1 || links[0].(map[string]any)["id"] != m.task {
+			t.Errorf("show JSON lost the full dependency link for %s: %v", task, links)
+		}
+		human := m.f.run("show", task)
+		if human.err != nil || strings.Contains(human.stdout, "Blocked by") != (task == outside || !satisfied) {
+			t.Errorf("show text disagrees with current run's blockers for %s: %#v", task, human)
+		}
+	}
+	board, _ := lifecycleResult(t, m.f.run("--json", "status"), "project.status")
+	for _, epic := range board[section].(map[string]any)["epics"].([]any) {
+		for _, raw := range epic.(map[string]any)["tasks"].([]any) {
+			row := raw.(map[string]any)
+			if row["id"] == next {
+				want := []any{}
+				if !satisfied {
+					want = append(want, m.task)
+				}
+				if !reflect.DeepEqual(row["blocked_by"], want) {
+					t.Errorf("status %s disagrees with current run's blockers: %v", section, row)
+				}
+				return
+			}
+		}
+	}
+	t.Errorf("status %s lost dependent task %s", section, next)
 }
 
 func assertEpicMergeRecovery(t *testing.T, m *epicPermitFixture) {
@@ -247,46 +283,6 @@ func TestPreApprovalRehearsalEpicTaskMergeMismatch(t *testing.T) {
 	}
 }
 
-func TestPreApprovalRehearsalEpicTaskMergeAfterWithdrawal(t *testing.T) {
-	t.Parallel()
-	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
-	ctx := context.Background()
-	attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	withdrawn, _ := lifecycleResult(t, m.f.run("--json", "epic", "withdraw", m.epic, "--actor", "human:mark", "--reason", "Stop during send"), "epic.withdraw")
-	receipts := withdrawn["merge_attempts"].([]any)
-	if len(receipts) != 1 || receipts[0].(map[string]any)["attempt"].(map[string]any)["id"] != attempt.ID || receipts[0].(map[string]any)["observation"] != nil {
-		t.Fatalf("withdrawal did not report pending attempt: %v", withdrawn)
-	}
-	m.mergedResponse()
-	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
-	if err != nil || !observed.InEpic {
-		t.Fatalf("withdrawal lost already sent merge: %+v, %v", observed, err)
-	}
-	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
-	closed := m.f.run("--json", "done", m.epic, "--actor", "human:mark", "--reason", "Close before landing")
-	if closed.err == nil || !strings.Contains(closed.stderr, m.task) {
-		t.Fatalf("epic must wait for its in-epic task: %#v", closed)
-	}
-	assertJSONFailureCode(t, closed.stderr, "task.done", "done-epic-open-tasks")
-	if outcome := m.f.run("--json", "done", m.task, "--actor", "agent:loop"); outcome.err == nil {
-		t.Fatalf("ordinary done counted in-epic task: %#v", outcome)
-	}
-	if outcome := m.f.run("--json", "takeover", m.task, "--actor", "human:mark", "--reason", "Try to re-hold merged work", "--idempotency-key", "take-merged"); outcome.err == nil || !strings.Contains(outcome.stderr, "merged into its epic") {
-		t.Fatalf("merged task claimed: %#v", outcome)
-	}
-	if outcome := m.f.run("--json", "issue", "transition", m.task, "--to", "cancelled", "--actor", "human:mark", "--reason", "Try to cancel merged work", "--idempotency-key", "cancel-merged"); outcome.err == nil || !strings.Contains(outcome.stderr, "in-epic") {
-		t.Fatalf("merged task cancelled: %#v", outcome)
-	}
-	other, _ := lifecycleResult(t, m.f.run("--json", "issue", "create", "--kind", "epic", "--title", "Other epic", "--scheduling", "prioritised", "--actor", "human:mark", "--idempotency-key", "other-epic"), "issue.create")
-	otherID := other["issue"].(map[string]any)["id"].(string)
-	if moved := m.f.run("--json", "issue", "move", m.task, "--epic", otherID, "--actor", "human:mark", "--reason", "Try moving merged work", "--idempotency-key", "move-merged"); moved.err == nil || !strings.Contains(moved.stderr, "merged into an epic cannot move") {
-		t.Fatalf("merged task moved: %#v", moved)
-	}
-}
-
 func TestPreApprovalRehearsalEpicTaskMergeAttemptRechecksPermission(t *testing.T) {
 	t.Parallel()
 	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
@@ -359,5 +355,10 @@ func TestPreApprovalRehearsalEpicTaskMergeClosedUnmerged(t *testing.T) {
 	receipts := withdrawn["merge_attempts"].([]any)
 	if len(receipts) != 1 || receipts[0].(map[string]any)["observation"].(map[string]any)["state"] != "CLOSED" {
 		t.Fatalf("withdrawal lost closure observation: %v", withdrawn)
+	}
+	lifecycleResult(t, m.f.run("--json", "issue", "transition", m.task, "--to", "cancelled", "--actor", "human:mark", "--reason", "PR closed without merging"), "issue.transition")
+	fresh := runPreApproval(m.f, preApprovalRunner(t, m.f, "success"), "human:mark", m.epic, m.epic+"\n", true, true)
+	if fresh.err != nil {
+		t.Fatalf("closed unmerged attempt blocked new pre-approval: %#v", fresh)
 	}
 }

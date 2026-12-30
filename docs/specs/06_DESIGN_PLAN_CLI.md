@@ -3206,6 +3206,11 @@ withdrawal of the same run is refused with the prior actor and time. Epic
 task merge attempts and their observed outcomes are included in the
 withdrawal receipt's `merge_attempts` list. An attempt whose outcome has not
 been observed is identified as awaiting GitHub observation.
+A fresh pre-approval is refused while an earlier run for that epic has an
+unobserved attempt or a recorded merge requiring reconciliation, including
+work already in the epic. A task moved to another epic also carries an
+unreconciled attempt into that epic's pre-approval check. The refusal names
+the attempt. A confirmed closed, unmerged PR permits a fresh pre-approval.
 
 `fid show <epic>` includes an optional `pre_approval` object with the record,
 state (`current`, `paused`, `disabled`, or `withdrawn`), changes, and
@@ -3332,10 +3337,12 @@ merge commit and records the actual target, head, ordered parents, tree and
 observed target tip. The task enters `in_epic` only when the PR targets the
 expected branch, its head and the merge's two parents match the attempt, the
 tree equals the tested hand-off tree, the target tip is the merge commit, and
-the hand-off still has its review reservation. A mismatch or a PR closed
-without merging is retained as an observation requiring reconciliation. An
-open PR or a failed read leaves the attempt pending. Retrying observation returns its existing receipt, or
-reads GitHub if no observation is yet recorded. Observation of an already
+the hand-off still has its review reservation. If a takeover has released
+that reservation, the merge observation survives without changing the task's
+state or its replacement hold. A mismatch or a PR closed without merging is
+retained as an observation requiring reconciliation. An open PR or a failed
+read leaves the attempt pending. Retrying observation returns its existing
+receipt, or reads GitHub if no observation is yet recorded. Observation of an already
 recorded attempt remains possible after withdrawal in the rehearsal build.
 Both writers are disabled in a normal build.
 
@@ -3344,11 +3351,18 @@ review reservation in the same Event. The task remains started and counts as
 open for epic closure and global dependency checks. Within the same current
 run, its sequence and direct dependencies are satisfied, allowing the next
 task to start. The state cannot be entered by an issue transition; a task in
-this state cannot be cancelled, moved or taken over. `fid status` and
-`fid show` display “in the epic” and include an optional `epic_merge` object
-with the attempt and its observation (null while pending). For `in_epic` tasks,
-`show` displays the attempt's recorded counting checks and comparison. These records
-attribute the merge to the sending agent under the pre-approval. They create
+this state cannot be cancelled, moved or taken over. Cancellation is also
+refused while a task's merge attempt awaits observation or records a merge
+requiring reconciliation. The `transition-not-permitted` refusal names
+`epic-merge-unreconciled` and the attempt. A confirmed unmerged closure
+permits cancellation.
+`fid status` uses outstanding blockers within the current run, and `fid show`
+text omits satisfied same-run blockers while its JSON retains every link.
+After withdrawal, merged work does not prompt for individual acceptance.
+`fid status` and `fid show` display “in the epic” and include an optional
+`epic_merge` object with the attempt and its observation (null while pending).
+For `in_epic` tasks, `show` displays the recorded counting checks and comparison.
+These records attribute the merge to the sending agent under the pre-approval. They create
 no person decision or ordinary task completion. The normal build can read
 and recover these rehearsal records.
 

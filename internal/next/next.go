@@ -55,6 +55,9 @@ type Result struct {
 	stoppedRun *issues.WorkTask
 	// Lanes includes every open task, including started tasks outside Queue.
 	Lanes map[string]*string
+	// Blockers includes every open task's outstanding blockers after applying
+	// the current-run exception, including started tasks outside Queue.
+	Blockers map[string][]string
 	// Observations belong to this read's projection snapshot. Status reuses
 	// them for its approval display and actions; they are never persisted.
 	Observations map[string]ReviewObservation
@@ -220,6 +223,10 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 	result.Lanes, err = readLanes(options.WorkspaceRoot, conn, work.Tasks, reviews)
 	if err != nil {
 		return Result{}, order{}, fmt.Errorf("read task lanes: %w", err)
+	}
+	result.Blockers = make(map[string][]string, len(work.Tasks))
+	for _, task := range work.Tasks {
+		result.Blockers[task.ID] = task.BlockedBy
 	}
 	for i := range result.Queue {
 		result.Queue[i].Lane = result.Lanes[result.Queue[i].ID]

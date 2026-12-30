@@ -319,11 +319,11 @@ func mark(kind, category string) (display.Symbol, display.Role) {
 	return display.SymbolUnstarted, display.RoleNormal
 }
 
-// open leaves out the issues that are completed or cancelled.
+// open leaves out completed, cancelled or satisfied same-run blockers.
 func open(refs []issues.IssueReference) []issues.IssueReference {
 	listed := []issues.IssueReference{}
 	for _, ref := range refs {
-		if ref.StatusCategory != "completed" && ref.StatusCategory != "cancelled" {
+		if ref.StatusCategory != "completed" && ref.StatusCategory != "cancelled" && !ref.SatisfiedInRun {
 			listed = append(listed, ref)
 		}
 	}
