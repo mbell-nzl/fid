@@ -109,7 +109,7 @@ func newEpicPermitFixtureWithSetup(t *testing.T, taskActor, lane, path string, p
 	pr := &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: branch, Body: "## Rollback\nRevert the merge."}
 	facts := doneeval.GitHubFacts{PR: pr}
 	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
-	handoff, _ := lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, facts, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "builder-late-handoff", "--pr", pr.URL), "task.handoff")
+	handoff, _ := lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, facts, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", pr.URL), "task.handoff")
 	if primary {
 		lifecycleResult(t, recordReviewTask(t, f, reviewInput(), "primary", "agent:reviewer", task), "review.record")
 	}

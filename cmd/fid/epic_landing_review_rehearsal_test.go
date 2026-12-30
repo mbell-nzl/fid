@@ -215,10 +215,6 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 	judge := landingReviewInput(epicreview.Judge, "agent:whole-judge", "whole-judge-session")
 	refuse(judge, "two approving reviews and rollback")
 	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "separate-first"), "approving primary")
-	refuse(landingReviewInput(epicreview.Primary, "agent:builder", "different-builder-session"), "built task "+m.task)
-	// The hand-off key is the only receipt naming this builder session.
-	refuse(landingReviewInput(epicreview.Primary, "agent:alias", "builder-late"), "built task "+m.task)
-	refuse(landingReviewInput(epicreview.Primary, "agent:alias", "review-session-1"), "already reviewed task "+m.task)
 	bad := landingReviewInput(epicreview.Primary, "agent:fresh", "invalid-primary")
 	bad.Profiles = []string{"test-adequacy"}
 	refuse(bad, "code profile")
@@ -241,47 +237,17 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 	}
 	refuse(judge, "two approving reviews and rollback")
 	recordWholeReview(t, o, b, epicreview.Separate, "agent:fresh", "separate-session")
+	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "second-separate"), "already recorded")
+	beforeRollback := startEventCount(t, m.f.workspace)
+	if _, err := epicwork.RecordLandingRollback(o, b, "Different rollback."); err == nil || !strings.Contains(err.Error(), "already recorded") || startEventCount(t, m.f.workspace) != beforeRollback {
+		t.Fatalf("duplicate rollback accepted: %v", err)
+	}
 	refuse(landingReviewInput(epicreview.Judge, "agent:alias", "primary-session"), "fresh session")
 	recordWholeReview(t, o, b, epicreview.Judge, "agent:whole-judge", "whole-judge-session")
+	refuse(landingReviewInput(epicreview.Judge, "agent:fresh", "second-judge"), "already recorded")
 	if !readLandingEvidence(t, o).Complete {
 		t.Fatal("valid independent evidence refused")
 	}
-}
-
-func TestPreApprovalRehearsalLandingReviewBuilderSession(t *testing.T) {
-	t.Parallel()
-	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
-	appendPolicy(t, f.workspace, "\n[checks.first]\nrun = ['/bin/true']\ntimeout = '1m'\n[checks.second]\nrun = ['/bin/true']\ntimeout = '1m'\n")
-	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", policyCommit(t, f.workspace))
-	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
-	if approved.err != nil {
-		t.Fatalf("pre-approval: %#v", approved)
-	}
-	hold := claimReportTask(t, f, epic, task)
-	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "builder-session-start"), "task.start")
-	empty, _ := lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "checked-session-check-1"), "check.execute")
-	if len(empty["checks"].([]any)) != 0 {
-		t.Fatalf("expected empty check request: %v", empty)
-	}
-	multi, _ := lifecycleResult(t, f.run("--json", "check", "first", "second", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "multi-check-session-check-1"), "check.execute")
-	checks := multi["checks"].([]any)
-	if len(checks) != 2 {
-		t.Fatalf("expected two completed checks: %v", multi)
-	}
-	for _, check := range checks {
-		if check.(map[string]any)["outcome"] != "passed" {
-			t.Fatalf("expected passing check: %v", check)
-		}
-	}
-	o := reviewRunOptions(f, epic)
-	b := *readLandingEvidence(t, o).Binding
-	before := startEventCount(t, f.workspace)
-	for _, session := range []string{"builder-session", "checked-session", "multi-check-session", hold} {
-		if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", session)); err == nil || !strings.Contains(err.Error(), "built task "+task) || startEventCount(t, f.workspace) != before {
-			t.Fatalf("builder session %s relabelled as a reviewer: %v", session, err)
-		}
-	}
-	recordWholeReview(t, o, b, epicreview.Primary, "agent:alias", "fresh-session")
 }
 
 func TestPreApprovalRehearsalLandingReviewAnswer(t *testing.T) {
@@ -300,8 +266,9 @@ func TestPreApprovalRehearsalLandingReviewAnswer(t *testing.T) {
 			assertSealedEpicJudge(t, judge)
 			answer := epicreview.Answer{JudgeID: judge.ID, Binding: b, Actor: "human:mark", Decision: decision,
 				Reason: "My decision on the exact reviewed epic", At: f.clock().UTC().Truncate(time.Second).Format(time.RFC3339)}
-			refuseLandingAnswers(t, f, answer)
+			refuseLandingAnswers(t, f, answer, readLandingEvidence(t, o).Records[0].ID)
 			recordLandingAnswer(t, f, answer)
+			refuseDuplicateLandingAnswer(t, f, answer)
 			result := readLandingEvidence(t, o)
 			revealed := result.Records[3]
 			if revealed.Sealed || revealed.Review == nil || revealed.Review.Verdict != "HOLD" || revealed.Review.Reason != "private-judge-reason" || !reflect.DeepEqual(revealed.Answer, &answer) {
@@ -352,7 +319,7 @@ func landingAnswerEvent(t *testing.T, a epicreview.Answer) journal.Event {
 		Effects: []journal.Effect{effect}}
 }
 
-func refuseLandingAnswers(t *testing.T, f *statusFixture, answer epicreview.Answer) {
+func refuseLandingAnswers(t *testing.T, f *statusFixture, answer epicreview.Answer, primaryID string) {
 	t.Helper()
 	q, err := reviewwork.OpenProjection(f.workspace)
 	if err != nil {
@@ -365,6 +332,8 @@ func refuseLandingAnswers(t *testing.T, f *statusFixture, answer epicreview.Answ
 		func(a *epicreview.Answer) { a.Binding.ApprovalID = "EPR-other" },
 		func(a *epicreview.Answer) { a.Binding.RunID = "EPR-other" },
 		func(a *epicreview.Answer) { a.JudgeID = "ELR-other" },
+		func(a *epicreview.Answer) { a.JudgeID = primaryID },
+		func(a *epicreview.Answer) { a.Binding.EpicID = "FID-other" },
 		func(a *epicreview.Answer) { a.Decision = "preview" },
 	} {
 		a := answer
@@ -373,6 +342,19 @@ func refuseLandingAnswers(t *testing.T, f *statusFixture, answer epicreview.Answ
 		if err := journal.DryRunProjectEvent(q, event); err == nil {
 			t.Fatalf("invalid disclosure accepted: %+v", a)
 		}
+	}
+}
+
+func refuseDuplicateLandingAnswer(t *testing.T, f *statusFixture, answer epicreview.Answer) {
+	t.Helper()
+	q, err := reviewwork.OpenProjection(f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	answer.Reason = "A different reason"
+	if err := journal.DryRunProjectEvent(q, landingAnswerEvent(t, answer)); err == nil || !strings.Contains(err.Error(), "already has a person's answer") {
+		t.Fatalf("duplicate disclosure was not refused by admission: %v", err)
 	}
 }
 

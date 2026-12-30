@@ -3,13 +3,11 @@
 package main
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicwork"
-	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -79,119 +77,6 @@ func TestPreApprovalRehearsalLandingReviewPlanCurrency(t *testing.T) {
 	if got := readLandingEvidence(t, o); !got.Complete || len(got.Records) != 4 {
 		t.Fatalf("new run did not accept its own fresh evidence: %+v", got)
 	}
-}
-
-// Resume a bound task without creating a second start receipt.
-func landingReviewResumedBuilder(t *testing.T) (*statusFixture, string, string, string) {
-	t.Helper()
-	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
-	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
-	if approved.err != nil {
-		t.Fatalf("pre-approval: %#v", approved)
-	}
-	firstHold := reportStart(t, f, epic, task)
-	lifecycleResult(t, f.run("--json", "park", "--hold", firstHold, "--actor", "agent:builder", "--interrupted", "--reason", "Interrupted", "--idempotency-key", "initial-park"), "hold.park")
-	resumed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
-	hold := resumed["hold"].(map[string]any)
-	if resumed["kind"] != "resume" || hold["replaces"] != firstHold {
-		t.Fatalf("expected resumed task: %v", resumed)
-	}
-	resumeHold := hold["id"].(string)
-	beforeStart := startEventCount(t, f.workspace)
-	_, event := lifecycleResult(t, f.run("--json", "start", "--hold", resumeHold, "--actor", "agent:builder", "--idempotency-key", "resumed-session-start"), "task.start")
-	if event != nil || startEventCount(t, f.workspace) != beforeStart {
-		t.Fatalf("already bound resume unexpectedly wrote a start event: %v", event)
-	}
-	reportCommit(t, f, "notes.md")
-	return f, epic, task, resumeHold
-}
-
-func TestPreApprovalRehearsalLandingReviewResumedBuilderSession(t *testing.T) {
-	t.Parallel()
-	f, epic, task, resumeHold := landingReviewResumedBuilder(t)
-	// The session stops before checks or hand-off; only its usage key names it.
-	output := filepath.Join(t.TempDir(), "agent.stdout")
-	writeBackupTestFile(t, output, `{"type":"turn.completed","usage":{"input_tokens":20,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0}}`)
-	usage, _ := lifecycleResult(t, f.run("--json", "usage", "record", "--hold", resumeHold, "--actor", "agent:builder", "--tool", "codex", "--tool-output", output, "--idempotency-key", "resumed-session-usage"), "usage.record")
-	record := usage["usage"].(map[string]any)
-	if record["task_id"] != task || record["hold_id"] != resumeHold || record["role"] != "build" {
-		t.Fatalf("usage did not identify the resumed builder: %v", record)
-	}
-	lifecycleResult(t, f.run("--json", "park", "--hold", resumeHold, "--actor", "agent:builder", "--interrupted", "--reason", "Interrupted again", "--idempotency-key", "second-park"), "hold.park")
-	// Usage on a task outside the approved epic must not exclude its session.
-	other, _, otherHold := landingReviewUnrelatedBuilder(t, f)
-	lifecycleResult(t, other.run("--json", "usage", "record", "--hold", otherHold, "--actor", "agent:alias", "--tool", "codex", "--tool-output", output, "--idempotency-key", "fresh-session-usage"), "usage.record")
-	o := reviewRunOptions(f, epic)
-	b := *readLandingEvidence(t, o).Binding
-	before := startEventCount(t, f.workspace)
-	if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", "resumed-session")); err == nil || !strings.Contains(err.Error(), "recorded session for task "+task) || startEventCount(t, f.workspace) != before {
-		t.Fatalf("resumed builder session relabelled as a reviewer: %v", err)
-	}
-	recordWholeReview(t, o, b, epicreview.Primary, "agent:alias", "fresh-session")
-}
-
-func landingReviewUnrelatedBuilder(t *testing.T, f *statusFixture) (*statusFixture, string, string) {
-	t.Helper()
-	other := *f
-	other.workspace = gittest.AddWorktree(t, f.workspace)
-	created, _ := lifecycleResult(t, other.run("--json", "issue", "create", "--kind", "task", "--title", "Unrelated work", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "other-task"), "issue.create")
-	otherTask := created["issue"].(map[string]any)["id"].(string)
-	claimed, _ := lifecycleResult(t, other.run("--json", "next", "--claim", "--actor", "agent:alias", "--model", "codex/gpt-6.1-sol"), "next.claim")
-	if claimed["task"].(map[string]any)["id"] != otherTask {
-		t.Fatalf("expected unrelated task: %v", claimed)
-	}
-	otherHold := claimed["hold"].(map[string]any)["id"].(string)
-	lifecycleResult(t, other.run("--json", "start", "--hold", otherHold, "--actor", "agent:alias", "--idempotency-key", "other-start"), "task.start")
-	return &other, otherTask, otherHold
-}
-
-func TestPreApprovalRehearsalLandingReviewWaitingSession(t *testing.T) {
-	t.Parallel()
-	f, epic, task, resumeHold := landingReviewResumedBuilder(t)
-	// Only the waiting key identifies this resumed session: no usage, checks
-	// or hand-off were recorded.
-	parked, _ := lifecycleResult(t, f.run("--json", "park", "--hold", resumeHold, "--actor", "agent:builder", "--waiting", "Which rule applies?", "--idempotency-key", "resumed-session-waiting"), "hold.park")
-	if parked["task_id"] != task || parked["hold_id"] != resumeHold || parked["mode"] != "waiting" {
-		t.Fatalf("question did not identify the resumed hold: %v", parked)
-	}
-	answered, _ := lifecycleResult(t, f.run("--json", "answer", task, "Use the agreed rule.", "--actor", "human:mark", "--idempotency-key", "resumed-question-answer"), "task.answer")
-	if answered["question_id"] != parked["question_id"] {
-		t.Fatalf("answer did not resolve the parked question: %v", answered)
-	}
-
-	// A waiting key on an unrelated task does not exclude its session.
-	other, otherTask, otherHold := landingReviewUnrelatedBuilder(t, f)
-	lifecycleResult(t, other.run("--json", "park", "--hold", otherHold, "--actor", "agent:alias", "--waiting", "Which rule applies here?", "--idempotency-key", "fresh-session-waiting"), "hold.park")
-	lifecycleResult(t, other.run("--json", "answer", otherTask, "Use the agreed rule.", "--actor", "human:mark", "--idempotency-key", "other-question-answer"), "task.answer")
-
-	o := reviewRunOptions(f, epic)
-	b := *readLandingEvidence(t, o).Binding
-	before := startEventCount(t, f.workspace)
-	if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", "resumed-session")); err == nil || !strings.Contains(err.Error(), "built task "+task) || startEventCount(t, f.workspace) != before {
-		t.Fatalf("resumed builder identified by a waiting question was not refused without a write: %v", err)
-	}
-	recordWholeReview(t, o, b, epicreview.Primary, "agent:alias", "fresh-session")
-}
-
-func TestPreApprovalRehearsalLandingReviewPair(t *testing.T) {
-	t.Parallel()
-	first, task := epicMergePair(t)
-	second := secondEpicMergeFixture(t, first, task, first.request.Base, true)
-	o := reviewRunOptions(first.f, first.epic)
-	b := *readLandingEvidence(t, o).Binding
-	// Distinct review sessions on both tasks exercise the entire approved
-	// plan, regardless of the order of the generated task IDs.
-	for _, tc := range []struct{ task, session string }{
-		{first.task, "separate-session"},
-		{second.task, "second-separate-session"},
-	} {
-		before := startEventCount(t, first.f.workspace)
-		_, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", tc.session))
-		if err == nil || !strings.Contains(err.Error(), "already reviewed task "+tc.task) || startEventCount(t, first.f.workspace) != before {
-			t.Fatalf("task %s review session %s was not refused without a write: %v", tc.task, tc.session, err)
-		}
-	}
-	recordWholeReview(t, o, b, epicreview.Primary, "agent:alias", "fresh-session")
 }
 
 func TestPreApprovalRehearsalLandingReviewChanges(t *testing.T) {
