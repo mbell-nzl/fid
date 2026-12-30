@@ -1,10 +1,15 @@
 """Free-space admission for the loop and its builders' direct fid checks."""
 import contextlib
+import fcntl
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import sys
+import tempfile
+import threading
+import uuid
 
 # Retain the code loaded by the loop at startup for later builder sessions,
 # even when the source checkout is itself a task worktree.
@@ -73,52 +78,111 @@ def is_check(args):
     return False
 
 
-def builder_fid(launch, output, executable, settings, *, base):
-    # Snapshot the running loop's guard into the private launch checkout
-    # before starting the agent. Task edits cannot change this session's guard.
+@contextlib.contextmanager
+def builder_fid(launch, executable, settings, *, base):
+    # Snapshot the running loop's guard into the private launch checkout.
+    # Task edits cannot change this session's guard.
     helper = launch / ".git/fid-disk-space.py"
     helper.write_bytes(GUARD_SOURCE)
-    (output / "disk-diagnostics").touch()
     launcher = launch / ".git/guarded-fid"
-    command = [sys.executable, str(helper), executable, str(base),
-               str(output), json.dumps(settings)]
-    launcher.write_text("#!/bin/sh\nexec " + shlex.join(command) + ' "$@"\n', encoding="utf-8")
-    launcher.chmod(0o700)
-    return str(launcher)
+    # Allocate the channel before starting the agent, in the launch
+    # directory but outside its sandbox-protected .git. FIFO traffic uses
+    # kernel buffers, so a depleted filesystem cannot erase a refusal.
+    with tempfile.TemporaryDirectory(prefix="fid-disk-", dir=launch) as directory:
+        requests, replies = (Path(directory) / name for name in ("requests", "replies"))
+        os.mkfifo(requests, 0o600)
+        os.mkfifo(replies, 0o600)
+        command = [sys.executable, str(helper), executable, str(requests), str(replies)]
+        launcher.write_text("#!/bin/sh\nexec " + shlex.join(command) + ' "$@"\n', encoding="utf-8")
+        launcher.chmod(0o700)
+        with disk_check_server(requests, replies, settings, base):
+            yield str(launcher)
 
 
-def guarded_fid(executable, base, output, settings, *args):
-    if is_check(args):
-        output = Path(output)
-        stopped = output / "disk-stop"
-        if stopped.exists():
-            sys.exit(stopped.read_text(encoding="utf-8"))
+@contextlib.contextmanager
+def disk_check_server(requests, replies, settings, base):
+    with contextlib.ExitStack() as stack:
+        # Keep both ends open until the agent exits. No child inherits
+        # descriptors, so the agent may launch checks from a fresh shell.
+        request_pipe = stack.enter_context(
+            os.fdopen(os.open(requests, os.O_RDWR | os.O_NONBLOCK), "rb", buffering=0))
+        reply_pipe = stack.enter_context(
+            os.fdopen(os.open(replies, os.O_RDWR | os.O_NONBLOCK), "wb", buffering=0))
+        finished, failures = threading.Event(), []
+        thread = threading.Thread(target=serve_disk_checks,
+                                  args=(request_pipe, reply_pipe, settings, base, finished, failures))
+        thread.start()
         try:
-            # Keep warnings out of fid's JSON reply, including a retryable
-            # refusal on stderr. The loop relays the diagnostics to its stderr.
-            with (output / "disk-diagnostics").open("a", encoding="utf-8") as diagnostics:
-                with contextlib.redirect_stderr(diagnostics):
-                    check_disk_space(json.loads(settings), base=base)
-        except LowDiskSpace as error:
-            stopped.write_text(str(error), encoding="utf-8")
-            sys.exit(str(error))
+            yield
+        finally:
+            finished.set()
+            thread.join()
+            if failures:
+                # Even a builder that ignores a refusal and returns success
+                # must take the loop's interruption path.
+                raise failures[0]
+
+
+def serve_disk_checks(request_pipe, reply_pipe, settings, base, finished, failures):
+    request_fd, reply_fd = request_pipe.fileno(), reply_pipe.fileno()
+    try:
+        while not finished.is_set():
+            if not select.select([request_fd], [], [], 0.1)[0]:
+                continue
+            # Each request is one atomic write of a 32-byte UUID.
+            request = os.read(request_fd, 32).decode("ascii")
+            if not failures:
+                try:
+                    check_disk_space(settings, base=base)
+                except LowDiskSpace as error:
+                    failures.append(error)
+            reason = str(failures[0]) if failures else ""
+            reply = json.dumps([request, reason]).encode("ascii") + b"\n"
+            # A caller may exit without reading its reply. Keep shutdown
+            # interruptible even if such a reply fills the pipe.
+            while reply and not finished.is_set():
+                if select.select([], [reply_fd], [], 0.1)[1]:
+                    reply = reply[os.write(reply_fd, reply):]
+    except Exception as error:
+        failures.append(RuntimeError(f"builder disk-space guard failed: {error}"))
+    finally:
+        # Closing the reply writer wakes a caller even if the server fails.
+        request_pipe.close()
+        reply_pipe.close()
+
+
+def request_disk_check(requests, replies):
+    with contextlib.ExitStack() as stack:
+        request_fd = os.open(requests, os.O_WRONLY | os.O_NONBLOCK)
+        stack.callback(os.close, request_fd)
+        # Concurrent checks must not read each other's replies. A dead
+        # caller releases its lock; its abandoned reply carries its own ID.
+        fcntl.flock(request_fd, fcntl.LOCK_EX)
+        reply_fd = os.open(replies, os.O_RDONLY | os.O_NONBLOCK)
+        os.set_blocking(reply_fd, True)
+        response = stack.enter_context(os.fdopen(reply_fd, "rb"))
+        request = uuid.uuid4().hex
+        os.write(request_fd, request.encode("ascii"))
+        for line in response:
+            try:
+                identity, reason = json.loads(line)
+            except (ValueError, TypeError):
+                # A dead caller may have read only part of its reply.
+                continue
+            if identity == request:
+                return reason
+        raise RuntimeError("builder disk-space guard closed before replying")
+
+
+def guarded_fid(executable, requests, replies, *args):
+    if is_check(args):
+        try:
+            reason = request_disk_check(requests, replies)
+        except (OSError, RuntimeError) as error:
+            sys.exit(f"builder disk-space guard unavailable: {error}")
+        if reason:
+            sys.exit(reason)
     os.execvp(executable, [executable, *args])
-
-
-def relay_diagnostics(diagnostics):
-    if diagnostics is not None:
-        messages = diagnostics.read()
-        if messages:
-            print(messages, end="", file=sys.stderr, flush=True)
-
-
-def finish_builder_guard(output, diagnostics):
-    relay_diagnostics(diagnostics)
-    stopped = output / "disk-stop"
-    if stopped.exists():
-        # The builder may have handled the command failure itself. The
-        # interruption still belongs to the loop, even on a successful exit.
-        raise LowDiskSpace(stopped.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

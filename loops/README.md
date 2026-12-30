@@ -557,12 +557,15 @@ with the observation error, and the loop continues to check the other
 folders.
 
 The guarded builder command forwards fid's exit status and output when
-space allows a check. The loop relays its disk warnings and unreadable
-folder messages separately from fid's JSON. A depleted filesystem makes
-the launcher return a nonzero exit with the low-space reason on stderr.
-The loop retains the reason, refuses further checks in that session, and
-parks the build as interrupted when the builder exits. Free space and
-restart the loop to resume work.
+space allows a check. The launcher requests admission from the running
+loop through private named pipes created before the agent starts. The
+loop samples space and prints warnings and unreadable folder messages
+separately from fid's JSON. A depleted filesystem makes the launcher
+return a nonzero exit with the low-space reason on stderr. The loop
+retains the reason in memory, so it can refuse further checks in that
+session and park the build as interrupted when the builder exits even if
+the run filesystem cannot accept writes. Free space and restart the
+loop to resume work.
 
 ### Running the judge with Claude
 

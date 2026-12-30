@@ -2,7 +2,7 @@
 import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, sys, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
-from loop_disk import builder_fid, check_disk_space, disk_space_settings, finish_builder_guard, relay_diagnostics
+from loop_disk import builder_fid, check_disk_space, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
 
 HERE = Path(__file__).resolve().parent
@@ -775,21 +775,16 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
                    "REVIEW": output / "review.json", "ANSWERS": output / "answers.json",
                    "WORKTREE": Path(cwd).resolve(), "INSTRUCTIONS": launch}
         settings = disk_space_settings() if role == "builder" else []
-        if settings:
-            exports["FID"] = builder_fid(launch, output, exports["FID"], settings, base=Path.cwd())
-        env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
-        diagnostics = ((output / "disk-diagnostics").open(encoding="utf-8")
-                       if settings else contextlib.nullcontext())
-        with diagnostics as disk_log:
-            try:
-                launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env,
-                             (*worktrees, *project_worktrees), disk_log=disk_log)
-            finally:
-                if settings:
-                    finish_builder_guard(output, disk_log)
+        guard = (builder_fid(launch, exports["FID"], settings, base=Path.cwd())
+                 if settings else contextlib.nullcontext(exports["FID"]))
+        with guard as executable:
+            exports["FID"] = executable
+            env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
+            launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env,
+                         (*worktrees, *project_worktrees))
     return context
 
-def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees, *, disk_log=None):
+def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees):
     session = output.name
     interval = fid(cwd, "heartbeat", "--hold", hold, "--actor", actor)["heartbeat_interval_seconds"]
     stop, errors = threading.Event(), []
@@ -821,7 +816,6 @@ def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format,
             thread.start()
             try:
                 while child.poll() is None and not errors:
-                    relay_diagnostics(disk_log)
                     stop.wait(0.05)
                 if errors or child.returncode != 0:
                     raise RuntimeError(f"agent failed: {errors or child.returncode}; see {output / 'agent.stderr'}")

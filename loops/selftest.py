@@ -1629,19 +1629,38 @@ else:
                 env["STUB_DISK_FREE"] = json.dumps(disk_free)
                 env["STUB_DISK_AFTER"] = json.dumps(disk_after)
                 (bin_dir / "sitecustomize.py").write_text(r"""
-import json, os
+import errno, json, os
 from pathlib import Path
+
+# Once a guard observes a full filesystem, refuse new writes to the
+# run directory in that process. A failed creation leaves no marker;
+# a failed write may leave an empty one. Stub bookkeeping still works.
+failure = os.getenv("STUB_DISK_STOP_FAILURE")
+depleted = False
+root = Path(os.environ["STUB_ROOT"])
+runs = root / "fid-loop/runs"
+if failure:
+    original_open = Path.open
+    def open_path(self, mode="r", *args, **kwargs):
+        if depleted and self.is_relative_to(runs) and any(flag in mode for flag in "wax+"):
+            if failure == "write" and mode == "w":
+                original_open(self, mode, *args, **kwargs).close()
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), self)
+        return original_open(self, mode, *args, **kwargs)
+    Path.open = open_path
 
 free = json.loads(os.environ["STUB_DISK_FREE"])
 changes = json.loads(os.environ["STUB_DISK_AFTER"])
-log = Path(os.environ["STUB_ROOT"]) / "calls"
+log = root / "calls"
 def statvfs(path):
+    global depleted
     calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
     readings = free
     for name, prefix, updated in changes:
         if any(c[0] == name and (not prefix or c[2][:len(prefix)] == prefix) for c in calls):
             readings = updated
     available = readings[os.fspath(path)]
+    depleted = available == 0
     with log.open("a") as stream:
         stream.write(json.dumps(["disk-probe", str(Path.cwd()), [os.fspath(path)]]) + "\n")
     if available is None:
@@ -2532,12 +2551,16 @@ os.statvfs = statvfs
                 ("stop-first", limits, ("agent", ["--json"]), False, gib, 0),
                 ("stop-retry", limits, ("fid", ["--json", "check"]), True, gib, 1),
                 ("stop-latched", limits, ("agent", ["--json"]), False, gib, 0),
+                ("stop-latched-create", limits, ("agent", ["--json"]), False, 0, 0),
+                ("stop-latched-write", limits, ("agent", ["--json"]), False, 0, 0),
                 ("enough", limits, None, True, 8*gib, 2),
                 ("warning", limits, ("agent", ["--json"]), True, 3*gib, 2),
                 ("unreadable", limits, ("agent", ["--json"]), True, None, 2),
                 ("disabled", [], None, False, 8*gib, 1)):
             with self.subTest(name=name):
                 stopped = name.startswith("stop")
+                latched = name.startswith("stop-latched")
+                fault = name.removeprefix("stop-latched-") if name in ("stop-latched-create", "stop-latched-write") else None
                 def inspect_runs(runs):
                     build = runs.parents[2]
                     self.assertEqual(loop.run(build, "git", "branch", "--show-current",
@@ -2547,14 +2570,15 @@ os.statvfs = statvfs
                     self.assertEqual(loop.run(build, "git", "status", "--porcelain",
                                               env=isolated_env(build)), "")
                 changes = [(*event, {path: free})] if event else []
-                if name == "stop-latched":
+                if latched:
                     # Even if space is freed and the builder ignores the first
                     # refusal, the interrupted session must stop.
                     changes.append(("builder-check-reply", [], {path: 8*gib}))
                 scenario = "default-behind-resume-edited" if name == "enough" else "default-behind-edited"
                 result, calls = self.run_loop(scenario, usage="none", default_fid=name == "enough",
                     settings={"LOOP_DISK_SPACE": json.dumps(setting),
-                              "STUB_BUILDER_CHECK": "continue" if name == "stop-latched" else "1",
+                              "STUB_BUILDER_CHECK": "continue" if latched else "1",
+                              "STUB_DISK_STOP_FAILURE": fault,
                               "STUB_CAPTURE_FAILURE": "settles" if capture_retry else None},
                     disk_free={path: 8*gib}, disk_after=changes, inspect_runs=inspect_runs)
                 checks = [c[2] for c in calls if c[0] == "fid" and c[2][1] == "check"]
@@ -2563,7 +2587,7 @@ os.statvfs = statvfs
                     self.assertIn("HLD-123abc", check)
                     self.assertTrue(check[check.index("--idempotency-key") + 1].endswith(f"-check-{attempt}"))
                 replies = [c[2] for c in calls if c[0] == "builder-check-reply"]
-                self.assertEqual(len(replies), 2 if capture_retry or name == "stop-latched" else 1)
+                self.assertEqual(len(replies), 2 if capture_retry or latched else 1)
                 if capture_retry:
                     self.assertEqual(json.loads(replies[0]["stderr"])["error"]["details"]["reason"],
                                      "changed-during-capture")
@@ -2571,19 +2595,26 @@ os.statvfs = statvfs
                 if stopped:
                     self.assertNotEqual(replies[-1]["exit"], 0)
                     self.assertIn("low disk space", replies[-1]["stderr"])
-                    if name == "stop-latched":
+                    if latched:
                         self.assertEqual(replies[0], replies[1])
                         self.assertTrue(any(c[0] == "agent-completed" for c in calls))
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertIn("loop stopped: low disk space", result.stderr)
                     self.assertIn(path, result.stderr)
-                    self.assertIn("1.00 GiB", result.stderr)
+                    available = f"{free / gib:.2f} GiB"
+                    self.assertIn(available, result.stderr)
+                    self.assertIn(available, replies[-1]["stderr"])
+                    self.assertIn(replies[-1]["stderr"].strip(), result.stderr)
                     self.assertFalse(any(c[1] == "handoff" for c in commands), calls)
                     self.assertFalse(any(c[0] == "git" and c[2][:1] == ["push"] for c in calls))
                     self.assertEqual([c[1] for c in commands[-2:]], ["park", "backup"])
                     self.assertIn("HLD-123abc", commands[-2])
                     self.assertIn("--interrupted", commands[-2])
-                    self.assertIn("low disk space", commands[-2][commands[-2].index("--reason") + 1])
+                    reason = commands[-2][commands[-2].index("--reason") + 1]
+                    self.assertIn("low disk space", reason)
+                    self.assertIn(path, reason)
+                    self.assertIn(available, reason)
+                    self.assertIn(replies[-1]["stderr"].strip(), reason)
                 else:
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertEqual(replies[-1]["exit"], 0)
@@ -2610,34 +2641,113 @@ os.statvfs = statvfs
             for directory in (base, task, launch / ".git", stubs):
                 directory.mkdir(parents=True)
             drive = base / "relative drive"
-            (stubs / "sitecustomize.py").write_text(
-                "import os\n"
-                "def statvfs(path):\n"
-                f"    assert path == {str(drive)!r}, path\n"
-                "    return os.statvfs_result((4096, 4096, 2**30, 2**30, 2**18, 1, 1, 1, 0, 255))\n"
-                "os.statvfs = statvfs\n")
+            def statvfs(path):
+                self.assertEqual(path, str(drive))
+                return os.statvfs_result((4096, 4096, 2**30, 2**30, 2**18, 1, 1, 1, 0, 255))
             script = stubs / "fid stub"
             stub = 'import json, os, sys; print(json.dumps([os.getcwd(), sys.argv[1:]]), file=sys.stderr); sys.exit(4)'
             script.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-c", stub]) + ' "$@"\n')
             script.chmod(0o700)
-            env = {**isolated_env(task), "PYTHONPATH": str(stubs)}
+            env = isolated_env(task)
             settings = [{"path": "relative drive", "warn_gib": 4, "stop_gib": 2}]
-            for index, args in enumerate((["check", "--json"], ["--project", "check", "--json", "check"],
-                                          ["--json=true", "--project=" + str(task), "check"])):
+            for args in (["check", "--json"], ["--project", "check", "--json", "check"],
+                         ["--json=true", "--project=" + str(task), "check"]):
                 with self.subTest(args=args):
-                    output = Path(tmp) / f"run {index}"
-                    output.mkdir()
-                    launcher = loop.builder_fid(launch, output, str(script), settings, base=base)
-                    result = subprocess.run([launcher, *args], cwd=task, env=env, capture_output=True, text=True)
-                    self.assertEqual(result.returncode, 1, result.stderr)
-                    self.assertIn("low disk space: 'relative drive': 1.00 GiB", result.stderr)
-                    self.assertEqual(result.stdout, "")
-                    # A waiting park must still reach fid even after a stop.
-                    park = ["--json", "park", "--hold", "HLD-123abc", "--waiting", "check"]
-                    result = subprocess.run([launcher, *park], cwd=task, env=env, capture_output=True, text=True)
-                    self.assertEqual(result.returncode, 4, result.stderr)
-                    self.assertEqual(json.loads(result.stderr), [str(task), park])
-                    self.assertEqual(result.stdout, "")
+                    with mock.patch.object(os, "statvfs", side_effect=statvfs), \
+                            self.assertRaisesRegex(RuntimeError, "low disk space: 'relative drive': 1.00 GiB"), \
+                            loop.builder_fid(launch, str(script), settings, base=base) as launcher:
+                        refused = subprocess.run([launcher, *args], cwd=task, env=env, capture_output=True, text=True)
+                        # A waiting park must still reach fid even after a stop.
+                        park = ["--json", "park", "--hold", "HLD-123abc", "--waiting", "check"]
+                        parked = subprocess.run([launcher, *park], cwd=task, env=env, capture_output=True, text=True)
+                    self.assertEqual(refused.returncode, 1, refused.stderr)
+                    self.assertIn("low disk space: 'relative drive': 1.00 GiB", refused.stderr)
+                    self.assertEqual(refused.stdout, "")
+                    self.assertEqual(parked.returncode, 4, parked.stderr)
+                    self.assertEqual(json.loads(parked.stderr), [str(task), park])
+                    self.assertEqual(parked.stdout, "")
+
+    def test_disk_space_builder_launcher_does_not_reuse_abandoned_admission(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-disk-") as tmp:
+            launch = Path(tmp)
+            (launch / ".git").mkdir()
+            sampled, release = threading.Event(), threading.Event()
+            def statvfs(path):
+                if not sampled.is_set():
+                    sampled.set()
+                    if not release.wait(30):
+                        raise RuntimeError("test did not release the first disk observation")
+                    free = 8 * 2**30 // 4096
+                else:
+                    free = 0
+                return os.statvfs_result((4096, 4096, 2**30, 2**30, free, 1, 1, 1, 0, 255))
+            settings = [{"path": str(launch), "warn_gib": 4, "stop_gib": 2}]
+            with mock.patch.object(os, "statvfs", side_effect=statvfs), \
+                    self.assertRaisesRegex(RuntimeError, "low disk space: .*0.00 GiB"), \
+                    loop.builder_fid(launch, shutil.which("true"), settings, base=launch) as launcher:
+                command = [launcher, "--json", "check"]
+                env = isolated_env(launch)
+                # Kill the first client before its successful admission
+                # arrives. The next check must obtain its own reading.
+                with subprocess.Popen(command, cwd=launch, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as abandoned:
+                    started = sampled.wait(30)
+                    abandoned.kill()
+                    abandoned.wait()
+                    release.set()
+                result = subprocess.run(command, cwd=launch, env=env, capture_output=True,
+                                        text=True, timeout=30)
+            self.assertTrue(started)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(f"low disk space: {str(launch)!r}: 0.00 GiB", result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_disk_space_builder_launcher_preserves_long_stop_reason(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-disk-") as tmp:
+            launch = Path(tmp)
+            (launch / ".git").mkdir()
+            settings = [{"path": f"/fixture/{index}/" + "x" * 1000, "warn_gib": 4, "stop_gib": 2}
+                        for index in range(20)]
+            blocks = os.statvfs_result((4096, 4096, 2**30, 2**30, 0, 1, 1, 1, 0, 255))
+            write = os.write
+            def partial_write(fd, data):
+                # A nonblocking pipe may accept only part of a long frame.
+                return write(fd, data[:4096])
+            result = None
+            with mock.patch.object(os, "statvfs", return_value=blocks), \
+                    mock.patch.object(os, "write", side_effect=partial_write), \
+                    self.assertRaisesRegex(RuntimeError, "low disk space") as stopped, \
+                    loop.builder_fid(launch, shutil.which("true"), settings, base=launch) as launcher:
+                try:
+                    result = subprocess.run([launcher, "--json", "check"], cwd=launch, env=isolated_env(launch),
+                                            capture_output=True, text=True, timeout=30)
+                except subprocess.TimeoutExpired:
+                    pass
+            self.assertIsNotNone(result, "launcher hung reading a long refusal")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr.strip(), str(stopped.exception))
+            for setting in settings:
+                self.assertIn(f"{setting['path']!r}: 0.00 GiB", result.stderr)
+
+    def test_disk_space_builder_launcher_fails_if_guard_fails(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-disk-") as tmp:
+            launch = Path(tmp)
+            (launch / ".git").mkdir()
+            settings = [{"path": str(launch), "warn_gib": 4, "stop_gib": 2}]
+            with mock.patch.object(os, "statvfs", side_effect=RuntimeError("stub guard failure")), \
+                    self.assertRaisesRegex(RuntimeError, "builder disk-space guard failed: stub guard failure"), \
+                    loop.builder_fid(launch, shutil.which("true"), settings, base=launch) as launcher:
+                result = None
+                try:
+                    result = subprocess.run([launcher, "--json", "check"], cwd=launch, env=isolated_env(launch),
+                                            capture_output=True, text=True, timeout=30)
+                except subprocess.TimeoutExpired:
+                    pass
+            self.assertIsNotNone(result, "launcher hung after the guard failed")
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("builder disk-space guard unavailable", result.stderr)
+            self.assertEqual(result.stdout, "")
 
     def test_default_behind_rework_checks_and_hands_off(self):
         result, calls = self.run_loop("default-behind", usage="none")
