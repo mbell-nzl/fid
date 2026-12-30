@@ -262,14 +262,17 @@ def leftover_section(report):
         sections.append((start, end, section_items, [lines[i] for i in kept]))
         items.extend(section_items)
     return sections, list(dict.fromkeys(items)), kept_count
+def backlog_epic():
+    epic = os.getenv("LOOP_BACKLOG_EPIC", "FID-383e4e")
+    if not epic.strip(): raise RuntimeError("LOOP_BACKLOG_EPIC must name the backlog epic for discovered tasks")
+    return epic
 def file_leftovers(cwd, actor, task_id, report_path):
     with report_path.open(newline="") as stream: report = stream.read()
     sections, items, kept_count = leftover_section(report)
     if kept_count:
         print(f"left over: kept {kept_count} line{'s' if kept_count != 1 else ''} in the PR body ({task_id})", flush=True)
     if not items: return report_path
-    epic = os.getenv("LOOP_BACKLOG_EPIC", "FID-383e4e")
-    if not epic.strip(): raise RuntimeError("LOOP_BACKLOG_EPIC must name the backlog epic for Left over tasks")
+    epic = backlog_epic()
     if not actor.startswith("agent:"): raise RuntimeError("Left over tasks require an agent builder actor so they await acceptance")
     rendered = {}
     for text in items:
@@ -338,10 +341,12 @@ def record_answers(cwd, actor, task_id, path, *, unchanged_handoff=None):
                 raise ValueError("unchanged rework needs new evidence for " + ", ".join(sorted(missing)))
     except (OSError, ValueError) as error:
         raise RuntimeError(f"invalid answers file {path}: {error}") from error
+    epic = backlog_epic() if any(verb == "defer" for verb, *_ in pending) else None
     for verb, finding_id, text, summary in pending:
         if verb == "defer" and summary is None:
             print(f"finding: {finding_id}: filing without summary (missing or invalid)", flush=True)
         response = fid(cwd, "finding", verb, finding_id, "--actor", actor, "--text" if verb == "answer" else "--title", text,
+                       *(["--epic", epic] if verb == "defer" else []),
                        *(["--summary", summary] if summary is not None else []))
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)

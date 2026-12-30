@@ -157,7 +157,10 @@ A run proceeds as follows:
    loudly. Commands have no retry key, so skip findings whose `review list`
    responses already include this builder, even after a partial recording
    and restart. fid posts the comments; print pending delivery warnings and
-   continue. Deferrals create tasks awaiting Mark's `fid accept`.
+   continue. Deferrals create tasks in `LOOP_BACKLOG_EPIC`, awaiting Mark's
+   `fid accept`. This keeps the reviewed epic's plan approval current.
+   If a new deferral is pending, a blank or whitespace-only backlog setting
+   is refused before any responses from the file are recorded.
    A deferral may include a `summary` string of at most 500 Unicode code
    points after trimming, with no embedded controls or line breaks. Pass a
    usable summary to `fid finding defer --summary`; a missing, non-text or
@@ -362,7 +365,7 @@ and retained outputs before restarting. It does not blindly retry commands.
 | `LOOP_FID` | `fid`; a single executable path |
 | `LOOP_GH_REPO` | `mbell-nzl/fid`; the explicit owner/repository passed to gh |
 | `LOOP_EPIC` | Unset; scope both worktrees' `next` calls, draft PR readiness and epic validation checks to this epic when set |
-| `LOOP_BACKLOG_EPIC` | `FID-383e4e` (fid's Later epic); destination for builder leftovers, independent of `LOOP_EPIC`; set this to the project's backlog epic in another project |
+| `LOOP_BACKLOG_EPIC` | `FID-383e4e` (fid's Later epic); destination for builder leftovers and deferred findings, independent of `LOOP_EPIC`; set this to the project's backlog epic in another project |
 | `LOOP_BUILDER_ACTOR` | `agent:sol-builder` |
 | `LOOP_JUDGE_ACTOR` | `agent:sol-judge`. Must differ from the builder and both reviewers. |
 | `LOOP_JUDGE_MODEL` | `openai/gpt-6.1-sol` |

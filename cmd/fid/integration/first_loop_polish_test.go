@@ -70,7 +70,12 @@ func TestFirstLoopFindingAnswers(t *testing.T) {
 	for _, scenario := range []string{"delivered", "restart", "pending"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			j := newFirstLoop(t, "answers")
+			j := newFirstLoop(t, "answers", true)
+			w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+			approval := p21Path(t, w.call("show", j.epic), "result", "epic_approval").(map[string]any)
+			if approval["state"] != "current" || approval["decision_id"] == nil {
+				t.Fatalf("source epic must have a current approval before building: %v", approval)
+			}
 			switch scenario {
 			case "restart":
 				firstLoopReplaceStub(t, j, "gh", `if Path(sys.argv[0]).name == "gh":`, `if Path(sys.argv[0]).name == "gh":
@@ -90,6 +95,10 @@ func TestFirstLoopFindingAnswers(t *testing.T) {
 			out := j.run(t, 0)
 			if scenario == "pending" && !strings.Contains(out, "review-post-pending") {
 				t.Fatalf("pending response delivery was not printed: %s", out)
+			}
+			current := p21Path(t, w.call("show", j.epic), "result", "epic_approval").(map[string]any)
+			if current["state"] != "current" || current["decision_id"] != approval["decision_id"] {
+				t.Fatalf("deferral changed the source epic's approval: %v -> %v", approval, current)
 			}
 			firstLoopAssertAnswers(t, j, scenario != "pending")
 		})
@@ -169,14 +178,31 @@ func firstLoopAssertAnswers(t *testing.T, j firstLoop, delivered bool) {
 		}
 		if finding["severity"] == "minor" {
 			deferred := response["deferred_task"].(map[string]any)
-			if deferred["title"] != "Document the retry example" {
-				t.Fatal(deferred)
+			if deferred["title"] != "Document the retry example" || deferred["epic_id"] != j.backlog ||
+				response["finding_id"] != finding["id"] {
+				t.Fatalf("deferral receipt lost destination or finding: %v", response)
 			}
-			shown := w.call("show", deferred["id"].(string))
-			if p21PathString(t, shown, "result", "issue", "status") != "todo" {
-				t.Fatalf("deferral did not create work awaiting acceptance: %v", shown)
+			id := deferred["id"].(string)
+			shown := w.call("show", id)
+			issue := p21Path(t, shown, "result", "issue").(map[string]any)
+			if issue["status"] != "todo" || issue["parent_id"] != j.backlog {
+				t.Fatalf("deferral did not create work awaiting acceptance in the backlog: %v", issue)
 			}
-			loopQueueReason(t, w.call("next", "--explain"), deferred["id"].(string), "not-accepted")
+			criteria := issue["acceptance_criteria"].([]any)
+			if len(criteria) != 1 || !strings.Contains(criteria[0].(map[string]any)["text"].(string), "Address "+finding["id"].(string)+": Retry explanation") {
+				t.Fatalf("discovery criterion lost the original finding: %v", criteria)
+			}
+			linked := false
+			for _, value := range p21Path(t, w.call("link", "list", id, "--type", "issue"), "result", "links").([]any) {
+				link := value.(map[string]any)
+				if link["relation"] == "discovered_from" && link["direction"] == "outgoing" && link["entity_id"] == j.task {
+					linked = true
+				}
+			}
+			if !linked {
+				t.Fatalf("deferred task %s has no discovery link to %s", id, j.task)
+			}
+			loopQueueReason(t, w.call("next", "--explain"), id, "not-accepted")
 		}
 		var posts int
 		var bodies []string
