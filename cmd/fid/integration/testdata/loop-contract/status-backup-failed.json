@@ -1,0 +1,32 @@
+{
+  "contract_version": "fid-cli.v2",
+  "exit": 0,
+  "ok": true,
+  "operation": "project.status",
+  "result": {
+    "backup.consecutive_failures": 1,
+    "backup.latest.failure.kind": "no-target",
+    "backup.latest.outcome": "failed",
+    "backup.record_error": null,
+    "ci_candidates?[].epic_id": null,
+    "ci_candidates?[].handoff_id": null,
+    "ci_candidates?[].head": null,
+    "ci_candidates?[].pr": null,
+    "ci_candidates?[].required_checks": null,
+    "ci_candidates?[].task_id": null,
+    "needs_you[].kind": [],
+    "needs_you[].subject.id": [],
+    "warnings?[].kind": [
+      "checks-not-configured",
+      "test-paths-not-configured"
+    ],
+    "warnings?[].next_action": [
+      "add checks to [lanes.routine], [lanes.standard] and [lanes.assured], then merge .fid.toml and git fetch",
+      "add [review] test_adequacy, then merge .fid.toml and git fetch"
+    ],
+    "warnings?[].summary": [
+      "No checks set for Routine, Standard, Assured in .fid.toml",
+      "No test paths set in .fid.toml"
+    ]
+  }
+}

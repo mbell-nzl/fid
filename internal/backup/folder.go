@@ -72,23 +72,23 @@ func firstLine(path string) ([]byte, error) {
 	return bytes.TrimSpace(line), nil
 }
 
-// checkFolder refuses to replace the project's folder at parent unless this
+// folderAncestor refuses to replace the project's folder at parent unless this
 // ledger wrote it: its manifest must name this ledger's genesis Event and
-// a terminal Event still present in this ledger's journal.
+// a terminal Event to find in the validated export.
 // Clones of one project each make a ledger with the project's ID, as does
 // fid init on a new machine, and a backup of one would otherwise replace
 // the other's, which may be its only copy. A folder that names no ledger,
 // or can't be read as one, is refused too.
-func (run *attempt) checkFolder(repository clone, parent string) error {
+func (run *attempt) folderAncestor(repository clone, parent string) (string, error) {
 	if parent == "" {
-		return nil
+		return "", nil
 	}
 	listed, err := repository.text("ls-tree", "-z", parent, "--", run.projectID)
 	if err != nil {
-		return failure(KindInternal, err, "read the backup repository's tree")
+		return "", failure(KindInternal, err, "read the backup repository's tree")
 	}
 	if listed == "" {
-		return nil
+		return "", nil
 	}
 	var written struct {
 		GenesisEventHash  string `json:"genesis_event_hash"`
@@ -97,35 +97,23 @@ func (run *attempt) checkFolder(repository clone, parent string) error {
 	detail := fmt.Sprintf("%s/%s does not name the ledger that wrote it; this ledger's genesis Event is %s", run.projectID, ManifestName, run.genesis)
 	if payload, err := repository.run(nil, "cat-file", "blob", parent+":"+run.projectID+"/"+ManifestName); err == nil &&
 		json.Unmarshal([]byte(payload), &written) == nil && written.GenesisEventHash != "" {
-		if written.GenesisEventHash == run.genesis {
-			found, err := containsEventHash(run.options.WorkspaceRoot, written.TerminalEventHash)
-			if err != nil {
-				return failure(KindExportFailed, err, "check the ledger's backup ancestry")
-			}
-			if found {
-				return nil
-			}
-			detail = fmt.Sprintf("%s/%s names terminal Event %q, which is not in this ledger's journal", run.projectID, ManifestName, written.TerminalEventHash)
-		} else {
+		if written.GenesisEventHash != run.genesis {
 			detail = fmt.Sprintf("%s/%s names the ledger whose genesis Event is %s; this ledger's is %s", run.projectID, ManifestName, written.GenesisEventHash, run.genesis)
+		} else if written.TerminalEventHash != "" {
+			return written.TerminalEventHash, nil
+		} else {
+			detail = run.missingAncestor(written.TerminalEventHash)
 		}
 	}
+	return "", run.differentLedger(detail)
+}
+
+func (run *attempt) missingAncestor(hash string) string {
+	return fmt.Sprintf("%s/%s names terminal Event %q, which is not in this ledger's journal", run.projectID, ManifestName, hash)
+}
+
+func (run *attempt) differentLedger(detail string) error {
 	return &Error{Kind: KindDifferentLedger, Detail: detail, Message: fmt.Sprintf(
 		"the backup repository's %s/ holds another ledger's backup, so fid won't replace it; if that backup is no longer needed, remove %s/ from the backup repository's %s",
 		run.projectID, run.projectID, Branch)}
-}
-
-// Compare canonical Event hashes, not IDs or counts: copies of the same
-// ledger can append different Events under the same next ID.
-func containsEventHash(workspaceRoot, wanted string) (bool, error) {
-	if wanted == "" {
-		return false, nil
-	}
-	found := false
-	err := journal.Visit(filepath.Join(config.LedgerDir(workspaceRoot), config.JournalDirName), func(event journal.Event) (bool, error) {
-		hash, err := journal.HashEvent(event)
-		found = err == nil && hash == wanted
-		return found, err
-	})
-	return found, err
 }

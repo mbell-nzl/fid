@@ -2713,6 +2713,91 @@ else:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(c[0] == "fid" for c in calls))
 
+    def test_one_backup_timeout_allows_the_next_loop_step(self):
+        result, calls = self.run_loop("review-streams", settings={"STUB_BACKUP_OUTCOMES": "timeout,pushed"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("backup-timeout", result.stderr)
+        self.assertIn("continuing", result.stderr)
+        commands = [c[2][1] for c in calls if c[0] == "fid"]
+        backups = [i for i, command in enumerate(commands) if command == "backup"]
+        self.assertEqual(len(backups), 2, commands)
+        self.assertIn("review", commands[backups[0]+1:backups[1]])
+
+    def test_backup_timeout_with_concurrent_success_allows_the_next_loop_step(self):
+        for outcome in ("pushed", "unchanged"):
+            with self.subTest(outcome=outcome):
+                result, calls = self.run_loop("review-streams", settings={
+                    "STUB_BACKUP_OUTCOMES": f"timeout-recovered-{outcome},pushed"})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("backup timed out; continuing", result.stderr)
+                self.assertIn("backup-timeout", result.stderr)
+                commands = [c[2][1] for c in calls if c[0] == "fid"]
+                backups = [i for i, command in enumerate(commands) if command == "backup"]
+                self.assertEqual(len(backups), 2, commands)
+                self.assertEqual(commands[backups[0]+1], "status")
+                self.assertIn("review", commands[backups[0]+1:backups[1]])
+
+    def test_two_consecutive_backup_timeouts_stop_the_loop(self):
+        result, calls = self.run_loop("review-streams", settings={"STUB_BACKUP_OUTCOMES": "timeout,timeout"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("backup timed out; continuing", result.stderr)
+        self.assertIn("loop stopped:", result.stderr)
+        self.assertIn("backup-timeout", result.stderr)
+        commands = [c[2][1] for c in calls if c[0] == "fid"]
+        backups = [i for i, command in enumerate(commands) if command == "backup"]
+        self.assertEqual(len(backups), 2, commands)
+        self.assertIn("review", commands[backups[0]+1:backups[1]])
+        self.assertNotIn("next", commands[backups[1]+1:])
+
+    def test_backup_timeout_after_an_earlier_loop_failed_stops(self):
+        result, calls = self.run_loop("review-streams", settings={"STUB_BACKUP_OUTCOMES": "timeout",
+                                                                 "STUB_BACKUP_PREVIOUS_FAILURES": "1"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("loop stopped:", result.stderr)
+        self.assertNotIn("continuing", result.stderr)
+        commands = [c[2][1] for c in calls if c[0] == "fid"]
+        self.assertEqual(commands.count("backup"), 1, commands)
+
+    def test_nonretryable_backup_timeout_stops_without_checking_status(self):
+        result, calls = self.run_loop("review-streams", settings={"STUB_BACKUP_OUTCOMES": "timeout-nonretryable"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("backup-timeout", result.stderr)
+        self.assertNotIn("continuing", result.stderr)
+        commands = [c[2][1] for c in calls if c[0] == "fid"]
+        self.assertEqual(commands[commands.index("backup"):], ["backup"])
+
+    def test_status_requires_backup_record_fields(self):
+        status = {"needs_you": [], "backup": {"consecutive_failures": 1, "record_error": None,
+                                             "latest": {"outcome": "failed", "failure": {"kind": "timeout"}}}}
+        def reply(result):
+            envelope = {"contract_version": "fid-cli.v2", "ok": True, "operation": "project.status", "result": result}
+            return subprocess.CompletedProcess([], 0, json.dumps(envelope), "")
+        for path in ("backup", "backup.consecutive_failures", "backup.record_error", "backup.latest",
+                     "backup.latest.outcome", "backup.latest.failure", "backup.latest.failure.kind"):
+            with self.subTest(path=path):
+                result = json.loads(json.dumps(status))
+                parent = result
+                *parents, key = path.split(".")
+                for part in parents:
+                    parent = parent[part]
+                del parent[key]
+                with mock.patch.object(loop.sp, "run", return_value=reply(result)):
+                    with self.assertRaisesRegex(RuntimeError, "fid .*status"):
+                        loop.fid(".", "status")
+        for latest in (None, {"outcome": "pushed", "failure": None}, status["backup"]["latest"]):
+            with self.subTest(latest=latest):
+                result = {"needs_you": [], "backup": {**status["backup"], "latest": latest}}
+                with mock.patch.object(loop.sp, "run", return_value=reply(result)):
+                    self.assertEqual(loop.fid(".", "status"), result)
+
+    def test_backup_timeout_without_a_record_stops_the_loop(self):
+        result, calls = self.run_loop("review-streams", settings={"STUB_BACKUP_OUTCOMES": "timeout-unrecorded"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("backup-timeout", result.stderr)
+        self.assertNotIn("continuing", result.stderr)
+        commands = [c[2][1] for c in calls if c[0] == "fid"]
+        self.assertEqual(commands[commands.index("backup"):], ["backup", "status"])
+
     def test_failure_cleanup_reports_errors_and_attempts_backup(self):
         for scenario in ("park-failure", "backup-failure"):
             with self.subTest(scenario=scenario):

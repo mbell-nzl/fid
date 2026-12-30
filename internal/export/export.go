@@ -103,6 +103,10 @@ type archiveEntry struct {
 
 // Create writes a byte-stable archive from the current journal facts.
 func Create(options CreateOptions) (Summary, error) {
+	return create(options, true)
+}
+
+func create(options CreateOptions, validateEvents bool) (Summary, error) {
 	if strings.TrimSpace(options.WorkspaceRoot) == "" || strings.TrimSpace(options.ArchivePath) == "" {
 		return Summary{}, fmt.Errorf("create export: workspace root and archive path are required")
 	}
@@ -115,7 +119,7 @@ func Create(options CreateOptions) (Summary, error) {
 		return Summary{}, fmt.Errorf("create export: allocate chunks: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
-	entries, eventCount, terminalHash, err := journalArchiveEntries(options.WorkspaceRoot, scratch)
+	entries, eventCount, terminalHash, err := journalArchiveEntries(options.WorkspaceRoot, scratch, validateEvents)
 	if err != nil {
 		return Summary{}, err
 	}

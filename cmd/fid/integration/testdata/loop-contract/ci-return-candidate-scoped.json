@@ -4,6 +4,10 @@
   "ok": true,
   "operation": "project.status",
   "result": {
+    "backup.consecutive_failures": 0,
+    "backup.latest.failure.kind": null,
+    "backup.latest.outcome": null,
+    "backup.record_error": null,
     "ci_candidates?[].epic_id": [
       "\u003cFID\u003e"
     ],

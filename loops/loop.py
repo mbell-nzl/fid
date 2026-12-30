@@ -22,6 +22,9 @@ def required(value, path):
 class FidFailure(RuntimeError):
     def __init__(self, args, reply, raw):
         self.code = reply["error"]["code"]
+        self.retryable = reply["error"]["retryable"]
+        details = reply["error"].get("details")
+        self.reason = details.get("reason") if isinstance(details, dict) else None
         super().__init__(f"fid {args}: {self.code}; reply={raw!r}")
 
 def fid(cwd, *args):
@@ -41,6 +44,10 @@ def fid(cwd, *args):
                     raise ValueError("error must contain a string code and boolean retryable")
             if reply["contract_version"] == "fid-cli.v2" and p.returncode != 0 and reply["ok"] is False and reply["error"]["retryable"]:
                 details = reply["error"].get("details")
+                if args[0] == "backup" and reply["error"]["code"] == "repository-unavailable" and isinstance(details, dict) and details.get("reason") == "backup-timeout":
+                    # A timeout is already recorded. Leave the retry to the
+                    # next loop step so a slow backup cannot consume this one.
+                    raise FidFailure(args, reply, raw)
                 if reply["error"]["code"] == "repository-unavailable" and isinstance(details, dict) and details.get("reason") == "changed-during-capture":
                     if capture_retried:
                         raise FidFailure(args, reply, raw)
@@ -78,6 +85,25 @@ def fid(cwd, *args):
             return result
         except (ValueError, KeyError, TypeError) as e:
             raise RuntimeError(f"fid {args}: {e}; reply={raw!r}; stdout={p.stdout!r}; stderr={p.stderr!r}") from e
+
+def backup_after_step(cwd):
+    try:
+        result = fid(cwd, "backup")
+    except FidFailure as error:
+        if not error.retryable or error.code != "repository-unavailable" or error.reason != "backup-timeout":
+            raise
+        # The shared record also counts failures across loops and restarts.
+        health = fid(cwd, "status")["backup"]
+        failures, latest = health["consecutive_failures"], health["latest"]
+        if health["record_error"] is not None or not latest:
+            raise
+        first_timeout = failures == 1 and latest["outcome"] == "failed" and latest["failure"]["kind"] == "timeout"
+        recovered = failures == 0 and latest["outcome"] in ("pushed", "unchanged")
+        if not (first_timeout or recovered):
+            raise
+        print(f"backup timed out; continuing: {error}", file=sys.stderr, flush=True)
+        return
+    print("backup:", json.dumps(result), flush=True)
 
 def next_work(cwd, actor, model, claim=False):
     scope = ["--epic", os.environ["LOOP_EPIC"]] if os.getenv("LOOP_EPIC") else []
@@ -902,7 +928,7 @@ def main():
                 if clean_default_update(cwd, actor, model, work, hold, output, branch):
                     ACTIVE = None
                     return_failed_ci(build, actors[0], fid(build, "status"))
-                    print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
+                    backup_after_step(cwd)
                     continue
             elif cause == "default-conflict":
                 run(cwd, "git", "merge", "--no-edit", work["rework"]["default_ref"], allowed=(0, 1))
@@ -945,7 +971,7 @@ def main():
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
         ACTIVE = None
         return_failed_ci(build, actors[0], fid(build, "status"))
-        print("backup:", json.dumps(fid(cwd, "backup")), flush=True)
+        backup_after_step(cwd)
 
 if __name__ == "__main__":
     try: main()

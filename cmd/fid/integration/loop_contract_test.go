@@ -166,6 +166,7 @@ func TestLoopContractDeclaration(t *testing.T) {
 	}
 	for operation, paths := range map[string][]string{
 		"next.claim":        {"hold.model"},
+		"project.status":    {"backup.consecutive_failures", "backup.record_error", "backup.latest.outcome", "backup.latest.failure.kind"},
 		"rework.ci-failure": {"id", "task_id", "returned"},
 		"merge.record":      {"id", "task_id", "handoff_id", "head", "actor", "at", "attempt_key"},
 		"merge.finish":      {"id", "intent_id", "outcome", "merge_commit", "actor", "at"},

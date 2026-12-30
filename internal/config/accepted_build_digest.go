@@ -24,6 +24,9 @@ var runningBuildDigest = sync.OnceValues(func() (string, error) {
 	return fmt.Sprintf("sha256:%x", hash.Sum(nil)), nil
 })
 
+// RunningBuildDigest identifies the exact executable executing a validation.
+func RunningBuildDigest() (string, error) { return runningBuildDigest() }
+
 func (stamp *buildStamp) identify() error {
 	if stamp.digest == "" {
 		digest, err := runningBuildDigest()

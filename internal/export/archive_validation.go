@@ -25,6 +25,10 @@ type ValidateOptions struct {
 }
 
 func Validate(options ValidateOptions) (Validation, error) {
+	return validate(options, nil)
+}
+
+func validate(options ValidateOptions, backup *backupValidation) (Validation, error) {
 	archivePath := options.ArchivePath
 	archiveDigest, err := fileDigest(archivePath)
 	if err != nil {
@@ -81,7 +85,7 @@ func Validate(options ValidateOptions) (Validation, error) {
 		checks = append(checks, validateManifestEntries(manifest, entries)...)
 		profileChecks := append(validateManifestSources(manifest), validateCapabilities(manifest)...)
 		if len(checks) == 0 {
-			journalChecks := validateJournalEntries(manifest, entries, options.MigrationsFS)
+			journalChecks := validateJournalEntries(manifest, entries, options.MigrationsFS, backup)
 			// An old profile cannot disguise removed history as a mere profile mismatch.
 			// Entry integrity still precedes semantic inspection of archive contents.
 			unsupported := false
@@ -238,7 +242,7 @@ func validateCapabilities(manifest manifest) []Check {
 	return nil
 }
 
-func validateJournalEntries(manifest manifest, entries map[string]scannedEntry, migrationsFS fs.FS) []Check {
+func validateJournalEntries(manifest manifest, entries map[string]scannedEntry, migrationsFS fs.FS, backup *backupValidation) []Check {
 	paths := make([]string, 0)
 	for path := range entries {
 		if strings.HasPrefix(path, "journal/") {
@@ -253,32 +257,37 @@ func validateJournalEntries(manifest manifest, entries map[string]scannedEntry, 
 			}
 		}
 	}
-	var count int
-	var terminalHash string
-	tracker := newJournalTracker()
-	var semantic *semanticValidator
+	if backup != nil && manifest.ProjectionSchema == fiddb.ActiveMigrationVersion {
+		if state := backup.resume(manifest.EventCount); state != nil {
+			backup.result.Mode = "incremental"
+			checks := validateJournalSequence(manifest, entries, paths, state, backup)
+			_ = state.semantic.close()
+			if len(checks) == 0 {
+				return checks
+			}
+			// An unavailable, inconsistent or stale checkpoint is only an
+			// optimization failure. Retry using the complete history.
+		}
+	}
+	if backup != nil {
+		backup.result.Mode = "full"
+	}
+	state := newJournalValidationState()
 	if manifest.Schema == manifestSchema {
 		var err error
-		semantic, err = newSemanticValidator(migrationsFS, manifest.ProjectionSchema)
+		state.semantic, err = newSemanticValidator(migrationsFS, manifest.ProjectionSchema)
 		if err != nil {
 			return []Check{check("schema-unsupported", nil, err.Error())}
 		}
 	}
-	defer func() { _ = semantic.close() }()
+	defer func() { _ = state.semantic.close() }()
+	return validateJournalSequence(manifest, entries, paths, state, backup)
+}
+
+func validateJournalSequence(manifest manifest, entries map[string]scannedEntry, paths []string, state *journalValidationState, backup *backupValidation) []Check {
 	for _, path := range paths {
 		_, err := streamArchiveMember(archiveMember{file: entries[path].File, path: path}, newArchiveByteBudget(), func(input io.Reader) error {
-			return readEventLines(input, func(line []byte) error {
-				hash, err := validateJournalLine(line, tracker)
-				if err != nil {
-					return err
-				}
-				count++
-				terminalHash = hash
-				if semantic != nil {
-					return semantic.accept(line)
-				}
-				return nil
-			})
+			return readEventLines(input, state.accept)
 		})
 		if err != nil {
 			code := "journal-invalid"
@@ -291,18 +300,23 @@ func validateJournalEntries(manifest manifest, entries map[string]scannedEntry, 
 		}
 	}
 	checks := make([]Check, 0)
-	if count != manifest.EventCount {
+	if state.count != manifest.EventCount || state.count < state.prefixCount {
 		checks = append(checks, check("journal-invalid", nil, "manifest Event count differs from journal"))
 	}
-	if terminalHash != manifest.TerminalEventHash {
+	if state.terminal != manifest.TerminalEventHash {
 		checks = append(checks, check("terminal-hash-mismatch", nil, "manifest terminal Event hash differs from journal"))
 	}
-	if semantic != nil {
-		facts, err := semantic.finish()
+	if state.semantic != nil {
+		facts, err := state.semantic.finish()
 		if err != nil {
 			checks = append(checks, check("reference-invalid", nil, err.Error()))
 		} else {
 			checks = append(checks, validateSemanticManifest(manifest, entries, facts)...)
+		}
+	}
+	if len(checks) == 0 && backup != nil {
+		if err := backup.checked(state); err != nil {
+			checks = append(checks, check("reference-invalid", nil, err.Error()))
 		}
 	}
 	return checks
