@@ -2373,7 +2373,7 @@ else:
                 path = Path(tmp) / "answers.json"
                 path.write_text(json.dumps(entries))
                 recorded, attempts = {}, []
-                def fid_reply(cwd, *args):
+                def fid_reply(cwd, *args, before_attempt=None, deadline=None):
                     if args[:2] == ("review", "list"):
                         return {"rounds": [{"findings": [
                             {"id": entry["finding_id"], "severity": "minor" if "summary" in entry else "nit",
@@ -2381,6 +2381,8 @@ else:
                              "responses": [recorded[entry["finding_id"]]] if entry["finding_id"] in recorded else []}
                             for entry in entries]}]}
                     if args == ("status",): return {"warnings": []}
+                    if args == ("show", "FID-source"): return {"issue": {"parent_id": "FID-source-epic"}}
+                    if before_attempt is not None: before_attempt(180)
                     finding = args[2]
                     self.assertNotIn(finding, recorded, "retry must skip a recorded response")
                     attempts.append(args)
@@ -2390,22 +2392,108 @@ else:
                     if len(recorded) == stop_after:
                         raise RuntimeError("lost reply after durable write")
                     return {"response": recorded[finding]}
-                with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print") as output:
+                with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                     mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print") as output:
                     if stop_after:
                         with self.assertRaisesRegex(RuntimeError, "lost reply"):
-                            loop.record_answers(tmp, "agent:builder", "FID-source", path)
-                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
-                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                            loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
                 self.assertEqual(attempts, [
-                    ("finding", "defer", "F-good", "--actor", "agent:builder", "--title", "Good summary", "--summary", summary),
-                    ("finding", "defer", "F-missing", "--actor", "agent:builder", "--title", "Missing summary"),
-                    ("finding", "defer", "F-invalid", "--actor", "agent:builder", "--title", "Long summary"),
+                    ("finding", "defer", "F-good", "--actor", "agent:builder", "--title", "Good summary", "--epic", "FID-backlog", "--summary", summary),
+                    ("finding", "defer", "F-missing", "--actor", "agent:builder", "--title", "Missing summary", "--epic", "FID-backlog"),
+                    ("finding", "defer", "F-invalid", "--actor", "agent:builder", "--title", "Long summary", "--epic", "FID-backlog"),
                     ("finding", "answer", "F-answer", "--actor", "agent:builder", "--text", "Fixed in `abc123`."),
                 ])
                 warnings = [c.args[0] for c in output.call_args_list if "without summary" in c.args[0]]
                 self.assertEqual(len(warnings), 2)
                 for finding in ("F-missing", "F-invalid"):
                     self.assertTrue(any(finding in warning for warning in warnings))
+
+    def test_move_between_deferrals_refuses_remaining_deferral(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "answers.json"
+            path.write_text(json.dumps([
+                {"finding_id": "F-first", "defer": "First follow up"},
+                {"finding_id": "F-next", "defer": "Next follow up"},
+            ]))
+            findings = {"rounds": [{"findings": [
+                {"id": "F-first", "open": True, "severity": "minor"},
+                {"id": "F-next", "open": True, "severity": "nit"},
+            ]}]}
+            recorded = []
+            def fid_reply(cwd, *args, before_attempt=None, deadline=None):
+                if args[:2] == ("review", "list"): return findings
+                if args == ("show", "FID-source"):
+                    # The person moves the task after the first response.
+                    return {"issue": {"parent_id": "FID-backlog" if recorded else "FID-source-epic"}}
+                if args == ("status",): return {"warnings": []}
+                if before_attempt is not None: before_attempt(180)
+                self.assertEqual(args[:2], ("finding", "defer"))
+                recorded.append(args[2])
+                return {"response": {}}
+            with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                 mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print"):
+                with self.assertRaisesRegex(RuntimeError, "LOOP_BACKLOG_EPIC is the reviewed task's epic FID-backlog"):
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+            self.assertEqual(recorded, ["F-first"])
+
+    def test_deferral_parent_read_shares_retry_budget(self):
+        findings = {"task_id": "FID-source", "rounds": [{
+            "id": "RND-review", "handoff_id": "HOF-current", "stream": "primary",
+            "profiles": ["code"], "verdict": "CHANGES", "current": True,
+            "findings": [{"id": "F-later", "profile": "code", "severity": "minor",
+                          "summary": "Follow up", "location": None, "evidence": "Example",
+                          "fix": "Add example", "open": True}]}]}
+        shown = {"issue": {"id": "FID-source", "parent_id": "FID-source-epic",
+                           "title": "Source", "spec_md_path": None, "acceptance_criteria": []},
+                 "checks": [], "handoff": None}
+        for scenario in ("locked-read", "slow-read"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "answers.json"
+                path.write_text(json.dumps([{"finding_id": "F-later", "defer": "Follow up"}]))
+                now, calls, delays = [0], [], []
+
+                def execute(argv, **kwargs):
+                    command = tuple(argv[2:4])
+                    calls.append(command)
+                    if command == ("review", "list"):
+                        operation, result = "review.list", findings
+                    elif command == ("show", "FID-source"):
+                        operation, result = "issue.show", shown
+                        if calls.count(command) > 1:
+                            if scenario == "locked-read":
+                                result = None
+                            else:
+                                now[0] += 1
+                    else:
+                        self.assertEqual(command, ("finding", "defer"))
+                        self.assertEqual(calls.count(command), 1, "deferral retried after its deadline")
+                        now[0] += 178
+                        operation, result = "finding.defer", None
+                    reply = {"contract_version": "fid-cli.v2", "operation": operation, "ok": result is not None}
+                    if result is not None:
+                        reply["result"] = result
+                        return subprocess.CompletedProcess(argv, 0, json.dumps(reply), "")
+                    reply["error"] = {"code": "lock-unavailable", "retryable": True}
+                    return subprocess.CompletedProcess(argv, 4, "", json.dumps(reply))
+
+                def sleep(delay):
+                    delays.append(delay)
+                    now[0] += delay
+                    self.assertLessEqual(now[0], 180, "parent read extended the retry budget")
+
+                with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                     mock.patch.object(loop.sp, "run", side_effect=execute), \
+                     mock.patch.object(loop.time, "monotonic", side_effect=lambda: now[0]), \
+                     mock.patch.object(loop.time, "sleep", side_effect=sleep), \
+                     contextlib.redirect_stderr(io.StringIO()), mock.patch("builtins.print"):
+                    with self.assertRaisesRegex(RuntimeError, "retry budget exhausted"):
+                        loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                self.assertEqual(calls, [("review", "list"), ("show", "FID-source"),
+                                         ("finding", "defer"), ("show", "FID-source")])
+                self.assertEqual(delays, [1, 1] if scenario == "locked-read" else [1])
+                self.assertEqual(now[0], 180)
 
     def test_deferral_summary_preflight(self):
         for value, expected in (
@@ -2419,15 +2507,85 @@ else:
                 path = Path(tmp) / "answers.json"
                 path.write_text(json.dumps([{"finding_id": "F-minor", "defer": "Task", "summary": value}]))
                 findings = {"rounds": [{"findings": [{"id": "F-minor", "open": True, "severity": "minor"}]}]}
-                with mock.patch.object(loop, "fid", side_effect=[findings, {}, {"warnings": []}]) as fid, \
+                def fid_reply(cwd, *args, before_attempt=None, deadline=None):
+                    if args[:2] == ("review", "list"): return findings
+                    if args == ("show", "FID-source"): return {"issue": {"parent_id": None}}
+                    if args == ("status",): return {"warnings": []}
+                    if before_attempt is not None: before_attempt(180)
+                    return {}
+                with mock.patch.dict(os.environ), \
+                     mock.patch.object(loop, "fid", side_effect=fid_reply) as fid, \
                      mock.patch("builtins.print") as output:
-                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
-                args = ("finding", "defer", "F-minor", "--actor", "agent:builder", "--title", "Task")
+                    os.environ.pop("LOOP_BACKLOG_EPIC", None)
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic=None)
+                args = ("finding", "defer", "F-minor", "--actor", "agent:builder", "--title", "Task", "--epic", "FID-383e4e")
                 if expected is not None: args += ("--summary", expected)
-                self.assertEqual(fid.call_args_list[1].args[1:], args)
-                self.assertEqual(fid.call_count, 3)
+                writes = [call.args[1:] for call in fid.call_args_list if call.args[1:3] == ("finding", "defer")]
+                self.assertEqual(writes, [args])
+                self.assertEqual(fid.call_count, 4)
                 warnings = [c.args[0] for c in output.call_args_list if "without summary" in c.args[0]]
                 self.assertEqual(len(warnings), int(expected is None))
+
+    def test_invalid_backlog_refuses_answers_file_with_deferral(self):
+        for epic in ("", " \t", "FID-source-epic"):
+            for severity in ("minor", "nit"):
+                with self.subTest(epic=epic, severity=severity), tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "answers.json"
+                    path.write_text(json.dumps([
+                        {"finding_id": "F-major", "answer": "Fixed."},
+                        {"finding_id": "F-later", "defer": "Follow up"},
+                    ]))
+                    findings = {"rounds": [{"findings": [
+                        {"id": "F-major", "open": True, "severity": "major"},
+                        {"id": "F-later", "open": True, "severity": severity},
+                    ]}]}
+                    with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": epic}), \
+                         mock.patch.object(loop, "fid", return_value=findings) as fid:
+                        with self.assertRaisesRegex(RuntimeError, "LOOP_BACKLOG_EPIC"):
+                            loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                    fid.assert_called_once_with(tmp, "review", "list", "FID-source")
+
+    def test_blank_backlog_allows_answers_without_new_deferrals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "answers.json"
+            path.write_text(json.dumps([{"finding_id": "F-major", "answer": "Fixed."}]))
+            findings = {"rounds": [{"findings": [{"id": "F-major", "open": True, "severity": "major"}]}]}
+            with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": ""}), \
+                 mock.patch.object(loop, "fid", side_effect=[findings, {}, {"warnings": []}]) as fid, \
+                 mock.patch("builtins.print"):
+                loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+            self.assertEqual(fid.call_args_list[1].args, (tmp, "finding", "answer", "F-major", "--actor", "agent:builder", "--text", "Fixed."))
+            self.assertEqual(fid.call_count, 3)
+
+    def test_backlog_retry_skips_recorded_deferral(self):
+        for epic in ("", "FID-source-epic"):
+            with self.subTest(epic=epic), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "answers.json"
+                path.write_text(json.dumps([
+                    {"finding_id": "F-later", "defer": "Follow up"},
+                    {"finding_id": "F-major", "answer": "Fixed."},
+                ]))
+                answer = {"id": "F-major", "open": True, "severity": "major", "responses": []}
+                findings = {"rounds": [{"findings": [
+                    {"id": "F-later", "open": False, "severity": "minor",
+                     "responses": [{"actor": "agent:builder", "deferred_task": {"id": "FID-deferred"}}]},
+                    answer,
+                ]}]}
+                writes = []
+                def fid_reply(cwd, *args):
+                    if args[:2] == ("review", "list"): return findings
+                    if args == ("status",): return {"warnings": []}
+                    writes.append(args)
+                    response = {"actor": "agent:builder", "text": "Fixed."}
+                    answer["responses"].append(response)
+                    return {"response": response}
+                with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": epic}), \
+                     mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print"):
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                self.assertEqual(writes, [
+                    ("finding", "answer", "F-major", "--actor", "agent:builder", "--text", "Fixed."),
+                ])
 
     def test_deferral_summary_only_allowed_on_deferrals(self):
         for entry in (
@@ -2442,7 +2600,7 @@ else:
                                                     for finding in ("F-first", "F-second")]}]}
                 with mock.patch.object(loop, "fid", return_value=findings) as fid:
                     with self.assertRaisesRegex(RuntimeError, "invalid answers file"):
-                        loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                        loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
                 fid.assert_called_once_with(tmp, "review", "list", "FID-source")
 
     def test_finding_recording_guards(self):
