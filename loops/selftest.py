@@ -61,6 +61,12 @@ def install_role_prompts(root):
 
 
 class Selftest(unittest.TestCase):
+    def setUp(self):
+        # Direct calls into the loop must also ignore the operator's settings.
+        disk_settings = mock.patch.dict(os.environ, {"LOOP_DISK_SPACE": ""})
+        disk_settings.start()
+        self.addCleanup(disk_settings.stop)
+
     def test_pr_title_uses_task_target(self):
         with tempfile.TemporaryDirectory(prefix="fid-loop-title-") as tmp:
             root = Path(tmp) / "build"
@@ -1529,7 +1535,7 @@ else:
                         self.assertIn(setting + " must name an executable", result.stderr)
                         self.assertEqual(calls, [], "empty commands must fail before fid, gh or agents run")
 
-    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None, held_model=None, review_text=None, inspect_runs=None, kept_build=False):
+    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None, held_model=None, review_text=None, inspect_runs=None, kept_build=False, disk_free=None, disk_after=None):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
@@ -1615,8 +1621,42 @@ else:
                 (root / ".git/RCL-held").write_text(json.dumps({"actor": actor, "model": model if held_model is None else held_model, "stream": stream, "hold": "RCL-held"}))
             # The Go test/check owns the watchdog for the whole self-test.
             # A per-scenario wall-clock budget flakes when other work uses CPU.
-            result = subprocess.run([sys.executable, str(SOURCE / "loop.py")], cwd=root, env=env,
-                                    capture_output=True, text=True)
+            command = [sys.executable, str(SOURCE / "loop.py")]
+            if disk_free is not None:
+                # Replace only the filesystem observation in the loop process.
+                # Drive depletion can follow a real stub event, independent of
+                # how many observations the loop makes before that event.
+                env["STUB_DISK_FREE"] = json.dumps(disk_free)
+                env["STUB_DISK_AFTER"] = json.dumps(disk_after)
+                driver = r"""
+import json, os, runpy, sys
+from pathlib import Path
+
+free = json.loads(os.environ["STUB_DISK_FREE"])
+change = json.loads(os.environ["STUB_DISK_AFTER"])
+log = Path(os.environ["STUB_ROOT"]) / "calls"
+def statvfs(path):
+    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    readings = free
+    if change and any(c[0] == change[0] and c[2][:len(change[1])] == change[1] for c in calls):
+        readings = change[2]
+    available = readings[os.fspath(path)]
+    with log.open("a") as stream:
+        stream.write(json.dumps(["disk-probe", str(Path.cwd()), [os.fspath(path)]]) + "\n")
+    if available is None:
+        raise PermissionError("stub access denied")
+    # POSIX statvfs result: block size and fragment size differ, and
+    # root-only free blocks must not count as available to this user.
+    return os.statvfs_result((8192, 4096, 2000 * 2**30 // 4096,
+                              1000 * 2**30 // 4096, available // 4096,
+                              2000, 1000, 1000, 0, 255))
+
+os.statvfs = statvfs
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
+                command = [sys.executable, "-c", driver, str(SOURCE / "loop.py")]
+            result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
             calls_path = root / ".git" / "calls"
             calls = [json.loads(line) for line in calls_path.read_text().splitlines()] if calls_path.exists() else []
             if inspect_runs:
@@ -2312,6 +2352,172 @@ else:
             self.assertIn("agent left uncommitted changes", message)
             self.assertIn("report.md", message)
             self.assertIn("Builder could not reproduce the finding", message)
+
+    def test_disk_space_settings(self):
+        gib = 2**30
+        linux, windows = "/fixture/linux", "/fixture/windows drive"
+        limits = [{"path": linux, "warn_gib": 4, "stop_gib": 2},
+                  {"path": windows, "warn_gib": 20, "stop_gib": 10}]
+        cases = (
+            ("unset", None, {}, None),
+            ("empty", [], {}, None),
+            ("enough", limits, {linux: 4*gib, windows: 20*gib}, None),
+            ("warning", limits, {linux: 4*gib, windows: 14*gib}, "warning"),
+            ("at-stop", limits, {linux: 4*gib, windows: 10*gib}, "warning"),
+            ("unreadable", limits, {linux: 4*gib, windows: None}, "unreadable"),
+            ("stop", limits, {linux: 4*gib, windows: 9*gib}, "stop"),
+            ("linux-stop", limits, {linux: 0, windows: 20*gib}, "stop"),
+            ("both-stop", limits, {linux: gib, windows: 9*gib}, "stop"),
+            ("unreadable-and-stop", limits, {linux: None, windows: 9*gib}, "stop"),
+        )
+        for name, setting, free, outcome in cases:
+            with self.subTest(name=name):
+                result, calls = self.run_loop("default-behind-edited", usage="none",
+                    settings={"LOOP_DISK_SPACE": json.dumps(setting) if setting is not None else None},
+                    disk_free=free)
+                commands = [c[2] for c in calls if c[0] == "fid"]
+                probes = [c[2][0] for c in calls if c[0] == "disk-probe"]
+                self.assertEqual(set(probes), set(free))
+                if outcome == "stop":
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("loop stopped:", result.stderr)
+                    if name in ("linux-stop", "both-stop"):
+                        self.assertIn(linux, result.stderr)
+                        self.assertIn("0.00 GiB" if name == "linux-stop" else "1.00 GiB", result.stderr)
+                        self.assertIn("2 GiB", result.stderr)
+                    if name != "linux-stop":
+                        self.assertIn(windows, result.stderr)
+                        self.assertIn("9.00 GiB", result.stderr)
+                        self.assertIn("10 GiB", result.stderr)
+                    self.assertIn("restart", result.stderr)
+                    self.assertEqual(commands, [], "low storage at startup must stop before fid calls")
+                    self.assertFalse(any(c[0] == "agent" or c[0] == "git" and c[2][:1] in (["merge"], ["worktree"]) for c in calls))
+                    if name == "unreadable-and-stop":
+                        self.assertIn(f"unreadable: {linux!r}", result.stderr)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(any(c[1] == "check" for c in commands), calls)
+                self.assertTrue(any(c[1] == "handoff" for c in commands), calls)
+                self.assertEqual(sum(c[0] == "agent" and c[2] != ["--version"] for c in calls), 1)
+                if outcome == "warning":
+                    lines = [line for line in result.stderr.splitlines() if "disk space warning:" in line]
+                    self.assertEqual(len(lines), probes.count(windows), result.stderr)
+                    self.assertTrue(all(windows in line and ("14.00 GiB" if name == "warning" else "10.00 GiB") in line for line in lines))
+                elif outcome == "unreadable":
+                    lines = [line for line in result.stderr.splitlines() if "unreadable:" in line]
+                    self.assertEqual(len(lines), probes.count(windows), result.stderr)
+                    self.assertTrue(all(windows in line and "stub access denied" in line for line in lines))
+                    self.assertNotIn("disk space warning:", result.stderr)
+                else:
+                    self.assertNotIn("disk space", result.stderr)
+
+    def test_disk_space_invalid_settings_stop_before_work(self):
+        entry = {"path": "/fixture/drive", "warn_gib": 4, "stop_gib": 2}
+        for setting in ("{invalid", "null", "{}", "[null]",
+                        json.dumps([{"path": entry["path"], "warn_gib": 4}]),
+                        json.dumps([{**entry, "path": ""}]),
+                        json.dumps([{**entry, "stop_gib": -1}]),
+                        json.dumps([{**entry, "stop_gib": 5}]),
+                        json.dumps([{**entry, "warn_gib": True}]),
+                        json.dumps([{**entry, "warn_gib": 4.5}])):
+            with self.subTest(setting=setting):
+                result, calls = self.run_loop("none", usage="none",
+                    settings={"LOOP_DISK_SPACE": setting}, disk_free={entry["path"]: 8 * 2**30, "": 8 * 2**30})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("LOOP_DISK_SPACE", result.stderr)
+                self.assertEqual(calls, [], "invalid settings must fail before any fid or agent call")
+
+    def test_disk_space_rechecked_before_claim(self):
+        path, gib = "/fixture/drive", 2**30
+        setting = json.dumps([{"path": path, "warn_gib": 4, "stop_gib": 2}])
+        # Storage is sufficient at startup. It drops during reconciliation,
+        # before the loop would acquire a task or review hold.
+        result, calls = self.run_loop("default-behind", usage="none",
+            settings={"LOOP_DISK_SPACE": setting}, disk_free={path: 8*gib},
+            disk_after=("fid", ["--json", "status"], {path: gib}))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("low disk space", result.stderr)
+        self.assertIn(path, result.stderr)
+        self.assertTrue(any(c[0] == "fid" and c[2][1] == "status" for c in calls))
+        self.assertFalse(any(c[0] == "fid" and "--claim" in c[2] for c in calls), calls)
+        self.assertFalse(any(c[0] == "agent" or c[0] == "fid" and c[2][1] in ("start", "check", "park") for c in calls))
+
+    def test_disk_space_stops_between_reviews(self):
+        path, gib = "/fixture/drive", 2**30
+        setting = json.dumps([{"path": path, "warn_gib": 4, "stop_gib": 2}])
+        result, calls = self.run_loop("review-streams", usage="none",
+            settings={"LOOP_DISK_SPACE": setting}, disk_free={path: 8*gib},
+            disk_after=("fid", ["--json", "review", "record"], {path: gib}))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("low disk space", result.stderr)
+        commands = [c[2] for c in calls if c[0] == "fid"]
+        self.assertEqual(sum(c[1:3] == ["review", "record"] for c in commands), 1)
+        self.assertEqual(sum("--claim" in c for c in commands), 1, calls)
+        self.assertEqual(sum(c[0] == "agent" and c[2] != ["--version"] for c in calls), 1)
+        self.assertTrue(any(c[1] == "backup" for c in commands))
+
+    def test_disk_space_rechecked_before_agent_launch(self):
+        path, gib = "/fixture/drive", 2**30
+        settings = {"LOOP_DISK_SPACE": json.dumps([{"path": path, "warn_gib": 4, "stop_gib": 2}])}
+        for scenario, event, building in (
+                ("initial-heartbeat", ["--json", "start"], True),
+                ("review-streams", ["--json", "show"], False),
+                ("review-held-separate", ["--json", "show"], False),
+                ("judge", ["--json", "show"], False)):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none", settings=settings,
+                    disk_free={path: 8*gib}, disk_after=("fid", event, {path: gib}))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("low disk space", result.stderr)
+                self.assertIn("1.00 GiB", result.stderr)
+                self.assertTrue(any(c[0] == "fid" and "--claim" in c[2] for c in calls), calls)
+                self.assertFalse(any(c[0] == "agent" for c in calls), calls)
+                commands = [c[2] for c in calls if c[0] == "fid"]
+                self.assertFalse(any(c[1:3] == ["review", "record"] or c[1] in ("check", "handoff", "usage") for c in commands))
+                self.assertEqual(commands[-1][1], "backup")
+                parks = [c for c in commands if c[1] == "park"]
+                if building:
+                    self.assertEqual(len(parks), 1)
+                    self.assertIn("HLD-123abc", parks[0])
+                    self.assertIn("--interrupted", parks[0])
+                    self.assertIn("low disk space", parks[0][parks[0].index("--reason") + 1])
+                else:
+                    self.assertEqual(parks, [], "review holds remain available to resume")
+
+    def test_disk_space_rechecked_before_loop_checks(self):
+        path, gib = "/fixture/drive", 2**30
+        setting = json.dumps([{"path": path, "warn_gib": 4, "stop_gib": 2}])
+        for scenario, event, capture_retry, expected_checks in (
+                ("default-behind", ("git", ["merge", "--no-edit"]), False, 0),
+                ("default-behind-edited", ("agent", ["--json"]), False, 0),
+                ("default-behind", ("fid", ["--json", "check"]), True, 1),
+                ("epic-verify", ("fid", ["--json", "status"]), False, 0)):
+            with self.subTest(scenario=scenario, event=event):
+                def inspect_runs(runs):
+                    if scenario != "epic-verify":
+                        build = runs.parents[2]
+                        self.assertEqual(loop.run(build, "git", "branch", "--show-current",
+                                                  env=isolated_env(build)), "reset-test-task")
+                        self.assertEqual((build / "default.txt").read_text(), "New default commit\n")
+                        self.assertEqual((build / "task.txt").read_text(), "Task commit\n")
+                result, calls = self.run_loop(scenario, usage="none",
+                    settings={"LOOP_DISK_SPACE": setting, "STUB_CAPTURE_FAILURE": "settles" if capture_retry else None},
+                    disk_free={path: 8*gib}, disk_after=(*event, {path: gib}), inspect_runs=inspect_runs)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("low disk space", result.stderr)
+                commands = [c[2] for c in calls if c[0] == "fid"]
+                self.assertEqual(sum(c[1] == "check" for c in commands), expected_checks, calls)
+                self.assertFalse(any(c[1] in ("epic", "handoff") for c in commands), calls)
+                self.assertFalse(any(c[0] == "git" and c[2][:1] == ["push"] for c in calls))
+                if scenario == "epic-verify":
+                    self.assertFalse(any("--claim" in c or c[1] == "park" for c in commands))
+                else:
+                    self.assertEqual([c[1] for c in commands[-2:]], ["park", "backup"])
+                    self.assertIn("HLD-123abc", commands[-2])
+                    self.assertIn("--interrupted", commands[-2])
+                    self.assertIn("low disk space", commands[-2][commands[-2].index("--reason") + 1])
+                self.assertEqual(sum(c[0] == "agent" and c[2] != ["--version"] for c in calls),
+                                 int(scenario == "default-behind-edited"))
 
     def test_default_behind_rework_checks_and_hands_off(self):
         result, calls = self.run_loop("default-behind", usage="none")

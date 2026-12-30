@@ -19,6 +19,45 @@ def required(value, path):
     if key.endswith("?") and key[:-1] not in value: return
     child = value[key.removesuffix("?")]
     for item in child if array else [child]: required(item, tail)
+def disk_space_settings():
+    raw = os.getenv("LOOP_DISK_SPACE")
+    if not raw:
+        return []
+    try:
+        settings = json.loads(raw)
+    except ValueError as error:
+        raise ValueError(f"LOOP_DISK_SPACE must be a JSON array: {error}") from error
+    if not isinstance(settings, list):
+        raise ValueError("LOOP_DISK_SPACE must be a JSON array")
+    for index, setting in enumerate(settings, 1):
+        if (not isinstance(setting, dict) or set(setting) != {"path", "warn_gib", "stop_gib"}
+                or not isinstance(setting["path"], str) or not setting["path"] or "\0" in setting["path"]):
+            raise ValueError(f"LOOP_DISK_SPACE entry {index} needs a nonempty path, warn_gib and stop_gib")
+        warn, stop = setting["warn_gib"], setting["stop_gib"]
+        if type(warn) is not int or type(stop) is not int or not 0 <= stop <= warn:
+            raise ValueError(f"LOOP_DISK_SPACE entry {index} needs integer GiB levels with 0 <= stop_gib <= warn_gib")
+    return settings
+
+def check_disk_space():
+    gib = 2**30
+    stops = []
+    for setting in disk_space_settings():
+        path, warn, stop = setting["path"], setting["warn_gib"], setting["stop_gib"]
+        try:
+            stat = os.statvfs(path)
+        except OSError as error:
+            print(f"disk space unreadable: {path!r}: {error}", file=sys.stderr, flush=True)
+            continue
+        free = stat.f_bavail * stat.f_frsize
+        available = f"{free / gib:.2f} GiB ({free:,} bytes) free"
+        if free < stop * gib:
+            stops.append(f"{path!r}: {available}, below stop level {stop} GiB")
+        elif free < warn * gib:
+            print(f"disk space warning: {path!r}: {available}, below warning level {warn} GiB",
+                  file=sys.stderr, flush=True)
+    if stops:
+        raise RuntimeError("low disk space: " + ". ".join(stops) + ". Free space and restart the loop.")
+
 class FidFailure(RuntimeError):
     def __init__(self, args, reply, raw):
         self.code = reply["error"]["code"]
@@ -37,6 +76,9 @@ def fid(cwd, *args, before_attempt=None, deadline=None):
             before_attempt(deadline)
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"fid {args}: retry budget exhausted after 180 seconds")
+        if ((args[0] == "next" and "--claim" in args) or args[0] == "check"
+                or args[:3] == ("epic", "validation", "verify")):
+            check_disk_space()
         p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
         raw = p.stdout if p.returncode == 0 else p.stderr
         try:
@@ -789,6 +831,7 @@ def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format,
               "common_dir": run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"),
               "output_dir": str(output), "worktree": env["LOOP_WORKTREE"], "instructions": str(launch)}
     command = agent_command([s.format(**values) for s in command], usage_format, launch, env, worktrees)
+    check_disk_space()
     version = ""
     try:
         probe = sp.run([command[0], "--version"], cwd=launch, env=env, capture_output=True, text=True, timeout=5)
@@ -894,6 +937,7 @@ def main():
     separate_model = os.getenv("LOOP_SEPARATE_REVIEWER_MODEL", models[1])
     if len(set(actors)) != 3: raise ValueError("builder, reviewer and judge actors must differ")
     if separate_actor in (actors[0], actors[2]): raise ValueError("separate reviewer actor must differ from builder and judge actors")
+    check_disk_space()
     next_work(build, actors[0], models[0])
     done(build, actors[0])
     review = os.getenv("LOOP_REVIEW_WORKTREE", build + "-review")
