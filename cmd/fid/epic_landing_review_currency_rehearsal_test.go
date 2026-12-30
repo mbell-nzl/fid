@@ -66,6 +66,17 @@ func TestPreApprovalRehearsalLandingReviewPlanCurrency(t *testing.T) {
 		t.Fatalf("new run inherited prior run receipts: %+v", fresh)
 	}
 	refuseCurrent("changed")
+	b = *fresh.Binding
+	before := startEventCount(t, f.workspace)
+	for _, session := range []string{"first-primary", "second-primary", "second-separate", "second-judge"} {
+		if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", session)); err == nil || !strings.Contains(err.Error(), "fresh session") || startEventCount(t, f.workspace) != before {
+			t.Fatalf("new run admitted previous whole-epic review session %s: %v", session, err)
+		}
+	}
+	completeLandingReviews(t, o, b, "third")
+	if got := readLandingEvidence(t, o); !got.Complete || len(got.Records) != 4 {
+		t.Fatalf("new run did not accept its own fresh evidence: %+v", got)
+	}
 }
 
 func TestPreApprovalRehearsalLandingReviewChanges(t *testing.T) {

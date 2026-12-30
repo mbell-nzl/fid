@@ -216,6 +216,8 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 	refuse(judge, "two approving reviews and rollback")
 	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "separate-first"), "approving primary")
 	refuse(landingReviewInput(epicreview.Primary, "agent:builder", "different-builder-session"), "built task "+m.task)
+	// The hand-off key is the only receipt naming this builder session.
+	refuse(landingReviewInput(epicreview.Primary, "agent:alias", "builder-late"), "built task "+m.task)
 	refuse(landingReviewInput(epicreview.Primary, "agent:alias", "review-session-1"), "already reviewed task "+m.task)
 	bad := landingReviewInput(epicreview.Primary, "agent:fresh", "invalid-primary")
 	bad.Profiles = []string{"test-adequacy"}
@@ -246,17 +248,32 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 func TestPreApprovalRehearsalLandingReviewBuilderSession(t *testing.T) {
 	t.Parallel()
 	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	appendPolicy(t, f.workspace, "\n[checks.first]\nrun = ['/bin/true']\ntimeout = '1m'\n[checks.second]\nrun = ['/bin/true']\ntimeout = '1m'\n")
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", policyCommit(t, f.workspace))
 	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 	if approved.err != nil {
 		t.Fatalf("pre-approval: %#v", approved)
 	}
 	hold := claimReportTask(t, f, epic, task)
 	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "builder-session-start"), "task.start")
-	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "checked-session-check-1"), "check.execute")
+	empty, _ := lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "checked-session-check-1"), "check.execute")
+	if len(empty["checks"].([]any)) != 0 {
+		t.Fatalf("expected empty check request: %v", empty)
+	}
+	multi, _ := lifecycleResult(t, f.run("--json", "check", "first", "second", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "multi-check-session-check-1"), "check.execute")
+	checks := multi["checks"].([]any)
+	if len(checks) != 2 {
+		t.Fatalf("expected two completed checks: %v", multi)
+	}
+	for _, check := range checks {
+		if check.(map[string]any)["outcome"] != "passed" {
+			t.Fatalf("expected passing check: %v", check)
+		}
+	}
 	o := reviewRunOptions(f, epic)
 	b := *readLandingEvidence(t, o).Binding
 	before := startEventCount(t, f.workspace)
-	for _, session := range []string{"builder-session", "checked-session", hold} {
+	for _, session := range []string{"builder-session", "checked-session", "multi-check-session", hold} {
 		if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", session)); err == nil || !strings.Contains(err.Error(), "built task "+task) || startEventCount(t, f.workspace) != before {
 			t.Fatalf("builder session %s relabelled as a reviewer: %v", session, err)
 		}

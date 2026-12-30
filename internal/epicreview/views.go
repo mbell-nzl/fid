@@ -31,7 +31,10 @@ func decodeRecord(raw string) (Record, error) {
 }
 
 func read(q reviewrecord.Queryer, runID string) ([]Record, error) {
-	rows, err := q.Query(`SELECT record_json FROM epic_landing_reviews WHERE epic_run_id=? ORDER BY rowid`, runID)
+	return readRecords(q.Query(`SELECT record_json FROM epic_landing_reviews WHERE epic_run_id=? ORDER BY rowid`, runID))
+}
+
+func readRecords(rows *sql.Rows, err error) ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}

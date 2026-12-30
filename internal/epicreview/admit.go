@@ -20,7 +20,10 @@ func Admit(q reviewrecord.Queryer, r Record) error {
 	if err != nil {
 		return err
 	}
-	records, err := read(q, b.RunID)
+	// Session independence spans every run of the epic. Only receipts for the
+	// exact binding count toward evidence for the current landing.
+	records, err := readRecords(q.Query(`SELECT r.record_json FROM epic_landing_reviews r
+ JOIN epic_runs e ON e.id=r.epic_run_id WHERE e.epic_id=? ORDER BY r.rowid`, b.EpicID))
 	if err != nil {
 		return err
 	}
@@ -61,7 +64,8 @@ func reviewsComplete(records map[string]Record) bool {
 // A task's builder is attributed by hold actor, as in task review admission.
 // The loop also records its fresh session UUID in the start, check and hand-off
 // idempotency keys. Check those explicitly so relabelling the actor cannot
-// reuse a recorded builder session. A task reviewer may return in a new
+// reuse a recorded builder session. A check key can point to the request
+// itself or its latest check start. A task reviewer may return in a new
 // session under the same configured actor.
 func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer reviewrecord.Reviewer) error {
 	for _, task := range run.Plan.Snapshot.Tasks {
@@ -73,7 +77,9 @@ func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer review
  OR EXISTS(SELECT 1 FROM idempotency_results WHERE result_entity_id=? AND
  ((operation_scope LIKE 'task.start:%' AND idempotency_key=?) OR
  (operation_scope LIKE 'task.handoff:%' AND idempotency_key=?)))
- OR EXISTS(SELECT 1 FROM idempotency_results i JOIN check_requests c ON c.id=i.result_entity_id
+ OR EXISTS(SELECT 1 FROM idempotency_results i
+ LEFT JOIN check_starts s ON s.id=i.result_entity_id
+ JOIN check_requests c ON c.id=COALESCE(s.request_id,i.result_entity_id)
  WHERE c.task_id=? AND i.operation_scope LIKE 'check.execute:%' AND
  (i.idempotency_key=? OR substr(i.idempotency_key,1,length(?))=?))`,
 			task.ID, reviewer.Actor, reviewer.SessionID, task.ID, reviewer.SessionID+"-start", reviewer.SessionID+"-handoff",
