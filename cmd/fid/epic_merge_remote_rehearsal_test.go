@@ -235,6 +235,13 @@ func TestPreApprovalRehearsalEpicMergeRechecksGitHub(t *testing.T) {
 		{"latest CI skipped", "no successful completion", func(_ *testing.T, m *epicPermitFixture) {
 			m.remote["actions/runs/23"].(map[string]any)["conclusion"] = "skipped"
 		}},
+		{"rerun failed", "PR CI workflow changed during observation", func(_ *testing.T, m *epicPermitFixture) {
+			// The list still reports successful attempt 1, but the detail
+			// reports a failed rerun before permission can be rechecked.
+			detail := maps.Clone(m.remote["actions/runs/23"].(map[string]any))
+			detail["run_attempt"], detail["conclusion"] = 2, "failure"
+			m.remote["actions/runs/23"] = detail
+		}},
 		{"new CI queued", "no successful completion", func(_ *testing.T, m *epicPermitFixture) {
 			runs := m.remote["actions/runs?head_sha="+m.request.Head+"&per_page=100&page=1&branch=task&event=pull_request"].(map[string]any)
 			old := runs["runs"].([]any)[0].(map[string]any)
