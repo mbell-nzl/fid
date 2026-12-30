@@ -22,8 +22,13 @@ func (result *Result) addUnaccepted(conn epicplan.Queryer, root string, view *ep
 	}
 	ids := make([]string, 0, len(tasks))
 	for id, need := range tasks {
-		if run != nil && run.ContainsTask(id) && (view.State == "current" || len(need.Changes) == 0) {
-			continue // The current run covers its signed criteria, and existing membership covers initial acceptance.
+		if run != nil {
+			if view.State == "current" && run.Plan.Snapshot.Task(id) != nil {
+				continue // The signed plan covers tasks and subtasks.
+			}
+			if run.ContainsTask(id) && len(need.Changes) == 0 {
+				continue // Existing task membership covers initial acceptance.
+			}
 		}
 		ids = append(ids, id)
 	}

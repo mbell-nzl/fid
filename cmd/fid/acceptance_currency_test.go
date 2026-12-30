@@ -284,6 +284,48 @@ func TestCurrentEpicApprovalCoversLapsedSingleAcceptance(t *testing.T) {
 		}
 	}
 	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
+	assertStartedAcceptance(t, f, task, approval.ID)
+	addPlanCriterion(t, f, task, "Criterion added after the epic task started", 2)
+	assertStartedAcceptance(t, f, task, approval.ID)
+	approveTestEpic(t, f, epic)
+	assertStartedAcceptance(t, f, task, approval.ID)
+	assertAcceptanceHistory(t, f, task, first)
+}
+
+func TestEpicTaskKeepsIndividualAcceptanceWhenCriteriaFirstChangeAfterStart(t *testing.T) {
+	t.Parallel()
+	f, epic := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	fields, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--title", "Agent task", "--lane", "standard", "--actor", "agent:orchestrator", "--idempotency-key", "create-task"), "issue.create")
+	task := fields["issue"].(map[string]any)["id"].(string)
+	first := acceptDecision(t, f, task)
+	approveTestEpic(t, f, epic)
+	taken := selectionNext(t, f, "agent:builder")
+	hold := taken["hold"].(map[string]any)["id"].(string)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "start"), "task.start")
+	addPlanCriterion(t, f, task, "First change after start", 1)
+	assertStartedAcceptance(t, f, task, first)
+	approveTestEpic(t, f, epic)
+	assertStartedAcceptance(t, f, task, first)
+	assertAcceptanceHistory(t, f, task, first)
+}
+
+func assertStartedAcceptance(t *testing.T, f *statusFixture, task, decision string) {
+	t.Helper()
+	for _, rebuild := range []bool{false, true} {
+		if rebuild {
+			if _, err := journal.RebuildWorkspace(f.workspace, fidmigrations.FS); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := startEventCount(t, f.workspace)
+		if got := acceptDecision(t, f, task); got != decision || startEventCount(t, f.workspace) != before {
+			t.Fatalf("started acceptance = %s, want %s without writing", got, decision)
+		}
+		if item := selectionItem(t, f, "accept"); item != nil {
+			t.Fatalf("started task still needs acceptance: %v", item)
+		}
+	}
 }
 
 func TestHumanCreatedTaskRemainsAcceptedAfterCriterionChange(t *testing.T) {

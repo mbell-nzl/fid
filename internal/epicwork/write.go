@@ -312,16 +312,17 @@ func Approve(o Options) (Result, error) {
 // approvalPreview adds renewal notices only for interactive ordinary approvals.
 // Journal admission keeps using the historical first-time acceptance rule.
 func approvalPreview(q epicplan.Queryer, o Options) (epicplan.Plan, error) {
-	p, err := epicplan.Preview(q, o.EpicID, o.WorkspaceRoot)
+	p, previous, err := epicplan.PreviewWithApproval(q, o.EpicID, o.WorkspaceRoot)
 	if err != nil {
 		return p, err
 	}
 	for i := range p.Tasks {
-		changes, err := workrecord.LapsedCriteria(q, p.Tasks[i].ID, o.WorkspaceRoot)
+		task := &p.Tasks[i]
+		acceptance, err := workrecord.SingleAcceptance(q, task.ID)
 		if err != nil {
 			return p, err
 		}
-		p.Tasks[i].RenewAcceptance = len(changes) != 0
+		task.RenewAcceptance = len(acceptance.Changes) != 0 && workrecord.SignedAcceptance(previous, task.ID) == ""
 	}
 	return p, nil
 }

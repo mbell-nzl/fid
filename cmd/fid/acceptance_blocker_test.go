@@ -2,10 +2,13 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/journal"
 	fidmigrations "github.com/mbell-nzl/fid/migrations"
 )
@@ -150,4 +153,73 @@ func TestLapsedSubtaskAcceptanceSurvivesFirstBlockerLink(t *testing.T) {
 		t.Fatal("subtask renewal reused the old decision")
 	}
 	lifecycleResult(t, f.run(start...), "issue.transition")
+}
+
+func TestEpicApprovalPreviewReadsDocumentsOncePerPass(t *testing.T) { //nolint:paralleltest // Git tracing uses process-global environment.
+	f, epic := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	var tasks []string
+	for _, name := range []string{"first", "second", "third"} {
+		task := createNestedPlanBlocker(t, f, epic, name)
+		path := "docs/" + name + ".md"
+		commitPlanDocument(t, f, path, name+" brief\n")
+		lifecycleResult(t, f.run("--json", "issue", "update", task, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "brief-"+name), "issue.update")
+		acceptDecision(t, f, task)
+		tasks = append(tasks, task)
+	}
+	args := []string{"--json", "epic", "approve", epic, "--actor", "human:mark", "--reason", "Review the plan"}
+	for _, phase := range []string{"initial", "renewal", "current"} {
+		if phase == "renewal" {
+			for _, task := range tasks {
+				addPlanCriterion(t, f, task, "Changed requirement", 2)
+			}
+		}
+		trace := filepath.Join(t.TempDir(), "git-trace")
+		t.Setenv("GIT_TRACE", trace)
+		result := f.runWithEpicAnswer(epic+"\n", args...)
+		if result.err != nil {
+			t.Fatalf("%s approval: %#v", phase, result)
+		}
+		log, err := os.ReadFile(trace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, command := range []string{"built-in: git ls-tree", "built-in: git cat-file blob"} {
+			// Each document is read during preview and independently after
+			// confirmation. Renewal adds no further Git document reads.
+			if n := strings.Count(string(log), command); n != 2*len(tasks) {
+				t.Fatalf("%s %s calls = %d, want %d", phase, command, n, 2*len(tasks))
+			}
+		}
+		wantRenewals := 0
+		if phase == "renewal" {
+			wantRenewals = len(tasks)
+		}
+		if n := strings.Count(result.stderr, "will accept"); n != wantRenewals {
+			t.Fatalf("%s renewal notices = %d, want %d: %s", phase, n, wantRenewals, result.stderr)
+		}
+	}
+}
+
+// Before the lapse gate existed, the start receipt could name an epic
+// approval that covered a discovered blocker only through its exception.
+func TestHistoricalStartedBlockerKeepsIndividualAcceptance(t *testing.T) {
+	t.Parallel()
+	f, epic := newEpicCancellationFixture(t)
+	f.clock = time.Now
+	target := epicDoneChild(t, f, epic, "target")
+	approveTestEpic(t, f, epic)
+	task := createNestedPlanBlocker(t, f, epic, "historical-blocker")
+	first := acceptDecision(t, f, task)
+	taken, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:mark", "--reason", "Reserve work"), "task.takeover")
+	addPlanCriterion(t, f, task, "Changed before historical start", 2)
+	linkPlanBlocker(t, f, task, target)
+	approval := readPlanApproval(t, f, epic)
+	if approval.State != "current" || approval.Binding.Snapshot.Task(task) != nil {
+		t.Fatalf("expected current plan with only an exception for the blocker: %+v", approval)
+	}
+	brief := &epicplan.ApprovedBrief{ApprovalID: approval.ID}
+	recordHistoricalTaskStart(t, f, task, taken["hold_id"].(string), brief)
+	assertStartedAcceptance(t, f, task, first)
+	assertAcceptanceHistory(t, f, task, first)
 }

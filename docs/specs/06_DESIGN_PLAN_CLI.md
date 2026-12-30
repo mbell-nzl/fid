@@ -2165,7 +2165,9 @@ the task or subtask and its criteria as they stand at that Event in the
 journal. Adding a criterion to an unstarted agent-created issue lapses
 its single acceptance. Editing or retiring a criterion will also lapse
 acceptance when those operations are available. A current full epic plan
-approval covering the criteria satisfies acceptance. Otherwise `next`
+approval covering the criteria satisfies acceptance. A current enabled
+pre-approved run also satisfies acceptance for tasks and subtasks in its
+signed plan. Otherwise `next`
 skips the lapsed task with `not-accepted`, including for a held task, and
 `start`, `takeover` and a subtask's transition into started refuse with
 `transition-not-permitted`, unsatisfied `task-accepted` (or
@@ -2181,7 +2183,10 @@ recorded journal position, and historical starts continue to replay.
 A new acceptance after a lapse appends a new immutable decision for the
 current criteria, retaining earlier decisions. Its optional reason defaults
 to `Accepted for work`. Repeating a current acceptance returns its existing
-decision without writing.
+decision without writing. When a task starts with its lapsed single acceptance
+covered by a signed epic plan, the approval ID in its first start receipt
+remains the acceptance decision for repeat requests. Criteria first changed
+after start leave the original acceptance decision in force.
 Several IDs run in argument order in separate Events; a later refusal does
 not undo earlier acceptances. JSON is `{decisions: [{issue_id, accepted: true,
 decision_id, reason?}, ...]}` with no single top-level Event. Text is

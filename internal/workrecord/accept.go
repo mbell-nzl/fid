@@ -3,9 +3,11 @@ package workrecord
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 )
 
 type Queryer interface {
@@ -17,15 +19,17 @@ type Acceptance struct {
 	// Changes names criteria changed after this decision while the task
 	// remains unstarted. Started work retains its acceptance.
 	Changes []string
+	// ChangedBeforeStart retains evidence of a lapse even after starting.
+	ChangedBeforeStart bool
 }
 
 // SingleAcceptance reads the latest explicit decision in journal order.
 func SingleAcceptance(conn Queryer, task string) (Acceptance, error) {
-	rows, err := conn.Query(`SELECT d.id,ch.criterion_id,ch.criterion_text FROM person_decisions d
+	rows, err := conn.Query(`SELECT d.id,s.category,ch.criterion_id,ch.criterion_text FROM person_decisions d
  JOIN issues i ON i.id=d.subject_id
  JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.state=i.status
  LEFT JOIN issue_creators c ON c.issue_id=i.id
- LEFT JOIN projection_acceptance_changes ch ON ch.decision_id=d.id AND s.category='unstarted' AND c.actor LIKE 'agent:%'
+ LEFT JOIN projection_acceptance_changes ch ON ch.decision_id=d.id AND c.actor LIKE 'agent:%'
  WHERE d.id=(SELECT id FROM person_decisions WHERE kind='accept' AND subject_id=? ORDER BY rowid DESC LIMIT 1)
  ORDER BY ch.criterion_id`, task)
 	if err != nil {
@@ -35,14 +39,45 @@ func SingleAcceptance(conn Queryer, task string) (Acceptance, error) {
 	var acceptance Acceptance
 	for rows.Next() {
 		var id, text sql.NullString
-		if err := rows.Scan(&acceptance.DecisionID, &id, &text); err != nil {
+		var category string
+		if err := rows.Scan(&acceptance.DecisionID, &category, &id, &text); err != nil {
 			return Acceptance{}, err
 		}
 		if id.Valid {
-			acceptance.Changes = append(acceptance.Changes, id.String+" "+text.String)
+			acceptance.ChangedBeforeStart = true
+			if category == "unstarted" {
+				acceptance.Changes = append(acceptance.Changes, id.String+" "+text.String)
+			}
 		}
 	}
 	return acceptance, rows.Err()
+}
+
+// StartedEpicAcceptance reads the approval from the actual first start. A
+// historical start may have had no signed approval, or only an ordinary
+// blocker exception; neither establishes renewal of a single acceptance.
+func StartedEpicAcceptance(conn epicplan.Queryer, task string) (string, error) {
+	brief, err := epicplan.StartedBrief(conn, task)
+	if err != nil || brief == nil {
+		return "", err
+	}
+	var raw string
+	err = conn.QueryRow(`SELECT binding_json FROM person_decisions WHERE kind='approve-epic' AND id=?`, brief.ApprovalID).Scan(&raw)
+	if err == sql.ErrNoRows {
+		// A run's start receipt was validated against signed task membership.
+		return brief.ApprovalID, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var binding epicplan.Binding
+	if err := json.Unmarshal([]byte(raw), &binding); err != nil {
+		return "", fmt.Errorf("read started acceptance: %w", err)
+	}
+	if binding.Snapshot != nil && binding.Snapshot.Task(task) != nil {
+		return brief.ApprovalID, nil
+	}
+	return "", nil
 }
 
 // CurrentEpicAcceptance returns the approval covering a task or subtask's
@@ -59,7 +94,25 @@ func CurrentEpicAcceptance(conn epicplan.Queryer, task string, roots ...string) 
 	if err != nil {
 		return "", err
 	}
-	return signedAcceptance(a, task), nil
+	if id := SignedAcceptance(a, task); id != "" {
+		return id, nil
+	}
+	// Pre-approval covers every signed member, including subtasks. Build
+	// targeting remains task-only. Without a live enabled run, ordinary
+	// approval or individual acceptance is required.
+	if epic == "" || len(roots) == 0 || roots[0] == "" || epicrun.RequireEnabled() != nil {
+		return "", nil
+	}
+	run, err := epicrun.Open(conn)
+	if err != nil || run == nil || run.EpicID != epic {
+		return "", err
+	}
+	view, err := epicrun.Current(conn, roots[0], epic)
+	if err != nil || view == nil || view.State != "current" {
+		return "", err
+	}
+	approved := epicrun.Approved(view.Run, view.Reapprovals)
+	return SignedAcceptance(epicplan.Approval{ID: approved.ApprovalID, State: view.State, Binding: approved.Plan}, task), nil
 }
 
 func currentEpicApproval(conn Queryer, epic string, roots ...string) (epicplan.Approval, error) {
@@ -69,9 +122,9 @@ func currentEpicApproval(conn Queryer, epic string, roots ...string) (epicplan.A
 	return epicplan.Current(conn, epic, roots...)
 }
 
-// Current establishes that a signed member's criteria still match the plan.
+// SignedAcceptance establishes that a signed member's criteria still match the plan.
 // Membership must come from the decision itself, before blocker exceptions.
-func signedAcceptance(a epicplan.Approval, task string) string {
+func SignedAcceptance(a epicplan.Approval, task string) string {
 	if a.State == "current" && a.Binding.Snapshot != nil && a.Binding.Snapshot.Task(task) != nil {
 		return a.ID
 	}
@@ -79,7 +132,7 @@ func signedAcceptance(a epicplan.Approval, task string) string {
 }
 
 // LapsedCriteria reports changes after single acceptance that still need a
-// person's decision. A current ordinary epic plan can cover those criteria.
+// person's decision. A current signed epic plan can cover those criteria.
 func LapsedCriteria(conn epicplan.Queryer, task string, roots ...string) ([]string, error) {
 	a, err := SingleAcceptance(conn, task)
 	if err != nil || len(a.Changes) == 0 {
@@ -156,7 +209,7 @@ func NeedsAcceptance(conn Queryer, roots ...string) (map[string]AcceptanceNeed, 
 			}
 			current[epic] = approval
 		}
-		if signedAcceptance(approval, id) != "" {
+		if SignedAcceptance(approval, id) != "" {
 			delete(result, id)
 		}
 	}
