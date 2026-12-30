@@ -10,6 +10,7 @@ proves the restored record cannot grant permission.
 ```sh
 go test -tags fid_epic_rehearsal ./cmd/fid -run '^Test(PreApproval|Reapproval)Rehearsal' -count=1
 go test ./cmd/fid -run '^TestPreApprovalDisabled' -count=1
+go test ./internal/mergework -run '^TestEpicMergePermissionDisabledInNormalBuild$' -count=1
 ```
 
 The task-target journeys also use two linked worktrees, check and hand-off receipts,
@@ -27,6 +28,14 @@ branches separately to test conflict and base currency. Missing and symbolic
 target refs, and a GitHub base tip different from the locally known epic tip,
 refuse hand-off. Earlier rehearsal records using default-branch comparisons
 are refused on portable recovery.
+
+The merge-permission journey verifies the current pre-approval, checks and reviews
+of a task, its exact hand-off and GitHub's effective protections on both branches.
+It reads the successful workflow attempt's six required jobs and the retained
+`ci-tree.json`, then checks the tested merge commit's parents and tree. It changes
+ledger and GitHub conditions between the initial read and the final gate, and
+withdraws permission and changes a PR during that final read. The simulated merge
+attempt is called only when the same proposal still qualifies.
 
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit

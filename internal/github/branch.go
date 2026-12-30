@@ -7,8 +7,9 @@ import (
 	"strings"
 )
 
-// DefaultTip reads the current GitHub default-ref tip for the locally known
-// default branch. It does not fetch or change local refs.
+// DefaultTip reads the current GitHub tip of the branch selected when the
+// client was constructed (the default branch for ordinary work, or the run
+// target for epic work). It does not fetch or change local refs.
 func (client *Client) DefaultTip(ctx context.Context) (string, error) {
 	data, err := client.api(ctx, "git/ref/heads/"+url.PathEscape(client.branch), "{ref, object: {type: .object.type, sha: .object.sha}}")
 	if err != nil {
