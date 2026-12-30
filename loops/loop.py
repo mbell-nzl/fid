@@ -300,7 +300,7 @@ def file_leftovers(cwd, actor, task_id, report_path):
     body = report_path.with_name("pr-body.md")
     body.write_text("".join(chunks))
     return body
-def record_answers(cwd, actor, task_id, path, *, unchanged_handoff=None):
+def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handoff=None):
     try:
         entries = json.loads(path.read_text())
         if not isinstance(entries, list): raise ValueError("expected a JSON list")
@@ -342,6 +342,8 @@ def record_answers(cwd, actor, task_id, path, *, unchanged_handoff=None):
     except (OSError, ValueError) as error:
         raise RuntimeError(f"invalid answers file {path}: {error}") from error
     epic = backlog_epic() if any(verb == "defer" for verb, *_ in pending) else None
+    if epic is not None and epic == reviewed_epic:
+        raise RuntimeError(f"LOOP_BACKLOG_EPIC is the reviewed task's epic {epic}; configure a different backlog epic before deferring findings")
     for verb, finding_id, text, summary in pending:
         if verb == "defer" and summary is None:
             print(f"finding: {finding_id}: filing without summary (missing or invalid)", flush=True)
@@ -956,6 +958,7 @@ def main():
             if unchanged or work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):
                 try:
                     record_answers(cwd, actor, work["task"]["id"], output / "answers.json",
+                                   reviewed_epic=shown["issue"]["parent_id"],
                                    unchanged_handoff=prior["id"] if unchanged else None)
                 except RuntimeError as error:
                     if not unchanged: raise

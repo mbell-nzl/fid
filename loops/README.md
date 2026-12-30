@@ -159,8 +159,11 @@ A run proceeds as follows:
    and restart. fid posts the comments; print pending delivery warnings and
    continue. Deferrals create tasks in `LOOP_BACKLOG_EPIC`, awaiting Mark's
    `fid accept`. This keeps the reviewed epic's plan approval current.
-   If a new deferral is pending, a blank or whitespace-only backlog setting
-   is refused before any responses from the file are recorded.
+   If a new deferral is pending, the loop refuses a blank or whitespace-only
+   backlog setting or one that names the reviewed task's own epic before any
+   responses from the file are recorded. Choose a different backlog epic when
+   building a task in the configured backlog. Retries that have already
+   recorded every deferral can still record outstanding answers.
    A deferral may include a `summary` string of at most 500 Unicode code
    points after trimming, with no embedded controls or line breaks. Pass a
    usable summary to `fid finding defer --summary`; a missing, non-text or

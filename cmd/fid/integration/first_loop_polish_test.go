@@ -105,6 +105,37 @@ func TestFirstLoopFindingAnswers(t *testing.T) {
 	}
 }
 
+func TestFirstLoopSameEpicDeferralRefused(t *testing.T) {
+	t.Parallel()
+	j := newFirstLoop(t, "answers", true)
+	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+	approval := p21Path(t, w.call("show", j.epic), "result", "epic_approval").(map[string]any)
+	if approval["state"] != "current" || approval["decision_id"] == nil {
+		t.Fatalf("source epic must have a current approval before building: %v", approval)
+	}
+	j.env = append(j.env, "LOOP_BACKLOG_EPIC="+j.epic)
+	if out := j.run(t, 1); !strings.Contains(out, "LOOP_BACKLOG_EPIC") || !strings.Contains(out, j.epic) {
+		t.Fatalf("same-epic refusal must name the backlog setting and epic: %s", out)
+	}
+	current := p21Path(t, w.call("show", j.epic), "result", "epic_approval").(map[string]any)
+	if current["state"] != "current" || current["decision_id"] != approval["decision_id"] {
+		t.Fatalf("refusal changed the source epic's approval: %v -> %v", approval, current)
+	}
+	rounds := p21Path(t, w.call("review", "list", j.task), "result", "rounds").([]any)
+	if len(rounds) != 1 {
+		t.Fatalf("refusal reached another review: %v", rounds)
+	}
+	for _, finding := range rounds[0].(map[string]any)["findings"].([]any) {
+		if finding.(map[string]any)["responses"] != nil {
+			t.Fatalf("refusal recorded a partial response: %v", finding)
+		}
+	}
+	tasks := p21Path(t, w.call("issue", "list", "--kind", "task"), "result", "issues").([]any)
+	if len(tasks) != 1 || tasks[0].(map[string]any)["id"] != j.task {
+		t.Fatalf("refusal created a task: %v", tasks)
+	}
+}
+
 func TestFirstLoopPartialFindingAnswersRestart(t *testing.T) {
 	t.Parallel()
 	for _, first := range []string{"answer", "defer"} {

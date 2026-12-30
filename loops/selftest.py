@@ -2394,9 +2394,9 @@ else:
                      mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print") as output:
                     if stop_after:
                         with self.assertRaisesRegex(RuntimeError, "lost reply"):
-                            loop.record_answers(tmp, "agent:builder", "FID-source", path)
-                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
-                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                            loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
                 self.assertEqual(attempts, [
                     ("finding", "defer", "F-good", "--actor", "agent:builder", "--title", "Good summary", "--epic", "FID-backlog", "--summary", summary),
                     ("finding", "defer", "F-missing", "--actor", "agent:builder", "--title", "Missing summary", "--epic", "FID-backlog"),
@@ -2424,7 +2424,7 @@ else:
                      mock.patch.object(loop, "fid", side_effect=[findings, {}, {"warnings": []}]) as fid, \
                      mock.patch("builtins.print") as output:
                     os.environ.pop("LOOP_BACKLOG_EPIC", None)
-                    loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic=None)
                 args = ("finding", "defer", "F-minor", "--actor", "agent:builder", "--title", "Task", "--epic", "FID-383e4e")
                 if expected is not None: args += ("--summary", expected)
                 self.assertEqual(fid.call_args_list[1].args[1:], args)
@@ -2432,8 +2432,8 @@ else:
                 warnings = [c.args[0] for c in output.call_args_list if "without summary" in c.args[0]]
                 self.assertEqual(len(warnings), int(expected is None))
 
-    def test_blank_backlog_refuses_answers_file_with_deferral(self):
-        for epic in ("", " \t"):
+    def test_invalid_backlog_refuses_answers_file_with_deferral(self):
+        for epic in ("", " \t", "FID-source-epic"):
             for severity in ("minor", "nit"):
                 with self.subTest(epic=epic, severity=severity), tempfile.TemporaryDirectory() as tmp:
                     path = Path(tmp) / "answers.json"
@@ -2448,7 +2448,7 @@ else:
                     with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": epic}), \
                          mock.patch.object(loop, "fid", return_value=findings) as fid:
                         with self.assertRaisesRegex(RuntimeError, "LOOP_BACKLOG_EPIC"):
-                            loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                            loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
                     fid.assert_called_once_with(tmp, "review", "list", "FID-source")
 
     def test_blank_backlog_allows_answers_without_new_deferrals(self):
@@ -2459,9 +2459,39 @@ else:
             with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": ""}), \
                  mock.patch.object(loop, "fid", side_effect=[findings, {}, {"warnings": []}]) as fid, \
                  mock.patch("builtins.print"):
-                loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
             self.assertEqual(fid.call_args_list[1].args, (tmp, "finding", "answer", "F-major", "--actor", "agent:builder", "--text", "Fixed."))
             self.assertEqual(fid.call_count, 3)
+
+    def test_backlog_retry_skips_recorded_deferral(self):
+        for epic in ("", "FID-source-epic"):
+            with self.subTest(epic=epic), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "answers.json"
+                path.write_text(json.dumps([
+                    {"finding_id": "F-later", "defer": "Follow up"},
+                    {"finding_id": "F-major", "answer": "Fixed."},
+                ]))
+                answer = {"id": "F-major", "open": True, "severity": "major", "responses": []}
+                findings = {"rounds": [{"findings": [
+                    {"id": "F-later", "open": False, "severity": "minor",
+                     "responses": [{"actor": "agent:builder", "deferred_task": {"id": "FID-deferred"}}]},
+                    answer,
+                ]}]}
+                writes = []
+                def fid_reply(cwd, *args):
+                    if args[:2] == ("review", "list"): return findings
+                    if args == ("status",): return {"warnings": []}
+                    writes.append(args)
+                    response = {"actor": "agent:builder", "text": "Fixed."}
+                    answer["responses"].append(response)
+                    return {"response": response}
+                with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": epic}), \
+                     mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print"):
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+                self.assertEqual(writes, [
+                    ("finding", "answer", "F-major", "--actor", "agent:builder", "--text", "Fixed."),
+                ])
 
     def test_deferral_summary_only_allowed_on_deferrals(self):
         for entry in (
@@ -2476,7 +2506,7 @@ else:
                                                     for finding in ("F-first", "F-second")]}]}
                 with mock.patch.object(loop, "fid", return_value=findings) as fid:
                     with self.assertRaisesRegex(RuntimeError, "invalid answers file"):
-                        loop.record_answers(tmp, "agent:builder", "FID-source", path)
+                        loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
                 fid.assert_called_once_with(tmp, "review", "list", "FID-source")
 
     def test_finding_recording_guards(self):
