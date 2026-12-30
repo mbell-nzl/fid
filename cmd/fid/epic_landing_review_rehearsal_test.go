@@ -154,7 +154,7 @@ func assertSealedEpicJudge(t *testing.T, judge epicreview.View) {
 	if !judge.Sealed || judge.Review != nil || judge.Answer != nil {
 		t.Fatalf("judge exposed before the person's decision: %s", raw)
 	}
-	for _, secret := range []string{"HOLD", "private-judge", "whole-judge-session", "agent:whole-judge"} {
+	for _, secret := range []string{"HOLD", "MERGE", "private-judge", "whole-judge-session", "agent:whole-judge"} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("sealed judge exposed %q: %s", secret, raw)
 		}
@@ -215,15 +215,7 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 	judge := landingReviewInput(epicreview.Judge, "agent:whole-judge", "whole-judge-session")
 	refuse(judge, "two approving reviews and rollback")
 	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "separate-first"), "approving primary")
-	bad := landingReviewInput(epicreview.Primary, "agent:fresh", "invalid-primary")
-	bad.Profiles = []string{"test-adequacy"}
-	refuse(bad, "code profile")
-	bad.Profiles = []string{"code"}
-	bad.Verdict = "CHANGES"
-	refuse(bad, "major findings")
-	bad.Verdict = "APPROVE"
-	bad.Findings = []reviewrecord.FindingInput{{Profile: "code", Severity: "major", Summary: "Whole-epic defect", Evidence: "Combined changes disagree", Fix: "Resolve the conflict"}}
-	refuse(bad, "major findings")
+	refuseMalformedLandingReview(epicreview.Primary, refuse)
 
 	recordWholeReview(t, o, b, epicreview.Primary, "agent:fresh", "primary-session")
 	refuse(landingReviewInput(epicreview.Separate, "agent:alias", "primary-session"), "fresh session")
@@ -236,6 +228,7 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse(judge, "two approving reviews and rollback")
+	refuseMalformedLandingReview(epicreview.Separate, refuse)
 	recordWholeReview(t, o, b, epicreview.Separate, "agent:fresh", "separate-session")
 	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "second-separate"), "already recorded")
 	beforeRollback := startEventCount(t, m.f.workspace)
@@ -243,7 +236,16 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 		t.Fatalf("duplicate rollback accepted: %v", err)
 	}
 	refuse(landingReviewInput(epicreview.Judge, "agent:alias", "primary-session"), "fresh session")
-	recordWholeReview(t, o, b, epicreview.Judge, "agent:whole-judge", "whole-judge-session")
+	refuseMalformedLandingReview(epicreview.Judge, refuse)
+	if evidence := readLandingEvidence(t, o); evidence.Complete || len(evidence.Records) != 3 {
+		t.Fatalf("malformed judge counted as complete evidence: %+v", evidence)
+	}
+	judge.Verdict = "MERGE"
+	receipt, err := epicwork.RecordLandingReview(o, b, judge)
+	if err != nil || receipt.Kind != epicreview.Judge || receipt.Binding != b || receipt.ID == "" || !receipt.Current {
+		t.Fatalf("valid MERGE judge call refused: %+v %v", receipt, err)
+	}
+	assertSealedEpicJudge(t, receipt)
 	refuse(landingReviewInput(epicreview.Judge, "agent:fresh", "second-judge"), "already recorded")
 	if !readLandingEvidence(t, o).Complete {
 		t.Fatal("valid independent evidence refused")
