@@ -133,9 +133,14 @@ func newFirstLoop(t *testing.T, scenario string, inEpic ...bool) firstLoop {
 
 func (j firstLoop) run(t *testing.T, want int) string {
 	t.Helper()
+	return j.runScript(t, want, filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
+}
+
+func (j firstLoop) runScript(t *testing.T, want int, script string) string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), firstLoopRunTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
+	cmd := exec.CommandContext(ctx, "python3", script)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir, cmd.Env = j.root, j.env
 	started := time.Now()

@@ -139,7 +139,6 @@ func TestFirstLoopSameEpicDeferralRefused(t *testing.T) {
 func TestFirstLoopMoveBetweenFindingResponses(t *testing.T) {
 	t.Parallel()
 	j := newFirstLoop(t, "answers", true)
-	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
 	// Move and approve after the first answer has been recorded, while its
 	// PR comment is being delivered and before the loop can write the deferral.
 	firstLoopReplaceStub(t, j, "gh", `        log(kind="comment",`, `        if not (state / "moved-approval").exists() and "## Finding answer:" in Path(args[args.index("--body-file") + 1]).read_text():
@@ -162,7 +161,53 @@ func TestFirstLoopMoveBetweenFindingResponses(t *testing.T) {
             assert approval["state"] == "current", approval
             (state / "moved-approval").write_text(approval["decision_id"])
         log(kind="comment",`)
-	out := j.run(t, 1)
+	firstLoopAssertMovedDeferralRefused(t, j, j.run(t, 1))
+}
+
+func TestFirstLoopDeferralRetry(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"move", "unchanged"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			j := newFirstLoop(t, "answers", true)
+			w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+			approval := p21Path(t, w.call("show", j.epic), "result", "epic_approval").(map[string]any)
+			if approval["state"] != "current" {
+				t.Fatalf("source approval must be current: %v", approval)
+			}
+			script := filepath.Join(j.state, "deferral-retry.py")
+			if err := os.WriteFile(script, readP21File(t, "testdata/first-loop-deferral-retry.py"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			j.env = append(j.env, "FIRST_LOOP_SCRIPT="+filepath.Join(integrationRepositoryRoot(), "loops/loop.py"),
+				"FIRST_LOOP_RETRY_MOVE="+scenario)
+			want := 0
+			if scenario == "move" {
+				want = 1
+			}
+			out := j.runScript(t, want, script)
+			if !strings.Contains(out, "lock-unavailable; retrying in 1s") {
+				t.Fatalf("retryable refusal did not start backoff: %s", out)
+			}
+			if _, err := os.Stat(filepath.Join(j.state, "deferral-backoff")); err != nil {
+				t.Fatalf("deferral retry did not enter backoff: %v", err)
+			}
+			if scenario == "move" {
+				firstLoopAssertMovedDeferralRefused(t, j, out)
+				return
+			}
+			firstLoopAssertAnswers(t, j, true)
+			current := p21Path(t, w.call("show", j.epic), "result", "epic_approval").(map[string]any)
+			if current["state"] != "current" || current["decision_id"] != approval["decision_id"] {
+				t.Fatalf("retry changed the source approval: %v -> %v", approval, current)
+			}
+		})
+	}
+}
+
+func firstLoopAssertMovedDeferralRefused(t *testing.T, j firstLoop, out string) {
+	t.Helper()
+	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
 	if !strings.Contains(out, "LOOP_BACKLOG_EPIC is the reviewed task's epic "+j.backlog) {
 		t.Fatalf("missing same-epic refusal after move: %s", out)
 	}

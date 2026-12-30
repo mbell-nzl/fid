@@ -161,11 +161,13 @@ A run proceeds as follows:
    `fid accept`. This keeps the reviewed epic's plan approval current.
    If a new deferral is pending, the loop refuses a blank or whitespace-only
    backlog setting or one that names the reviewed task's own epic before any
-   responses from the file are recorded. Immediately before writing each
-   deferral, the loop reads the reviewed task's current epic again and
-   refuses if it now matches the backlog. Responses already recorded remain
-   in place and are skipped on retry. Choose a different backlog epic when
-   building a task in the configured backlog. Retries that have already
+   responses from the file are recorded. Immediately before every attempt to
+   write a deferral, including retries after backoff, the loop reads the
+   reviewed task's current epic again and refuses if it now matches the
+   backlog. These reads share the deferral command's retry deadline. Responses
+   already recorded remain in place and are skipped on retry. Choose a
+   different backlog epic when building a task in the configured backlog.
+   Retries that have already
    recorded every deferral can still record outstanding answers. If a person
    moves the task into the backlog and approves the plan between the last
    read and the write, the deferral can lapse that approval. The plan then
