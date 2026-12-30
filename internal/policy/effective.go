@@ -82,6 +82,17 @@ func Resolve(file config.ProjectFile) Effective {
 	return result
 }
 
+// EpicBlockedPaths combines the signed protected list, built-in CI gate paths
+// and every check definition. In the first version of pre-approval a run must
+// leave these files alone because it cannot run both versions of a check.
+func (effective Effective) EpicBlockedPaths() []string {
+	paths := append(slices.Clone(effective.EpicProtectedPaths), ".fid.toml", ".github/workflows", ".github/workflows/**", ".github/scripts/ci_tests.py")
+	for _, check := range effective.Checks {
+		paths = append(paths, check.DefinedBy...)
+	}
+	return canonicalSet(paths)
+}
+
 // AllowsDelegatedAnswer grants only task answers, from rules version 5 onward.
 func (effective Effective) AllowsDelegatedAnswer(actor string) bool {
 	return effective.RulesVersion >= 5 && actorPattern.MatchString(actor) &&

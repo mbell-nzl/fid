@@ -159,7 +159,7 @@ func evaluateAssured(o *Outcome, s Snapshot, profiles []string, profilesKnown bo
 	default:
 		o.set(ApprovalGate, Missing, ApprovalMissing)
 	}
-	if s.GitHub.PR != nil && hasRollback(s.GitHub.PR.Body) {
+	if s.GitHub.PR != nil && HasRollback(s.GitHub.PR.Body) {
 		o.set(RollbackGate, Satisfied, EvidenceSatisfied)
 	} else {
 		o.set(RollbackGate, Missing, RollbackMissing)

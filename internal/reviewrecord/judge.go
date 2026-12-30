@@ -99,6 +99,16 @@ func JudgeDue(conn Queryer, h handoffrecord.Record, fp Binding) (bool, error) {
 }
 
 func JudgeIndependent(conn Queryer, task, actor, session string) (bool, error) {
+	return judgeIndependent(conn, task, actor, session, "")
+}
+
+// RecordedJudgeIndependent rechecks a recorded call against the current
+// history, without treating the judge's own round as session reuse.
+func RecordedJudgeIndependent(conn Queryer, judge Round) (bool, error) {
+	return judgeIndependent(conn, judge.TaskID, judge.Reviewer.Actor, judge.Reviewer.SessionID, judge.ID)
+}
+
+func judgeIndependent(conn Queryer, task, actor, session, excludedRound string) (bool, error) {
 	built, err := BuiltBy(conn, task, actor)
 	if err != nil || built {
 		return false, err
@@ -108,6 +118,9 @@ func JudgeIndependent(conn Queryer, task, actor, session string) (bool, error) {
 		return false, err
 	}
 	for _, r := range rounds {
+		if r.ID == excludedRound {
+			continue
+		}
 		if r.Stream != "judge" && r.Reviewer.Actor == actor || session != "" && r.Reviewer.SessionID == session {
 			return false, nil
 		}

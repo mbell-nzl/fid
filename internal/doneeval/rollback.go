@@ -2,10 +2,10 @@ package doneeval
 
 import "strings"
 
-// hasRollback recognizes an ATX level-two heading, with Markdown's optional
+// HasRollback recognizes an ATX level-two heading, with Markdown's optional
 // closing hashes, outside backtick/tilde fences. Four-space indented code and
 // blockquoted examples are not headings. Fence length and character must match.
-func hasRollback(body string) bool {
+func HasRollback(body string) bool {
 	var fence byte
 	length := 0
 	for _, line := range strings.Split(body, "\n") {

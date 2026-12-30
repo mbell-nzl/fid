@@ -71,19 +71,38 @@ func Compare(root, task string, target *epicrecord.TaskTarget) (Comparison, erro
 		return fail(strings.TrimSpace(err.Error()))
 	}
 	comparison.Base = strings.TrimSpace(string(base))
+	comparison.Paths, err = ChangedPaths(root, comparison.Base, comparison.Head)
+	if err != nil {
+		return fail(err.Error())
+	}
+	return comparison, nil
+}
+
+// ChangedPaths compares the supplied committed endpoints, independently of HEAD.
+// Callers must supply resolved commit IDs.
+func ChangedPaths(root, base, head string) ([]string, error) {
 	// This is evidence, so local display settings must not filter, rewrite or
 	// replace paths. In particular, include committed gitlinks even when git
 	// config or .gitmodules asks to hide them. Ignore optional order files too.
 	paths, err := gitPolicy(root, "diff", "--no-relative", "--no-ext-diff", "--no-textconv",
-		"--no-renames", "--ignore-submodules=none", "-O"+os.DevNull, "--name-only", "-z", comparison.Base, comparison.Head, "--")
+		"--no-renames", "--ignore-submodules=none", "-O"+os.DevNull, "--name-only", "-z", base, head, "--")
 	if err != nil {
-		return fail(err.Error())
+		return nil, err
 	}
-	comparison.Paths = []string{}
-	if len(paths) > 0 {
-		comparison.Paths = strings.Split(strings.TrimSuffix(string(paths), "\x00"), "\x00")
+	if len(paths) == 0 {
+		return []string{}, nil
 	}
-	return comparison, nil
+	return strings.Split(strings.TrimSuffix(string(paths), "\x00"), "\x00"), nil
+}
+
+// MergeTree requires the exact target to be an ancestor of the proposed head.
+// In that case Git's clean merge uses exactly the head tree.
+func MergeTree(root, base, head string) (string, error) {
+	if _, err := gitPolicy(root, "merge-base", "--is-ancestor", base, head); err != nil {
+		return "", fmt.Errorf("merge base is not an ancestor of the head: %w", err)
+	}
+	tree, err := gitPolicy(root, "rev-parse", "--verify", head+"^{tree}")
+	return strings.TrimSpace(string(tree)), err
 }
 
 // Required selects the lane's configured checks against a freshly computed
