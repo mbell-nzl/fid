@@ -29,16 +29,18 @@ type backupFixture struct {
 }
 
 type backupRecordForTest struct {
-	Schema            string  `json:"schema"`
-	StartedAt         string  `json:"started_at"`
-	FinishedAt        string  `json:"finished_at"`
-	Outcome           string  `json:"outcome"`
-	ProjectID         *string `json:"project_id"`
-	Commit            *string `json:"commit"`
-	ArchiveDigest     *string `json:"archive_digest"`
-	EventCount        *int    `json:"event_count"`
-	TerminalEventHash *string `json:"terminal_event_hash"`
-	Failure           *struct {
+	Schema               string  `json:"schema"`
+	StartedAt            string  `json:"started_at"`
+	FinishedAt           string  `json:"finished_at"`
+	Outcome              string  `json:"outcome"`
+	ProjectID            *string `json:"project_id"`
+	Commit               *string `json:"commit"`
+	ArchiveDigest        *string `json:"archive_digest"`
+	EventCount           *int    `json:"event_count"`
+	TerminalEventHash    *string `json:"terminal_event_hash"`
+	Validation           string  `json:"validation,omitempty"`
+	ValidationCheckpoint string  `json:"validation_checkpoint,omitempty"`
+	Failure              *struct {
 		Kind    string `json:"kind"`
 		Message string `json:"message"`
 	} `json:"failure"`
@@ -184,7 +186,11 @@ func decodeBackupSuccess(t *testing.T, result commandExecutionResult) (backupRec
 	if !envelope.OK || envelope.Operation != "project.backup" || string(envelope.Event) != "null" {
 		t.Fatalf("backup envelope = %s, want ok project.backup with no event", result.stdout)
 	}
-	return strictBackupRecord(t, envelope.Result.Backup), envelope.Result.RecordPath
+	record := strictBackupRecord(t, envelope.Result.Backup)
+	if record.Validation == "" {
+		t.Fatal("successful backup must record the validation kind")
+	}
+	return record, envelope.Result.RecordPath
 }
 
 func strictBackupRecord(t *testing.T, payload []byte) backupRecordForTest {
@@ -196,8 +202,18 @@ func strictBackupRecord(t *testing.T, payload []byte) backupRecordForTest {
 		t.Fatalf("decode backup record %q: %v", payload, err)
 	}
 	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &keys); err != nil || len(keys) != 10 {
-		t.Fatalf("backup record %s has %d keys, want all 10 present: %v", payload, len(keys), err)
+	wantKeys := 10
+	if record.Validation != "" {
+		wantKeys++
+		if record.Validation != "full" && record.Validation != "incremental" {
+			t.Fatalf("unknown backup validation %q", record.Validation)
+		}
+	}
+	if record.ValidationCheckpoint != "" {
+		wantKeys++
+	}
+	if err := json.Unmarshal(payload, &keys); err != nil || len(keys) != wantKeys {
+		t.Fatalf("backup record %s has %d keys, want %d present: %v", payload, len(keys), wantKeys, err)
 	}
 	if record.Schema != "fid.backup-record.v1" {
 		t.Fatalf("record schema = %q", record.Schema)

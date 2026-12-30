@@ -1,12 +1,14 @@
 package backup
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/export"
 	"github.com/mbell-nzl/fid/internal/journal"
 )
@@ -60,12 +62,13 @@ func (run *attempt) push() error {
 	if run.genesis, err = genesisHash(run.options.WorkspaceRoot); err != nil {
 		return failure(KindExportFailed, err, "find the ledger's genesis Event")
 	}
-	if err := run.checkFolder(repository, parent); err != nil {
+	ancestor, err := run.folderAncestor(repository, parent)
+	if err != nil {
 		return err
 	}
 	scratch := filepath.Join(run.directory, "export")
 	defer func() { _ = os.RemoveAll(scratch) }()
-	summary, archive, err := run.export(scratch)
+	summary, archive, err := run.export(scratch, ancestor)
 	if err != nil {
 		return err
 	}
@@ -145,7 +148,7 @@ func fetchBranch(repository clone, target string, options ...string) (string, er
 
 // export writes and validates the project's export in scratch, emptied
 // first in case a crashed backup left it behind.
-func (run *attempt) export(scratch string) (export.Summary, string, error) {
+func (run *attempt) export(scratch, ancestor string) (export.Summary, string, error) {
 	if err := os.RemoveAll(scratch); err != nil {
 		return export.Summary{}, "", failure(KindInternal, err, "clear the export directory")
 	}
@@ -156,11 +159,17 @@ func (run *attempt) export(scratch string) (export.Summary, string, error) {
 	if _, err := journal.EnsureProjectionFresh(run.options.WorkspaceRoot, run.options.MigrationsFS); err != nil {
 		return export.Summary{}, "", failure(KindExportFailed, err, "export the ledger")
 	}
-	summary, err := export.Create(export.CreateOptions{WorkspaceRoot: run.options.WorkspaceRoot, ArchivePath: archive})
+	// Cache per ledger location in this target's locked clone. Even a
+	// different ledger at the same location must prove the prefix digest.
+	build, _ := config.RunningBuildDigest()
+	cache := filepath.Join(run.directory, fmt.Sprintf("validation-%x.sqlite", sha256.Sum256([]byte(config.LedgerDir(run.options.WorkspaceRoot)))))
+	summary, validation, err := export.CreateBackup(export.BackupOptions{
+		CreateOptions: export.CreateOptions{WorkspaceRoot: run.options.WorkspaceRoot, ArchivePath: archive},
+		MigrationsFS:  run.options.MigrationsFS, CachePath: cache, CacheDigest: run.validationCheckpoint(), BuildDigest: build, Now: run.options.Now(), AncestorHash: ancestor,
+	})
+	run.record.Validation = validation.Mode
+	run.record.ValidationCheckpoint = validation.CheckpointDigest
 	if err != nil {
-		return export.Summary{}, "", failure(KindExportFailed, err, "export the ledger")
-	}
-	if _, err := export.Validate(export.ValidateOptions{ArchivePath: archive, MigrationsFS: run.options.MigrationsFS}); err != nil {
 		var invalid *export.InvalidArchiveError
 		if errors.As(err, &invalid) {
 			codes := make([]string, 0, len(invalid.Checks))
@@ -168,8 +177,15 @@ func (run *attempt) export(scratch string) (export.Summary, string, error) {
 				codes = append(codes, check.Code+": "+check.Detail)
 			}
 			err = fmt.Errorf("%w: %s", err, strings.Join(codes, "; "))
+			return export.Summary{}, "", failure(KindExportFailed, err, "validate the ledger's export")
 		}
-		return export.Summary{}, "", failure(KindExportFailed, err, "validate the ledger's export")
+		return export.Summary{}, "", failure(KindExportFailed, err, "export the ledger")
+	}
+	if validation.GenesisHash != run.genesis {
+		return export.Summary{}, "", failure(KindExportFailed, nil, "the ledger's genesis Event changed during export")
+	}
+	if ancestor != "" && !validation.ContainsAncestor {
+		return export.Summary{}, "", run.differentLedger(run.missingAncestor(ancestor))
 	}
 	return summary, archive, nil
 }

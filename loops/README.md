@@ -349,6 +349,11 @@ review. Change reviewer actors or models when no review hold is live.
 If a configuration change conflicts with a live hold, restore the hold's
 actor and model or wait for it to lapse before using the new settings.
 Parking and backup failures are printed separately.
+After a completed step, one recorded backup timeout is printed and the
+loop continues. The shared backup record counts consecutive failures
+across restarts. A timeout following another recorded failure stops
+the loop. A successful backup
+clears the failed backup status.
 The loop stops on other command failures as well; inspect the quoted reply
 and retained outputs before restarting. It does not blindly retry commands.
 

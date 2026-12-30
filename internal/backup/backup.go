@@ -6,6 +6,7 @@
 package backup
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -47,6 +48,7 @@ const (
 	KindNoTarget          Kind = "no-target"
 	KindLockUnavailable   Kind = "lock-unavailable"
 	KindTargetUnreachable Kind = "target-unreachable"
+	KindTimeout           Kind = "timeout"
 	KindPushRejected      Kind = "push-rejected"
 	KindDifferentLedger   Kind = "different-ledger"
 	KindExportFailed      Kind = "export-failed"
@@ -73,16 +75,18 @@ type Options struct {
 
 // Record is one line of the record, and the result fid backup reports.
 type Record struct {
-	Schema            string           `json:"schema"`
-	StartedAt         string           `json:"started_at"`
-	FinishedAt        string           `json:"finished_at"`
-	Outcome           Outcome          `json:"outcome"`
-	ProjectID         *string          `json:"project_id"`
-	Commit            *string          `json:"commit"`
-	ArchiveDigest     *string          `json:"archive_digest"`
-	EventCount        *int             `json:"event_count"`
-	TerminalEventHash *string          `json:"terminal_event_hash"`
-	Failure           *RecordedFailure `json:"failure"`
+	Schema               string           `json:"schema"`
+	StartedAt            string           `json:"started_at"`
+	FinishedAt           string           `json:"finished_at"`
+	Outcome              Outcome          `json:"outcome"`
+	ProjectID            *string          `json:"project_id"`
+	Commit               *string          `json:"commit"`
+	ArchiveDigest        *string          `json:"archive_digest"`
+	EventCount           *int             `json:"event_count"`
+	TerminalEventHash    *string          `json:"terminal_event_hash"`
+	Failure              *RecordedFailure `json:"failure"`
+	Validation           string           `json:"validation,omitempty"`
+	ValidationCheckpoint string           `json:"validation_checkpoint,omitempty"`
 }
 
 // RecordedFailure is why a recorded attempt failed.
@@ -161,12 +165,21 @@ func finish(recordPath string, record *Record, now time.Time, runErr error) erro
 		if !errors.As(runErr, &failed) {
 			failed = failure(KindInternal, runErr, "backup failed")
 		}
+		var cleanup *gitCleanupError
+		if failed.Kind == KindTargetUnreachable && errors.Is(failed, context.DeadlineExceeded) && !errors.As(failed, &cleanup) {
+			failed.Kind = KindTimeout
+		}
 		*record = Record{Schema: record.Schema, StartedAt: record.StartedAt, FinishedAt: record.FinishedAt, Outcome: OutcomeFailed,
-			ProjectID: record.ProjectID, Failure: &RecordedFailure{Kind: failed.Kind, Message: bounded(failed.Error())}}
+			ProjectID: record.ProjectID, Validation: record.Validation, ValidationCheckpoint: record.ValidationCheckpoint, Failure: &RecordedFailure{Kind: failed.Kind, Message: bounded(failed.Error())}}
 	}
 	if err := appendRecord(recordPath, *record); err != nil {
 		if failed != nil {
 			failed.Message += fmt.Sprintf(" (and recording the failure failed: %v)", err)
+			if failed.Kind == KindTimeout {
+				// The loop can pass a timeout only when the failure has
+				// been durably recorded for the person to see.
+				failed.Kind = KindInternal
+			}
 			return failed
 		}
 		return failure(KindInternal, err, "backup %s, but recording it failed", record.Outcome)

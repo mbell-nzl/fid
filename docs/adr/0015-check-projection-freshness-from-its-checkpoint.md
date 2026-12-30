@@ -10,7 +10,8 @@ it answers. That check now costs time in proportion to what is new since
 the projection last caught up, not to the whole history, as git's reads do.
 Commands trust the journal bytes the projection has already applied unless
 the file holding them has changed. Full validation of the whole journal
-happens where history enters or leaves fid, and on request.
+happens where history enters or leaves fid, on request, and periodically
+for backup.
 
 ## Context
 
@@ -71,7 +72,17 @@ command.
 3. **Full validation happens where history enters or leaves fid, and on
    request.** `fid rebuild`, import and `fid restore` validate every Event
    they apply with replay's rules, and catch-up validates the new lines.
-   Export, and so `fid backup`, validates every Event it writes.
+   Export validates every Event it writes.
+   Mark amended the backup rule on 2026-12-30 (FID-583918). A backup confirms
+   by digest that the already validated Event stream is unchanged and fully
+   validates only the new Events against the saved private replay state.
+   It validates every Event if the prefix or checkpoint cannot be confirmed,
+   if no validation is recorded, if the last full validation is more than
+   24 hours old, or if a different fid executable made it. Each backup
+   records the kind of validation it ran; archive member and Artifact
+   integrity checks still run on every backup. Restore always checks every
+   Event. A fault in the incremental validation of new Events can go
+   unnoticed for up to a day.
    `fid maintenance check` runs the same full validation and reports each
    failure as a finding. It is fid's explicit verify, like `git fsck`.
 4. **One check per command.** A command checks freshness once and reads

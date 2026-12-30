@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
+
+	"github.com/mbell-nzl/fid/internal/config"
 
 	"golang.org/x/sys/unix"
 )
@@ -110,4 +113,24 @@ func lock(path string, wait time.Duration, now func() time.Time) (func(), error)
 		}
 		time.Sleep(lockRetryDelay)
 	}
+}
+
+// Only a recorded validation authorizes cache reuse. A failed record append
+// or missing record consequently makes the next backup check all Events.
+func (run *attempt) validationCheckpoint() string {
+	records, err := readRecords(filepath.Join(config.LedgerDir(run.options.WorkspaceRoot), RecordFileName))
+	if err != nil {
+		return ""
+	}
+	for index := len(records) - 1; index >= 0; index-- {
+		switch records[index].Validation {
+		case "":
+			continue
+		case "full", "incremental":
+			return records[index].ValidationCheckpoint
+		default:
+			return ""
+		}
+	}
+	return ""
 }
