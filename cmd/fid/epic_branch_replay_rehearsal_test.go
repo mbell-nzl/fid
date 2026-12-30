@@ -1,0 +1,179 @@
+//go:build fid_epic_rehearsal
+
+package main
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/mergework"
+	fidmigrations "github.com/mbell-nzl/fid/migrations"
+)
+
+func TestPreApprovalRehearsalEpicHistoryCherryPick(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"with source trailer", "without source trailer", "with source trailer and additional change"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+			ctx := context.Background()
+			verify := func() error {
+				return mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t))
+			}
+			identityGit(t, m.f.workspace, "checkout", "--detach", m.request.Base)
+			independent := reportCommit(t, m.f, "independent.md")
+			identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", independent)
+			m.greenDefault(t, independent)
+			before := startEventCount(t, m.f.workspace)
+			if err := verify(); err != nil {
+				t.Fatalf("independent main advance: %v", err)
+			}
+			permit := m.permit(t)
+			// A distinct change to the same path is not a replay.
+			writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "Independent content\n")
+			identityGit(t, m.f.workspace, "add", "work.go")
+			runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Independent same-path change")
+			distinct := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+			identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", distinct)
+			m.greenDefault(t, distinct)
+			if err := verify(); err != nil {
+				t.Fatalf("different change to the same path: %v", err)
+			}
+			runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "revert", "--no-edit", distinct)
+			args := []string{"-c", "commit.gpgsign=false", "cherry-pick"}
+			if scenario != "without source trailer" {
+				args = append(args, "-x")
+			}
+			runGitForTest(t, m.f.workspace, append(args, m.request.Head)...)
+			if scenario == "with source trailer and additional change" {
+				writeBackupTestFile(t, filepath.Join(m.f.workspace, "extra.md"), "Also changed\n")
+				identityGit(t, m.f.workspace, "add", "extra.md")
+				runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "--amend", "--no-edit")
+			}
+			replayed := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+			if replayed == m.request.Head {
+				t.Fatal("cherry-pick unexpectedly retained hand-off commit")
+			}
+			identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
+			m.greenDefault(t, replayed)
+			// The known PR remains open against the epic. All three gates
+			// must refuse the replay itself and identify the task and commit.
+			assertReplayRefusal := func(err error) {
+				t.Helper()
+				if err == nil || !strings.Contains(err.Error(), m.task) || !strings.Contains(err.Error(), replayed) {
+					t.Errorf("task %s replayed as %s escaped detection: %v", m.task, replayed, err)
+				}
+			}
+			assertReplayRefusal(verify())
+			fresh, err := mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
+			assertReplayRefusal(err)
+			if err == nil {
+				permit = fresh
+			}
+			_, err = mergework.RecordEpicMergeAttempt(ctx, m.options, permit, m.runner(t))
+			assertReplayRefusal(err)
+			if startEventCount(t, m.f.workspace) != before {
+				t.Fatal("replayed task wrote a merge attempt")
+			}
+		})
+	}
+}
+
+func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"part of hand-off", "squashed hand-off", "checked head without hand-off"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			f, epic, task := replayCheckFixture(t)
+			run := approveWithdrawalTestRun(t, f, epic)
+			hold := reportStart(t, f, epic, task)
+			first := reportCommit(t, f, "first.md")
+			head := reportCommit(t, f, "second.md")
+			base := run["base"].(map[string]any)["commit"].(string)
+			branch := "epic/" + epic
+			pr := &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: branch}
+			lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
+			if scenario != "checked head without hand-off" {
+				lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, doneeval.GitHubFacts{PR: pr}, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", pr.URL), "task.handoff")
+			}
+			identityGit(t, f.workspace, "checkout", "--detach", base)
+			reportCommit(t, f, "independent.md")
+			switch scenario {
+			case "part of hand-off":
+				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "cherry-pick", first)
+			case "squashed hand-off":
+				runGitForTest(t, f.workspace, "merge", "--squash", head)
+				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Manual squash")
+			case "checked head without hand-off":
+				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "cherry-pick", head)
+			}
+			replayed := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+			if replayed == first || replayed == head {
+				t.Fatal("replay retained a task commit ID")
+			}
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
+			o := mergework.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop"}
+			before := startEventCount(t, f.workspace)
+			m := &epicPermitFixture{f: f, facts: doneeval.GitHubFacts{PR: pr}, tree: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", head+"^{tree}"))}
+			m.remote = m.greenResponses(t)
+			m.greenDefault(t, replayed)
+			err := mergework.VerifyEpicRunBranches(context.Background(), o, epic, run["id"].(string), m.runner(t))
+			if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
+				t.Fatalf("task %s replayed as %s escaped detection: %v", task, replayed, err)
+			}
+			if startEventCount(t, f.workspace) != before {
+				t.Fatal("replay changed the ledger")
+			}
+		})
+	}
+}
+
+func TestPreApprovalRehearsalEpicHistoryCheckAtStartingCommit(t *testing.T) {
+	t.Parallel()
+	f, epic, task := replayCheckFixture(t)
+	base := reportCommit(t, f, "baseline.md")
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", base)
+	run := approveWithdrawalTestRun(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
+	// The builder checked the original tip before doing any task work.
+	// Reapplying preexisting main work must not be attributed to the task.
+	identityGit(t, f.workspace, "checkout", "--detach", base)
+	runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "revert", "--no-edit", base)
+	runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "cherry-pick", "-x", base)
+	tip := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", tip)
+	branch := "epic/" + epic
+	o := mergework.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop"}
+	m := &epicPermitFixture{remote: map[string]any{
+		"":                    map[string]any{"full_name": practiceRepo, "default_branch": "trunk"},
+		"git/ref/heads/trunk": practiceBranchRef("trunk", tip),
+		"git/ref/heads/" + url.PathEscape(branch): practiceBranchRef(branch, base),
+	}}
+	before := startEventCount(t, f.workspace)
+	if err := mergework.VerifyEpicRunBranches(context.Background(), o, epic, run["id"].(string), m.runner(t)); err != nil {
+		t.Fatalf("preexisting main work was attributed to task %s: %v", task, err)
+	}
+	if startEventCount(t, f.workspace) != before {
+		t.Fatal("history observation changed the ledger")
+	}
+}
+
+func replayCheckFixture(t *testing.T) (*statusFixture, string, string) {
+	t.Helper()
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	path := filepath.Join(f.workspace, ".fid.toml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeBackupTestFile(t, path, strings.ReplaceAll(string(raw), "checks = []", "checks = ['unit']")+"\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\n")
+	configureEpicTargetMerge(t, f)
+	return f, epic, task
+}

@@ -54,9 +54,15 @@ The branch-accounting journeys (`TestPreApprovalRehearsalUnaccountedEpicHistory`
 and `TestPreApprovalRehearsalEpicHistory`) use real commit graphs and stubbed
 GitHub responses. They refuse a direct commit and a merge made without a
 recorded attempt, identify the first unaccounted commit after a verified
-merge, and check the exact fetched tips, parents and trees. They catch a checked
-task commit, part of a handed-off task and an entire epic merge that reach the
-default branch before landing. A retargeted PR is also detected when its squash
+merge, and check the exact fetched tips, parents and trees, including a
+tracking tip that changes during GitHub observation and a fetched merge with
+an incorrect second parent. They catch a checked task commit, part of a
+handed-off task, a task reached through a merge's second parent and an entire
+epic merge that reach the default branch before landing. They also refuse
+cherry-picks with or without source markers, including an amended cherry-pick
+that retains its source marker, manual squashes, partial task replays and
+replays of a checked head before hand-off. The known PRs stay open in the
+hand-off cases. A retargeted PR is also detected when its squash
 merge has a different SHA from the task head, including another task's PR and a
 retarget after the merge attempt was recorded. Journal admission refuses an
 attempt whose base precedes an already recorded merge. An ordinary PR merged

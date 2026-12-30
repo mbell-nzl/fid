@@ -54,6 +54,27 @@ func TestPreApprovalRehearsalEpicHistoryEarlyMain(t *testing.T) {
 	m.refuseRecheck(t, permit, m.request.Head)
 }
 
+func TestPreApprovalRehearsalEpicHistorySecondParentOnMain(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	permit := m.permit(t)
+	// The new merge's first-parent delta is empty (an ours merge), so the
+	// task is discoverable only through the second parent's commit history.
+	independent := practiceHistoryCommit(t, m, m.request.Base+"^{tree}", "Independent advance", m.request.Base)
+	merged := practiceHistoryCommit(t, m, independent+"^{tree}", "Merge task on main", independent, m.request.Head)
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", merged)
+	m.greenDefault(t, merged)
+	before := startEventCount(t, m.f.workspace)
+	err := mergework.VerifyEpicRunBranches(context.Background(), m.options, m.epic, m.request.Target.RunID, m.runner(t))
+	if err == nil || !strings.Contains(err.Error(), m.task) || !strings.Contains(err.Error(), m.request.Head) {
+		t.Fatalf("task %s reached main through second parent %s: %v", m.task, m.request.Head, err)
+	}
+	m.refuseRecheck(t, permit, m.request.Head)
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("second-parent observation changed the ledger")
+	}
+}
+
 func TestPreApprovalRehearsalEpicHistoryRetargetedMerge(t *testing.T) {
 	t.Parallel()
 	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
@@ -67,6 +88,41 @@ func TestPreApprovalRehearsalEpicHistoryRetargetedMerge(t *testing.T) {
 	pr["mergedAt"], pr["mergeCommit"] = "2026-12-30T10:00:00Z", map[string]any{"oid": merged}
 	m.remote["git/ref/heads/"+url.PathEscape(m.request.Target.Branch)] = practiceBranchRef(m.request.Target.Branch, m.request.Base)
 	m.refuseRecheck(t, permit, merged)
+}
+
+func TestPreApprovalRehearsalEpicHistoryTrackingTipChangesDuringObservation(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	ctx := context.Background()
+	green := m.runner(t)
+	independent := practiceHistoryCommit(t, m, m.request.Base+"^{tree}", "Independent advance", m.request.Base)
+	before := startEventCount(t, m.f.workspace)
+	verify := func(runner github.Runner) error {
+		return mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, runner)
+	}
+	if err := verify(green); err != nil {
+		t.Fatalf("initial history refused: %v", err)
+	}
+	moved := false
+	err := verify(func(ctx context.Context, args, env []string) github.Result {
+		if !moved {
+			moved = true
+			identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", independent)
+		}
+		// GitHub still reports the originally fetched tip. Both local
+		// snapshots are independently valid, but they are different.
+		return green(ctx, args, env)
+	})
+	if !moved || err == nil || !strings.Contains(err.Error(), "history changed during GitHub observation") {
+		t.Fatalf("changed tracking tip %s escaped the final snapshot check: %v", independent, err)
+	}
+	m.greenDefault(t, independent)
+	if err := verify(m.runner(t)); err != nil {
+		t.Fatalf("new history refused after remote tip matches: %v", err)
+	}
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("history comparison changed the ledger")
+	}
 }
 
 func TestPreApprovalRehearsalEpicHistoryCheckedHeadOnMain(t *testing.T) {
@@ -261,6 +317,37 @@ func TestPreApprovalRehearsalEpicHistoryRecordedTreeMismatch(t *testing.T) {
 	}
 	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/"+m.request.Target.Branch, merged)
 	assertEpicMergeRefusal(t, mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t)), merged)
+}
+
+func TestPreApprovalRehearsalEpicHistoryRecordedParentMismatch(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	ctx := context.Background()
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The merge has the correct tree and first parent. Its second parent
+	// contains the same tree as the task but has a different commit ID.
+	other := practiceHistoryCommit(t, m, m.tree, "Different task head", m.request.Base)
+	merged := practiceHistoryCommit(t, m, m.tree, "Wrong second parent", m.request.Base, other)
+	m.mergedResponse(attempt)
+	m.remote["pr"].(map[string]any)["mergeCommit"] = map[string]any{"oid": merged}
+	m.remote["git/commits/"+merged] = map[string]any{"sha": merged, "tree": m.tree, "parents": []string{m.request.Base, m.request.Head}}
+	m.remote["git/ref/heads/"+url.PathEscape(m.request.Target.Branch)] = practiceBranchRef(m.request.Target.Branch, merged)
+	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+	if err != nil || !observed.InEpic {
+		t.Fatalf("stubbed observation did not count: %+v, %v", observed, err)
+	}
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/"+m.request.Target.Branch, merged)
+	before := startEventCount(t, m.f.workspace)
+	err = mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t))
+	if err == nil || !strings.Contains(err.Error(), "unaccounted parent history") || !strings.Contains(err.Error(), merged) {
+		t.Fatalf("fetched merge %s with the wrong second parent escaped detection: %v", merged, err)
+	}
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("parent mismatch changed the ledger")
+	}
 }
 
 func TestPreApprovalRehearsalEpicHistoryAdmissionRejectsStaleBase(t *testing.T) {

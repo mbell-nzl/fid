@@ -220,13 +220,13 @@ func (h BranchHistory) accountMain(root string) error {
 	}
 	// All newly reachable commits are relevant, including second-parent
 	// histories. A merge by hand can hide a task's head off the first-parent line.
-	reachable, err := historyGit(root, "rev-list", h.Start+".."+h.Default.Commit)
+	reachable, err := historyChanges(root, h.Start, h.Default.Commit)
 	if err != nil {
 		return err
 	}
 	newOnMain := map[string]bool{}
-	for _, commit := range strings.Fields(reachable) {
-		newOnMain[commit] = true
+	for _, commit := range reachable {
+		newOnMain[commit.Head] = true
 	}
 	for _, commit := range h.Merges {
 		if newOnMain[commit.SHA] {
@@ -241,21 +241,7 @@ func (h BranchHistory) accountMain(root string) error {
 			return fmt.Errorf("task %s checked commit %s already reached %s; reconcile the run", head.TaskID, head.Commit, h.Default.Ref)
 		}
 	}
-	for _, record := range h.Handoffs {
-		if newOnMain[record.Head] {
-			return fmt.Errorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, record.Head, h.Default.Ref)
-		}
-		commits, err := historyGit(root, "rev-list", "--reverse", record.Base+".."+record.Head)
-		if err != nil {
-			return fmt.Errorf("cannot account for task %s hand-off %s: %w", record.TaskID, record.ID, err)
-		}
-		for _, commit := range strings.Fields(commits) {
-			if newOnMain[commit] {
-				return fmt.Errorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, commit, h.Default.Ref)
-			}
-		}
-	}
-	return nil
+	return h.accountTaskChanges(root, newOnMain, reachable)
 }
 
 // CheckPRs checks the remaining known PRs, including squash merges where

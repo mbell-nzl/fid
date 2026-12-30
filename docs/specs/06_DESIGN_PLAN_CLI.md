@@ -3438,7 +3438,14 @@ introduce their own merge receipts.
 
 The fetched default tip must descend from the run's starting commit. fid
 checks the commits newly reachable from the default tip for epic merge
-commits, run check heads and commits from covered tasks' hand-offs. It also
+commits, run check heads and commits from covered tasks' hand-offs. To
+account for replays under new commit IDs, it compares the pinned change
+fingerprints of newly reachable commits with those of complete hand-off
+comparisons and their individual commits. A checked head outside the epic
+history can also supply its own first-parent change. A commit that names
+one of these task commits in Git's cherry-pick source marker requires
+reconciliation even if its patch has changed. Matching fingerprints or
+source markers stop the run and name the task and commit. It also
 reads their known pull requests, including old PRs superseded by a later
 hand-off, to catch an early merge made with a different commit identity
 (such as a squash merge). Earlier work already on the default branch when
