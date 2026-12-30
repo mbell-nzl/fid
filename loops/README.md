@@ -374,6 +374,7 @@ and retained outputs before restarting. It does not blindly retry commands.
 | Environment setting | Default / meaning |
 |---|---|
 | `LOOP_FID` | `fid`; a single executable path |
+| `LOOP_DISK_SPACE` | Unset. JSON array of folders and their warning and stop levels in GiB (see below) |
 | `LOOP_GH_REPO` | `mbell-nzl/fid`; the explicit owner/repository passed to gh |
 | `LOOP_EPIC` | Unset; scope both worktrees' `next` calls, draft PR readiness and epic validation checks to this epic when set |
 | `LOOP_BACKLOG_EPIC` | `FID-383e4e` (fid's Later epic); destination for builder leftovers and deferred findings, independent of `LOOP_EPIC`; set this to the project's backlog epic in another project |
@@ -493,7 +494,7 @@ variables name the exact session and output files:
 
 | Exported to agents | Meaning |
 |---|---|
-| `LOOP_FID` | The loop's fid executable, defaulting to `fid` |
+| `LOOP_FID` | The loop's fid executable, defaulting to `fid`. Builders receive a storage-guarded launcher when disk-space settings are enabled. |
 | `LOOP_ACTOR`, `LOOP_MODEL` | Actual actor and full model attribution |
 | `LOOP_HOLD`, `LOOP_SESSION` | Opaque fid hold and fresh session UUID |
 | `LOOP_WORKTREE` | Absolute path of the actual build or detached review worktree |
@@ -518,6 +519,53 @@ git common directory. A builder may use that live ledger only for a waiting
 park and `fid check` with its own hold, as the builder prompt describes.
 `selftest.sh` and the integration journeys create their
 own repositories; no real agent, gh or network service is invoked.
+
+### Free space before taking work
+
+Set `LOOP_DISK_SPACE` in the loop's environment to monitor the available
+space on the filesystems that matter on this machine. For example, on WSL,
+the Linux filesystem and the mounted Windows drive can have very different
+free space. Configure both with one export.
+
+```sh
+export LOOP_DISK_SPACE='[{"path":"/","warn_gib":20,"stop_gib":10},{"path":"/mnt/c","warn_gib":30,"stop_gib":15}]'
+```
+
+Each entry names a folder (`path`) and two nonnegative integer thresholds
+in GiB (1 GiB = 2³⁰ bytes), with `stop_gib` at most `warn_gib`. Paths may
+contain spaces. Relative paths resolve against the directory where the loop
+was started. Unset the setting or use `[]` to disable the observations.
+Invalid settings stop the loop before it takes work.
+
+The loop samples available space for the invoking user at startup, before
+each claim, before launching any agent (including a reviewer or judge),
+and before each `fid check` or `fid epic validation verify` attempt that
+the loop dispatches, including retries. It also guards every builder check
+attempt through the exported `LOOP_FID` executable, using the same settings
+and resolving paths from the loop's starting directory. It uses the
+filesystem's available blocks and fragment size through POSIX `statvfs`, including for mounted
+Windows drives on WSL.
+
+Below the warning level, it prints one line per affected folder on stderr
+with its available space and continues. Below the stop level, it exits
+nonzero with the folder, available space, stop level and a request to free
+space and restart. Active build work is parked as interrupted and backed up
+through the usual interruption path. Review holds can be reused on restart.
+Worktrees and committed work are retained. Each threshold applies strictly
+below its configured level. An unreadable folder is reported separately,
+with the observation error, and the loop continues to check the other
+folders.
+
+The guarded builder command forwards fid's exit status and output when
+space allows a check. The launcher requests admission from the running
+loop through private named pipes created before the agent starts. The
+loop samples space and prints warnings and unreadable folder messages
+separately from fid's JSON. A depleted filesystem makes the launcher
+return a nonzero exit with the low-space reason on stderr. The loop
+retains the reason in memory, so it can refuse further checks in that
+session and park the build as interrupted when the builder exits even if
+the run filesystem cannot accept writes. Free space and restart the
+loop to resume work.
 
 ### Running the judge with Claude
 
