@@ -64,6 +64,13 @@ func Start(options Options) (Result, error) {
 				return journal.Event{}, nil, err
 			}
 		}
+		// An epic's current approval already covers its criteria. Standalone
+		// work may have had its single acceptance lapse after the claim.
+		if status == "todo" && run == nil && !parent.Valid {
+			if err := ctx.rejectLapsedAcceptance(hold.TaskID, status, "in_progress"); err != nil {
+				return journal.Event{}, nil, err
+			}
+		}
 		if err := policysnapshot.Ensure(ctx.lock, ctx.conn, loaded, ctx.now); err != nil {
 			return journal.Event{}, nil, err
 		}

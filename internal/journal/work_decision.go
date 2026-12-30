@@ -50,10 +50,25 @@ func validateWorkDecision(event Event, conn *sql.Tx) error {
 	if err := conn.QueryRow(`SELECT count(*) FROM person_decisions WHERE kind='accept' AND subject_id=?`, event.Aggregate.ID).Scan(&n); err != nil {
 		return err
 	}
-	if n != 0 {
-		return fmt.Errorf("work already accepted")
+	if n == 0 {
+		return nil
 	}
-	return nil
+	// Historical archive profiles retain their one-acceptance rule. The
+	// current projection reconstructs criteria changes in journal order.
+	var installed bool
+	if err := conn.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='projection_acceptance_changes')`).Scan(&installed); err != nil {
+		return err
+	}
+	if installed {
+		a, err := workrecord.SingleAcceptance(conn, event.Aggregate.ID)
+		if err != nil {
+			return err
+		}
+		if len(a.Changes) != 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("work already accepted")
 }
 
 // The creation actor belongs to the Event, not its user-editable activity.

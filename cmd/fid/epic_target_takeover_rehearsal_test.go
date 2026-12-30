@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -105,4 +106,32 @@ func assertReviewTakeoverRetainsTarget(t *testing.T, expire bool) {
 		t.Fatalf("import changed reviewed task and run binding: %v", shown)
 	}
 	assertClaimBindingReplayRefusesWrongReceipt(t, imported, run["branch"].(string))
+}
+
+func TestPreApprovalRehearsalReapprovalCoversLapsedSingleAcceptance(t *testing.T) {
+	t.Parallel()
+	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml"]`, "", "agent:planner", "routine")
+	configureEpicTargetMerge(t, f)
+	acceptDecision(t, f, task)
+	approveWithdrawalTestRun(t, f, epic)
+	addPlanCriterion(t, f, task, "A changed requirement", 1)
+	if item := selectionItem(t, f, "accept"); !strings.Contains(fmt.Sprint(item), "A changed requirement") {
+		t.Fatalf("paused run hid changed acceptance criteria: %v", item)
+	}
+	takeover := []string{"--json", "takeover", task, "--actor", "human:mark", "--reason", "Take over approved task"}
+	refused := f.run(takeover...)
+	assertJSONFailureCode(t, refused.stderr, "task.takeover", "transition-not-permitted")
+	if !strings.Contains(refused.stderr, "task-accepted") {
+		t.Fatal(refused)
+	}
+	reapproved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if reapproved.err != nil {
+		t.Fatalf("re-approval: %#v", reapproved)
+	}
+	if item := selectionItem(t, f, "accept"); item != nil {
+		t.Fatalf("current run still needs individual acceptance: %v", item)
+	}
+	taken, _ := lifecycleResult(t, f.run(takeover...), "task.takeover")
+	hold := taken["hold_id"].(string)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "start-reapproved"), "task.start")
 }

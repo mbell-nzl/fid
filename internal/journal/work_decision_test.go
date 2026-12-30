@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
 func workDecisionEvent(allowance bool) Event {
@@ -164,5 +165,38 @@ func TestCreatorIndexPreservesRefusedLegacyIdentity(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// A previous fid could start a task after its acceptance and a subsequent
+// criterion addition. Replaying that old start must preserve the started
+// task instead of imposing the new live-command gate on history.
+func TestHistoricalStartKeepsSingleAcceptance(t *testing.T) {
+	t.Parallel()
+	root := newReplayWorkspace(t)
+	conn := openReplayDB(t, filepath.Join(config.LedgerDir(root), "fid.sqlite"))
+	defer closeProjectDB(t, conn)
+	seedLeanStartProjection(t, conn)
+	if _, err := conn.Exec(`INSERT INTO issue_creators VALUES ('FID-start','agent:orchestrator');
+ INSERT INTO person_decisions(id,kind,actor,subject_type,subject_id,reason,binding_id,decided_at)
+ VALUES ('PDN-old','accept','human:mark','task','FID-start','Approved work','FID-start','2026-09-06T00:00:00Z');
+ INSERT INTO acceptance_criteria VALUES ('AC-new','FID-start',1,'Criterion added before the historical start')`); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := workrecord.Unaccepted(conn); err != nil || pending["FID-start"] == "" {
+		t.Fatalf("unstarted acceptance should lapse: %v/%v", pending, err)
+	}
+	event := leanStartProjectionEvent()
+	dir := filepath.Join(config.LedgerDir(root), "journal")
+	writeReplayEvents(t, filepath.Join(dir, "2026-09-06.jsonl"), event)
+	if _, err := ReplayJournal(conn, dir, nil); err != nil {
+		t.Fatalf("historical start refused: %v", err)
+	}
+	a, err := workrecord.SingleAcceptance(conn, "FID-start")
+	if err != nil || a.DecisionID != "PDN-old" || len(a.Changes) != 0 {
+		t.Fatalf("historical started acceptance = %+v/%v", a, err)
+	}
+	if pending, err := workrecord.Unaccepted(conn); err != nil || pending["FID-start"] != "" {
+		t.Fatalf("historical started task needs acceptance: %v/%v", pending, err)
 	}
 }

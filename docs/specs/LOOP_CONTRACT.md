@@ -148,6 +148,12 @@ null; another declared wait can still apply. The reservation remains for
 when a person accepts the task. A loop follows `none` here as it does for
 other unservable work.
 
+An unstarted agent-created task whose criteria changed after individual
+acceptance has the same `not-accepted` gate. A current epic plan approval
+covering its criteria or a new individual acceptance clears that gate.
+`start` rechecks acceptance under the journal lock, including for a hold
+claimed before the criteria changed. Started work keeps its acceptance.
+
 `waiting` is null or an object whose `kind` is one of `waiting-for-you`,
 `review`, `rework-cap`, `default-behind-cap`. It explains why a worktree remains occupied even
 when `kind` is `none`. An answer is null or
