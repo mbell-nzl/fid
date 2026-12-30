@@ -60,14 +60,17 @@ an incorrect second parent. They catch a checked task commit, part of a
 handed-off task, a task reached through a merge's second parent and an entire
 epic merge that reach the default branch before landing. They also refuse
 cherry-picks with or without source markers, including an amended cherry-pick
-that retains its source marker, manual squashes, partial task replays and
-replays of a checked head before hand-off. The known PRs stay open in the
+that retains its source marker, a clean cherry-pick after a nearby context
+edit, manual squashes, partial task replays and replays of a checked head
+before hand-off. The known PRs stay open in the
 hand-off cases. A retargeted PR is also detected when its squash
 merge has a different SHA from the task head, including another task's PR and a
 retarget after the merge attempt was recorded. Journal admission refuses an
-attempt whose base precedes an already recorded merge. An ordinary PR merged
-before the run, independently advancing the default branch, renewing the plan
-and rebuilding the ledger preserve permission for fully accounted history.
+attempt whose base precedes an already recorded merge. An earlier ordinary
+PR that gains another file after hand-off is still caught if GitHub reports
+its squash merge during the run. An ordinary PR merged before the run,
+independently advancing the default branch, renewing the plan and rebuilding
+the ledger preserve permission for fully accounted history.
 
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit

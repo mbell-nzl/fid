@@ -93,7 +93,8 @@ func (h BranchHistory) accountTaskChanges(root string, newOnMain map[string]bool
 // Match exact changes independently of commit identity, using the same
 // pinned, verbatim fingerprint as reviews. Index by changed paths first so
 // irrelevant main advances need no patch rendering. Source markers provide
-// additional evidence of a cherry-pick.
+// additional evidence of a cherry-pick. When the patch context differs, test
+// whether applying the recorded delta cleanly produces the candidate tree.
 func accountReplayedChanges(root, ref string, main []historyChange, tasks []taskChange) error {
 	candidates := map[string][]taskChange{}
 	sources := map[string]string{}
@@ -135,9 +136,16 @@ func accountReplayedChanges(root, ref string, main []historyChange, tasks []task
 			if err != nil {
 				return fmt.Errorf("cannot account for task %s change %s: %w", task.TaskID, task.Head, err)
 			}
-			if original.Fingerprint == fp.Fingerprint {
-				return fmt.Errorf("task %s change %s already reached %s as commit %s; reconcile the run", task.TaskID, task.Head, ref, commit.Head)
+			if original.Fingerprint != fp.Fingerprint {
+				matches, err := fingerprint.MatchesReplay(root, task.Base, task.Head, commit.Base, commit.Head)
+				if err != nil {
+					return fmt.Errorf("cannot account for task %s change %s against %s commit %s: %w", task.TaskID, task.Head, ref, commit.Head, err)
+				}
+				if !matches {
+					continue
+				}
 			}
+			return fmt.Errorf("task %s change %s already reached %s as commit %s; reconcile the run", task.TaskID, task.Head, ref, commit.Head)
 		}
 	}
 	return nil

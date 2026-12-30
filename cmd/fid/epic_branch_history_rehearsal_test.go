@@ -374,12 +374,16 @@ func TestPreApprovalRehearsalEpicHistoryAdmissionRejectsStaleBase(t *testing.T) 
 
 func TestPreApprovalRehearsalEpicHistoryEarlierOrdinaryPR(t *testing.T) {
 	t.Parallel()
-	for _, alreadyMerged := range []bool{true, false} {
-		name := "merged during run"
-		if alreadyMerged {
-			name = "merged before run"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, scenario := range []struct {
+		name                   string
+		alreadyMerged, updated bool
+	}{
+		{"merged before run", true, false},
+		{"merged during run", false, false},
+		{"updated PR merged before run", true, true},
+		{"updated PR merged during run", false, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 			configureEpicTargetMerge(t, f)
@@ -391,12 +395,17 @@ func TestPreApprovalRehearsalEpicHistoryEarlierOrdinaryPR(t *testing.T) {
 			lifecycleResult(t, f.run("--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "ordinary-handoff", "--pr", prURL), "task.handoff")
 			m := &epicPermitFixture{f: f, epic: epic, task: task, facts: doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: prURL}},
 				options: mergework.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop"}}
+			if scenario.updated {
+				// The earlier PR gained another file after hand-off. Its
+				// squash no longer matches the recorded task delta.
+				head = reportCommit(t, f, "later.md")
+			}
 			merged := practiceHistoryCommit(t, m, head+"^{tree}", "Squash ordinary PR", base)
-			if alreadyMerged {
+			if scenario.alreadyMerged {
 				identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", merged)
 			}
 			run := approveWithdrawalTestRun(t, f, epic)
-			if !alreadyMerged {
+			if !scenario.alreadyMerged {
 				identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", merged)
 			}
 			branch := "epic/" + epic
@@ -407,13 +416,19 @@ func TestPreApprovalRehearsalEpicHistoryEarlierOrdinaryPR(t *testing.T) {
 				"git/ref/heads/trunk": practiceBranchRef("trunk", merged),
 				"git/ref/heads/" + url.PathEscape(branch): practiceBranchRef(branch, run["base"].(map[string]any)["commit"].(string)),
 			}
+			before := startEventCount(t, f.workspace)
 			err := mergework.VerifyEpicRunBranches(context.Background(), m.options, epic, m.request.Target.RunID, m.runner(t))
-			if alreadyMerged {
+			if scenario.alreadyMerged {
 				if err != nil {
 					t.Fatalf("ordinary merge predating run stopped it: %v", err)
 				}
-			} else {
+			} else if !scenario.updated {
 				assertEpicMergeRefusal(t, err, merged)
+			} else if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), prURL) || !strings.Contains(err.Error(), merged) || !strings.Contains(err.Error(), "merged as unaccounted commit") {
+				t.Fatalf("updated ordinary PR %s merged during the run as %s escaped detection: %v", prURL, merged, err)
+			}
+			if startEventCount(t, f.workspace) != before {
+				t.Fatal("earlier PR observation changed the ledger")
 			}
 		})
 	}

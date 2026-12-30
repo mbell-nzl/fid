@@ -85,6 +85,58 @@ func TestPreApprovalRehearsalEpicHistoryCherryPick(t *testing.T) {
 	}
 }
 
+func TestPreApprovalRehearsalEpicHistoryCherryPickAfterContextEdit(t *testing.T) {
+	t.Parallel()
+	const original = "package practice\n\n// Original comment\n\nconst Value = 1\n"
+	commitWork := func(f *statusFixture, contents, message string) string {
+		writeBackupTestFile(t, filepath.Join(f.workspace, "work.go"), contents)
+		runGitForTest(t, f.workspace, "add", "work.go")
+		runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", message)
+		return strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+	}
+	m := newEpicPermitFixtureWithWork(t, "human:mark", "assured", true, true, true, nil,
+		func(f *statusFixture, _, _ string) {
+			base := commitWork(f, original, "Initial value")
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", base)
+		}, func(f *statusFixture) string {
+			return commitWork(f, strings.Replace(original, "Value = 1", "Value = 2", 1), "Change value")
+		})
+	ctx := context.Background()
+	verify := func() error {
+		return mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t))
+	}
+	identityGit(t, m.f.workspace, "checkout", "--detach", m.request.Base)
+	independent := commitWork(m.f, strings.Replace(original, "Original comment", "Updated comment", 1), "Change comment")
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", independent)
+	m.greenDefault(t, independent)
+	before := startEventCount(t, m.f.workspace)
+	if err := verify(); err != nil {
+		t.Fatalf("independent nearby edit was refused: %v", err)
+	}
+	permit := m.permit(t)
+	runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "cherry-pick", m.request.Head)
+	replayed := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
+	m.greenDefault(t, replayed)
+	assertReplayRefusal := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), m.task) || !strings.Contains(err.Error(), replayed) {
+			t.Errorf("task %s replayed after a nearby edit as %s escaped detection: %v", m.task, replayed, err)
+		}
+	}
+	assertReplayRefusal(verify())
+	fresh, err := mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
+	assertReplayRefusal(err)
+	if err == nil {
+		permit = fresh
+	}
+	_, err = mergework.RecordEpicMergeAttempt(ctx, m.options, permit, m.runner(t))
+	assertReplayRefusal(err)
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("replayed task wrote a merge attempt")
+	}
+}
+
 func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{"part of hand-off", "squashed hand-off", "checked head without hand-off"} {

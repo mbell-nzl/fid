@@ -73,7 +73,7 @@ func inspect(root, base, head string, stat bool) (Result, string, error) {
 	if !oid.MatchString(base) || !oid.MatchString(head) {
 		return Result{}, "", &Failure{Kind: GitFailure, Err: fmt.Errorf("base and head must be full lowercase 40-hex commit IDs")}
 	}
-	view, err := objectView(root, head)
+	view, err := objectView(root, head, false)
 	if err != nil {
 		return Result{}, "", &Failure{Kind: GitFailure, Err: err}
 	}
@@ -226,7 +226,7 @@ func prepareAttributes(root, head string) error {
 // This disposable view borrows only the source object directory (including
 // its alternates), with private config, attributes and index. It never writes to
 // the source repository and has no remotes from which to fetch.
-func objectView(root, head string) (view string, err error) {
+func objectView(root, head string, writableObjects bool) (view string, err error) {
 	objects, err := runGit(root, nil, 64<<10, "rev-parse", "--path-format=absolute", "--git-path", "objects")
 	if err != nil {
 		return "", err
@@ -245,8 +245,8 @@ func objectView(root, head string) (view string, err error) {
 		return view, fmt.Errorf("create refs: %w", err)
 	}
 	// Strip exactly the newline git appends: a repository path may end in one.
-	if err = os.Symlink(strings.TrimSuffix(string(objects), "\n"), filepath.Join(gitdir, "objects")); err != nil {
-		return view, fmt.Errorf("link objects: %w", err)
+	if err = attachObjects(gitdir, strings.TrimSuffix(string(objects), "\n"), writableObjects); err != nil {
+		return view, err
 	}
 	if err = os.WriteFile(filepath.Join(gitdir, "HEAD"), []byte(head+"\n"), 0o600); err != nil {
 		return view, fmt.Errorf("write private HEAD: %w", err)
@@ -255,6 +255,31 @@ func objectView(root, head string) (view string, err error) {
 		return view, fmt.Errorf("write private config: %w", err)
 	}
 	return view, nil
+}
+
+// A fingerprint only reads objects. For replay, put the borrowed object
+// directory behind an alternate so merge-tree can write blobs and trees
+// without changing the source repository. The relative alternate also
+// handles source paths containing newlines.
+func attachObjects(gitdir, source string, writable bool) error {
+	objects := filepath.Join(gitdir, "objects")
+	if !writable {
+		if err := os.Symlink(source, objects); err != nil {
+			return fmt.Errorf("link objects: %w", err)
+		}
+		return nil
+	}
+	if err := os.Symlink(source, filepath.Join(gitdir, "source-objects")); err != nil {
+		return fmt.Errorf("link source objects: %w", err)
+	}
+	info := filepath.Join(objects, "info")
+	if err := os.MkdirAll(info, 0o700); err != nil {
+		return fmt.Errorf("create private objects: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(info, "alternates"), []byte("../source-objects\n"), 0o600); err != nil {
+		return fmt.Errorf("write private alternates: %w", err)
+	}
+	return nil
 }
 
 func checkCommits(root, base, head string) error {
