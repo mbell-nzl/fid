@@ -64,9 +64,9 @@ func Start(options Options) (Result, error) {
 				return journal.Event{}, nil, err
 			}
 		}
-		// An epic's current approval already covers its criteria. Standalone
-		// work may have had its single acceptance lapse after the claim.
-		if status == "todo" && run == nil && !parent.Valid {
+		// A current ordinary epic plan may include blocker exceptions that
+		// do not renew a lapsed single acceptance. Recheck after the claim.
+		if status == "todo" && run == nil {
 			if err := ctx.rejectLapsedAcceptance(hold.TaskID, status, "in_progress"); err != nil {
 				return journal.Event{}, nil, err
 			}

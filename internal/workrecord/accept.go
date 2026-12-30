@@ -46,7 +46,8 @@ func SingleAcceptance(conn Queryer, task string) (Acceptance, error) {
 }
 
 // CurrentEpicAcceptance returns the approval covering a task or subtask's
-// current plan. A historical validation-only approval cannot cover criteria.
+// signed plan. A blocker exception or historical validation-only approval
+// cannot renew a lapsed single acceptance.
 func CurrentEpicAcceptance(conn epicplan.Queryer, task string, roots ...string) (string, error) {
 	var epic string
 	err := conn.QueryRow(`SELECT coalesce(CASE WHEN i.kind='subtask' THEN p.parent_id ELSE i.parent_id END,'')
@@ -54,21 +55,27 @@ func CurrentEpicAcceptance(conn epicplan.Queryer, task string, roots ...string) 
 	if err != nil {
 		return "", err
 	}
-	return currentEpicAcceptance(conn, epic, roots...)
-}
-
-func currentEpicAcceptance(conn Queryer, epic string, roots ...string) (string, error) {
-	if epic == "" {
-		return "", nil
-	}
-	a, err := epicplan.Current(conn, epic, roots...)
+	a, err := currentEpicApproval(conn, epic, roots...)
 	if err != nil {
 		return "", err
 	}
-	if a.State == "current" && a.Binding.Snapshot != nil {
-		return a.ID, nil
+	return signedAcceptance(a, task), nil
+}
+
+func currentEpicApproval(conn Queryer, epic string, roots ...string) (epicplan.Approval, error) {
+	if epic == "" {
+		return epicplan.Approval{}, nil
 	}
-	return "", nil
+	return epicplan.Current(conn, epic, roots...)
+}
+
+// Current establishes that a signed member's criteria still match the plan.
+// Membership must come from the decision itself, before blocker exceptions.
+func signedAcceptance(a epicplan.Approval, task string) string {
+	if a.State == "current" && a.Binding.Snapshot != nil && a.Binding.Snapshot.Task(task) != nil {
+		return a.ID
+	}
+	return ""
 }
 
 // LapsedCriteria reports changes after single acceptance that still need a
@@ -139,17 +146,17 @@ func NeedsAcceptance(conn Queryer, roots ...string) (map[string]AcceptanceNeed, 
 		return nil, err
 	}
 	_ = rows.Close()
-	current := map[string]string{}
+	current := map[string]epicplan.Approval{}
 	for id, epic := range epics {
-		decision, found := current[epic]
+		approval, found := current[epic]
 		if !found {
-			decision, err = currentEpicAcceptance(conn, epic, roots...)
+			approval, err = currentEpicApproval(conn, epic, roots...)
 			if err != nil {
 				return nil, err
 			}
-			current[epic] = decision
+			current[epic] = approval
 		}
-		if decision != "" {
+		if signedAcceptance(approval, id) != "" {
 			delete(result, id)
 		}
 	}
@@ -158,7 +165,7 @@ func NeedsAcceptance(conn Queryer, roots ...string) (map[string]AcceptanceNeed, 
 		return nil, err
 	}
 	for id, allowed := range exceptions {
-		if allowed {
+		if allowed && len(result[id].Changes) == 0 {
 			delete(result, id)
 		}
 	}

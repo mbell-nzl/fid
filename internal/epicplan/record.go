@@ -58,6 +58,9 @@ type Task struct {
 	Lane     string  `json:"lane,omitempty"`
 	Revision int     `json:"revision"`
 	Accept   bool    `json:"accept"`
+	// RenewAcceptance is a preview notice. Accept alone controls the
+	// first-time acceptance Effects in an epic approval Event.
+	RenewAcceptance bool `json:"renew_acceptance,omitempty"`
 }
 
 type Plan struct {

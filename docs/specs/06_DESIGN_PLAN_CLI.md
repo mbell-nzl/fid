@@ -2984,8 +2984,9 @@ right. The preview shows the planned lane covered by approval, before any automa
 raise at hand-off. Subtasks
 use reference rows without a lane. As in `show`, the state moves beneath
 the title if fewer than ten title columns would remain. Each issue that
-approval will accept has a `will accept` line beneath its title. Validation
-rows retain every claim, verifier, recipe, timing and reason for later work.
+approval will accept, including those needing renewed single acceptance, has a
+`will accept` line beneath its title. Validation rows retain every claim,
+verifier, recipe, timing and reason for later work.
 `fid show <epic>` also displays the timing and reason. The epic report includes
 the reason in the active validation and its revision history. Empty sections say
 `○ No tasks` and `○ No validations`. The preview uses stderr's width and
@@ -3046,7 +3047,8 @@ task starts or the epic closes. Their earlier decisions remain in history.
 Historical closes replay using the approval rule they relied on.
 A current full plan approval also covers individually accepted tasks whose
 criteria changed since their single acceptance. It can serve those tasks
-under the approved plan without a separate acceptance decision.
+under the approved plan without a separate acceptance decision when the
+approval's signed snapshot includes the issue and its current criteria.
 Changing a linked file's bytes, adding a missing file, removing a file or
 editing a document link lapses an
 open epic's approval and names the path in status and the next preview.
@@ -3085,7 +3087,9 @@ that approval. Closing either task leaves the exception intact. Later changes to
 the approval, as do changes to tasks already in the approved plan.
 Re-linking the blocker cannot replace the exception's recorded plan.
 An unstarted blocker can use the acceptance exception only while the epic's
-approval is current. Started work continues after approval lapses.
+approval is current. If its single acceptance has lapsed, the blocker needs
+a new individual acceptance or an epic approval whose signed snapshot includes
+its current criteria. Started work continues after approval lapses.
 For historical validation-only approvals, replay records a started
 blocker's eligibility when it first blocks an open task in the same epic,
 including a link added after start or a move bringing the tasks together.
