@@ -18,8 +18,8 @@ import (
 )
 
 type firstLoop struct {
-	root, binary, task, state string
-	env                       []string
+	root, binary, task, state, epic, backlog string
+	env                                      []string
 }
 
 // A loop invocation can span a build, rework, reviews and several backups.
@@ -64,7 +64,7 @@ func TestFirstLoopCtrlCParksBuild(t *testing.T) {
 	}
 }
 
-func newFirstLoop(t *testing.T, scenario string) firstLoop {
+func newFirstLoop(t *testing.T, scenario string, inEpic ...bool) firstLoop {
 	t.Helper()
 	root, binary := handoffJourneyRepo(t, true)
 	// The loop can make a merge commit; CI has no global git identity.
@@ -89,11 +89,21 @@ func newFirstLoop(t *testing.T, scenario string) firstLoop {
 	if scenario != "no-brief" {
 		brief = []string{"--spec-md", "docs/briefs/test.md"}
 	}
-	task := w.create("task", "First loop task", "", brief...)
+	var epic, backlog string
+	if len(inEpic) > 0 && inEpic[0] {
+		epic = w.create("epic", "Approved work", "")
+	}
+	if scenario == "answers" {
+		backlog = w.create("epic", "Configured backlog", "")
+	}
+	task := w.create("task", "First loop task", epic, brief...)
 	if scenario == "assured" {
 		w.call("issue", "update", task, "--lane", "assured", "--actor", "human:planner", "--idempotency-key", "assured")
 	}
 	w.call("issue", "ac", "add", task, "--ordinal", "1", "--text", "Retries are covered", "--actor", "human:planner", "--idempotency-key", "criterion")
+	if epic != "" {
+		approveJourneyEpic(t, root, epic)
+	}
 	state := t.TempDir()
 	bin := filepath.Join(state, "bin")
 	if err := os.Mkdir(bin, 0o700); err != nil {
@@ -115,14 +125,22 @@ func newFirstLoop(t *testing.T, scenario string) firstLoop {
 		"XDG_CONFIG_HOME="+configHome, "XDG_CACHE_HOME="+filepath.Join(state, "cache"),
 		"LOOP_FID="+binary, "LOOP_GH_REPO=mbell-nzl/fid", "LOOP_BUILDER_COMMAND="+filepath.Join(bin, "agent")+" --json",
 		"LOOP_REVIEWER_COMMAND="+filepath.Join(bin, "agent")+" --json", "LOOP_JUDGE_COMMAND="+filepath.Join(bin, "agent")+" --json", "LOOP_JUDGE_ACTOR=agent:sol-judge", "LOOP_JUDGE_MODEL=openai/gpt-6.1-sol", "LOOP_JUDGE_USAGE=codex", "LOOP_EPIC=", "FIRST_LOOP_STATE="+state, "FIRST_LOOP_SCENARIO="+scenario, "FIRST_LOOP_TASK="+task)
-	return firstLoop{root, binary, task, state, env}
+	if backlog != "" {
+		env = append(env, "LOOP_BACKLOG_EPIC="+backlog)
+	}
+	return firstLoop{root: root, binary: binary, task: task, state: state, epic: epic, backlog: backlog, env: env}
 }
 
 func (j firstLoop) run(t *testing.T, want int) string {
 	t.Helper()
+	return j.runScript(t, want, filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
+}
+
+func (j firstLoop) runScript(t *testing.T, want int, script string) string {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), firstLoopRunTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
+	cmd := exec.CommandContext(ctx, "python3", script)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir, cmd.Env = j.root, j.env
 	started := time.Now()

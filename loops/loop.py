@@ -27,10 +27,16 @@ class FidFailure(RuntimeError):
         self.reason = details.get("reason") if isinstance(details, dict) else None
         super().__init__(f"fid {args}: {self.code}; reply={raw!r}")
 
-def fid(cwd, *args):
-    deadline, backoff = time.monotonic() + 180, 1
+def fid(cwd, *args, before_attempt=None, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + 180
+    backoff = 1
     capture_retried = False
     while True:
+        if before_attempt is not None:
+            before_attempt(deadline)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"fid {args}: retry budget exhausted after 180 seconds")
         p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
         raw = p.stdout if p.returncode == 0 else p.stderr
         try:
@@ -262,14 +268,17 @@ def leftover_section(report):
         sections.append((start, end, section_items, [lines[i] for i in kept]))
         items.extend(section_items)
     return sections, list(dict.fromkeys(items)), kept_count
+def backlog_epic():
+    epic = os.getenv("LOOP_BACKLOG_EPIC", "FID-383e4e")
+    if not epic.strip(): raise RuntimeError("LOOP_BACKLOG_EPIC must name the backlog epic for discovered tasks")
+    return epic
 def file_leftovers(cwd, actor, task_id, report_path):
     with report_path.open(newline="") as stream: report = stream.read()
     sections, items, kept_count = leftover_section(report)
     if kept_count:
         print(f"left over: kept {kept_count} line{'s' if kept_count != 1 else ''} in the PR body ({task_id})", flush=True)
     if not items: return report_path
-    epic = os.getenv("LOOP_BACKLOG_EPIC", "FID-383e4e")
-    if not epic.strip(): raise RuntimeError("LOOP_BACKLOG_EPIC must name the backlog epic for Left over tasks")
+    epic = backlog_epic()
     if not actor.startswith("agent:"): raise RuntimeError("Left over tasks require an agent builder actor so they await acceptance")
     rendered = {}
     for text in items:
@@ -297,7 +306,7 @@ def file_leftovers(cwd, actor, task_id, report_path):
     body = report_path.with_name("pr-body.md")
     body.write_text("".join(chunks))
     return body
-def record_answers(cwd, actor, task_id, path, *, unchanged_handoff=None):
+def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handoff=None):
     try:
         entries = json.loads(path.read_text())
         if not isinstance(entries, list): raise ValueError("expected a JSON list")
@@ -338,11 +347,25 @@ def record_answers(cwd, actor, task_id, path, *, unchanged_handoff=None):
                 raise ValueError("unchanged rework needs new evidence for " + ", ".join(sorted(missing)))
     except (OSError, ValueError) as error:
         raise RuntimeError(f"invalid answers file {path}: {error}") from error
+    epic = backlog_epic() if any(verb == "defer" for verb, *_ in pending) else None
+    same_epic_message = f"LOOP_BACKLOG_EPIC is the reviewed task's epic {epic}; configure a different backlog epic before deferring findings"
+    if epic is not None and epic == reviewed_epic:
+        raise RuntimeError(same_epic_message)
+    def check_deferral_epic(deadline):
+        # A person may move the task between responses or during backoff.
+        # The read shares the deferral's retry budget.
+        if epic == fid(cwd, "show", task_id, deadline=deadline)["issue"]["parent_id"]:
+            raise RuntimeError(same_epic_message)
+
     for verb, finding_id, text, summary in pending:
-        if verb == "defer" and summary is None:
-            print(f"finding: {finding_id}: filing without summary (missing or invalid)", flush=True)
-        response = fid(cwd, "finding", verb, finding_id, "--actor", actor, "--text" if verb == "answer" else "--title", text,
-                       *(["--summary", summary] if summary is not None else []))
+        if verb == "defer":
+            if summary is None:
+                print(f"finding: {finding_id}: filing without summary (missing or invalid)", flush=True)
+            response = fid(cwd, "finding", "defer", finding_id, "--actor", actor, "--title", text,
+                           "--epic", epic, *(["--summary", summary] if summary is not None else []),
+                           before_attempt=check_deferral_epic)
+        else:
+            response = fid(cwd, "finding", "answer", finding_id, "--actor", actor, "--text", text)
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)
 def record_review(cwd, actor, model, task_id, path, stream, key):
@@ -951,6 +974,7 @@ def main():
             if unchanged or work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):
                 try:
                     record_answers(cwd, actor, work["task"]["id"], output / "answers.json",
+                                   reviewed_epic=shown["issue"]["parent_id"],
                                    unchanged_handoff=prior["id"] if unchanged else None)
                 except RuntimeError as error:
                     if not unchanged: raise
