@@ -125,6 +125,8 @@ func secondEpicMergeFixture(t *testing.T, first *epicPermitFixture, task, base s
 		request: mergework.EpicMergeRequest{HandoffID: handoff["handoff_id"].(string), PR: pr.URL, Head: head, Base: base, Target: first.request.Target},
 		facts:   facts, tree: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", head+"^{tree}"))}
 	second.remote = second.greenResponses(t)
+	second.remote["pr/63"] = first.remote["pr"]
+	first.remote["pr/64"] = second.remote["pr"]
 	second.greenDefault(t, first.request.Base)
 	return second
 }

@@ -3423,6 +3423,41 @@ These records attribute the merge to the sending agent under the pre-approval. T
 no person decision or ordinary task completion. The normal build can read
 and recover these rehearsal records.
 
+### Epic branch accounting (FID-3ce354)
+
+The run's original recorded starting commit anchors its branch history, even
+when the plan is re-approved. From that commit to the fetched epic tip,
+fid accounts for every first-parent commit in order using a verified merge
+observation, including its ordered parents and tree. Missing recorded merges
+and unaccounted commits refuse further merge permission with the commit named.
+Journal admission also requires a new attempt's base to continue the verified
+receipt chain, including during replay. A pending or mismatching attempt
+requires reconciliation first. The first version of this reader uses task
+merge receipts. The main-update and whole-epic fix tasks extend it as they
+introduce their own merge receipts.
+
+The fetched default tip must descend from the run's starting commit. fid
+checks the commits newly reachable from the default tip for epic merge
+commits, run check heads and commits from covered tasks' hand-offs. It also
+reads their known pull requests, including old PRs superseded by a later
+hand-off, to catch an early merge made with a different commit identity
+(such as a squash merge). Earlier work already on the default branch when
+the run started does not count as an early merge. A PR already counted by a
+verified merge receipt needs no further PR lookup.
+
+`mergework.VerifyEpicRunBranches` is a read-only run gate for the loop and
+landing caller. Call it after fetching both branches and reconciling any
+outstanding merge attempt, before selecting more work or landing. It requires
+the current run and complete local Git history, and confirms GitHub's branch
+identities and tips against those exact local commits. It refuses a mismatch
+with the observed commit and asks the caller to fetch and recheck. The task
+merge permission gate performs this accounting too, and rereads the ledger
+and local evidence after GitHub observation and under the attempt's append
+lock. Changes to the history snapshot during observation invalidate permission.
+The run-level gate returns a refusal to stop the caller. The task that builds
+the epic loop will use it between tasks. Normal builds cannot use the gate.
+No new journal record or output field is needed.
+
 ### Epic evidence report (FID-6b87d5)
 
 ```text

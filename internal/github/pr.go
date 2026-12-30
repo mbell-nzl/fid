@@ -49,7 +49,7 @@ func (client *Client) EpicPR(ctx context.Context, value string) (PullRequest, er
 }
 
 // PRAtAnyBase reads a PR in this repository even if its base changed. Only
-// reconciliation uses this: its caller records and tests the actual target.
+// reconciliation and run history checks use this to test the actual target.
 func (client *Client) PRAtAnyBase(ctx context.Context, value string) (PullRequest, error) {
 	return client.readPR(ctx, value, false, false)
 }

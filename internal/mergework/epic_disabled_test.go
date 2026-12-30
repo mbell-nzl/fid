@@ -17,6 +17,9 @@ func TestEpicMergePermissionDisabledInNormalBuild(t *testing.T) {
 		return github.Result{}
 	}
 	o := Options{Actor: "agent:loop", WorkspaceRoot: t.TempDir()}
+	if err := VerifyEpicRunBranches(context.Background(), o, "FID-disabled", "EPR-disabled", runner); err == nil || !strings.Contains(err.Error(), "disabled in this build") {
+		t.Fatalf("normal build verified epic run branches: %v", err)
+	}
 	if _, err := PrepareEpicMerge(context.Background(), o, EpicMergeRequest{}, runner); err == nil || !strings.Contains(err.Error(), "disabled in this build") {
 		t.Fatalf("normal build did not refuse as disabled: %v", err)
 	}

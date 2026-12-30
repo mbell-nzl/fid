@@ -41,6 +41,9 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 	if err := RequireNoAttempt(q, run.ID, p.TaskID); err != nil {
 		return err
 	}
+	if err := requireAccountedBase(q, *run, r.Base); err != nil {
+		return err
+	}
 	if err := p.Policy.ValidateRecorded(); err != nil {
 		return err
 	}
