@@ -203,7 +203,7 @@ func Transition(options TransitionOptions) (TransitionResult, error) {
 			return err
 		}
 		if cancelling && current.Kind == "task" {
-			attempt, err := epicrecord.UnreconciledMergeAttempt(conn, current.ID, "")
+			attempt, err := epicrecord.UnreconciledMergeAttempt(conn, current.ID, "", "")
 			if err != nil {
 				return err
 			}

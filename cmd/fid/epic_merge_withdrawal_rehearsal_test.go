@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergework"
@@ -64,6 +65,77 @@ func TestPreApprovalRehearsalEpicTaskMergeAfterWithdrawal(t *testing.T) {
 		t.Fatalf("merged task moved: %#v", moved)
 	}
 	assertOtherRunDependency(t, m, otherID)
+}
+
+func TestPreApprovalRehearsalEpicTaskMergeWithdrawalPrompts(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"MERGED", "CLOSED"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			var sibling string
+			m := newEpicPermitFixtureWithSetup(t, "agent:planner", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {
+				created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Unstarted sibling", "--lane", "assured", "--actor", "agent:planner", "--idempotency-key", "sibling"), "issue.create")
+				sibling = created["issue"].(map[string]any)["id"].(string)
+			})
+			ctx := context.Background()
+			attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lifecycleResult(t, m.f.run("--json", "epic", "withdraw", m.epic, "--actor", "human:mark", "--reason", "Stop during send"), "epic.withdraw")
+			assertWithdrawnPendingPrompt(t, m, sibling, attempt.ID)
+			if state == "MERGED" {
+				m.mergedResponse()
+				m.remote["pr"].(map[string]any)["baseRefName"] = "trunk"
+			} else {
+				m.remote["pr"].(map[string]any)["state"] = "CLOSED"
+			}
+			observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+			if err == nil || observed.ID == "" || observed.InEpic || observed.State != state {
+				t.Fatalf("expected uncounted merge outcome: %+v, %v", observed, err)
+			}
+			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild: %#v", rebuilt)
+			}
+			if state == "CLOSED" {
+				assertWithdrawnPendingPrompt(t, m, sibling, "")
+			} else {
+				assertWithdrawnPendingPrompt(t, m, sibling, attempt.ID)
+			}
+		})
+	}
+}
+
+func assertWithdrawnPendingPrompt(t *testing.T, m *epicPermitFixture, sibling, attempt string) {
+	t.Helper()
+	board, _ := lifecycleResult(t, m.f.run("--json", "status"), "project.status")
+	prompts := map[string]map[string]any{}
+	for _, raw := range board["needs_you"].([]any) {
+		item := raw.(map[string]any)
+		if item["kind"] == "accept" {
+			prompts[item["subject"].(map[string]any)["id"].(string)] = item
+		}
+	}
+	human := m.f.run("status")
+	output := strings.Join(strings.Fields(human.stdout), " ")
+	if human.err != nil {
+		t.Fatalf("status text: %#v", human)
+	}
+	for _, id := range []string{m.task, sibling} {
+		prompt := prompts[id]
+		action, _ := prompt["next_action"].(string)
+		cancel := "fid issue transition " + id + " --to cancelled"
+		wantCancel := id == sibling || attempt == ""
+		if !strings.Contains(action, "fid accept "+id) || strings.Contains(action, cancel) != wantCancel || strings.Contains(output, cancel) != wantCancel {
+			t.Errorf("status offered incorrect acceptance or cancellation for %s: %v\n%s", id, prompt, output)
+		}
+	}
+	if attempt != "" {
+		summary, _ := prompts[m.task]["summary"].(string)
+		if !strings.Contains(summary, attempt) || !strings.Contains(output, attempt) || !strings.Contains(summary, "reconcile") {
+			t.Errorf("status did not explain the pending reconciliation: %v\n%s", prompts[m.task], output)
+		}
+	}
 }
 
 func assertMergeRestartRefused(t *testing.T, m *epicPermitFixture, attempt string) {
@@ -163,4 +235,95 @@ func TestPreApprovalRehearsalEpicTaskMergeMovedPending(t *testing.T) {
 		t.Fatalf("moved task counted in its new epic: %+v, %v", observed, err)
 	}
 	refuseNewRun()
+}
+
+func TestPreApprovalRehearsalEpicTaskMergeMovedIntoOpenRun(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"MERGED", "CLOSED"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+			ctx := context.Background()
+			attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lifecycleResult(t, m.f.run("--json", "epic", "withdraw", m.epic, "--actor", "human:mark", "--reason", "Stop during send"), "epic.withdraw")
+			other, _ := lifecycleResult(t, m.f.run("--json", "issue", "create", "--kind", "epic", "--title", "Destination epic", "--scheduling", "sequential", "--actor", "human:mark", "--idempotency-key", "destination"), "issue.create")
+			id := other["issue"].(map[string]any)["id"].(string)
+			lifecycleResult(t, m.f.run("--json", "issue", "create", "--kind", "task", "--epic", id, "--sequence", "2", "--title", "Other work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "other-work"), "issue.create")
+			lifecycleResult(t, m.f.run("--json", "epic", "validation", "add", id, "--claim", "Other work", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "other-validation"), "epic.validation.add")
+			runner := preApprovalRunner(t, m.f, "success")
+			approved := runPreApproval(m.f, runner, "human:mark", id, id+"\n", true, true)
+			if approved.err != nil {
+				t.Fatalf("destination pre-approval: %#v", approved)
+			}
+			runID := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)["id"].(string)
+			lifecycleResult(t, m.f.run("--json", "issue", "move", m.task, "--epic", id, "--sequence", "1", "--actor", "human:mark", "--reason", "Move during earlier merge", "--idempotency-key", "move-into-open"), "issue.move")
+			assertPreApprovalPermission(t, m.f, id, runID, "paused")
+			assertMovedMergeReapprovalRefused(t, m, id, attempt.ID)
+
+			if state == "MERGED" {
+				m.mergedResponse()
+			} else {
+				m.remote["pr"].(map[string]any)["state"] = "CLOSED"
+			}
+			observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+			if err == nil || observed.ID == "" || observed.InEpic || observed.State != state {
+				t.Fatalf("moved task outcome: %+v, %v", observed, err)
+			}
+			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild: %#v", rebuilt)
+			}
+			if state == "MERGED" {
+				assertMovedMergeReapprovalRefused(t, m, id, attempt.ID)
+				assertPreApprovalPermission(t, m.f, id, runID, "paused")
+				return
+			}
+			if err := dryRunMovedMergeReapproval(t, m, id); err != nil {
+				t.Fatalf("closed unmerged attempt blocked re-approval in journal: %v", err)
+			}
+			confirmed := runPreApproval(m.f, runner, "human:mark", id, "yes current\n"+id+"\n", true, true)
+			if confirmed.err != nil {
+				t.Fatalf("closed unmerged attempt blocked re-approval: %#v", confirmed)
+			}
+			assertPreApprovalPermission(t, m.f, id, runID, "current")
+		})
+	}
+}
+
+func assertMovedMergeReapprovalRefused(t *testing.T, m *epicPermitFixture, epic, attempt string) {
+	t.Helper()
+	before := startEventCount(t, m.f.workspace)
+	if err := dryRunMovedMergeReapproval(t, m, epic); err == nil || !strings.Contains(err.Error(), attempt) || !strings.Contains(err.Error(), "reconcile") {
+		t.Errorf("journal admitted foreign unreconciled merge into run: %v", err)
+	}
+	refused := runPreApproval(m.f, preApprovalRunner(t, m.f, "success"), "human:mark", epic, "yes current\n"+epic+"\n", true, true)
+	if refused.err == nil || !strings.Contains(refused.stderr, attempt) || !strings.Contains(refused.stderr, "reconcile") || strings.Contains(refused.stderr, "still counts and brief version") || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("re-approval did not refuse foreign unreconciled attempt before preview: %#v", refused)
+	}
+	assertReapprovalStatus(t, m.f, epic, "reconcile prior epic merge attempt "+attempt, "fid epic pre-approve "+epic)
+}
+
+func dryRunMovedMergeReapproval(t *testing.T, m *epicPermitFixture, epic string) error {
+	t.Helper()
+	q, err := reviewwork.OpenProjection(m.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	run, err := epicrun.Latest(q, epic)
+	if err != nil || run == nil {
+		t.Fatalf("read destination run: %v", err)
+	}
+	binding, err := epicplan.RunBindingAt(q, epic, m.f.workspace, run.Base.Commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const approvalID = "ERA-dry-run"
+	a := epicrun.Reapproval{ID: approvalID, RunID: run.ID, EpicID: epic, PreviousApprovalID: run.ID, Source: run.Base,
+		Plan: binding, Cancelled: []string{}, ProtectedPaths: run.ProtectedPaths, CI: run.CI, InstallIndependent: true,
+		Actor: "human:mark", Reason: "Confirm moved task", At: m.f.clock().UTC().Truncate(time.Second).Format(time.RFC3339),
+		Confirmations: []epicrun.TaskConfirmation{{TaskID: m.task, Counts: true, BriefVersion: "current", Brief: epicplan.ApprovedBrief{ApprovalID: approvalID}}}}
+	return dryRunReapproval(t, q, m.f, a)
 }

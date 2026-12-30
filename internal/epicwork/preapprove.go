@@ -146,7 +146,7 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 			return preview, err
 		}
 		approved := epicrun.Approved(*open, history)
-		if err := epicrun.ValidateContinuation(approved, p, epicrun.CancelledTasks(p)); err != nil {
+		if err := epicrun.ValidateContinuation(q, approved, p, epicrun.CancelledTasks(p)); err != nil {
 			return preview, err
 		}
 		prior = &approved

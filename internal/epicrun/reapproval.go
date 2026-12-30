@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
@@ -116,7 +117,7 @@ func PlanChanges(prior Permission, binding epicplan.Binding, cancelled, protecte
 	return changes
 }
 
-func ValidateContinuation(prior Permission, plan epicplan.Plan, cancelled []string) error {
+func ValidateContinuation(q epicplan.Queryer, prior Permission, plan epicplan.Plan, cancelled []string) error {
 	if prior.Plan.Snapshot == nil || prior.Plan.Snapshot.Documents == nil {
 		return fmt.Errorf("pre-approval record has no full plan binding")
 	}
@@ -124,6 +125,15 @@ func ValidateContinuation(prior Permission, plan epicplan.Plan, cancelled []stri
 		if plan.Binding.Snapshot.Task(task.ID) == nil || !slices.Contains(prior.Cancelled, task.ID) && slices.Contains(cancelled, task.ID) {
 			return fmt.Errorf("re-approval cannot remove %s from the run; send the epic back for a fix, or refuse it", task.ID)
 		}
+	}
+	// A task moved into the epic may still have a merge pending in an
+	// earlier run. Only this run's attempts belong to its renewed plan.
+	attempt, err := epicrecord.UnreconciledMergeAttempt(q, "", prior.EpicID, prior.ID)
+	if err != nil {
+		return err
+	}
+	if attempt != "" {
+		return fmt.Errorf("reconcile prior epic merge attempt %s before re-approving the run", attempt)
 	}
 	return nil
 }
@@ -249,7 +259,7 @@ func AdmitReapproval(q epicplan.Queryer, a Reapproval) error {
 		return err
 	}
 	plan.Binding = a.Plan
-	if err := ValidateContinuation(prior, plan, a.Cancelled); err != nil {
+	if err := ValidateContinuation(q, prior, plan, a.Cancelled); err != nil {
 		return err
 	}
 	if len(PlanChanges(prior, a.Plan, a.Cancelled, a.ProtectedPaths)) == 0 {

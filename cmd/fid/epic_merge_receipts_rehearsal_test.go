@@ -77,6 +77,17 @@ func TestPreApprovalRehearsalEpicTaskMergeReceipts(t *testing.T) {
 	assertEpicMergeRecovery(t, m)
 	addPlanCriterion(t, m.f, next, "Changed criterion pauses the run", 1)
 	assertMergeDependencyViews(t, m, next, outside, "in_progress", false)
+	// The same run may confirm work that already counted in that run.
+	reapproved := runPreApproval(m.f, preApprovalRunner(t, m.f, "success"), "human:mark", m.epic, "yes current\nyes current\n"+m.epic+"\n", true, true)
+	if reapproved.err != nil {
+		t.Fatalf("re-approval refused same-run merged work: %#v", reapproved)
+	}
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild after re-approval: %#v", rebuilt)
+	}
+	assertPreApprovalPermission(t, m.f, m.epic, m.request.Target.RunID, "current")
+	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
+	assertMergeDependencyViews(t, m, next, outside, "in_progress", true)
 }
 
 func assertEpicTaskState(t *testing.T, root, task, state string) {
@@ -281,6 +292,39 @@ func TestPreApprovalRehearsalEpicTaskMergeMismatch(t *testing.T) {
 			assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
 		})
 	}
+}
+
+func TestPreApprovalRehearsalEpicTaskMergeIdentity(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	ctx := context.Background()
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := startEventCount(t, m.f.workspace)
+	original, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
+	m.mergedResponse()
+	// The lookup of the PR's reported commit returns another commit with
+	// exactly the expected parents, tree and branch tip.
+	const reported = "cccccccccccccccccccccccccccccccccccccccc"
+	m.remote["pr"].(map[string]any)["mergeCommit"] = map[string]any{"oid": reported}
+	m.remote["git/commits/"+reported] = m.remote["git/commits/"+practiceMergedCommit]
+	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+	if err == nil || !strings.Contains(err.Error(), "invalid GitHub commit identity") || observed.ID != "" || observed.InEpic || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("wrong commit identity must leave attempt pending: %+v, %v", observed, err)
+	}
+	assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
+	if shown["kept"] == nil || !reflect.DeepEqual(shown["kept"], original["kept"]) || !reflect.DeepEqual(shown["epic_merge"], original["epic_merge"]) || shown["epic_merge"].(map[string]any)["observation"] != nil {
+		t.Fatalf("identity refusal changed the reservation or pending receipt: %v", shown)
+	}
+	m.mergedResponse()
+	observed, err = mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+	if err != nil || !observed.InEpic || observed.AttemptID != attempt.ID || observed.Commit.SHA != practiceMergedCommit || startEventCount(t, m.f.workspace) != before+1 {
+		t.Fatalf("consistent retry did not count the original attempt: %+v, %v", observed, err)
+	}
+	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
 }
 
 func TestPreApprovalRehearsalEpicTaskMergeAttemptRechecksPermission(t *testing.T) {

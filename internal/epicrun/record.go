@@ -97,7 +97,7 @@ func ValidatePlan(p epicplan.Plan) error {
 // branch and merged tasks as fresh work. An attempt still awaiting GitHub
 // must also be reconciled before a fresh run can start.
 func RequireFreshRun(q epicplan.Queryer, epic string) error {
-	attempt, err := epicrecord.UnreconciledMergeAttempt(q, "", epic)
+	attempt, err := epicrecord.UnreconciledMergeAttempt(q, "", epic, "")
 	if err != nil {
 		return err
 	}

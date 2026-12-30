@@ -3389,6 +3389,13 @@ permits cancellation.
 `fid status` uses outstanding blockers within the current run, and `fid show`
 text omits satisfied same-run blockers while its JSON retains every link.
 After withdrawal, merged work does not prompt for individual acceptance.
+An acceptance prompt for a task whose merge attempt is still pending or
+requires reconciliation names that attempt and omits the cancellation command.
+Re-approval of an open run refuses a newly added task with an unreconciled
+merge attempt from a different run, before preview and at journal admission.
+Status names the attempt that must be reconciled before re-approval. A
+confirmed unmerged closure permits re-approval, and work already counted in
+the current run can still be confirmed in its renewed plan.
 `fid status` and `fid show` display “in the epic” and include an optional
 `epic_merge` object with the attempt and its observation (null while pending).
 For `in_epic` tasks, `show` displays the recorded counting checks and comparison.

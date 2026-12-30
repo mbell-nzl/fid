@@ -96,7 +96,7 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.View,
 				return nil, err
 			}
 			prior := epicrun.Approved(run.Run, run.Reapprovals)
-			continuation = epicrun.ValidateContinuation(prior, plan, epicrun.CancelledTasks(plan))
+			continuation = epicrun.ValidateContinuation(q, prior, plan, epicrun.CancelledTasks(plan))
 			if continuation == nil {
 				continuation = run.IdentityError
 			}
