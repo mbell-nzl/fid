@@ -437,8 +437,12 @@ is restored. Unscoped selection is unchanged.
   files discovered work in `LOOP_BACKLOG_EPIC` (fid's default is `FID-383e4e`),
   awaiting a person's acceptance. If a new deferral is pending, refuse a blank
   backlog setting or one matching the reviewed task's `show.issue.parent_id`
-  before recording any responses from the file. After a fixer
-  session, record its answers before `check`. These commands have no retry key: skip
+  before recording any responses from the file. Read `show.issue.parent_id`
+  again immediately before each deferral and refuse a matching backlog with
+  the same diagnostic. Keep any responses already recorded. The read and
+  write are separate commands: a move into the backlog and plan approval in
+  that interval can lapse the approval, which must then be renewed before
+  new work starts. After a fixer session, record its answers before `check`. These commands have no retry key: skip
   a finding when `review list` already has this builder's actor in `responses`,
   including after a partial recording followed by interruption. A failed
   builder process parks the interruption with its report. An unchanged hand-off

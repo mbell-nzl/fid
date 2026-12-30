@@ -2381,6 +2381,7 @@ else:
                              "responses": [recorded[entry["finding_id"]]] if entry["finding_id"] in recorded else []}
                             for entry in entries]}]}
                     if args == ("status",): return {"warnings": []}
+                    if args == ("show", "FID-source"): return {"issue": {"parent_id": "FID-source-epic"}}
                     finding = args[2]
                     self.assertNotIn(finding, recorded, "retry must skip a recorded response")
                     attempts.append(args)
@@ -2408,6 +2409,33 @@ else:
                 for finding in ("F-missing", "F-invalid"):
                     self.assertTrue(any(finding in warning for warning in warnings))
 
+    def test_move_between_deferrals_refuses_remaining_deferral(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "answers.json"
+            path.write_text(json.dumps([
+                {"finding_id": "F-first", "defer": "First follow up"},
+                {"finding_id": "F-next", "defer": "Next follow up"},
+            ]))
+            findings = {"rounds": [{"findings": [
+                {"id": "F-first", "open": True, "severity": "minor"},
+                {"id": "F-next", "open": True, "severity": "nit"},
+            ]}]}
+            recorded = []
+            def fid_reply(cwd, *args):
+                if args[:2] == ("review", "list"): return findings
+                if args == ("show", "FID-source"):
+                    # The person moves the task after the first response.
+                    return {"issue": {"parent_id": "FID-backlog" if recorded else "FID-source-epic"}}
+                if args == ("status",): return {"warnings": []}
+                self.assertEqual(args[:2], ("finding", "defer"))
+                recorded.append(args[2])
+                return {"response": {}}
+            with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                 mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print"):
+                with self.assertRaisesRegex(RuntimeError, "LOOP_BACKLOG_EPIC is the reviewed task's epic FID-backlog"):
+                    loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic="FID-source-epic")
+            self.assertEqual(recorded, ["F-first"])
+
     def test_deferral_summary_preflight(self):
         for value, expected in (
             (None, None), (42, None), (True, None), ([], None), ({}, None),
@@ -2421,14 +2449,14 @@ else:
                 path.write_text(json.dumps([{"finding_id": "F-minor", "defer": "Task", "summary": value}]))
                 findings = {"rounds": [{"findings": [{"id": "F-minor", "open": True, "severity": "minor"}]}]}
                 with mock.patch.dict(os.environ), \
-                     mock.patch.object(loop, "fid", side_effect=[findings, {}, {"warnings": []}]) as fid, \
+                     mock.patch.object(loop, "fid", side_effect=[findings, {"issue": {"parent_id": None}}, {}, {"warnings": []}]) as fid, \
                      mock.patch("builtins.print") as output:
                     os.environ.pop("LOOP_BACKLOG_EPIC", None)
                     loop.record_answers(tmp, "agent:builder", "FID-source", path, reviewed_epic=None)
                 args = ("finding", "defer", "F-minor", "--actor", "agent:builder", "--title", "Task", "--epic", "FID-383e4e")
                 if expected is not None: args += ("--summary", expected)
-                self.assertEqual(fid.call_args_list[1].args[1:], args)
-                self.assertEqual(fid.call_count, 3)
+                self.assertEqual(fid.call_args_list[2].args[1:], args)
+                self.assertEqual(fid.call_count, 4)
                 warnings = [c.args[0] for c in output.call_args_list if "without summary" in c.args[0]]
                 self.assertEqual(len(warnings), int(expected is None))
 

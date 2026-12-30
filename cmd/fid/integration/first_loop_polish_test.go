@@ -136,6 +136,77 @@ func TestFirstLoopSameEpicDeferralRefused(t *testing.T) {
 	}
 }
 
+func TestFirstLoopMoveBetweenFindingResponses(t *testing.T) {
+	t.Parallel()
+	j := newFirstLoop(t, "answers", true)
+	w := loopWorker{t, j.binary, j.root, "agent:sol-builder"}
+	// Move and approve after the first answer has been recorded, while its
+	// PR comment is being delivered and before the loop can write the deferral.
+	firstLoopReplaceStub(t, j, "gh", `        log(kind="comment",`, `        if not (state / "moved-approval").exists() and "## Finding answer:" in Path(args[args.index("--body-file") + 1]).read_text():
+            import pty
+            task = os.environ["FIRST_LOOP_TASK"]
+            backlog = os.environ["LOOP_BACKLOG_EPIC"]
+            fid("issue", "move", task, "--epic", backlog, "--actor", "human:mark",
+                "--reason", "Regroup work", "--idempotency-key", "move-between-answers")
+            master, slave = pty.openpty()
+            try:
+                os.write(master, (backlog + "\n").encode())
+                subprocess.run([os.environ["LOOP_FID"], "--json", "epic", "approve", backlog,
+                                "--actor", "human:mark", "--reason", "Approve moved work",
+                                "--idempotency-key", "approve-moved-work"],
+                               stdin=slave, stderr=slave, stdout=subprocess.PIPE, check=True, timeout=10)
+            finally:
+                os.close(slave)
+                os.close(master)
+            approval = fid("show", backlog)["epic_approval"]
+            assert approval["state"] == "current", approval
+            (state / "moved-approval").write_text(approval["decision_id"])
+        log(kind="comment",`)
+	out := j.run(t, 1)
+	if !strings.Contains(out, "LOOP_BACKLOG_EPIC is the reviewed task's epic "+j.backlog) {
+		t.Fatalf("missing same-epic refusal after move: %s", out)
+	}
+	approval := string(readP21File(t, filepath.Join(j.state, "moved-approval")))
+	if issue := p21Path(t, w.call("show", j.task), "result", "issue").(map[string]any); issue["parent_id"] != j.backlog {
+		t.Fatalf("task was not moved to the backlog: %v", issue)
+	}
+	current := p21Path(t, w.call("show", j.backlog), "result", "epic_approval").(map[string]any)
+	if current["state"] != "current" || current["decision_id"] != approval {
+		t.Fatalf("deferral refusal changed the renewed approval %s: %v", approval, current)
+	}
+	rounds := p21Path(t, w.call("review", "list", j.task), "result", "rounds").([]any)
+	if len(rounds) != 1 {
+		t.Fatalf("refusal reached another review: %v", rounds)
+	}
+	for _, raw := range rounds[0].(map[string]any)["findings"].([]any) {
+		finding := raw.(map[string]any)
+		if finding["severity"] == "major" {
+			responses, ok := finding["responses"].([]any)
+			if !ok || len(responses) != 1 || responses[0].(map[string]any)["actor"] != w.actor {
+				t.Fatalf("the earlier answer was lost: %v", finding)
+			}
+		} else if finding["responses"] != nil || finding["open"] != true {
+			t.Fatalf("refused deferral was recorded: %v", finding)
+		}
+	}
+	tasks := p21Path(t, w.call("issue", "list", "--kind", "task"), "result", "issues").([]any)
+	if len(tasks) != 1 || tasks[0].(map[string]any)["id"] != j.task {
+		t.Fatalf("refusal created a task: %v", tasks)
+	}
+
+	// A retry with a different backlog completes the pending deferral and
+	// skips the recorded answer, leaving the moved task's approval current.
+	destination := j.backlog
+	j.backlog = j.epic
+	j.env = append(j.env, "LOOP_BACKLOG_EPIC="+j.backlog)
+	j.run(t, 0)
+	firstLoopAssertAnswers(t, j, true)
+	current = p21Path(t, w.call("show", destination), "result", "epic_approval").(map[string]any)
+	if current["state"] != "current" || current["decision_id"] != approval {
+		t.Fatalf("retry changed the renewed approval %s: %v", approval, current)
+	}
+}
+
 func TestFirstLoopPartialFindingAnswersRestart(t *testing.T) {
 	t.Parallel()
 	for _, first := range []string{"answer", "defer"} {

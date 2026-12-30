@@ -342,11 +342,16 @@ def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handof
     except (OSError, ValueError) as error:
         raise RuntimeError(f"invalid answers file {path}: {error}") from error
     epic = backlog_epic() if any(verb == "defer" for verb, *_ in pending) else None
+    same_epic_message = f"LOOP_BACKLOG_EPIC is the reviewed task's epic {epic}; configure a different backlog epic before deferring findings"
     if epic is not None and epic == reviewed_epic:
-        raise RuntimeError(f"LOOP_BACKLOG_EPIC is the reviewed task's epic {epic}; configure a different backlog epic before deferring findings")
+        raise RuntimeError(same_epic_message)
     for verb, finding_id, text, summary in pending:
-        if verb == "defer" and summary is None:
-            print(f"finding: {finding_id}: filing without summary (missing or invalid)", flush=True)
+        if verb == "defer":
+            if summary is None:
+                print(f"finding: {finding_id}: filing without summary (missing or invalid)", flush=True)
+            # A person may have moved the task since the batch preflight.
+            if epic == fid(cwd, "show", task_id)["issue"]["parent_id"]:
+                raise RuntimeError(same_epic_message)
         response = fid(cwd, "finding", verb, finding_id, "--actor", actor, "--text" if verb == "answer" else "--title", text,
                        *(["--epic", epic] if verb == "defer" else []),
                        *(["--summary", summary] if summary is not None else []))
