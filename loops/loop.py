@@ -839,6 +839,9 @@ def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format,
             version = probe.stdout.strip()
     except (OSError, sp.TimeoutExpired):
         pass
+    # Space may have changed during the version probe. Check before starting
+    # the session or entering its usage-recording block.
+    check_disk_space()
     try:
         with (output / "prompt.md").open() as inp, (output / "agent.stdout").open("w") as stdout, (output / "agent.stderr").open("w") as stderr:
             child = sp.Popen(command, cwd=launch, env=env, stdin=inp, stdout=stdout, stderr=stderr, start_new_session=True)

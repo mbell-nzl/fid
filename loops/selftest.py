@@ -2459,19 +2459,26 @@ runpy.run_path(sys.argv[1], run_name="__main__")
     def test_disk_space_rechecked_before_agent_launch(self):
         path, gib = "/fixture/drive", 2**30
         settings = {"LOOP_DISK_SPACE": json.dumps([{"path": path, "warn_gib": 4, "stop_gib": 2}])}
-        for scenario, event, building in (
-                ("initial-heartbeat", ["--json", "start"], True),
-                ("review-streams", ["--json", "show"], False),
-                ("review-held-separate", ["--json", "show"], False),
-                ("judge", ["--json", "show"], False)):
-            with self.subTest(scenario=scenario):
-                result, calls = self.run_loop(scenario, usage="none", settings=settings,
-                    disk_free={path: 8*gib}, disk_after=("fid", event, {path: gib}))
+        for scenario, event, building, version_failure in (
+                ("initial-heartbeat", ("fid", ["--json", "start"]), True, False),
+                ("review-streams", ("fid", ["--json", "show"]), False, False),
+                ("review-held-separate", ("fid", ["--json", "show"]), False, False),
+                ("judge", ("fid", ["--json", "show"]), False, False),
+                ("default-behind-edited", ("agent", ["--version"]), True, False),
+                ("default-behind-edited", ("agent", ["--version"]), True, True),
+                ("review-streams", ("agent", ["--version"]), False, False),
+                ("review-streams", ("agent", ["--version"]), False, True)):
+            with self.subTest(scenario=scenario, event=event, version_failure=version_failure):
+                result, calls = self.run_loop(scenario, usage="codex", settings=settings,
+                    version_failure=version_failure, disk_free={path: 8*gib},
+                    disk_after=(*event, {path: gib}))
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("low disk space", result.stderr)
                 self.assertIn("1.00 GiB", result.stderr)
                 self.assertTrue(any(c[0] == "fid" and "--claim" in c[2] for c in calls), calls)
-                self.assertFalse(any(c[0] == "agent" for c in calls), calls)
+                # Depletion during the version probe permits that probe only.
+                agent_calls = [c[2] for c in calls if c[0] == "agent"]
+                self.assertEqual(agent_calls, [["--version"]] if event[0] == "agent" else [], calls)
                 commands = [c[2] for c in calls if c[0] == "fid"]
                 self.assertFalse(any(c[1:3] == ["review", "record"] or c[1] in ("check", "handoff", "usage") for c in commands))
                 self.assertEqual(commands[-1][1], "backup")
