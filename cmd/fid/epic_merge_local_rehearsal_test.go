@@ -155,6 +155,28 @@ func TestPreApprovalRehearsalEpicMergeRechecksLedger(t *testing.T) {
 	}
 }
 
+func TestPreApprovalRehearsalEpicMergeRaisedLaneFloor(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "standard", "work.go", true, false, true)
+	permit := m.permit(t)
+	if permit.Lane != "standard" || len(permit.ReviewIDs) != 2 {
+		t.Fatalf("expected a Standard permit with primary review and judge: %+v", permit)
+	}
+
+	// Main now requires Assured review for this path. Keep the hand-off,
+	// checks, reviews and epic tip unchanged, with green CI on the new main.
+	sha := m.changeDefaultPolicy(t, func(raw string) string {
+		return strings.Replace(raw, "[lanes.assured]", "[lanes.assured]\npaths = ['work.go']", 1)
+	})
+	m.greenDefault(t, sha)
+	t.Run("recheck", func(t *testing.T) {
+		m.refuseRecheck(t, permit, "lane no longer meets the path floor")
+	})
+	t.Run("fresh request", func(t *testing.T) {
+		m.refuseInitial(t, "lane no longer meets the path floor")
+	})
+}
+
 func (m *epicPermitFixture) changeDefaultPolicy(t *testing.T, change func(string) string) string {
 	t.Helper()
 	return changeDefaultPolicyAt(t, m.f, m.request.Base, change)

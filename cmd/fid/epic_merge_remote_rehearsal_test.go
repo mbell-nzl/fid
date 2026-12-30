@@ -129,6 +129,14 @@ func (m *epicPermitFixture) runner(t *testing.T) github.Runner {
 			}
 			response = selected
 		}
+		if key == "git/commits/"+practiceTestedCommit {
+			// GitHub returns parent objects, not a list of SHAs. Only the
+			// requested projection makes this fixture's flattened response valid.
+			const projection = "{sha, tree: .tree.sha, parents: [.parents[].sha]}"
+			if len(args) != 8 || args[6] != "--jq" || args[7] != projection {
+				t.Fatalf("tested commit request must project SHA, tree and parents: %v", args)
+			}
+		}
 		if data, ok := response.([]byte); ok {
 			return github.Result{Stdout: data}
 		}
