@@ -33,7 +33,7 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	delete(want, "schema_migrations")
 	delete(want, "projection_meta")
 	// Later migrations add tables this historical journey does not populate.
-	for _, table := range []string{"epic_runs", "epic_run_withdrawals", "epic_run_reapprovals", "automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations"} {
+	for _, table := range []string{"epic_task_merge_attempts", "epic_task_merge_observations", "epic_runs", "epic_run_withdrawals", "epic_run_reapprovals", "automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations"} {
 		want[table] = []string{}
 	}
 	// Migration 50 appends a nullable column. Keep the old fixture and
@@ -45,6 +45,12 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	for index, row := range want["epic_validation_changes"] {
 		want["epic_validation_changes"][index] = strings.TrimSuffix(row, "]") + `,""]`
 	}
+	// Migration 61 installs the new workflow state and its edges. Historical
+	// task rows and all their receipts still compare to the original fixture.
+	want["workflow_states"] = append(want["workflow_states"], `["task-default","in_epic","started",6]`)
+	want["workflow_transitions"] = append(want["workflow_transitions"], `["task-default","in_review","in_epic"]`)
+	sort.Strings(want["workflow_states"])
+	sort.Strings(want["workflow_transitions"])
 	root := gittest.ResolvedPath(t, gittest.NewWorkspace(t))
 	result, err := Import(ImportOptions{ArchivePath: "testdata/real-shaped-45.zip", RepositoryRoot: root, MigrationsFS: testMigrationsFS(t), IdempotencyKey: "baseline-journey"})
 	if err != nil || result.EventCount != 80 {

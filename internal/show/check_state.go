@@ -28,6 +28,10 @@ func (result *Result) readChecks(root string) {
 		result.completedChecks()
 		return
 	}
+	if result.Issue.Status == "in_epic" && result.EpicMerge != nil && result.EpicMerge.Observation != nil && result.EpicMerge.Observation.InEpic {
+		result.epicMergeChecks()
+		return
+	}
 	if result.Issue.Kind != "task" {
 		return
 	}

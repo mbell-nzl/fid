@@ -105,9 +105,11 @@ Avoid: equating an epic with a V1 phase.
 
 **Task**
 Definition: One independently served unit of work, optionally under an epic.
-Its fixed states are `todo`, `in_progress`, `in_review`, `done` and
-`cancelled`. Start, hand-off, rework, completion and a person's cancellation
-own the corresponding moves.
+Its fixed states are `todo`, `in_progress`, `in_review`, `in_epic`, `done`
+and `cancelled`. Start, hand-off, rework, the verified epic merge observation,
+completion and a person's cancellation own the corresponding moves. A task
+in `in_epic` has reached its pre-approved run's branch and remains open for
+completion and dependencies outside the run.
 Use when: work needs its own build, PR and review lifecycle.
 Avoid: using a generic transition to bypass the task commands.
 

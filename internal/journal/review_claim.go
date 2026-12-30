@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/modelid"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -168,6 +169,17 @@ func reviewClaimTask(conn reviewrecord.Queryer, task, handoff string) error {
 }
 
 func validateBuildReviewReservation(conn reviewrecord.Queryer, effect Effect, at time.Time) error {
+	var inEpic bool
+	if err := conn.QueryRow(`SELECT EXISTS(SELECT 1 FROM issues WHERE id=? AND status='in_epic')`, effect.Values["task_id"]).Scan(&inEpic); err != nil {
+		return err
+	}
+	if inEpic {
+		return fmt.Errorf("task already merged into the epic")
+	}
+	task, _ := effect.Values["task_id"].(string)
+	if err := epicrecord.RequireReconciledTaskMerge(conn, task); err != nil {
+		return err
+	}
 	var installed int
 	if err := conn.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='review_claims'`).Scan(&installed); err != nil || installed == 0 {
 		return err

@@ -22,6 +22,8 @@
     "epic_run_reapprovals",
     "epic_run_withdrawals",
     "epic_runs",
+    "epic_task_merge_attempts",
+    "epic_task_merge_observations",
     "epic_validation_changes",
     "epic_validation_results",
     "finding_closures",

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/github"
@@ -39,10 +40,11 @@ type PreApprovalPreview struct {
 }
 
 type RunResult struct {
-	Run        epicrun.Record      `json:"run"`
-	Reapproval *epicrun.Reapproval `json:"reapproval,omitempty"`
-	Withdrawal *epicrun.Withdrawal `json:"withdrawal,omitempty"`
-	EventID    string              `json:"-"`
+	Run           epicrun.Record      `json:"run"`
+	Reapproval    *epicrun.Reapproval `json:"reapproval,omitempty"`
+	Withdrawal    *epicrun.Withdrawal `json:"withdrawal,omitempty"`
+	MergeAttempts []epicmerge.Receipt `json:"merge_attempts,omitempty"`
+	EventID       string              `json:"-"`
 }
 
 func checkRunPerson(o Options) error {
@@ -127,6 +129,11 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 	if open != nil && open.EpicID != o.EpicID {
 		return preview, fmt.Errorf("open epic run already exists for %s", open.EpicID)
 	}
+	if open == nil {
+		if err := epicrun.RequireFreshRun(q, o.EpicID); err != nil {
+			return preview, err
+		}
+	}
 	p, err := epicplan.Preview(q, o.EpicID)
 	if err != nil {
 		return preview, err
@@ -139,7 +146,7 @@ func runPreview(q epicplan.Queryer, o Options) (PreApprovalPreview, error) {
 			return preview, err
 		}
 		approved := epicrun.Approved(*open, history)
-		if err := epicrun.ValidateContinuation(approved, p, epicrun.CancelledTasks(p)); err != nil {
+		if err := epicrun.ValidateContinuation(q, approved, p, epicrun.CancelledTasks(p)); err != nil {
 			return preview, err
 		}
 		prior = &approved
@@ -277,8 +284,12 @@ func Withdraw(o Options) (RunResult, error) {
 		if prior != nil {
 			return journal.Effect{}, RunResult{}, fmt.Errorf("pre-approval already withdrawn by %s at %s", prior.Actor, prior.At)
 		}
+		attempts, err := epicmerge.RunReceipts(q, run.ID)
+		if err != nil {
+			return journal.Effect{}, RunResult{}, err
+		}
 		w := epicrun.Withdrawal{RunID: run.ID, EpicID: o.EpicID, Actor: o.Actor, Reason: o.Reason, At: at.Format(time.RFC3339)}
-		return journal.Effect{Op: "insert", Table: "epic_run_withdrawals", PK: map[string]any{"epic_run_id": run.ID}, Values: map[string]any{"record_json": encode(w)}}, RunResult{Run: *run, Withdrawal: &w}, nil
+		return journal.Effect{Op: "insert", Table: "epic_run_withdrawals", PK: map[string]any{"epic_run_id": run.ID}, Values: map[string]any{"record_json": encode(w)}}, RunResult{Run: *run, Withdrawal: &w, MergeAttempts: attempts}, nil
 	})
 }
 

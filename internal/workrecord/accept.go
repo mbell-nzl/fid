@@ -150,8 +150,9 @@ type AcceptanceNeed struct {
 	Changes []string
 }
 
-// Unaccepted includes every open agent-created task or subtask, irrespective
-// of creation date. Creation attribution is derived from canonical Events.
+// Unaccepted includes open agent-created tasks and subtasks awaiting acceptance.
+// Work already merged into a pre-approved epic passed that run's acceptance gate.
+// Creation attribution is derived from canonical Events.
 func Unaccepted(conn Queryer, roots ...string) (map[string]string, error) {
 	needs, err := NeedsAcceptance(conn, roots...)
 	if err != nil {
@@ -172,7 +173,7 @@ func NeedsAcceptance(conn Queryer, roots ...string) (map[string]AcceptanceNeed, 
  LEFT JOIN issues p ON p.id=i.parent_id
  LEFT JOIN person_decisions d ON d.id=(SELECT id FROM person_decisions WHERE kind='accept' AND subject_id=i.id ORDER BY rowid DESC LIMIT 1)
  LEFT JOIN projection_acceptance_changes ch ON ch.decision_id=d.id AND s.category='unstarted'
- WHERE i.kind IN ('task','subtask') AND s.category NOT IN ('completed','cancelled') AND c.actor LIKE 'agent:%'
+ WHERE i.kind IN ('task','subtask') AND s.category NOT IN ('completed','cancelled') AND NOT (i.kind='task' AND i.status='in_epic') AND c.actor LIKE 'agent:%'
  AND ((d.id IS NULL AND NOT EXISTS(SELECT 1 FROM epic_plan_acceptances a WHERE a.issue_id=i.id)) OR ch.criterion_id IS NOT NULL)
  ORDER BY i.id,ch.criterion_id`)
 	if err != nil {

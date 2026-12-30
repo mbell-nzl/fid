@@ -115,6 +115,9 @@ func (result Result) Fields() map[string]any {
 		"kept":                  result.Kept,
 		"scheduling":            result.Scheduling,
 	}
+	if result.EpicMerge != nil {
+		fields["epic_merge"] = result.EpicMerge
+	}
 	if result.Target != nil {
 		fields["target"] = result.Target
 	}

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/pathglob"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -92,6 +93,20 @@ func ValidatePlan(p epicplan.Plan) error {
 	return nil
 }
 
+// RequireFreshRun prevents an approval from treating a withdrawn run's
+// branch and merged tasks as fresh work. An attempt still awaiting GitHub
+// must also be reconciled before a fresh run can start.
+func RequireFreshRun(q epicplan.Queryer, epic string) error {
+	attempt, err := epicrecord.UnreconciledMergeAttempt(q, "", epic, "")
+	if err != nil {
+		return err
+	}
+	if attempt != "" {
+		return fmt.Errorf("reconcile prior epic merge attempt %s before starting a new run", attempt)
+	}
+	return nil
+}
+
 func CancelledTasks(p epicplan.Plan) []string {
 	ids := []string{}
 	for _, task := range p.Tasks {
@@ -132,6 +147,9 @@ func Admit(q epicplan.Queryer, r Record) error {
 	}
 	if open != nil {
 		return fmt.Errorf("open epic run already exists for %s", open.EpicID)
+	}
+	if err := RequireFreshRun(q, r.EpicID); err != nil {
+		return err
 	}
 	p, err := epicplan.Preview(q, r.EpicID)
 	if err != nil {

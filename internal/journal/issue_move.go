@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
@@ -72,8 +73,18 @@ func ResolveIssueMove(q IssueMoveQuery, task, target, actor, reason string, sequ
 	if kind != "task" {
 		return s, moveRefusal("only a task can move; subtasks move with their parent")
 	}
+	if status == "in_epic" {
+		return s, moveRefusal("work merged into an epic cannot move; send the epic back for a fix or refuse it")
+	}
 	if status == "done" || status == "cancelled" {
 		return s, moveRefusal("done or cancelled tasks cannot move")
+	}
+	attempt, err := epicrecord.UnreconciledMergeAttempt(q, task, "", "")
+	if err != nil {
+		return s, err
+	}
+	if attempt != "" {
+		return s, moveRefusal("epic merge attempt " + attempt + " requires reconciliation before moving the task")
 	}
 	if !parent.Valid {
 		return s, moveRefusal("task must belong to a source epic")

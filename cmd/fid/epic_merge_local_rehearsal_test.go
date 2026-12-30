@@ -32,6 +32,22 @@ func TestPreApprovalRehearsalEpicMergeLanes(t *testing.T) {
 			if permit.Lane != tc.lane || len(permit.ReviewIDs) != tc.reviews {
 				t.Fatalf("wrong lane or reviews: %+v", permit)
 			}
+			ctx := context.Background()
+			attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, permit, m.runner(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.mergedResponse(attempt)
+			observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+			if err != nil || !observed.InEpic {
+				t.Fatalf("merge observation: %+v, %v", observed, err)
+			}
+			for _, args := range [][]string{{"issue", "list", "--status", "in_epic"}, {"issue", "get", m.task}} {
+				out := m.f.run(args...)
+				if out.err != nil || !strings.Contains(out.stdout, "● "+m.task) || !strings.Contains(out.stdout, "in the epic") {
+					t.Errorf("issue state %v: %#v", args, out)
+				}
+			}
 		})
 	}
 }

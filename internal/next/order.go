@@ -268,7 +268,7 @@ func sequenceWaits(work issues.Work, held map[string]holds.Hold, now time.Time) 
 	inEpic := map[string][]issues.WorkTask{}
 	for _, task := range work.Tasks {
 		byID[task.ID] = task
-		if epic := epicOf(task.OverviewTask); work.Epics[epic].Sequential && task.UnacceptedBy == "" {
+		if epic := epicOf(task.OverviewTask); work.Epics[epic].Sequential && task.UnacceptedBy == "" && !task.InCurrentRun {
 			inEpic[epic] = append(inEpic[epic], task)
 		}
 	}

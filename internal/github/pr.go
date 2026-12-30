@@ -39,16 +39,22 @@ type prResponse struct {
 }
 
 func (client *Client) PR(ctx context.Context, value string) (PullRequest, error) {
-	return client.readPR(ctx, value, false)
+	return client.readPR(ctx, value, false, true)
 }
 
 // EpicPR requires a published, open PR in the run's own repository and target.
 // Ordinary observations also need to read closed and merged PRs.
 func (client *Client) EpicPR(ctx context.Context, value string) (PullRequest, error) {
-	return client.readPR(ctx, value, true)
+	return client.readPR(ctx, value, true, true)
 }
 
-func (client *Client) readPR(ctx context.Context, value string, epic bool) (PullRequest, error) {
+// PRAtAnyBase reads a PR in this repository even if its base changed. Only
+// reconciliation uses this: its caller records and tests the actual target.
+func (client *Client) PRAtAnyBase(ctx context.Context, value string) (PullRequest, error) {
+	return client.readPR(ctx, value, false, false)
+}
+
+func (client *Client) readPR(ctx context.Context, value string, epic, requireTarget bool) (PullRequest, error) {
 	identity, err := ParsePRURL(value)
 	if err != nil {
 		return PullRequest{}, err
@@ -64,7 +70,7 @@ func (client *Client) readPR(ctx context.Context, value string, epic bool) (Pull
 	if err != nil {
 		return PullRequest{}, err
 	}
-	pr, err := client.decodePR(data, identity)
+	pr, err := client.decodePR(data, identity, requireTarget)
 	if err != nil || !epic {
 		return pr, err
 	}
@@ -80,7 +86,7 @@ func (client *Client) readPR(ctx context.Context, value string, epic bool) (Pull
 	return pr, nil
 }
 
-func (client *Client) decodePR(data []byte, identity PRIdentity) (PullRequest, error) {
+func (client *Client) decodePR(data []byte, identity PRIdentity, requireTarget bool) (PullRequest, error) {
 	var response prResponse
 	err := requiredObject(data, &response, "number", "url", "state", "headRefOid", "headRefName", "baseRefName", "baseRefOid", "isCrossRepository", "body")
 	if err != nil {
@@ -98,7 +104,7 @@ func (client *Client) decodePR(data []byte, identity PRIdentity) (PullRequest, e
 	if response.Number != identity.Number || base.Number != identity.Number || !oidPattern.MatchString(response.HeadSHA) || !oidPattern.MatchString(response.BaseSHA) || response.HeadRef == "" || response.BaseRef == "" {
 		return PullRequest{}, unavailable(MalformedResponse, "inconsistent PR identity or commit", nil)
 	}
-	if response.BaseRef != client.branch {
+	if requireTarget && response.BaseRef != client.branch {
 		return PullRequest{}, &MismatchError{Kind: BranchMismatch, Expected: client.branch, Actual: response.BaseRef}
 	}
 	if err := validateMerge(response, data); err != nil {

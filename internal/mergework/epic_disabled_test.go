@@ -20,6 +20,12 @@ func TestEpicMergePermissionDisabledInNormalBuild(t *testing.T) {
 	if _, err := PrepareEpicMerge(context.Background(), o, EpicMergeRequest{}, runner); err == nil || !strings.Contains(err.Error(), "disabled in this build") {
 		t.Fatalf("normal build did not refuse as disabled: %v", err)
 	}
+	if _, err := RecordEpicMergeAttempt(context.Background(), o, EpicMergePermit{}, runner); err == nil || !strings.Contains(err.Error(), "disabled in this build") {
+		t.Fatalf("normal build recorded an attempt: %v", err)
+	}
+	if _, err := ObserveEpicMerge(context.Background(), o, "EMA-disabled", runner); err == nil || !strings.Contains(err.Error(), "disabled in this build") {
+		t.Fatalf("normal build observed a merge: %v", err)
+	}
 	if err := RecheckEpicMerge(context.Background(), o, EpicMergePermit{}, runner, func(EpicMergePermit) error {
 		t.Fatal("disabled build attempted epic merge")
 		return nil

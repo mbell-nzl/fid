@@ -1810,13 +1810,16 @@ is `internal-error` (exit 7).
 **Fixed states, task lanes and start (RESET 1.5a4; Mark, 14 November 2026).**
 
 Tasks have `todo → in_progress → in_review → done`, plus `cancelled`.
+A task merged into a pre-approved epic enters `in_epic` from `in_review`
+after its verified merge observation. It remains in the `started` category
+until landing.
 A done task or a closed epic cannot be cancelled. The typed
 `transition-not-permitted` refusal names `finished-work-stays-done` and says
 that undoing merged work is a new task following the original PR's
 `## Rollback` section (Mark, 2026-11-22).
 Epics have `todo`, `in_progress`, `done`, `cancelled`; subtasks keep their
 existing transitions. Human state labels are “to do”, “in progress”, “in
-review”, “done”, “cancelled”. The retired task states and epic `wrapped`
+review”, “in the epic”, “done”, “cancelled”. The retired task states and epic `wrapped`
 and `closed` are removed, without data conversion. Workflow authoring and
 assignment commands are removed. Creation always uses the fixed default
 workflow for the issue kind.
@@ -2121,7 +2124,9 @@ on the open PR's exact hand-off head. The loop can record this with its agent
 actor after it confirms the same remote observation twice. fid checks the
 current trusted policy and latest hand-off under the journal lock, including
 the task state, kept hold, live review claims and recorded merges. It refuses
-an unresolved automatic merge request. The CLI makes no network call.
+an unresolved automatic merge request or an epic merge attempt that is pending
+or records a merge. A confirmed unmerged epic PR closure permits the return
+if the other conditions hold. The CLI makes no network call.
 It accepts the run link, a link to its exact attempt or a job link containing
 the run ID in the hand-off's repository. The loop resolves shorter job links
 through GitHub's Actions job API. The record contains the caller's actor and
@@ -3230,8 +3235,14 @@ binding and installation confirmation. The `epic.withdraw` Event writes an
 Both survive replay and portable recovery (migration 56). The latter can
 be made even in a normal build or while the plan is paused. A second
 withdrawal of the same run is refused with the prior actor and time. Epic
-merge attempts are introduced by subsequent tasks in ADR-0016; until then
-the withdrawal receipt reports that no epic merge attempt has been sent.
+task merge attempts and their observed outcomes are included in the
+withdrawal receipt's `merge_attempts` list. An attempt whose outcome has not
+been observed is identified as awaiting GitHub observation.
+A fresh pre-approval is refused while an earlier run for that epic has an
+unobserved attempt or a recorded merge requiring reconciliation, including
+work already in the epic. The check also covers any task in the proposed
+epic with an unreconciled attempt from a different epic. The refusal names
+the attempt. A confirmed closed, unmerged PR permits a fresh pre-approval.
 
 `fid show <epic>` includes an optional `pre_approval` object with the record,
 state (`current`, `paused`, `disabled`, or `withdrawn`), changes, and
@@ -3323,8 +3334,8 @@ stale. It then rechecks the run under the lock. A wrong base, including
 offline.
 The ordinary `merge record`, merge observation and `done` paths refuse run
 work with the expected branch in their message; ordinary merge readiness is
-false with `epic-run-target` in `missing`. The subsequent epic merge and
-landing tasks supply the distinct permission and completion records.
+false with `epic-run-target` in `missing`. Epic task merge attempts and observations have their own records. Landing
+will supply the epic's completion record.
 
 Checks, the lane floor in `show`, and hand-off compare committed work with
 `refs/remotes/origin/<target.branch>` when there is a run target (FID-5f0d11).
@@ -3342,6 +3353,75 @@ epic target, naming a conflict, behind base or unavailable comparison in the
 kept builder worktree's waiting diagnostic. It sends no ordinary default-update
 return for that work, and journal admission refuses such a return. Epic branch
 reconciliation and permission are separate subsequent steps.
+
+### Task merge receipts in a pre-approved run (FID-2dec57)
+
+In a rehearsal build, `mergework.RecordEpicMergeAttempt` rechecks the exact
+permit against fresh GitHub facts and then rechecks the local gates under the
+ledger lock. A successfully appended attempt permits one merge request, with
+the recorded PR, target, expected head and merge method. A repeated attempt
+for that task and run is refused. An unresolved or mismatching observation
+also blocks further merge attempts in that run. The loop's merge caller will
+use these receipts when sending its request.
+
+`mergework.ObserveEpicMerge` reads the attempted PR and GitHub's immutable
+merge commit and records the actual target, head, ordered parents, tree,
+observed target tip, repository scope and merge time. The task enters `in_epic`
+only when the PR targets the expected branch within the run's repository, its
+head and the merge's two parents match the attempt, the tree equals the tested
+hand-off tree, the target tip is the merge commit, the reported merge time is
+at or after the attempt time, and the hand-off still has its review reservation.
+Both recorded times have second resolution. Earlier reported merges require
+reconciliation even if clock skew is possible. The observation independently
+checks that the exact review reservation still exists. If the reservation
+differs, the observation retains the reported merge facts and leaves the
+task state and reservation as found. A mismatch or a PR closed without merging is
+retained as an observation requiring reconciliation. An open PR or a failed
+read leaves the attempt pending. Retrying observation returns its existing
+receipt, or reads GitHub if no observation is yet recorded. Observation of an already
+recorded attempt remains possible after withdrawal in the rehearsal build.
+Both writers are disabled in a normal build.
+
+The verified observation advances the task revision and releases its exact
+review reservation in the same Event. The task remains started and counts as
+open for epic closure and global dependency checks. Within the same current
+run, its sequence and direct dependencies are satisfied, allowing the next
+task to start. The state cannot be entered by an issue transition; a task in
+this state cannot be cancelled, moved or taken over. For a task that remains
+in review while its attempt awaits observation or records a merge requiring
+reconciliation, fid refuses cancellation, a task move, takeover, replacement
+or release of its review reservation, and a CHANGES review that would return
+it for rework. A delayed CI failure return is refused too. Its epic cannot
+be cancelled while an outstanding attempt or work already in the epic
+awaits landing. These refusals name the attempt. Cancellation and takeover
+use `transition-not-permitted` with `epic-merge-unreconciled`. Journal
+admission enforces these rules on replay and import as well. A confirmed
+unmerged closure permits the ordinary commands again when their other
+prerequisites hold.
+
+A planned lane edit pauses the run for re-approval. Its previously sent
+merge remains bound to the original permit, including the check lane and
+any waiver at the time of the attempt. A subsequent waiver leaves those
+recorded facts intact.
+
+`fid status` uses outstanding blockers within the current run, and `fid show`
+text omits satisfied same-run blockers while its JSON retains every link.
+After withdrawal, merged work does not prompt for individual acceptance.
+An acceptance prompt for a task whose merge attempt is still pending or
+requires reconciliation names that attempt and omits the cancellation command.
+A missing review worktree in that state also names the attempt and directs
+the person to its receipt in `fid show`.
+Re-approval of an open run refuses a newly added task with an unreconciled
+merge attempt from a different run, before preview and at journal admission.
+Status names the attempt that must be reconciled before re-approval. A
+confirmed unmerged closure permits re-approval, and work already counted in
+the current run can still be confirmed in its renewed plan.
+`fid status` and `fid show` display “in the epic” and include an optional
+`epic_merge` object with the attempt and its observation (null while pending).
+For `in_epic` tasks, `show` displays the recorded counting checks and comparison.
+These records attribute the merge to the sending agent under the pre-approval. They create
+no person decision or ordinary task completion. The normal build can read
+and recover these rehearsal records.
 
 ### Epic evidence report (FID-6b87d5)
 

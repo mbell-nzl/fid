@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/modelid"
 )
 
@@ -213,7 +214,9 @@ func validateHoldUpdate(tx *sql.Tx, event Event, effect Effect) error {
 		if kept != 1 || len(effect.Values) != 1 || !currentValuesEqual(effect.Values["kept"], false) {
 			return fmt.Errorf("only a kept reservation can be released")
 		}
-		return nil
+		// Check the released task, even when the Event claims a different
+		// one. A sent merge still owns its review reservation.
+		return epicrecord.RequireReconciledTaskMerge(tx, task)
 	} else {
 		if len(effect.Values) != 2 {
 			return fmt.Errorf("hold end changes immutable fields")
@@ -253,9 +256,12 @@ func validateNewHold(event Event, effect Effect) error {
 }
 
 func validateTakeover(tx *sql.Tx, event Event) error {
-	var kind, category string
-	if err := tx.QueryRow(`SELECT i.kind,s.category FROM issues i JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.state=i.status WHERE i.id=?`, event.Aggregate.ID).Scan(&kind, &category); err != nil {
+	var kind, category, state string
+	if err := tx.QueryRow(`SELECT i.kind,s.category,i.status FROM issues i JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.state=i.status WHERE i.id=?`, event.Aggregate.ID).Scan(&kind, &category, &state); err != nil {
 		return err
+	}
+	if state == "in_epic" {
+		return fmt.Errorf("task already merged into its epic")
 	}
 	if kind != "task" || category == "completed" || category == "cancelled" {
 		return fmt.Errorf("takeover requires an open task")

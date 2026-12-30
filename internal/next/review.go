@@ -9,6 +9,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/holds"
@@ -39,6 +40,8 @@ type ReviewObservation struct {
 	BehindLimit    *defaultconflict.UpdateLimit
 	ReworkLimit    *doneeval.ReworkLimit
 	MergeInspected bool
+	// EpicMergeReconciliation means selection stopped before gathering reviews.
+	EpicMergeReconciliation bool
 }
 
 func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, now time.Time) (map[string]reviewCandidate, error) {
@@ -61,6 +64,19 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			continue
 		}
 
+		if task.Target != nil {
+			receipt, err := epicmerge.TaskReceipt(conn, task.ID)
+			if err != nil {
+				return nil, err
+			}
+			if receipt != nil && receipt.Attempt.Permit.Request.Target == *task.Target {
+				reviews[task.ID] = reviewCandidate{
+					observation: ReviewObservation{EpicMergeReconciliation: true},
+					unavailable: "epic merge attempt " + receipt.Attempt.ID + " requires reconciliation",
+				}
+				continue
+			}
+		}
 		s, err := doneeval.GatherReviews(options.WorkspaceRoot, conn, task.ID, nil)
 		candidate := reviewCandidate{observation: ReviewObservation{Snapshot: s, Err: err}}
 		for _, c := range claims {

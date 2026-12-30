@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -72,6 +73,13 @@ func returnableHandoff(conn reviewrecord.Queryer, h handoffrecord.Record, at tim
 	}
 	if attempts != 0 {
 		return false, &CIReturnRefusal{"an automatic merge may already have landed"}
+	}
+	attempt, err := epicrecord.UnreconciledMergeAttempt(conn, h.TaskID, "", "")
+	if err != nil {
+		return false, err
+	}
+	if attempt != "" {
+		return false, &CIReturnRefusal{fmt.Sprintf("epic merge attempt %s requires reconciliation", attempt)}
 	}
 	if reviewing != 0 {
 		return false, &CIReturnRefusal{"a review is under way"}

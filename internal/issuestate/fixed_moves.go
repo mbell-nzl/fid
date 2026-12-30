@@ -8,12 +8,13 @@ package issuestate
 
 // The Event families of the commands that own a move.
 const (
-	FamilyCreate   = "issue.created"         // fid issue create: an Issue's first state
-	FamilyStart    = "task.started"          // fid start: the task, and its epic's first start
-	FamilyHandoff  = "task.handed-off"       // the hand-off
-	FamilyRework   = "review.round-recorded" // a review round asking for changes
-	FamilyDone     = "task.finished"         // fid done <task>
-	FamilyEpicDone = "epic.closed"           // fid done <epic>, a person's decision
+	FamilyCreate    = "issue.created"            // fid issue create: an Issue's first state
+	FamilyStart     = "task.started"             // fid start: the task, and its epic's first start
+	FamilyHandoff   = "task.handed-off"          // the hand-off
+	FamilyRework    = "review.round-recorded"    // a review round asking for changes
+	FamilyEpicMerge = "epic.task-merge-observed" // verified merge into a pre-approved epic
+	FamilyDone      = "task.finished"            // fid done <task>
+	FamilyEpicDone  = "epic.closed"              // fid done <epic>, a person's decision
 	// FamilyTransition is fid issue transition's: a person's cancel decision
 	// for a task or an epic, and any move of a subtask.
 	FamilyTransition = "issue.transitioned"
@@ -29,6 +30,7 @@ var fixedMoves = map[fixedMove]string{
 	{"task", "todo", "in_progress"}:      FamilyStart,
 	{"task", "in_progress", "in_review"}: FamilyHandoff,
 	{"task", "in_review", "in_progress"}: FamilyRework,
+	{"task", "in_review", "in_epic"}:     FamilyEpicMerge,
 	{"task", "in_review", "done"}:        FamilyDone,
 	{"task", "todo", "cancelled"}:        FamilyTransition,
 	{"task", "in_progress", "cancelled"}: FamilyTransition,
@@ -78,7 +80,7 @@ func OwnerCommand(family, kind string) string {
 		return "fid issue transition"
 	}
 	return map[string]string{FamilyCreate: "fid issue create", FamilyStart: "fid start", FamilyHandoff: "the hand-off",
-		FamilyRework: "a review round asking for changes", FamilyDone: "fid done", FamilyEpicDone: "fid done",
+		FamilyRework: "a review round asking for changes", FamilyEpicMerge: "the epic merge observation", FamilyDone: "fid done", FamilyEpicDone: "fid done",
 		FamilyTransition: "a person's cancellation"}[family]
 }
 

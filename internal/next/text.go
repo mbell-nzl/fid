@@ -162,8 +162,10 @@ func (text textWriter) nothing(result Result, explain bool) []string {
 	if result.Unavailable != "" && explain {
 		label := "Default update unavailable: "
 		if result.Waiting != nil {
-			h := result.Observations[result.Waiting.TaskID].Snapshot.Handoff
-			if h != nil && h.Target != nil {
+			observation := result.Observations[result.Waiting.TaskID]
+			if observation.EpicMergeReconciliation {
+				label = "Epic merge unavailable: "
+			} else if h := observation.Snapshot.Handoff; h != nil && h.Target != nil {
 				label = "Epic target comparison: "
 			}
 		}

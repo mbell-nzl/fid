@@ -131,7 +131,7 @@ func TestWorkflowDefinitionsMatchTRDExactly(t *testing.T) {
 		states      map[string]string
 		transitions map[string]map[string][]RuleReference
 	}{
-		{workflowID: "task-default", states: map[string]string{"todo": "unstarted", "in_progress": "started", "in_review": "started", "done": "completed", "cancelled": "cancelled"}, transitions: map[string]map[string][]RuleReference{"todo": {"in_progress": nil}, "in_progress": {"in_review": nil}, "in_review": {"in_progress": nil, "done": nil}}},
+		{workflowID: "task-default", states: map[string]string{"todo": "unstarted", "in_progress": "started", "in_review": "started", "in_epic": "started", "done": "completed", "cancelled": "cancelled"}, transitions: map[string]map[string][]RuleReference{"todo": {"in_progress": nil}, "in_progress": {"in_review": nil}, "in_review": {"in_progress": nil, "done": nil, "in_epic": nil}}},
 		{workflowID: "epic-default", states: map[string]string{"todo": "unstarted", "in_progress": "started", "done": "completed", "cancelled": "cancelled"}, transitions: map[string]map[string][]RuleReference{"todo": {"in_progress": nil}, "in_progress": {"done": nil}}},
 		{
 			workflowID: "subtask-default",
@@ -174,7 +174,7 @@ func TestWorkflowDefinitionsMatchTRDExactly(t *testing.T) {
 			for fromState := range tt.states {
 				for toState := range tt.states {
 					wantRules, wantAllowed := expectedRules(tt.transitions, fromState, toState)
-					if toState == "cancelled" && fromState != "cancelled" {
+					if toState == "cancelled" && fromState != "cancelled" && fromState != "in_epic" {
 						wantRules = nil
 						wantAllowed = true
 					}

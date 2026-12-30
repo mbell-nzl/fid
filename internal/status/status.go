@@ -11,6 +11,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/backup"
 	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
 	"github.com/mbell-nzl/fid/internal/decisionview"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/next"
@@ -53,7 +54,9 @@ type Result struct {
 	entries       map[string]next.Entry
 	answers       map[string]*questions.Answer
 	lanes         map[string]*string
+	blockers      map[string][]string
 	merges        map[string]*mergerecord.ReviewState
+	epicMerges    map[string]*epicmerge.Receipt
 	approvals     map[string]decisionview.Approval
 	judges        map[string][]reviewrecord.RoundView
 	// titles includes subjects hidden from the board, from the same snapshot.
@@ -103,6 +106,7 @@ func build(options Options, afterOverview func()) (Result, error) {
 	result.GeneratedAt, result.Backup = options.Now, describeBackup(health, options.Now)
 	result.InProgress, result.entries = overview.InProgress, map[string]next.Entry{}
 	result.lanes = planned.Lanes
+	result.blockers = planned.Blockers
 	for _, entry := range planned.Queue {
 		result.entries[entry.ID] = entry
 	}
@@ -131,7 +135,10 @@ func (result Result) Fields() map[string]any {
 		"warnings":     result.Warnings,
 		"in_progress": mapSection(result.InProgress, func(task issues.OverviewTask) workingTask {
 			task.Lane = result.lanes[task.ID]
-			return workingTask{OverviewTask: task, Answer: result.answers[task.ID], Working: result.entries[task.ID].Working, Kept: result.entries[task.ID].Kept, Merge: result.merges[task.ID], Approval: result.approvals[task.ID], JudgeRounds: result.judges[task.ID]}
+			if blockers, ok := result.blockers[task.ID]; ok {
+				task.BlockedBy = blockers
+			}
+			return workingTask{OverviewTask: task, Answer: result.answers[task.ID], Working: result.entries[task.ID].Working, Kept: result.entries[task.ID].Kept, Merge: result.merges[task.ID], EpicMerge: result.epicMerges[task.ID], Approval: result.approvals[task.ID], JudgeRounds: result.judges[task.ID]}
 		}),
 		"ready": result.readyFields(),
 		"hint":  result.Hint,

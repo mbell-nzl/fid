@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/decisionview"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
@@ -48,6 +50,7 @@ type IssueView struct {
 	Handoff    *handoffrecord.View
 	Target     *epicrecord.TaskTarget
 	Merge      *mergerecord.ReviewState
+	EpicMerge  *epicmerge.Receipt
 }
 
 // IssueReference names another issue and its state.
@@ -58,6 +61,8 @@ type IssueReference struct {
 	Summary        *string `json:"summary"`
 	Status         string  `json:"status"`
 	StatusCategory string  `json:"status_category"`
+	// SatisfiedInRun marks a blocker's verified merge in this task's current run.
+	SatisfiedInRun bool `json:"-"`
 }
 
 // EpicReference is an issue's epic, with its tasks' progress.
@@ -124,6 +129,15 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 			}
 			if run != nil {
 				view.Target = run.Target()
+				if err := markSatisfiedRunBlockers(options.WorkspaceRoot, conn, run, view.BlockedBy); err != nil {
+					return IssueView{}, err
+				}
+			}
+		}
+		if view.Target != nil {
+			view.EpicMerge, err = epicmerge.TaskReceipt(conn, issue.ID)
+			if err != nil {
+				return IssueView{}, fmt.Errorf("read epic merge: %w", err)
 			}
 		}
 		var raw string
@@ -169,6 +183,28 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 	return view, nil
 }
 
+// Keep all block links for the JSON view, marking the ones the current run
+// satisfies so that the human view can list only outstanding blockers.
+func markSatisfiedRunBlockers(root string, q *sql.DB, run *epicrun.Permission, blockers []IssueReference) error {
+	if !slices.ContainsFunc(blockers, func(ref IssueReference) bool { return ref.Status == "in_epic" }) {
+		return nil
+	}
+	current, err := epicrun.Current(q, root, run.EpicID)
+	if err != nil || current == nil || current.Run.ID != run.ID || current.State != "current" {
+		return err
+	}
+	for i := range blockers {
+		ref := &blockers[i]
+		if ref.Status == "in_epic" {
+			ref.SatisfiedInRun, err = epicmerge.InRun(q, run.ID, ref.ID)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Read the listed children, blockers and effective lanes on one snapshot.
 func viewChildren(root string, conn *sql.DB, registry *issuestate.Registry, parentID, kind string) ([]ChildIssue, error) {
 	tx, err := conn.Begin()
@@ -184,9 +220,14 @@ func viewChildren(root string, conn *sql.DB, registry *issuestate.Registry, pare
 	if err != nil {
 		return nil, err
 	}
+	counted, err := childrenCountedInRun(root, tx, parentID, kind, children)
+	if err != nil {
+		return nil, err
+	}
 	for i := range children {
 		child := &children[i]
 		child.BlockedBy = append([]string{}, blockers[child.ID]...)
+		child.BlockedBy = slices.DeleteFunc(child.BlockedBy, func(id string) bool { return counted[id] })
 		if kind == "task" {
 			child.Lane, err = decisionview.ReadTaskLane(root, tx, child.ID, child.StatusCategory, child.Lane)
 			if err != nil {
@@ -195,6 +236,29 @@ func viewChildren(root string, conn *sql.DB, registry *issuestate.Registry, pare
 		}
 	}
 	return children, nil
+}
+
+// A current run's verified task merges satisfy links between its tasks.
+// The issue links themselves stay visible, including on tasks outside the run.
+func childrenCountedInRun(root string, q *sql.Tx, epic, kind string, children []ChildIssue) (map[string]bool, error) {
+	counted := map[string]bool{}
+	if kind != "task" || !slices.ContainsFunc(children, func(c ChildIssue) bool { return c.Status == "in_epic" }) {
+		return counted, nil
+	}
+	run, err := epicrun.Current(q, root, epic)
+	if err != nil || run == nil || run.State != "current" {
+		return counted, err
+	}
+	for _, child := range children {
+		if child.Status != "in_epic" {
+			continue
+		}
+		counted[child.ID], err = epicmerge.InRun(q, run.Run.ID, child.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return counted, nil
 }
 
 // issueParents reads the epic and task above an issue whose parent is
