@@ -13,8 +13,11 @@ import (
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/mergework"
 	"github.com/mbell-nzl/fid/internal/persondecision"
+	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
@@ -169,5 +172,124 @@ func assertReplacementReservation(t *testing.T, m *epicPermitFixture, hold, obse
 	receipt := shown["epic_merge"].(map[string]any)["observation"].(map[string]any)
 	if receipt["id"] != observation || receipt["in_epic"] != false {
 		t.Fatalf("uncounted observation missing from receipt: %v", receipt)
+	}
+}
+
+func TestPreApprovalRehearsalEpicTaskMergeCIReturn(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"pending", "mismatched", "closed"} {
+		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
+			m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+			const link = "https://github.com/example/practice/actions/runs/123/job/456"
+			failure := mergerecord.CIFailure{HandoffID: m.request.HandoffID, Head: m.request.Head, Check: "quality", RunID: 123, Attempt: 1, URL: link}
+			original := commandResultFields(t, m.f, "show", m.task)
+			args := ciFailureArgs(m.task, original["handoff"].(map[string]any), "agent:loop", "quality", "1", link)
+			if err := dryRunEpicCIReturn(t, m, failure); err != nil {
+				t.Fatalf("CI return before merge attempt should be admissible: %v", err)
+			}
+			ctx := context.Background()
+			attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if outcome == "closed" {
+				m.remote["pr"].(map[string]any)["state"] = "CLOSED"
+			} else {
+				m.mergedResponse(attempt)
+				if outcome == "mismatched" {
+					m.remote["pr"].(map[string]any)["baseRefName"] = "trunk"
+				}
+			}
+			if outcome != "pending" {
+				observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+				if err == nil || observed.ID == "" || observed.InEpic {
+					t.Fatalf("expected a durable uncounted outcome: %+v, %v", observed, err)
+				}
+			}
+			if outcome == "closed" {
+				if err := dryRunEpicCIReturn(t, m, failure); err != nil {
+					t.Fatalf("closed unmerged attempt blocked journal CI return: %v", err)
+				}
+				result, _ := lifecycleResult(t, m.f.run(args...), "rework.ci-failure")
+				if result["returned"] != true {
+					t.Fatalf("closed unmerged attempt blocked CI return: %v", result)
+				}
+				return
+			}
+			assertEpicCIReturnRefused(t, m, failure, args, attempt.ID, original["kept"])
+			if t.Failed() {
+				return
+			}
+			if outcome == "pending" {
+				observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+				if err != nil || !observed.InEpic {
+					t.Fatalf("delayed CI return interfered with observation: %+v, %v", observed, err)
+				}
+			}
+			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild: %#v", rebuilt)
+			}
+			if outcome == "pending" {
+				assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
+				assertCIReturnRefused(t, m.f, args, "transition-not-permitted", attempt.ID)
+			} else {
+				assertEpicCIReturnRefused(t, m, failure, args, attempt.ID, original["kept"])
+			}
+		})
+	}
+}
+
+// Build the delayed return as a complete Event for the shared admission path.
+func dryRunEpicCIReturn(t *testing.T, m *epicPermitFixture, failure mergerecord.CIFailure) error {
+	t.Helper()
+	conn, err := reviewwork.OpenProjection(m.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeCommandDB(t, conn)
+	h, err := reviewrecord.LatestHandoff(conn, m.task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := policy.Load(m.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := m.f.clock().UTC().Truncate(time.Second)
+	record := mergerecord.CIReturn{CIFailure: failure, ID: "CFR-abcdef", TaskID: m.task, Actor: "agent:loop", At: now.Format(time.RFC3339), Policy: loaded.Effective, Source: loaded.Source}
+	effects, err := journal.CIReturnEffects(conn, h.HoldID, record, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := journal.Event{EventSchema: journal.EventSchemaV2, EventType: "task.ci-failed", CommandName: "rework.ci-failure", OccurredAt: now,
+		ActorV2:   journal.EventActor{ActorType: "agent", ActorID: "loop", Producer: "fid-standalone", ProvenanceRef: "test"},
+		Aggregate: journal.Aggregate{ID: record.ID, Type: "ci-rework", Sequence: 1}, Effects: effects}
+	return journal.DryRunProjectEvent(conn, event)
+}
+
+func assertEpicCIReturnRefused(t *testing.T, m *epicPermitFixture, failure mergerecord.CIFailure, args []string, attempt string, kept any) {
+	t.Helper()
+	before := startEventCount(t, m.f.workspace)
+	original := commandResultFields(t, m.f, "show", m.task)
+	t.Run("journal", func(t *testing.T) {
+		if err := dryRunEpicCIReturn(t, m, failure); err == nil || !strings.Contains(err.Error(), attempt) {
+			t.Fatalf("journal CI return while merge needs reconciliation: %v", err)
+		}
+	})
+	t.Run("command", func(t *testing.T) {
+		got := m.f.run(args...)
+		if got.err == nil {
+			t.Fatalf("CI return accepted after epic merge attempt: %s", got.stdout)
+		}
+		assertJSONFailureCode(t, got.stderr, "rework.ci-failure", "transition-not-permitted")
+		if !strings.Contains(got.stderr, attempt) {
+			t.Fatalf("CI return refusal did not name the attempt: %#v", got)
+		}
+	})
+	shown := commandResultFields(t, m.f, "show", m.task)
+	if startEventCount(t, m.f.workspace) != before || shown["issue"].(map[string]any)["status"] != "in_review" ||
+		kept == nil || !reflect.DeepEqual(shown["kept"], kept) || !reflect.DeepEqual(shown["epic_merge"], original["epic_merge"]) {
+		t.Errorf("delayed CI return changed the journal, state or reservation: state=%v kept=%v", shown["issue"].(map[string]any)["status"], shown["kept"])
 	}
 }

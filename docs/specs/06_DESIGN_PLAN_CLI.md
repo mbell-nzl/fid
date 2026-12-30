@@ -2124,7 +2124,9 @@ on the open PR's exact hand-off head. The loop can record this with its agent
 actor after it confirms the same remote observation twice. fid checks the
 current trusted policy and latest hand-off under the journal lock, including
 the task state, kept hold, live review claims and recorded merges. It refuses
-an unresolved automatic merge request. The CLI makes no network call.
+an unresolved automatic merge request or an epic merge attempt that is pending
+or records a merge. A confirmed unmerged epic PR closure permits the return
+if the other conditions hold. The CLI makes no network call.
 It accepts the run link, a link to its exact attempt or a job link containing
 the run ID in the hand-off's repository. The loop resolves shorter job links
 through GitHub's Actions job API. The record contains the caller's actor and
