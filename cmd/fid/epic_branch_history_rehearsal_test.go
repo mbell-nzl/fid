@@ -240,6 +240,30 @@ func TestPreApprovalRehearsalEpicHistoryOtherTaskPR(t *testing.T) {
 	second.refuseRecheck(t, permit, merged)
 }
 
+func TestPreApprovalRehearsalEpicHistoryOtherTaskOpenPRRetargeted(t *testing.T) {
+	t.Parallel()
+	first, task := epicMergePair(t)
+	second := secondEpicMergeFixture(t, first, task, first.request.Base, true)
+	permit := second.permit(t)
+	ctx := context.Background()
+	before := startEventCount(t, second.f.workspace)
+	// The first task's PR is still open and the tips stay fixed. Only
+	// its target changes after the second task obtained permission.
+	first.remote["pr"].(map[string]any)["baseRefName"] = "trunk"
+	assertRetargeted := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), first.task) || !strings.Contains(err.Error(), first.request.PR) || !strings.Contains(err.Error(), "base-branch mismatch") || !strings.Contains(err.Error(), "got trunk") {
+			t.Errorf("retargeted open PR %s for task %s escaped detection: %v", first.request.PR, first.task, err)
+		}
+	}
+	assertRetargeted(mergework.VerifyEpicRunBranches(ctx, second.options, second.epic, second.request.Target.RunID, second.runner(t)))
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, second.options, permit, second.runner(t))
+	assertRetargeted(err)
+	if attempt.ID != "" || startEventCount(t, second.f.workspace) != before {
+		t.Fatalf("retargeted open PR allowed attempt %s to be written", attempt.ID)
+	}
+}
+
 func TestPreApprovalRehearsalEpicHistoryRetargetedAfterAttempt(t *testing.T) {
 	t.Parallel()
 	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)

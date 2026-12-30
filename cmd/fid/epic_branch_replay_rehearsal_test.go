@@ -159,7 +159,7 @@ func testEpicHistoryCherryPickAfterMainEdit(t *testing.T, edit func(*statusFixtu
 
 func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"part of hand-off", "squashed hand-off", "checked head without hand-off"} {
+	for _, scenario := range []string{"part of hand-off", "squashed hand-off", "checked head without hand-off", "squashed checked head without hand-off"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			f, epic, task := replayCheckFixture(t)
@@ -171,7 +171,7 @@ func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 			branch := "epic/" + epic
 			pr := &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: branch}
 			lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
-			if scenario != "checked head without hand-off" {
+			if !strings.HasSuffix(scenario, "without hand-off") {
 				lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, doneeval.GitHubFacts{PR: pr}, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", pr.URL), "task.handoff")
 			}
 			identityGit(t, f.workspace, "checkout", "--detach", base)
@@ -179,7 +179,7 @@ func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 			switch scenario {
 			case "part of hand-off":
 				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "cherry-pick", first)
-			case "squashed hand-off":
+			case "squashed hand-off", "squashed checked head without hand-off":
 				runGitForTest(t, f.workspace, "merge", "--squash", head)
 				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Manual squash")
 			case "checked head without hand-off":
@@ -203,6 +203,98 @@ func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 				t.Fatal("replay changed the ledger")
 			}
 		})
+	}
+}
+
+func TestPreApprovalRehearsalEpicHistorySquashedEpic(t *testing.T) {
+	t.Parallel()
+	first, task := epicMergePair(t)
+	firstMerge := recordEpicHistoryMerge(t, first)
+	second := secondEpicMergeFixture(t, first, task, firstMerge, false)
+	tip := recordEpicHistoryMerge(t, second)
+	ctx := context.Background()
+	verify := func() error {
+		return mergework.VerifyEpicRunBranches(ctx, second.options, second.epic, second.request.Target.RunID, second.runner(t))
+	}
+	before := startEventCount(t, second.f.workspace)
+	if err := verify(); err != nil {
+		t.Fatalf("two accounted merges refused: %v", err)
+	}
+	identityGit(t, second.f.workspace, "checkout", "--detach", first.request.Base)
+	independent := reportCommit(t, second.f, "independent.md")
+	identityGit(t, second.f.workspace, "update-ref", "refs/remotes/origin/trunk", independent)
+	second.greenDefault(t, independent)
+	if err := verify(); err != nil {
+		t.Fatalf("independent default branch advance refused: %v", err)
+	}
+	runGitForTest(t, second.f.workspace, "merge", "--squash", tip)
+	runGitForTest(t, second.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Squash epic onto main")
+	replayed := strings.TrimSpace(identityGit(t, second.f.workspace, "rev-parse", "HEAD"))
+	identityGit(t, second.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
+	second.greenDefault(t, replayed)
+	if err := verify(); err == nil || !strings.Contains(err.Error(), replayed) || !strings.Contains(err.Error(), tip) || !strings.Contains(err.Error(), second.request.Target.RunID) {
+		t.Fatalf("epic run replayed as %s escaped detection: %v", replayed, err)
+	}
+	if startEventCount(t, second.f.workspace) != before {
+		t.Fatal("epic squash changed the ledger")
+	}
+}
+
+// Observe a task merge with actual fetched Git parents and tree.
+func recordEpicHistoryMerge(t *testing.T, m *epicPermitFixture) string {
+	t.Helper()
+	ctx := context.Background()
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, m.permit(t), m.runner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged := practiceHistoryCommit(t, m, m.tree, "Merge accounted task", m.request.Base, m.request.Head)
+	m.mergedResponse(attempt)
+	m.remote["pr"].(map[string]any)["mergeCommit"] = map[string]any{"oid": merged}
+	m.remote["git/commits/"+merged] = map[string]any{"sha": merged, "tree": m.tree, "parents": []string{m.request.Base, m.request.Head}}
+	m.remote["git/ref/heads/"+url.PathEscape(m.request.Target.Branch)] = practiceBranchRef(m.request.Target.Branch, merged)
+	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+	if err != nil || !observed.InEpic {
+		t.Fatalf("accounted merge was refused: %+v, %v", observed, err)
+	}
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/"+m.request.Target.Branch, merged)
+	return merged
+}
+
+func TestPreApprovalRehearsalEpicHistorySquashedCheckedTaskAfterMerge(t *testing.T) {
+	t.Parallel()
+	m, task := epicMergePair(t)
+	base := recordEpicHistoryMerge(t, m)
+	identityGit(t, m.f.workspace, "checkout", "--detach", base)
+	hold := claimReportTask(t, m.f, m.epic, task)
+	lifecycleResult(t, m.f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "checked-second-start"), "task.start")
+	first := reportCommit(t, m.f, "first.md")
+	head := reportCommit(t, m.f, "second.md")
+	lifecycleResult(t, m.f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "checked-second-check"), "check.execute")
+	identityGit(t, m.f.workspace, "checkout", "--detach", m.request.Base)
+	independent := reportCommit(t, m.f, "independent.md")
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", independent)
+	m.greenDefault(t, independent)
+	ctx := context.Background()
+	verify := func() error {
+		return mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t))
+	}
+	before := startEventCount(t, m.f.workspace)
+	if err := verify(); err != nil {
+		t.Fatalf("independent default branch advance refused: %v", err)
+	}
+	// Only the checked task's two commits are applied. The first task's
+	// recorded epic merge is still absent from main.
+	runGitForTest(t, m.f.workspace, "cherry-pick", "--no-commit", first, head)
+	runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Squash checked second task onto main")
+	replayed := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
+	m.greenDefault(t, replayed)
+	if err := verify(); err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
+		t.Fatalf("checked task %s replayed as %s escaped detection: %v", task, replayed, err)
+	}
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("checked task squash changed the ledger")
 	}
 }
 

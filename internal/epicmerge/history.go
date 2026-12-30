@@ -241,7 +241,7 @@ func (h BranchHistory) accountMain(root string) error {
 			return fmt.Errorf("task %s checked commit %s already reached %s; reconcile the run", head.TaskID, head.Commit, h.Default.Ref)
 		}
 	}
-	return h.accountTaskChanges(root, newOnMain, reachable)
+	return h.accountRecordedChanges(root, newOnMain, reachable)
 }
 
 // CheckPRs checks the remaining known PRs, including squash merges where
