@@ -11,6 +11,7 @@ import (
 
 type historyChange struct {
 	Base, Head string
+	Merge      bool
 }
 
 type recordedChange struct {
@@ -32,7 +33,7 @@ func historyChanges(root, base, head string) ([]historyChange, error) {
 			if len(fields) == 0 {
 				return nil, fmt.Errorf("invalid Git history between %s and %s", base, head)
 			}
-			change := historyChange{Head: fields[0]}
+			change := historyChange{Head: fields[0], Merge: len(fields) > 2}
 			if len(fields) > 1 {
 				change.Base = fields[1]
 			}
@@ -43,6 +44,20 @@ func historyChanges(root, base, head string) ([]historyChange, error) {
 }
 
 func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]bool, main []historyChange) error {
+	changes, err := h.recordedTaskChanges(root, newOnMain)
+	if err != nil {
+		return err
+	}
+	// Prefer the latest recorded merge in the diagnosis, and keep earlier
+	// prefixes too, since a later task can undo part of an earlier change.
+	for _, merge := range slices.Backward(h.Merges) {
+		change := historyChange{Base: h.Start, Head: merge.SHA}
+		changes = append(changes, recordedChange{historyChange: change, Subject: "epic run " + h.RunID})
+	}
+	return accountReplayedChanges(root, h.Default.Ref, main, changes)
+}
+
+func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]bool) ([]recordedChange, error) {
 	accountedBases := map[string]bool{h.Start: true}
 	mergedHeads := map[string]bool{}
 	for _, merge := range h.Merges {
@@ -53,46 +68,34 @@ func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]
 	handedOff := map[taskHead]bool{}
 	for _, record := range h.Handoffs {
 		if newOnMain[record.Head] {
-			return fmt.Errorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, record.Head, h.Default.Ref)
+			return nil, fmt.Errorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, record.Head, h.Default.Ref)
 		}
 		handedOff[taskHead{TaskID: record.TaskID, Commit: record.Head}] = true
-		// Keep the complete hand-off comparison (squash) and its individual
-		// commits (cherry-picks), including superseded hand-offs.
 		comparison := historyChange{Base: record.Base, Head: record.Head}
 		changes = append(changes, recordedChange{historyChange: comparison, Subject: "task " + record.TaskID})
-		// A pending branch built on an accounted merge can be squashed
-		// onto main together with the preceding epic work.
+		// The pending branch's net change can survive even when later
+		// changes undo part of the earlier tasks. Once merged, the epic's
+		// cumulative comparison accounts for that branch instead.
 		if record.Base != h.Start && accountedBases[record.Base] && !mergedHeads[record.Head] {
 			cumulative := historyChange{Base: h.Start, Head: record.Head}
 			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + record.TaskID})
 		}
-		commits, err := historyChanges(root, record.Base, record.Head)
+		singles, err := h.singleTaskChanges(root, record.TaskID, record.Base, record.Head, newOnMain)
 		if err != nil {
-			return fmt.Errorf("cannot account for task %s hand-off %s: %w", record.TaskID, record.ID, err)
+			return nil, err
 		}
-		for _, commit := range commits {
-			if newOnMain[commit.Head] {
-				return fmt.Errorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, commit.Head, h.Default.Ref)
-			}
-			changes = append(changes, recordedChange{historyChange: commit, Subject: "task " + record.TaskID})
-		}
+		changes = append(changes, singles...)
 	}
-	// A squash of multiple epic merges can differ from every individual
-	// task. Compare each accounted prefix from the original run base too.
-	for _, merge := range h.Merges {
-		change := historyChange{Base: h.Start, Head: merge.SHA}
-		changes = append(changes, recordedChange{historyChange: change, Subject: "epic run " + h.RunID})
-	}
-	// A check start records a head but no comparison base. Its own delta
-	// is evidence. Include the full comparison when its common ancestor
-	// with the epic is an accounted first-parent commit of this run.
+	// A check start records a head but no comparison base. Use the full
+	// comparison from its common ancestor with the epic when that ancestor
+	// is an accounted first-parent commit, and each single commit since it.
 	for _, checked := range h.CheckedHeads {
 		if handedOff[checked] {
 			continue
 		}
 		common, err := historyGit(root, "merge-base", h.Epic.Commit, checked.Commit)
 		if err != nil {
-			return fmt.Errorf("cannot account for checked commit %s of task %s: %w", checked.Commit, checked.TaskID, err)
+			return nil, fmt.Errorf("cannot account for checked commit %s of task %s: %w", checked.Commit, checked.TaskID, err)
 		}
 		if common == checked.Commit {
 			continue
@@ -105,114 +108,126 @@ func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]
 				changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + checked.TaskID})
 			}
 		}
-		parents, err := historyGit(root, "show", "-s", "--no-notes", "--no-show-signature", "--format=%P", checked.Commit)
+		singles, err := h.singleTaskChanges(root, checked.TaskID, common, checked.Commit, newOnMain)
 		if err != nil {
-			return fmt.Errorf("cannot account for checked commit %s of task %s: %w", checked.Commit, checked.TaskID, err)
+			return nil, err
 		}
-		if fields := strings.Fields(parents); len(fields) > 0 {
-			change := historyChange{Base: fields[0], Head: checked.Commit}
-			changes = append(changes, recordedChange{historyChange: change, Subject: "task " + checked.TaskID})
-		}
+		changes = append(changes, singles...)
 	}
-	return accountReplayedChanges(root, h.Default.Ref, main, changes)
+	return changes, nil
 }
 
-// Match exact changes independently of commit identity, using the same
-// pinned, verbatim fingerprint as reviews. Changed paths index the fast
-// fingerprint comparison. Source markers provide additional evidence of a
-// cherry-pick. A clean replay can change different paths after a rename, so
-// use the recorded delta and candidate tree even when the path keys differ.
+// A merge's first-parent delta can contain main's work. Keep exact commit
+// checks for merges, but use only single-parent commits as replay evidence
+// alongside the complete task comparison.
+func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMain map[string]bool) ([]recordedChange, error) {
+	commits, err := historyChanges(root, base, head)
+	if err != nil {
+		return nil, fmt.Errorf("cannot account for task %s history at %s: %w", task, head, err)
+	}
+	var changes []recordedChange
+	for _, commit := range commits {
+		if newOnMain[commit.Head] {
+			return nil, fmt.Errorf("task %s commit %s already reached %s; reconcile the run", task, commit.Head, h.Default.Ref)
+		}
+		if commit.Base != "" && !commit.Merge {
+			changes = append(changes, recordedChange{historyChange: commit, Subject: "task " + task})
+		}
+	}
+	return changes, nil
+}
+
+// A nonempty recorded change has reached main when applying it to the
+// candidate commit leaves that tree unchanged, but it was not already
+// present in the candidate's first parent. This also detects a replay that
+// contains independent edits, a rename, or other tasks' changes.
 func accountReplayedChanges(root, ref string, main []historyChange, changes []recordedChange) error {
-	candidates := map[string][]recordedChange{}
 	var replayable []recordedChange
-	sources := map[string]string{}
+	sources := map[string][]recordedChange{}
 	seen := map[recordedChange]bool{}
 	for _, change := range changes {
 		if seen[change] {
 			continue
 		}
 		seen[change] = true
-		paths, err := changedPathKey(root, change.historyChange)
+		paths, err := policy.ChangedPaths(root, change.Base, change.Head)
 		if err != nil {
 			return fmt.Errorf("cannot account for %s change %s: %w", change.Subject, change.Head, err)
 		}
-		if paths != "" {
-			candidates[paths] = append(candidates[paths], change)
+		if len(paths) > 0 {
 			replayable = append(replayable, change)
-			sources[change.Head] = change.Subject
+			sources[change.Head] = append(sources[change.Head], change)
 		}
 	}
 	if len(replayable) == 0 {
 		return nil
 	}
 	for _, commit := range main {
-		if err := checkCherryPickSource(root, ref, commit.Head, sources); err != nil {
-			return err
-		}
-		paths, err := changedPathKey(root, commit)
+		matches, err := replayEvidence(root, commit, replayable, sources)
 		if err != nil {
-			return err
+			return fmt.Errorf("cannot account for %s commit %s: %w", ref, commit.Head, err)
 		}
-		if paths == "" {
-			continue
-		}
-		if samePaths := candidates[paths]; len(samePaths) > 0 {
-			fp, err := fingerprint.Compute(root, commit.Base, commit.Head)
-			if err != nil {
-				return fmt.Errorf("cannot account for %s commit %s: %w", ref, commit.Head, err)
-			}
-			for _, change := range samePaths {
-				original, err := fingerprint.Compute(root, change.Base, change.Head)
-				if err != nil {
-					return fmt.Errorf("cannot account for %s change %s: %w", change.Subject, change.Head, err)
-				}
-				if original.Fingerprint == fp.Fingerprint {
-					return replayRefusal(change, ref, commit.Head)
-				}
-			}
-		}
-		for _, change := range replayable {
-			matches, err := fingerprint.MatchesReplay(root, change.Base, change.Head, commit.Base, commit.Head)
-			if err != nil {
-				return fmt.Errorf("cannot account for %s change %s against %s commit %s: %w", change.Subject, change.Head, ref, commit.Head, err)
-			}
-			if matches {
-				return replayRefusal(change, ref, commit.Head)
-			}
+		if len(matches) > 0 {
+			return fmt.Errorf("%s in %s commit %s; reconcile the run", strings.Join(matches, ", "), ref, commit.Head)
 		}
 	}
 	return nil
 }
 
-func replayRefusal(change recordedChange, ref, commit string) error {
-	return fmt.Errorf("%s change %s already reached %s as commit %s; reconcile the run", change.Subject, change.Head, ref, commit)
+func replayEvidence(root string, commit historyChange, changes []recordedChange, sources map[string][]recordedChange) ([]string, error) {
+	markers, err := cherryPickSources(root, commit.Head, sources)
+	if err != nil {
+		return nil, err
+	}
+	var matches []string
+	named := map[string]bool{}
+	// Prefer the replay evidence, so a source marker for an earlier
+	// epic merge cannot hide the latest matching merge.
+	if commit.Base != "" {
+		for _, change := range changes {
+			if named[change.Subject] {
+				continue
+			}
+			present, err := fingerprint.MatchesReplay(root, change.Base, change.Head, commit.Head, commit.Head)
+			if err != nil {
+				return nil, fmt.Errorf("apply %s change %s: %w", change.Subject, change.Head, err)
+			}
+			if !present {
+				continue
+			}
+			alreadyPresent, err := fingerprint.MatchesReplay(root, change.Base, change.Head, commit.Base, commit.Base)
+			if err != nil {
+				return nil, fmt.Errorf("apply %s change %s to first parent: %w", change.Subject, change.Head, err)
+			}
+			if !alreadyPresent {
+				matches = append(matches, fmt.Sprintf("%s change %s already reached main", change.Subject, change.Head))
+				named[change.Subject] = true
+			}
+		}
+	}
+	for _, change := range markers {
+		if !named[change.Subject] {
+			matches = append(matches, fmt.Sprintf("%s commit %s named as a cherry-pick source", change.Subject, change.Head))
+			named[change.Subject] = true
+		}
+	}
+	return matches, nil
 }
 
 // A cherry-pick can declare its source even if the resulting patch differs.
 // Treat that explicit provenance as reason to stop for reconciliation.
-func checkCherryPickSource(root, ref, commit string, sources map[string]string) error {
+func cherryPickSources(root, commit string, sources map[string][]recordedChange) ([]recordedChange, error) {
 	message, err := historyGit(root, "show", "-s", "--no-notes", "--no-show-signature", "--format=%B", commit)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var matches []recordedChange
 	for _, line := range strings.Split(message, "\n") {
 		source, prefix := strings.CutPrefix(line, "(cherry picked from commit ")
 		source, suffix := strings.CutSuffix(source, ")")
-		if subject := sources[source]; prefix && suffix && subject != "" {
-			return fmt.Errorf("%s commit %s is named as a cherry-pick source by %s commit %s; reconcile the run", subject, source, ref, commit)
+		if prefix && suffix {
+			matches = append(matches, sources[source]...)
 		}
 	}
-	return nil
-}
-
-func changedPathKey(root string, change historyChange) (string, error) {
-	if change.Base == "" || change.Base == change.Head {
-		return "", nil
-	}
-	paths, err := policy.ChangedPaths(root, change.Base, change.Head)
-	if err != nil {
-		return "", fmt.Errorf("read changed paths for commit %s: %w", change.Head, err)
-	}
-	slices.Sort(paths)
-	return strings.Join(paths, "\x00"), nil
+	return matches, nil
 }

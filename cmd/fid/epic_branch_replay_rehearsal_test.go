@@ -18,7 +18,7 @@ import (
 
 func TestPreApprovalRehearsalEpicHistoryCherryPick(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"with source trailer", "without source trailer", "with source trailer and additional change"} {
+	for _, scenario := range []string{"with source trailer", "without source trailer", "with source trailer and additional change", "with source trailer and edited task change"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
@@ -51,9 +51,16 @@ func TestPreApprovalRehearsalEpicHistoryCherryPick(t *testing.T) {
 				args = append(args, "-x")
 			}
 			runGitForTest(t, m.f.workspace, append(args, m.request.Head)...)
-			if scenario == "with source trailer and additional change" {
+			switch scenario {
+			case "with source trailer and additional change":
 				writeBackupTestFile(t, filepath.Join(m.f.workspace, "extra.md"), "Also changed\n")
 				identityGit(t, m.f.workspace, "add", "extra.md")
+				runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "--amend", "--no-edit")
+			case "with source trailer and edited task change":
+				// The changed task line defeats replay matching itself.
+				// The source marker must independently stop this cherry-pick.
+				writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "Edited task content\n")
+				identityGit(t, m.f.workspace, "add", "work.go")
 				runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "--amend", "--no-edit")
 			}
 			replayed := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
@@ -159,14 +166,24 @@ func testEpicHistoryCherryPickAfterMainEdit(t *testing.T, edit func(*statusFixtu
 
 func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"part of hand-off", "squashed hand-off", "checked head without hand-off", "squashed checked head without hand-off"} {
+	for _, scenario := range []string{"part of hand-off", "squashed hand-off", "checked head without hand-off", "first checked commit without hand-off", "squashed checked head without hand-off", "squashed net hand-off", "squashed net checked head without hand-off"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			f, epic, task := replayCheckFixture(t)
 			run := approveWithdrawalTestRun(t, f, epic)
 			hold := reportStart(t, f, epic, task)
-			first := reportCommit(t, f, "first.md")
-			head := reportCommit(t, f, "second.md")
+			var first, head string
+			if strings.Contains(scenario, "net") {
+				// Neither single commit establishes the net change: the
+				// first adds a temporary file, and the second only removes it.
+				first = reportCommit(t, f, "first.md", "temporary.md")
+				runGitForTest(t, f.workspace, "rm", "temporary.md")
+				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Remove temporary file")
+				head = strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+			} else {
+				first = reportCommit(t, f, "first.md")
+				head = reportCommit(t, f, "second.md")
+			}
 			base := run["base"].(map[string]any)["commit"].(string)
 			branch := "epic/" + epic
 			pr := &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: branch}
@@ -177,9 +194,9 @@ func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 			identityGit(t, f.workspace, "checkout", "--detach", base)
 			reportCommit(t, f, "independent.md")
 			switch scenario {
-			case "part of hand-off":
+			case "part of hand-off", "first checked commit without hand-off":
 				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "cherry-pick", first)
-			case "squashed hand-off", "squashed checked head without hand-off":
+			case "squashed hand-off", "squashed checked head without hand-off", "squashed net hand-off", "squashed net checked head without hand-off":
 				runGitForTest(t, f.workspace, "merge", "--squash", head)
 				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Manual squash")
 			case "checked head without hand-off":
@@ -208,6 +225,16 @@ func TestPreApprovalRehearsalEpicHistoryReplayedComparison(t *testing.T) {
 
 func TestPreApprovalRehearsalEpicHistorySquashedEpic(t *testing.T) {
 	t.Parallel()
+	testSquashedEpic(t, false)
+}
+
+func TestPreApprovalRehearsalEpicHistorySquashedEpicWithEarlierSource(t *testing.T) {
+	t.Parallel()
+	testSquashedEpic(t, true)
+}
+
+func testSquashedEpic(t *testing.T, earlierSource bool) {
+	t.Helper()
 	first, task := epicMergePair(t)
 	firstMerge := recordEpicHistoryMerge(t, first)
 	second := secondEpicMergeFixture(t, first, task, firstMerge, false)
@@ -228,11 +255,17 @@ func TestPreApprovalRehearsalEpicHistorySquashedEpic(t *testing.T) {
 		t.Fatalf("independent default branch advance refused: %v", err)
 	}
 	runGitForTest(t, second.f.workspace, "merge", "--squash", tip)
-	runGitForTest(t, second.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Squash epic onto main")
+	message := "Squash epic onto main"
+	if earlierSource {
+		// A source marker for the first merge must not hide the later
+		// merge when its entire change is also present.
+		message += "\n\n(cherry picked from commit " + firstMerge + ")"
+	}
+	runGitForTest(t, second.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", message)
 	replayed := strings.TrimSpace(identityGit(t, second.f.workspace, "rev-parse", "HEAD"))
 	identityGit(t, second.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
 	second.greenDefault(t, replayed)
-	if err := verify(); err == nil || !strings.Contains(err.Error(), replayed) || !strings.Contains(err.Error(), tip) || !strings.Contains(err.Error(), second.request.Target.RunID) {
+	if err := verify(); err == nil || !strings.Contains(err.Error(), replayed) || !strings.Contains(err.Error(), tip) || !strings.Contains(err.Error(), second.request.Target.RunID) || !strings.Contains(err.Error(), first.task) || !strings.Contains(err.Error(), task) {
 		t.Fatalf("epic run replayed as %s escaped detection: %v", replayed, err)
 	}
 	if startEventCount(t, second.f.workspace) != before {
@@ -288,7 +321,7 @@ func TestPreApprovalRehearsalEpicHistorySquashedPendingBranch(t *testing.T) {
 	second.greenDefault(t, replayed)
 	assertReplayRefusal := func(err error) {
 		t.Helper()
-		if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
+		if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), first.task) || !strings.Contains(err.Error(), base) || !strings.Contains(err.Error(), second.request.Target.RunID) || !strings.Contains(err.Error(), replayed) {
 			t.Errorf("pending task branch %s replayed as %s escaped detection: %v", second.request.Head, replayed, err)
 		}
 	}
@@ -349,8 +382,12 @@ func testSquashedCheckedTaskAfterMerge(t *testing.T, wholeBranch bool) {
 	replayed := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
 	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
 	m.greenDefault(t, replayed)
-	if err := verify(); err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
+	err := verify()
+	if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
 		t.Fatalf("checked task %s replayed as %s escaped detection: %v", task, replayed, err)
+	}
+	if wholeBranch && (!strings.Contains(err.Error(), m.task) || !strings.Contains(err.Error(), m.request.Target.RunID) || !strings.Contains(err.Error(), base)) {
+		t.Fatalf("checked branch replay %s omitted the earlier task or epic merge %s: %v", replayed, base, err)
 	}
 	if startEventCount(t, m.f.workspace) != before {
 		t.Fatal("checked task squash changed the ledger")

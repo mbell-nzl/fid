@@ -3437,25 +3437,32 @@ merge receipts. The main-update and whole-epic fix tasks extend it as they
 introduce their own merge receipts.
 
 The fetched default tip must descend from the run's starting commit. fid
-checks the commits newly reachable from the default tip for epic merge
-commits, run check heads and commits from covered tasks' hand-offs. To
-account for replays under new commit IDs, it compares the pinned change
-fingerprints of newly reachable commits with those of complete hand-off
-comparisons and their individual commits, and the cumulative comparisons
-from the run base through each recorded epic merge. A pending hand-off built
-on an accounted epic merge also supplies its cumulative comparison from the
-run base. A checked head outside the epic history can supply its own
-first-parent change and the full comparison from its common ancestor with
-the epic when that ancestor is an accounted first-parent commit of the run,
-as well as the cumulative comparison from the run base. A commit that names
-one of these recorded commits in Git's cherry-pick source marker requires
-reconciliation even if its patch has changed. When no fingerprint matches,
-fid uses a private Git object store to apply the recorded delta to the
-candidate commit's first parent, including when changed paths differ. A
-clean result with the exact candidate tree also counts as a replay, including
-a cherry-pick after an edit to nearby patch context or a file rename.
-Matching fingerprints, replay trees or source markers stop the run and name
-the task or epic run and the commit. The default-branch replay scan runs
+checks all commits newly reachable from the default tip for epic merge
+commits, checked heads and task commits, including those reached through a
+second parent. It refuses shallow history. To account for replays under new
+commit IDs, fid uses the complete recorded hand-off comparisons (including
+superseded hand-offs), the checked heads' comparisons from their common
+ancestor with the epic when that ancestor is an accounted first-parent
+commit, and individual single-parent commits in these task histories. A
+task-branch merge's first-parent change is excluded from individual replay
+comparisons because it can contain main's own work. Exact commit identity
+still counts. A commit that names a recorded change's commit in Git's
+cherry-pick source marker requires reconciliation even if its patch has
+changed.
+
+For replay matching, fid applies each nonempty recorded change using Git's
+three-way merge in a private object store, first to the candidate commit and
+then (if its tree is unchanged by the application) to the candidate's first
+parent. The candidate must already contain the change and its first parent
+must not. This catches a cherry-pick after a nearby edit or rename, and a
+squash or other copy together with independent work. fid names every matching
+task for the offending commit. It also compares cumulative deltas from the
+run base to the recorded epic merges and pending hand-off or checked heads
+based on them, since a later task can undo part of an earlier one. A matched
+epic merge names the run and the latest matching merge. A copy whose own changed lines
+were also edited is not caught by this replay comparison, though exact
+commit IDs, source markers, known PRs or intact individual task changes can
+still stop the run. The default-branch replay scan runs
 outside the ledger write lock against the captured commit IDs. Before
 granting permission or recording an attempt, fid revalidates the captured
 history and reuses the scan only while the snapshot is identical. fid also

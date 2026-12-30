@@ -146,7 +146,7 @@ func TestPreApprovalRehearsalEpicHistoryCheckedHeadOnMain(t *testing.T) {
 		t.Fatal("unaccounted checked head contacted GitHub")
 		return github.Result{}
 	})
-	if err == nil || !strings.Contains(err.Error(), head) || !strings.Contains(err.Error(), task) || startEventCount(t, f.workspace) != before {
+	if err == nil || !strings.Contains(err.Error(), "checked commit") || !strings.Contains(err.Error(), head) || !strings.Contains(err.Error(), task) || startEventCount(t, f.workspace) != before {
 		t.Fatalf("checked task commit reached main before hand-off: %v", err)
 	}
 }
@@ -299,24 +299,40 @@ func practiceHistoryCommit(t *testing.T, m *epicPermitFixture, tree, message str
 
 func TestPreApprovalRehearsalEpicHistoryPartOfTaskOnMain(t *testing.T) {
 	t.Parallel()
-	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
-	configureEpicTargetMerge(t, f)
-	run := approveWithdrawalTestRun(t, f, epic)
-	hold := reportStart(t, f, epic, task)
-	first := reportCommit(t, f, "first.md")
-	head := reportCommit(t, f, "second.md")
-	base := run["base"].(map[string]any)["commit"].(string)
-	pr := &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: "epic/" + epic}
-	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
-	lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, doneeval.GitHubFacts{PR: pr}, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", pr.URL), "task.handoff")
-	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", first)
-	o := mergework.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop"}
-	err := mergework.VerifyEpicRunBranches(context.Background(), o, epic, run["id"].(string), func(context.Context, []string, []string) github.Result {
-		t.Fatal("unaccounted task commit contacted GitHub")
-		return github.Result{}
-	})
-	if err == nil || !strings.Contains(err.Error(), first) || !strings.Contains(err.Error(), task) {
-		t.Fatalf("partial task history on main escaped detection: %v", err)
+	for _, empty := range []bool{false, true} {
+		name := "nonempty commit"
+		if empty {
+			name = "empty commit"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+			configureEpicTargetMerge(t, f)
+			run := approveWithdrawalTestRun(t, f, epic)
+			hold := reportStart(t, f, epic, task)
+			var first string
+			if empty {
+				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Empty task commit")
+				first = strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+			} else {
+				first = reportCommit(t, f, "first.md")
+			}
+			head := reportCommit(t, f, "second.md")
+			base := run["base"].(map[string]any)["commit"].(string)
+			pr := &github.PullRequest{Number: 63, URL: "https://github.com/example/practice/pull/63", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: "epic/" + epic}
+			lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "check"), "check.execute")
+			lifecycleResult(t, runEpicTargetHandoff(t, f, doneRunner(t, doneeval.GitHubFacts{PR: pr}, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "handoff", "--pr", pr.URL), "task.handoff")
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", first)
+			o := mergework.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop"}
+			before := startEventCount(t, f.workspace)
+			err := mergework.VerifyEpicRunBranches(context.Background(), o, epic, run["id"].(string), func(context.Context, []string, []string) github.Result {
+				t.Fatal("unaccounted task commit contacted GitHub")
+				return github.Result{}
+			})
+			if err == nil || !strings.Contains(err.Error(), first) || !strings.Contains(err.Error(), task) || startEventCount(t, f.workspace) != before {
+				t.Fatalf("partial task history on main escaped detection: %v", err)
+			}
+		})
 	}
 }
 
@@ -399,13 +415,15 @@ func TestPreApprovalRehearsalEpicHistoryAdmissionRejectsStaleBase(t *testing.T) 
 func TestPreApprovalRehearsalEpicHistoryEarlierOrdinaryPR(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []struct {
-		name                   string
-		alreadyMerged, updated bool
+		name                           string
+		alreadyMerged, updated, edited bool
 	}{
-		{"merged before run", true, false},
-		{"merged during run", false, false},
-		{"updated PR merged before run", true, true},
-		{"updated PR merged during run", false, true},
+		{"merged before run", true, false, false},
+		{"merged during run", false, false, false},
+		{"PR with extra file merged before run", true, true, false},
+		{"PR with extra file merged during run", false, true, false},
+		{"updated PR merged before run", true, true, true},
+		{"updated PR merged during run", false, true, true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
@@ -420,24 +438,36 @@ func TestPreApprovalRehearsalEpicHistoryEarlierOrdinaryPR(t *testing.T) {
 			m := &epicPermitFixture{f: f, epic: epic, task: task, facts: doneeval.GitHubFacts{PR: &github.PullRequest{Number: 63, URL: prURL}},
 				options: mergework.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop"}}
 			if scenario.updated {
-				// The earlier PR gained another file after hand-off. Its
-				// squash no longer matches the recorded task delta.
+				// The earlier PR gained another file after hand-off.
 				head = reportCommit(t, f, "later.md")
+			}
+			if scenario.edited {
+				// Edit the task's own line so replay matching cannot
+				// detect the squash. The PR guard must work independently.
+				writeBackupTestFile(t, filepath.Join(f.workspace, "ordinary.md"), "Edited task content\n")
+				runGitForTest(t, f.workspace, "add", "ordinary.md")
+				runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Edit handed-off work")
+				head = strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
 			}
 			merged := practiceHistoryCommit(t, m, head+"^{tree}", "Squash ordinary PR", base)
 			if scenario.alreadyMerged {
 				identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", merged)
 			}
 			run := approveWithdrawalTestRun(t, f, epic)
-			if !scenario.alreadyMerged {
-				identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", merged)
+			tip := merged
+			if scenario.alreadyMerged {
+				// New independent work must not be attributed to a task
+				// whose change was already present when the run started.
+				identityGit(t, f.workspace, "checkout", "--detach", merged)
+				tip = reportCommit(t, f, "independent.md")
 			}
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", tip)
 			branch := "epic/" + epic
 			m.request.Target = epicrecord.TaskTarget{RunID: run["id"].(string), Branch: branch}
 			m.remote = map[string]any{
 				"pr":                  map[string]any{"number": 63, "url": prURL, "state": "MERGED", "mergedAt": "2026-12-30T10:00:00Z", "mergeCommit": map[string]any{"oid": merged}, "headRefOid": head, "headRefName": "ordinary", "baseRefName": "trunk", "baseRefOid": merged, "isCrossRepository": false, "body": "Ordinary work"},
 				"":                    map[string]any{"full_name": practiceRepo, "default_branch": "trunk"},
-				"git/ref/heads/trunk": practiceBranchRef("trunk", merged),
+				"git/ref/heads/trunk": practiceBranchRef("trunk", tip),
 				"git/ref/heads/" + url.PathEscape(branch): practiceBranchRef(branch, run["base"].(map[string]any)["commit"].(string)),
 			}
 			before := startEventCount(t, f.workspace)
@@ -446,10 +476,13 @@ func TestPreApprovalRehearsalEpicHistoryEarlierOrdinaryPR(t *testing.T) {
 				if err != nil {
 					t.Fatalf("ordinary merge predating run stopped it: %v", err)
 				}
-			} else if !scenario.updated {
-				assertEpicMergeRefusal(t, err, merged)
-			} else if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), prURL) || !strings.Contains(err.Error(), merged) || !strings.Contains(err.Error(), "merged as unaccounted commit") {
-				t.Fatalf("updated ordinary PR %s merged during the run as %s escaped detection: %v", prURL, merged, err)
+			} else {
+				if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), merged) {
+					t.Fatalf("ordinary task %s merged during the run as %s escaped detection: %v", task, merged, err)
+				}
+				if scenario.edited && (!strings.Contains(err.Error(), prURL) || !strings.Contains(err.Error(), "merged as unaccounted commit")) {
+					t.Fatalf("updated ordinary PR %s merged during the run as %s escaped the PR guard: %v", prURL, merged, err)
+				}
 			}
 			if startEventCount(t, f.workspace) != before {
 				t.Fatal("earlier PR observation changed the ledger")

@@ -81,15 +81,29 @@ func TestPreApprovalRehearsalEpicTaskMergeRunGuard(t *testing.T) {
 
 func epicMergePair(t *testing.T) (*epicPermitFixture, string) {
 	t.Helper()
+	return epicMergePairWithWork(t, func(f *statusFixture) string {
+		return reportCommit(t, f, "work.go")
+	})
+}
+
+func epicMergePairWithWork(t *testing.T, work func(*statusFixture) string) (*epicPermitFixture, string) {
+	t.Helper()
 	var second string
-	first := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {
+	first := newEpicPermitFixtureWithWork(t, "human:mark", "assured", true, true, true, nil, func(f *statusFixture, epic, _ string) {
 		created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Second work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "second-task"), "issue.create")
 		second = created["issue"].(map[string]any)["id"].(string)
-	})
+	}, work)
 	return first, second
 }
 
 func secondEpicMergeFixture(t *testing.T, first *epicPermitFixture, task, base string, takeover bool) *epicPermitFixture {
+	t.Helper()
+	return secondEpicMergeFixtureWithWork(t, first, task, base, takeover, func(f *statusFixture) string {
+		return reportCommit(t, f, "second.go")
+	})
+}
+
+func secondEpicMergeFixtureWithWork(t *testing.T, first *epicPermitFixture, task, base string, takeover bool, work func(*statusFixture) string) *epicPermitFixture {
 	t.Helper()
 	f := *first.f
 	f.t = t
@@ -106,7 +120,7 @@ func secondEpicMergeFixture(t *testing.T, first *epicPermitFixture, task, base s
 		hold = claimReportTask(t, &f, first.epic, task)
 	}
 	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", actor, "--idempotency-key", "second-start"), "task.start")
-	head := reportCommit(t, &f, "second.go")
+	head := work(&f)
 	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: first.request.Target.Branch, Body: "## Rollback\nRevert the second merge."}
 	facts := doneeval.GitHubFacts{PR: pr}
 	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", actor, "--idempotency-key", "second-check"), "check.execute")
