@@ -9,12 +9,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicrun"
 )
 
-func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
-	run, err := r.addOpenEpicRun(q, root)
-	if err != nil {
-		return err
-	}
-
+func (r *Result) addEpicPlans(q epicplan.Queryer, root string, run *epicrun.View) error {
 	rows, err := q.Query(`SELECT e.id,EXISTS(SELECT 1 FROM issues t WHERE t.parent_id=e.id AND t.kind='task' AND t.status='todo') FROM issues e WHERE e.kind='epic' AND e.status NOT IN ('done','cancelled') ORDER BY e.id`)
 	if err != nil {
 		return err
@@ -39,7 +34,7 @@ func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
 	}
 	for _, epic := range epics {
 		id := epic.id
-		if run != nil && run.EpicID == id {
+		if run != nil && run.Run.EpicID == id {
 			continue // This epic uses the separate run approval and landing path.
 		}
 		a, err := epicplan.Current(q, id, root)
@@ -81,7 +76,7 @@ func (r *Result) addEpicPlans(q epicplan.Queryer, root string) error {
 	return nil
 }
 
-func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.Record, error) {
+func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.View, error) {
 	open, err := epicrun.Open(q)
 	if err != nil || open == nil {
 		return nil, err
@@ -115,5 +110,5 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.Recor
 		}
 		r.NeedsYou = append(r.NeedsYou, item)
 	}
-	return open, nil
+	return run, nil
 }

@@ -45,7 +45,7 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	for index, row := range want["epic_validation_changes"] {
 		want["epic_validation_changes"][index] = strings.TrimSuffix(row, "]") + `,""]`
 	}
-	// Migration 60 installs the new workflow state and its edges. Historical
+	// Migration 61 installs the new workflow state and its edges. Historical
 	// task rows and all their receipts still compare to the original fixture.
 	want["workflow_states"] = append(want["workflow_states"], `["task-default","in_epic","started",6]`)
 	want["workflow_transitions"] = append(want["workflow_transitions"], `["task-default","in_review","in_epic"]`)

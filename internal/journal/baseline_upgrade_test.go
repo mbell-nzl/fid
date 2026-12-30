@@ -90,7 +90,7 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 				}
 				before[table] = []string{after[table][0]}
 			}
-			// Migration 60 adds exactly one workflow state and one transition.
+			// Migration 61 adds exactly one workflow state and one transition.
 			// Retain the old schema and all previous rows in primary-key order.
 			before["workflow_states"] = slices.Insert(before["workflow_states"], 11,
 				`[{"Type":"text","Value":"dGFzay1kZWZhdWx0"},{"Type":"text","Value":"aW5fZXBpYw=="},{"Type":"text","Value":"c3RhcnRlZA=="},{"Type":"integer","Value":"6"}]`)
@@ -100,7 +100,7 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 			if err := conn.QueryRow(`SELECT count(*) FROM projection_event_ids`).Scan(&admissionCount); err != nil || admissionCount != 3 {
 				t.Fatalf("rebuilt admission records = %d/%v", admissionCount, err)
 			}
-			for _, table := range []string{"projection_event_ids", "projection_aggregates", "projection_dates", "projection_issue_edits", "projection_epic_work_order"} {
+			for _, table := range []string{"projection_event_ids", "projection_aggregates", "projection_dates", "projection_issue_edits", "projection_epic_work_order", "projection_acceptance_changes"} {
 				// Historical caches predate these derived indexes. All
 				// their rows must match the independent fresh rebuild below.
 				before[table] = after[table]

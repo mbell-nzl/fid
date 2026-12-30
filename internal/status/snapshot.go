@@ -59,10 +59,14 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	if err := result.readTitles(tx); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
-	if err := result.addEpicPlans(tx, options.WorkspaceRoot); err != nil {
+	run, err := result.addOpenEpicRun(tx, options.WorkspaceRoot)
+	if err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
-	if err := result.addUnaccepted(tx, options.WorkspaceRoot); err != nil {
+	if err := result.addEpicPlans(tx, options.WorkspaceRoot, run); err != nil {
+		return issues.Overview{}, next.Result{}, nil, err
+	}
+	if err := result.addUnaccepted(tx, options.WorkspaceRoot, run); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
 	tasks := append([]issues.OverviewTask{}, overview.InProgress.Tasks...)

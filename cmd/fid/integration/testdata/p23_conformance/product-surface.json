@@ -41,6 +41,7 @@
     "merge_observations",
     "person_decisions",
     "policy_snapshots",
+    "projection_acceptance_changes",
     "projection_aggregates",
     "projection_dates",
     "projection_epic_work_order",

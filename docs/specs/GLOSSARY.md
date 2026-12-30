@@ -148,7 +148,10 @@ Avoid: treating it as approval of the eventual code or a task fingerprint.
 **Accepted work and discovered work**
 Definition: A person's work is accepted immediately. Agent-created tasks and
 subtasks are proposed discoveries until accepted by a person or by an epic
-approval. An agent-created blocker filed after its epic was approved receives a
+approval. A criterion change lapses single acceptance while the task or
+subtask is unstarted. A current full epic plan or a new single acceptance
+covers the changed criteria. Started work retains acceptance. An
+agent-created blocker filed after its epic was approved receives a
 recorded acceptance exception for its plan at the first link blocking an
 open task in that epic. It can start while approval remains current. Subtasks use their
 parent task's epic for acceptance.

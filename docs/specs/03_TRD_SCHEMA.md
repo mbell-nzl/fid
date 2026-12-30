@@ -1472,10 +1472,35 @@ changed paths with the epic target as their comparison branch. Ordinary
 work to its builder. There is no new Event family or projection migration.
 Ordinary ledgers and current rehearsal records retain their recovery guarantees.
 
+### FID-11da41 — Single task acceptance currency
+
+Migration `0060_task_acceptance_changes` and projection cache version 43
+add `projection_acceptance_changes(decision_id, criterion_id, criterion_text)`.
+Its composite primary key identifies a changed criterion for each
+individual acceptance decision. The decision has a foreign key to
+`person_decisions`; the criterion ID and text remain available if the
+criterion is removed. Triggers record criterion inserts, changes to text
+or ordinal and deletes against the latest single acceptance in the same
+projection transaction. Future retirement fields must also participate
+in this change tracking. The table is derived in journal application order,
+independent of the times or issue revisions on the Events. Rebuild
+reconstructs it for historical decisions, retaining all original records.
+The archive schema advances to 60. Earlier archive profiles keep their
+single-decision admission rule.
+
+The existing `work.accepted` family can append a further task-bound
+decision when an unstarted agent-created issue has a changed criterion
+since the latest individual decision. Journal admission validates that
+lapse, and derives currency from the new decision's position in the
+journal. Started issues retain individual acceptance, including when
+replaying historically permitted starts. A current full epic plan approval
+covers changed criteria without appending another individual decision.
+Only `fid accept` or a person's epic approval can supply the new decision.
+The projection's derived table accepts no caller-supplied Effects.
 
 ### FID-2dec57 — Task merges into a pre-approved epic
 
-Migration `0060_epic_task_merges` and projection cache version 43 install
+Migration `0061_epic_task_merges` and projection cache version 44 install
 `epic_task_merge_attempts` and `epic_task_merge_observations`, and the
 `in_epic` task workflow state in category `started`. The attempt has `id`
 (PK), `epic_run_id`, `task_id`, `handoff_id` (FKs), and `record_json`, with
@@ -1492,5 +1517,6 @@ A closed unmerged PR has no merge commit, tree, parents or merge time.
 attempt and its hand-off retains the review reservation, the same Event
 moves the task to `in_epic` and releases that reservation. Admission checks
 both families and their exact Effects on append, replay and archive import.
-The down migration removes the new tables and state before records exist.
-After writes of these families, fix forward from the canonical journal.
+The archive schema advances to 61. The down migration removes the new tables
+and state before records exist. After writes of these families, fix forward
+from the canonical journal.

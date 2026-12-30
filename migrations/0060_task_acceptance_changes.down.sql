@@ -1,0 +1,5 @@
+DROP TRIGGER project_acceptance_criterion_removed;
+DROP TRIGGER project_acceptance_criterion_edited;
+DROP TRIGGER project_acceptance_criterion_added;
+DROP INDEX idx_single_acceptance_subject;
+DROP TABLE projection_acceptance_changes;

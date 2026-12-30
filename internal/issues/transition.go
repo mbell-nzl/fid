@@ -15,6 +15,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/persondecision"
 	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
 type TransitionOptions struct {
@@ -216,6 +217,15 @@ func Transition(options TransitionOptions) (TransitionResult, error) {
 		}
 		if options.ExpectedRevision != nil && *options.ExpectedRevision != current.Revision {
 			return &StateConflictError{IssueID: current.ID, ExpectedRevision: *options.ExpectedRevision, ActualRevision: current.Revision}
+		}
+		if current.Kind == "subtask" && toCategory == "started" {
+			changes, err := workrecord.LapsedCriteria(conn, current.ID, options.WorkspaceRoot)
+			if err != nil {
+				return err
+			}
+			if len(changes) != 0 {
+				return &BlockedTransitionError{IssueID: current.ID, CurrentState: current.Status, RequestedState: toState, Unmet: []issuestate.UnmetCondition{{Rule: "task-accepted", EntityIDs: []string{current.ID}}}}
+			}
 		}
 		unmet, err := evaluateTransitionRules(conn, current, rules)
 		if err != nil {

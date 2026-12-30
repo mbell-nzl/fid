@@ -64,6 +64,13 @@ func Start(options Options) (Result, error) {
 				return journal.Event{}, nil, err
 			}
 		}
+		// A current ordinary epic plan may include blocker exceptions that
+		// do not renew a lapsed single acceptance. Recheck after the claim.
+		if status == "todo" && run == nil {
+			if err := ctx.rejectLapsedAcceptance(hold.TaskID, status, "in_progress"); err != nil {
+				return journal.Event{}, nil, err
+			}
+		}
 		if err := policysnapshot.Ensure(ctx.lock, ctx.conn, loaded, ctx.now); err != nil {
 			return journal.Event{}, nil, err
 		}
