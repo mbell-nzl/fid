@@ -91,12 +91,13 @@ func (h BranchHistory) accountTaskChanges(root string, newOnMain map[string]bool
 }
 
 // Match exact changes independently of commit identity, using the same
-// pinned, verbatim fingerprint as reviews. Index by changed paths first so
-// irrelevant main advances need no patch rendering. Source markers provide
-// additional evidence of a cherry-pick. When the patch context differs, test
-// whether applying the recorded delta cleanly produces the candidate tree.
+// pinned, verbatim fingerprint as reviews. Changed paths index the fast
+// fingerprint comparison. Source markers provide additional evidence of a
+// cherry-pick. A clean replay can change different paths after a rename, so
+// use the recorded delta and candidate tree even when the path keys differ.
 func accountReplayedChanges(root, ref string, main []historyChange, tasks []taskChange) error {
 	candidates := map[string][]taskChange{}
+	var replayable []taskChange
 	sources := map[string]string{}
 	seen := map[taskChange]bool{}
 	for _, task := range tasks {
@@ -110,10 +111,11 @@ func accountReplayedChanges(root, ref string, main []historyChange, tasks []task
 		}
 		if paths != "" {
 			candidates[paths] = append(candidates[paths], task)
+			replayable = append(replayable, task)
 			sources[task.Head] = task.TaskID
 		}
 	}
-	if len(candidates) == 0 {
+	if len(replayable) == 0 {
 		return nil
 	}
 	for _, commit := range main {
@@ -124,31 +126,39 @@ func accountReplayedChanges(root, ref string, main []historyChange, tasks []task
 		if err != nil {
 			return err
 		}
-		if len(candidates[paths]) == 0 {
+		if paths == "" {
 			continue
 		}
-		fp, err := fingerprint.Compute(root, commit.Base, commit.Head)
-		if err != nil {
-			return fmt.Errorf("cannot account for %s commit %s: %w", ref, commit.Head, err)
-		}
-		for _, task := range candidates[paths] {
-			original, err := fingerprint.Compute(root, task.Base, task.Head)
+		if samePaths := candidates[paths]; len(samePaths) > 0 {
+			fp, err := fingerprint.Compute(root, commit.Base, commit.Head)
 			if err != nil {
-				return fmt.Errorf("cannot account for task %s change %s: %w", task.TaskID, task.Head, err)
+				return fmt.Errorf("cannot account for %s commit %s: %w", ref, commit.Head, err)
 			}
-			if original.Fingerprint != fp.Fingerprint {
-				matches, err := fingerprint.MatchesReplay(root, task.Base, task.Head, commit.Base, commit.Head)
+			for _, task := range samePaths {
+				original, err := fingerprint.Compute(root, task.Base, task.Head)
 				if err != nil {
-					return fmt.Errorf("cannot account for task %s change %s against %s commit %s: %w", task.TaskID, task.Head, ref, commit.Head, err)
+					return fmt.Errorf("cannot account for task %s change %s: %w", task.TaskID, task.Head, err)
 				}
-				if !matches {
-					continue
+				if original.Fingerprint == fp.Fingerprint {
+					return replayRefusal(task, ref, commit.Head)
 				}
 			}
-			return fmt.Errorf("task %s change %s already reached %s as commit %s; reconcile the run", task.TaskID, task.Head, ref, commit.Head)
+		}
+		for _, task := range replayable {
+			matches, err := fingerprint.MatchesReplay(root, task.Base, task.Head, commit.Base, commit.Head)
+			if err != nil {
+				return fmt.Errorf("cannot account for task %s change %s against %s commit %s: %w", task.TaskID, task.Head, ref, commit.Head, err)
+			}
+			if matches {
+				return replayRefusal(task, ref, commit.Head)
+			}
 		}
 	}
 	return nil
+}
+
+func replayRefusal(task taskChange, ref, commit string) error {
+	return fmt.Errorf("task %s change %s already reached %s as commit %s; reconcile the run", task.TaskID, task.Head, ref, commit)
 }
 
 // A cherry-pick can declare its source even if the resulting patch differs.

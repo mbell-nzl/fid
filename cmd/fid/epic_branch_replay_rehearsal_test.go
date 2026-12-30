@@ -87,6 +87,21 @@ func TestPreApprovalRehearsalEpicHistoryCherryPick(t *testing.T) {
 
 func TestPreApprovalRehearsalEpicHistoryCherryPickAfterContextEdit(t *testing.T) {
 	t.Parallel()
+	testEpicHistoryCherryPickAfterMainEdit(t, func(f *statusFixture, original string) {
+		writeBackupTestFile(t, filepath.Join(f.workspace, "work.go"), strings.Replace(original, "Original comment", "Updated comment", 1))
+		runGitForTest(t, f.workspace, "add", "work.go")
+	})
+}
+
+func TestPreApprovalRehearsalEpicHistoryCherryPickAfterRename(t *testing.T) {
+	t.Parallel()
+	testEpicHistoryCherryPickAfterMainEdit(t, func(f *statusFixture, _ string) {
+		runGitForTest(t, f.workspace, "mv", "work.go", "renamed.go")
+	})
+}
+
+func testEpicHistoryCherryPickAfterMainEdit(t *testing.T, edit func(*statusFixture, string)) {
+	t.Helper()
 	const original = "package practice\n\n// Original comment\n\nconst Value = 1\n"
 	commitWork := func(f *statusFixture, contents, message string) string {
 		writeBackupTestFile(t, filepath.Join(f.workspace, "work.go"), contents)
@@ -106,22 +121,27 @@ func TestPreApprovalRehearsalEpicHistoryCherryPickAfterContextEdit(t *testing.T)
 		return mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t))
 	}
 	identityGit(t, m.f.workspace, "checkout", "--detach", m.request.Base)
-	independent := commitWork(m.f, strings.Replace(original, "Original comment", "Updated comment", 1), "Change comment")
+	edit(m.f, original)
+	runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Independent default branch edit")
+	independent := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
 	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", independent)
 	m.greenDefault(t, independent)
 	before := startEventCount(t, m.f.workspace)
 	if err := verify(); err != nil {
-		t.Fatalf("independent nearby edit was refused: %v", err)
+		t.Fatalf("independent default branch edit was refused: %v", err)
 	}
 	permit := m.permit(t)
 	runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "cherry-pick", m.request.Head)
 	replayed := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+	if replayed == m.request.Head {
+		t.Fatal("cherry-pick unexpectedly retained hand-off commit")
+	}
 	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
 	m.greenDefault(t, replayed)
 	assertReplayRefusal := func(err error) {
 		t.Helper()
 		if err == nil || !strings.Contains(err.Error(), m.task) || !strings.Contains(err.Error(), replayed) {
-			t.Errorf("task %s replayed after a nearby edit as %s escaped detection: %v", m.task, replayed, err)
+			t.Errorf("task %s replayed after a default branch edit as %s escaped detection: %v", m.task, replayed, err)
 		}
 	}
 	assertReplayRefusal(verify())

@@ -61,11 +61,12 @@ handed-off task, a task reached through a merge's second parent and an entire
 epic merge that reach the default branch before landing. They also refuse
 cherry-picks with or without source markers, including an amended cherry-pick
 that retains its source marker, a clean cherry-pick after a nearby context
-edit, manual squashes, partial task replays and replays of a checked head
-before hand-off. The known PRs stay open in the
-hand-off cases. A retargeted PR is also detected when its squash
-merge has a different SHA from the task head, including another task's PR and a
-retarget after the merge attempt was recorded. Journal admission refuses an
+edit or a file rename, manual squashes, partial task replays and replays of a
+checked head before hand-off. The independent context edit and rename alone
+preserve permission. The known PRs stay open in the hand-off cases. A retargeted
+PR is also detected when its squash merge has a different SHA from the task
+head, including another task's PR and a retarget after the merge attempt was
+recorded. Journal admission refuses an
 attempt whose base precedes an already recorded merge. An earlier ordinary
 PR that gains another file after hand-off is still caught if GitHub reports
 its squash merge during the run. An ordinary PR merged before the run,

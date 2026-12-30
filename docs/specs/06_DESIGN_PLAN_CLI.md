@@ -3444,15 +3444,15 @@ fingerprints of newly reachable commits with those of complete hand-off
 comparisons and their individual commits. A checked head outside the epic
 history can also supply its own first-parent change. A commit that names
 one of these task commits in Git's cherry-pick source marker requires
-reconciliation even if its patch has changed. When changed paths match but
-the fingerprints differ, fid uses a private Git object store to apply the
-recorded delta to the candidate commit's first parent. A clean result with
-the exact candidate tree also counts as a replay, including a cherry-pick
-after an edit to nearby patch context. Matching fingerprints, replay trees
-or source markers stop the run and name the task and commit. It also
-reads their known pull requests, including old PRs superseded by a later
-hand-off, to catch an early merge made with a different commit identity
-(such as a squash merge). Earlier work already on the default branch when
+reconciliation even if its patch has changed. When no fingerprint matches,
+fid uses a private Git object store to apply the recorded delta to the
+candidate commit's first parent, including when changed paths differ. A
+clean result with the exact candidate tree also counts as a replay, including
+a cherry-pick after an edit to nearby patch context or a file rename.
+Matching fingerprints, replay trees or source markers stop the run and name
+the task and commit. It also reads their known pull requests, including old
+PRs superseded by a later hand-off, to catch an early merge made with a
+different commit identity (such as a squash merge). Earlier work already on the default branch when
 the run started does not count as an early merge. A PR already counted by a
 verified merge receipt needs no further PR lookup.
 
