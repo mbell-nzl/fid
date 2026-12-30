@@ -494,7 +494,7 @@ variables name the exact session and output files:
 
 | Exported to agents | Meaning |
 |---|---|
-| `LOOP_FID` | The loop's fid executable, defaulting to `fid` |
+| `LOOP_FID` | The loop's fid executable, defaulting to `fid`. Builders receive a storage-guarded launcher when disk-space settings are enabled. |
 | `LOOP_ACTOR`, `LOOP_MODEL` | Actual actor and full model attribution |
 | `LOOP_HOLD`, `LOOP_SESSION` | Opaque fid hold and fresh session UUID |
 | `LOOP_WORKTREE` | Absolute path of the actual build or detached review worktree |
@@ -540,8 +540,10 @@ Invalid settings stop the loop before it takes work.
 The loop samples available space for the invoking user at startup, before
 each claim, before launching any agent (including a reviewer or judge),
 and before each `fid check` or `fid epic validation verify` attempt that
-the loop dispatches, including retries. It uses the filesystem's available
-blocks and fragment size through POSIX `statvfs`, including for mounted
+the loop dispatches, including retries. It also guards every builder check
+attempt through the exported `LOOP_FID` executable, using the same settings
+and resolving paths from the loop's starting directory. It uses the
+filesystem's available blocks and fragment size through POSIX `statvfs`, including for mounted
 Windows drives on WSL.
 
 Below the warning level, it prints one line per affected folder on stderr
@@ -553,6 +555,14 @@ Worktrees and committed work are retained. Each threshold applies strictly
 below its configured level. An unreadable folder is reported separately,
 with the observation error, and the loop continues to check the other
 folders.
+
+The guarded builder command forwards fid's exit status and output when
+space allows a check. The loop relays its disk warnings and unreadable
+folder messages separately from fid's JSON. A depleted filesystem makes
+the launcher return a nonzero exit with the low-space reason on stderr.
+The loop retains the reason, refuses further checks in that session, and
+parks the build as interrupted when the builder exits. Free space and
+restart the loop to resume work.
 
 ### Running the judge with Claude
 

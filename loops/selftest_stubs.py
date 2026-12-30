@@ -200,6 +200,30 @@ def stub(name):
                 assert (Path.cwd() / "default.txt").read_text() == "New default commit\n"
             assert not subprocess.check_output([os.environ["STUB_GIT"], "status", "--porcelain"], text=True)
             Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
+            if os.getenv("STUB_BUILDER_CHECK"):
+                # Follow the builder prompt, including its fresh-key capture retry.
+                for attempt in (1, 2):
+                    reply = subprocess.run([os.environ["LOOP_FID"], "--json", "check",
+                        "--hold", os.environ["LOOP_HOLD"], "--actor", os.environ["LOOP_ACTOR"],
+                        "--idempotency-key", os.environ["LOOP_SESSION"] + f"-check-{attempt}"],
+                        capture_output=True, text=True)
+                    with (root / "calls").open("a") as log:
+                        log.write(json.dumps(["builder-check-reply", str(Path.cwd()),
+                            {"exit": reply.returncode, "stdout": reply.stdout, "stderr": reply.stderr}]) + "\n")
+                    if reply.returncode == 0:
+                        break
+                    try:
+                        error = json.loads(reply.stderr)["error"]
+                    except (ValueError, KeyError):
+                        if os.getenv("STUB_BUILDER_CHECK") == "continue":
+                            continue
+                        sys.exit(reply.returncode)
+                    if not (error["code"] == "repository-unavailable" and error["retryable"]
+                            and error["details"]["reason"] == "changed-during-capture"):
+                        sys.exit(reply.returncode)
+                else:
+                    if os.getenv("STUB_BUILDER_CHECK") != "continue":
+                        sys.exit(1)
         if scenario in ANSWER_SCENARIOS or unchanged_rework and rework_case in ("changed", "changed-back", "publication-changed-back", "nonzero"):
             subprocess.run([os.environ["STUB_GIT"], "commit", "--allow-empty", "-qm", "Fix finding"], check=True)
         if unchanged_rework:
@@ -493,6 +517,8 @@ def stub(name):
                   "checks": [{"name": "test", "required": True, "satisfied": False}]}
         if scenario.startswith("default-behind"):
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": "a" * 40, "base": "b" * 40}
+            if os.getenv("STUB_BUILDER_CHECK") and (root / "checked-head").exists():
+                result["checks"][0]["satisfied"] = True
         if unchanged_rework or scenario in ANSWER_SCENARIOS:
             result["handoff"] = {"id": "HOF-123abc", "pr": JUDGE_PR["url"], "head": (root / "prior-head").read_text(), "base": "b" * 40}
             if unchanged_rework and rework_case not in ("no-open-majors", "changed", "changed-back", "publication-changed-back"): result["checks"][0]["satisfied"] = True

@@ -2,6 +2,7 @@
 import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, sys, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
+from loop_disk import builder_fid, check_disk_space, disk_space_settings, finish_builder_guard, relay_diagnostics
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
 
 HERE = Path(__file__).resolve().parent
@@ -19,45 +20,6 @@ def required(value, path):
     if key.endswith("?") and key[:-1] not in value: return
     child = value[key.removesuffix("?")]
     for item in child if array else [child]: required(item, tail)
-def disk_space_settings():
-    raw = os.getenv("LOOP_DISK_SPACE")
-    if not raw:
-        return []
-    try:
-        settings = json.loads(raw)
-    except ValueError as error:
-        raise ValueError(f"LOOP_DISK_SPACE must be a JSON array: {error}") from error
-    if not isinstance(settings, list):
-        raise ValueError("LOOP_DISK_SPACE must be a JSON array")
-    for index, setting in enumerate(settings, 1):
-        if (not isinstance(setting, dict) or set(setting) != {"path", "warn_gib", "stop_gib"}
-                or not isinstance(setting["path"], str) or not setting["path"] or "\0" in setting["path"]):
-            raise ValueError(f"LOOP_DISK_SPACE entry {index} needs a nonempty path, warn_gib and stop_gib")
-        warn, stop = setting["warn_gib"], setting["stop_gib"]
-        if type(warn) is not int or type(stop) is not int or not 0 <= stop <= warn:
-            raise ValueError(f"LOOP_DISK_SPACE entry {index} needs integer GiB levels with 0 <= stop_gib <= warn_gib")
-    return settings
-
-def check_disk_space():
-    gib = 2**30
-    stops = []
-    for setting in disk_space_settings():
-        path, warn, stop = setting["path"], setting["warn_gib"], setting["stop_gib"]
-        try:
-            stat = os.statvfs(path)
-        except OSError as error:
-            print(f"disk space unreadable: {path!r}: {error}", file=sys.stderr, flush=True)
-            continue
-        free = stat.f_bavail * stat.f_frsize
-        available = f"{free / gib:.2f} GiB ({free:,} bytes) free"
-        if free < stop * gib:
-            stops.append(f"{path!r}: {available}, below stop level {stop} GiB")
-        elif free < warn * gib:
-            print(f"disk space warning: {path!r}: {available}, below warning level {warn} GiB",
-                  file=sys.stderr, flush=True)
-    if stops:
-        raise RuntimeError("low disk space: " + ". ".join(stops) + ". Free space and restart the loop.")
-
 class FidFailure(RuntimeError):
     def __init__(self, args, reply, raw):
         self.code = reply["error"]["code"]
@@ -812,11 +774,22 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
                    "SESSION": session, "CONTEXT": output / "context.json", "REPORT": output / "report.md",
                    "REVIEW": output / "review.json", "ANSWERS": output / "answers.json",
                    "WORKTREE": Path(cwd).resolve(), "INSTRUCTIONS": launch}
+        settings = disk_space_settings() if role == "builder" else []
+        if settings:
+            exports["FID"] = builder_fid(launch, output, exports["FID"], settings, base=Path.cwd())
         env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
-        launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, (*worktrees, *project_worktrees))
+        diagnostics = ((output / "disk-diagnostics").open(encoding="utf-8")
+                       if settings else contextlib.nullcontext())
+        with diagnostics as disk_log:
+            try:
+                launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env,
+                             (*worktrees, *project_worktrees), disk_log=disk_log)
+            finally:
+                if settings:
+                    finish_builder_guard(output, disk_log)
     return context
 
-def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees):
+def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees, *, disk_log=None):
     session = output.name
     interval = fid(cwd, "heartbeat", "--hold", hold, "--actor", actor)["heartbeat_interval_seconds"]
     stop, errors = threading.Event(), []
@@ -848,6 +821,7 @@ def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format,
             thread.start()
             try:
                 while child.poll() is None and not errors:
+                    relay_diagnostics(disk_log)
                     stop.wait(0.05)
                 if errors or child.returncode != 0:
                     raise RuntimeError(f"agent failed: {errors or child.returncode}; see {output / 'agent.stderr'}")
