@@ -3,10 +3,12 @@ package journal
 // Column domains copied from the accepted migration baseline. No per-Event
 // schema introspection is performed. The contract test checks these against DDL.
 var currentEventTables = map[string]currentTable{
-	"epic_run_reapprovals":     currentTableColumns("id", "id:s epic_run_id:s record_json:s"),
-	"epic_runs":                currentTableColumns("id", "id:s epic_id:s record_json:s"),
-	"epic_run_withdrawals":     currentTableColumns("epic_run_id", "epic_run_id:s record_json:s"),
-	"automatic_merge_outcomes": currentTableColumns("id", "id:s intent_id:s outcome:s merge_commit:s actor:s at:s"),
+	"epic_task_merge_attempts":     currentTableColumns("id", "id:s epic_run_id:s task_id:s handoff_id:s record_json:s"),
+	"epic_task_merge_observations": currentTableColumns("id", "id:s attempt_id:s record_json:s"),
+	"epic_run_reapprovals":         currentTableColumns("id", "id:s epic_run_id:s record_json:s"),
+	"epic_runs":                    currentTableColumns("id", "id:s epic_id:s record_json:s"),
+	"epic_run_withdrawals":         currentTableColumns("epic_run_id", "epic_run_id:s record_json:s"),
+	"automatic_merge_outcomes":     currentTableColumns("id", "id:s intent_id:s outcome:s merge_commit:s actor:s at:s"),
 
 	"automatic_merge_intents": currentTableColumns("id", "id:s task_id:s handoff_id:s head:s record_json:s"),
 	"automatic_merge_clears":  currentTableColumns("id", "id:s stop_id:s actor:s reason:s at:s"),

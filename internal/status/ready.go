@@ -5,6 +5,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
@@ -16,10 +17,11 @@ import (
 type workingTask struct {
 	JudgeRounds []reviewrecord.RoundView `json:"judge_rounds,omitempty"`
 	issues.OverviewTask
-	Answer  *questions.Answer        `json:"answer,omitempty"`
-	Working *holds.Working           `json:"working"`
-	Kept    *holds.Kept              `json:"kept"`
-	Merge   *mergerecord.ReviewState `json:"merge,omitempty"`
+	Answer    *questions.Answer        `json:"answer,omitempty"`
+	Working   *holds.Working           `json:"working"`
+	Kept      *holds.Kept              `json:"kept"`
+	Merge     *mergerecord.ReviewState `json:"merge,omitempty"`
+	EpicMerge *epicmerge.Receipt       `json:"epic_merge,omitempty"`
 	decisionview.Approval
 }
 
@@ -112,6 +114,18 @@ func (result Result) startedVerdict(task issues.OverviewTask) string {
 }
 
 func (result Result) baseStartedVerdict(task issues.OverviewTask) string {
+	if receipt := result.epicMerges[task.ID]; receipt != nil {
+		if task.Status == "in_epic" {
+			return display.StateText(task.Status)
+		}
+		if receipt.Observation == nil {
+			return "epic merge awaiting GitHub observation"
+		}
+		if receipt.Observation.State == "CLOSED" {
+			return "epic merge PR closed without merging"
+		}
+		return "epic merge requires reconciliation"
+	}
 	if merge := result.merges[task.ID]; merge != nil && merge.Summary() != "" {
 		return merge.Summary()
 	}

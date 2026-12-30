@@ -253,9 +253,12 @@ func validateNewHold(event Event, effect Effect) error {
 }
 
 func validateTakeover(tx *sql.Tx, event Event) error {
-	var kind, category string
-	if err := tx.QueryRow(`SELECT i.kind,s.category FROM issues i JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.state=i.status WHERE i.id=?`, event.Aggregate.ID).Scan(&kind, &category); err != nil {
+	var kind, category, state string
+	if err := tx.QueryRow(`SELECT i.kind,s.category,i.status FROM issues i JOIN workflow_states s ON s.workflow_id=i.workflow_id AND s.state=i.status WHERE i.id=?`, event.Aggregate.ID).Scan(&kind, &category, &state); err != nil {
 		return err
+	}
+	if state == "in_epic" {
+		return fmt.Errorf("task already merged into its epic")
 	}
 	if kind != "task" || category == "completed" || category == "cancelled" {
 		return fmt.Errorf("takeover requires an open task")

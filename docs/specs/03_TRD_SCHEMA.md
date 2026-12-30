@@ -1471,3 +1471,26 @@ changed paths with the epic target as their comparison branch. Ordinary
 `task.default-conflict` events (including `default-behind`) cannot return run
 work to its builder. There is no new Event family or projection migration.
 Ordinary ledgers and current rehearsal records retain their recovery guarantees.
+
+
+### FID-2dec57 — Task merges into a pre-approved epic
+
+Migration `0060_epic_task_merges` and projection cache version 43 install
+`epic_task_merge_attempts` and `epic_task_merge_observations`, and the
+`in_epic` task workflow state in category `started`. The attempt has `id`
+(PK), `epic_run_id`, `task_id`, `handoff_id` (FKs), and `record_json`, with
+one attempt per run and task. Its record binds the pre-approval's ID, the
+agent, exact PR, target, head, base, tree, policy, check and review receipts,
+CI attempt and method. The attribution is `epic-pre-approval`.
+The observation has `id` (PK), a unique `attempt_id` (FK) and `record_json`
+with the independently observed GitHub merge commit, tree, ordered parents,
+PR identity, state, actual base branch, head, target tip, actor and times.
+A closed unmerged PR has no merge commit, tree, parents or merge time.
+
+`epic.task-merge-attempted` inserts the attempt before a merge send.
+`epic.task-merge-observed` inserts the observation. If its facts match the
+attempt and its hand-off retains the review reservation, the same Event
+moves the task to `in_epic` and releases that reservation. Admission checks
+both families and their exact Effects on append, replay and archive import.
+The down migration removes the new tables and state before records exist.
+After writes of these families, fix forward from the canonical journal.

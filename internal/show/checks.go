@@ -42,6 +42,13 @@ func (text textWriter) checks(result Result) []string {
 					} else {
 						message += " · no recorded pass at " + head
 					}
+				} else if result.Issue.Status == "in_epic" && result.EpicMerge != nil {
+					head := short(result.EpicMerge.Attempt.Permit.Request.Head)
+					if *record.Satisfied {
+						message += " · counts at " + head
+					} else {
+						message += " · no recorded pass at " + head
+					}
 				} else if *record.Satisfied {
 					message += " · counts on HEAD"
 				} else {

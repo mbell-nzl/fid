@@ -27,7 +27,7 @@ func (definition Definition) RulesForEdge(fromState, toState string) ([]RuleRefe
 	if !knownState(definition, fromState) || !knownState(definition, toState) {
 		return nil, false
 	}
-	if toState == "cancelled" && fromState != "cancelled" {
+	if toState == "cancelled" && fromState != "cancelled" && fromState != "in_epic" {
 		return nil, true
 	}
 	destinations, ok := definition.Transitions[fromState]

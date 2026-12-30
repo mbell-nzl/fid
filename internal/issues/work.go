@@ -2,8 +2,10 @@ package issues
 
 import (
 	"fmt"
+	"slices"
 
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicrun"
@@ -46,6 +48,7 @@ type WorkTask struct {
 	UnacceptedBy string
 	Target       *epicrecord.TaskTarget
 	RunState     string
+	InCurrentRun bool // its verified task merge counts toward this run's sequence
 }
 
 // ReadWork reads the epics and open tasks from the projection on conn.
@@ -105,6 +108,7 @@ func ReadWork(conn epicplan.Queryer, roots ...string) (Work, error) {
 		root = roots[0]
 	}
 	runViews := map[string]*epicrun.View{}
+	counted := map[string]string{}
 	listed := map[string][]WorkTask{}
 	rest := []WorkTask{}
 	for _, task := range tasks {
@@ -131,6 +135,15 @@ func ReadWork(conn epicplan.Queryer, roots ...string) (Work, error) {
 			}
 			if listedTask.RunState == "current" {
 				listedTask.UnacceptedBy = ""
+				if task.Status == "in_epic" {
+					listedTask.InCurrentRun, err = epicmerge.InRun(conn, run.ID, task.ID)
+					if err != nil {
+						return Work{}, err
+					}
+					if listedTask.InCurrentRun {
+						counted[task.ID] = run.ID
+					}
+				}
 			}
 		}
 		if epic, found := work.Epics[epicOf(task)]; found && isOpen(epic.StatusCategory) {
@@ -147,6 +160,14 @@ func ReadWork(conn epicplan.Queryer, roots ...string) (Work, error) {
 		}
 	}
 	work.Tasks = append(work.Tasks, rest...)
+	// A task in the epic unblocks only other tasks targeting that same current
+	// run. The global open-blocker inventory and completion counts stay open.
+	for i := range work.Tasks {
+		task := &work.Tasks[i]
+		if task.Target != nil && task.RunState == "current" {
+			task.BlockedBy = slices.DeleteFunc(task.BlockedBy, func(id string) bool { return counted[id] == task.Target.RunID })
+		}
+	}
 	return work, nil
 }
 

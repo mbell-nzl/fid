@@ -37,6 +37,16 @@ ledger and GitHub conditions between the initial read and the final gate, and
 withdraws permission and changes a PR during that final read. The simulated merge
 attempt is called only when the same proposal still qualifies.
 
+The task merge receipt journeys (`TestPreApprovalRehearsalEpicTaskMerge`)
+record the intent before the simulated merge reply, reconcile a lost or
+unconfirmed reply without allowing a second send, and refuse to count a
+wrong head, parent, tree, target or branch tip. They withdraw the approval
+while an attempt is pending, then observe its result. A verified merge
+releases the worktree and satisfies dependencies within its run, while
+outside work remains blocked. The journeys check the state, attribution,
+exact Event Effects and portable recovery. They use the same rehearsal tag
+and stub GitHub reader as the preceding journeys.
+
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
 failure below, push the commit straight to the local repository's epic branch.

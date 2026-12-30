@@ -129,7 +129,7 @@ func (m *epicPermitFixture) runner(t *testing.T) github.Runner {
 			}
 			response = selected
 		}
-		if key == "git/commits/"+practiceTestedCommit {
+		if strings.HasPrefix(key, "git/commits/") {
 			// GitHub returns parent objects, not a list of SHAs. Only the
 			// requested projection makes this fixture's flattened response valid.
 			const projection = "{sha, tree: .tree.sha, parents: [.parents[].sha]}"

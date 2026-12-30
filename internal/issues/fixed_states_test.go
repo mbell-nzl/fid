@@ -11,17 +11,21 @@ import (
 func TestFixedTransitionPointsAtTheOwningCommand(t *testing.T) {
 	t.Parallel()
 	workflows := map[string]string{"task": "task-default", "epic": "epic-default", "subtask": "subtask-default"}
-	states := []string{"todo", "in_progress", "in_review", "done", "cancelled", "unknown"}
+	states := []string{"todo", "in_progress", "in_review", "in_epic", "done", "cancelled", "unknown"}
 	want := func(kind, from, to string) string {
 		switch {
 		case kind != "subtask" && from == "done" && to == "cancelled":
 			return "finished-work-stays-done"
+		case kind == "task" && from == "in_epic" && to == "cancelled":
+			return "in-epic"
 		case kind == "subtask":
 			return ""
 		case to == "done":
 			return "use-done"
 		case to == "in_progress":
 			return "use-start"
+		case kind == "task" && to == "in_epic":
+			return "use-epic-merge"
 		case kind == "task" && to == "in_review":
 			return "use-hand-off"
 		case kind == "task" && to == "todo" && from != "todo":

@@ -1,0 +1,131 @@
+package epicmerge
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/fingerprint"
+	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+)
+
+// AdmitAttempt checks the ledger facts as they stood at the attempt. Git and
+// GitHub observations are immutable attestations, as with ordinary merges.
+func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
+	p := a.Permit
+	r := p.Request
+	if a.ID == "" || a.At == "" || a.Attribution != Attribution || a.Method != "merge" || !strings.HasPrefix(p.Actor, "agent:") || !policy.Allows(p.Actor, policy.WorkSet) || !r.Target.Valid() {
+		return fmt.Errorf("invalid epic task merge attempt identity or attribution")
+	}
+	if !oid.MatchString(r.Base) || !oid.MatchString(r.Head) || !oid.MatchString(p.Tree) || !oid.MatchString(p.Default.Commit) {
+		return fmt.Errorf("invalid epic task merge commit or tree")
+	}
+	if p.Binding.Base != r.Base || p.Binding.Head != r.Head || p.Binding.Algorithm != fingerprint.Algorithm || !digest.MatchString("sha256:"+p.Binding.Fingerprint) || !digest.MatchString(p.RollbackDigest) {
+		return fmt.Errorf("invalid epic task merge comparison or rollback evidence")
+	}
+	run, err := epicrun.ValidateTaskTarget(q, p.TaskID, &r.Target)
+	if err != nil {
+		return err
+	}
+	if run == nil || run.ApprovalID != p.ApprovalID || run.Repository != p.Repository || run.Base.Ref != p.Default.Ref {
+		return fmt.Errorf("epic task merge attempt differs from the current pre-approval")
+	}
+	pr, err := github.ParsePRURL(r.PR)
+	if err != nil || pr.Repository.String() != p.Repository {
+		return fmt.Errorf("epic task merge PR differs from run repository")
+	}
+	if err := RequireNoAttempt(q, run.ID, p.TaskID); err != nil {
+		return err
+	}
+	if err := p.Policy.ValidateRecorded(); err != nil {
+		return err
+	}
+	if p.PolicyDigest != p.Policy.Digest() || !slices.Equal(p.RequiredGitHubChecks, p.Policy.RequiredGitHubChecks) || len(p.RequiredGitHubChecks) == 0 || !slices.Equal(p.Policy.EpicProtectedPaths, run.ProtectedPaths) {
+		return fmt.Errorf("epic task merge attempt differs from recorded policy")
+	}
+	if err := github.ValidateGreenCI(pr.Repository, strings.TrimPrefix(p.Default.Ref, "origin/"), p.Default.Commit, p.DefaultCI); err != nil {
+		return err
+	}
+	if err := validateCI(p); err != nil {
+		return err
+	}
+	fp := fingerprint.Result{Algorithm: p.Binding.Algorithm, Fingerprint: p.Binding.Fingerprint, Base: r.Base, Head: r.Head}
+	s, err := doneeval.GatherReviews("", q, p.TaskID, &fp)
+	if err != nil {
+		return err
+	}
+	h := s.Handoff
+	if h == nil || h.Validate() != nil || s.Task.Kind != "task" || s.Task.State != "in_review" || s.Task.Lane != p.Lane || h.Lane != p.Lane || s.Policy == nil || s.EffectiveLane() != p.CheckLane {
+		return fmt.Errorf("epic merge attempt requires a current in-review hand-off and policy")
+	}
+	if h.ID != r.HandoffID || h.PR != r.PR || h.Base != r.Base || h.Head != r.Head || h.Tree != p.Tree || !h.Target.Equal(&r.Target) {
+		return fmt.Errorf("epic task merge attempt differs from latest hand-off")
+	}
+	if err := CheckStops(q, p.TaskID, h.ID, h.HoldID); err != nil {
+		return err
+	}
+	if len(p.TargetBlockedPaths) == 0 || !slices.IsSorted(p.TargetBlockedPaths) {
+		return fmt.Errorf("epic merge attempt lacks recorded epic branch path restrictions")
+	}
+	if err := VerifyPaths(h.Paths(), run.ProtectedPaths, p.TargetBlockedPaths, *s.Policy, p.Policy); err != nil {
+		return err
+	}
+	return validateCountingEvidence(q, p, s)
+}
+
+func validateCI(p Permit) error {
+	ci := p.CI
+	if ci.RunID <= 0 || ci.Attempt <= 0 || ci.ArtifactID <= 0 || !oid.MatchString(ci.TestedCommit) || ci.Tree != p.Tree || len(ci.CheckIDs) != len(github.EpicRequiredChecks()) {
+		return fmt.Errorf("invalid epic merge CI receipt")
+	}
+	seen := map[int64]bool{}
+	for _, id := range ci.CheckIDs {
+		if id <= 0 || seen[id] {
+			return fmt.Errorf("invalid epic merge CI check ID")
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+func validateCountingEvidence(q reviewrecord.Queryer, p Permit, s doneeval.Snapshot) error {
+	waiver := ""
+	if s.Waiver.State == "current" && s.Waiver.Decision != nil {
+		waiver = s.Waiver.Decision.ID
+	}
+	if p.WaiverID != waiver {
+		return fmt.Errorf("epic merge attempt waiver differs")
+	}
+	reviews, err := ApprovingReviews(q, s, p.Policy)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(reviews, p.ReviewIDs) {
+		return fmt.Errorf("epic merge attempt review receipts differ")
+	}
+	checks, err := CountingChecks("", q, *s.Handoff, p.CheckLane, *s.Policy, p.Policy, false)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(checks, p.CheckIDs) {
+		return fmt.Errorf("epic merge attempt check receipts differ")
+	}
+	return nil
+}
+
+// Reservation returns the revision and exact hand-off reservation that a
+// matching observation may release. A concurrent takeover or newer hand-off
+// leaves the observation as a fact but cannot finish that work.
+func Reservation(q reviewrecord.Queryer, a Attempt) (int, string, error) {
+	var revision int
+	var hold string
+	err := q.QueryRow(`SELECT i.revision,h.hold_id FROM issues i JOIN handoffs h ON h.id=? AND h.task_id=i.id
+ JOIN holds b ON b.id=h.hold_id AND b.task_id=i.id JOIN epic_runs r ON r.id=? AND r.epic_id=i.parent_id WHERE i.id=? AND i.status='in_review' AND b.kept=1 AND b.ended_at IS NOT NULL AND b.end_reason='review'
+ AND h.id=(SELECT id FROM handoffs WHERE task_id=i.id ORDER BY rowid DESC LIMIT 1)
+ AND NOT EXISTS(SELECT 1 FROM questions WHERE task_id=i.id AND resolved_at IS NULL)`, a.Permit.Request.HandoffID, a.Permit.Request.Target.RunID, a.Permit.TaskID).Scan(&revision, &hold)
+	return revision, hold, err
+}

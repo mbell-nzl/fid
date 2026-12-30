@@ -84,20 +84,49 @@ func testedTreeCommit(data []byte, runURL, tree string) (string, error) {
 	return receipt.Commit, nil
 }
 
-func (client *Client) requireTestedMerge(ctx context.Context, commit, tree, base, head string) error {
+// CommitFacts are the immutable GitHub commit identity, tree and ordered parents.
+type CommitFacts struct {
+	SHA     string   `json:"sha"`
+	Tree    string   `json:"tree"`
+	Parents []string `json:"parents"`
+}
+
+func (c CommitFacts) Valid() bool {
+	if !oidPattern.MatchString(c.SHA) || !oidPattern.MatchString(c.Tree) || c.Parents == nil {
+		return false
+	}
+	for _, parent := range c.Parents {
+		if !oidPattern.MatchString(parent) {
+			return false
+		}
+	}
+	return true
+}
+
+func (client *Client) Commit(ctx context.Context, commit string) (CommitFacts, error) {
+	if !oidPattern.MatchString(commit) {
+		return CommitFacts{}, fmt.Errorf("invalid commit identity")
+	}
 	data, err := client.api(ctx, "git/commits/"+commit, "{sha, tree: .tree.sha, parents: [.parents[].sha]}")
+	if err != nil {
+		return CommitFacts{}, err
+	}
+	var observed CommitFacts
+	if err := requiredObject(data, &observed, "sha", "tree", "parents"); err != nil {
+		return CommitFacts{}, err
+	}
+	if observed.SHA != commit || !observed.Valid() {
+		return CommitFacts{}, fmt.Errorf("invalid GitHub commit identity, tree or parents")
+	}
+	return observed, nil
+}
+
+func (client *Client) requireTestedMerge(ctx context.Context, commit, tree, base, head string) error {
+	observed, err := client.Commit(ctx, commit)
 	if err != nil {
 		return err
 	}
-	var observed struct {
-		SHA     string   `json:"sha"`
-		Tree    string   `json:"tree"`
-		Parents []string `json:"parents"`
-	}
-	if err := requiredObject(data, &observed, "sha", "tree", "parents"); err != nil {
-		return err
-	}
-	if observed.SHA != commit || observed.Tree != tree || !slices.Equal(observed.Parents, []string{base, head}) {
+	if observed.Tree != tree || !slices.Equal(observed.Parents, []string{base, head}) {
 		return fmt.Errorf("CI tested merge has different parents or tree from the proposed merge")
 	}
 	return nil

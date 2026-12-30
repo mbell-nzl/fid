@@ -72,6 +72,11 @@ func newEpicPermitFixture(t *testing.T, lane, path string, primary, separate, ju
 
 func newEpicPermitFixtureWithMainMove(t *testing.T, lane, path string, primary, separate, judge bool, mainMove func(*statusFixture, string), policyEdits ...func(string) string) *epicPermitFixture {
 	t.Helper()
+	return newEpicPermitFixtureWithSetup(t, lane, path, primary, separate, judge, mainMove, nil, policyEdits...)
+}
+
+func newEpicPermitFixtureWithSetup(t *testing.T, lane, path string, primary, separate, judge bool, mainMove func(*statusFixture, string), setup func(*statusFixture, string, string), policyEdits ...func(string) string) *epicPermitFixture {
+	t.Helper()
 	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml", "protected/**"]`, "", "human:mark", lane)
 	policyPath := filepath.Join(f.workspace, ".fid.toml")
 	original, err := os.ReadFile(policyPath)
@@ -86,6 +91,9 @@ func newEpicPermitFixtureWithMainMove(t *testing.T, lane, path string, primary, 
 	}
 	writeBackupTestFile(t, policyPath, configured)
 	configureEpicTargetMerge(t, f)
+	if setup != nil {
+		setup(f, epic, task)
+	}
 	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 	if approved.err != nil {
 		t.Fatalf("pre-approval: %#v", approved)

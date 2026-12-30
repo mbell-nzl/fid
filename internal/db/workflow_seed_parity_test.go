@@ -255,7 +255,7 @@ func assertSeededTransitions(t *testing.T, conn *sql.DB, definitions map[string]
 			}
 		}
 		for state := range definition.States {
-			if state != "cancelled" {
+			if state != "cancelled" && state != "in_epic" {
 				want = append(want, workflowTransitionTuple{workflowID, state, "cancelled"})
 			}
 		}

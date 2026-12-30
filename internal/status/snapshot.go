@@ -8,6 +8,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
 	"github.com/mbell-nzl/fid/internal/decisionview"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
@@ -47,6 +49,7 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	}
 	result := &Result{NeedsYou: []NeedsYouItem{}, Warnings: []Warning{}, merges: map[string]*mergerecord.ReviewState{}, approvals: map[string]decisionview.Approval{}, judges: map[string][]reviewrecord.RoundView{}}
 	result.answers = map[string]*questions.Answer{}
+	result.epicMerges = map[string]*epicmerge.Receipt{}
 	for task, question := range planned.LatestQuestions {
 		result.answers[task] = question.Answer
 	}
@@ -68,6 +71,22 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	}
 	loaded, policyErr := policy.Load(options.WorkspaceRoot)
 	for _, task := range tasks {
+		receipt, err := epicmerge.TaskReceipt(tx, task.ID)
+		if err != nil {
+			return issues.Overview{}, next.Result{}, nil, err
+		}
+		if receipt != nil && task.Status != "in_epic" {
+			run, err := epicrun.ForTask(tx, task.ID)
+			if err != nil {
+				return issues.Overview{}, next.Result{}, nil, err
+			}
+			if run == nil || !run.Target().Equal(&receipt.Attempt.Permit.Request.Target) {
+				receipt = nil
+			}
+		}
+		if receipt != nil {
+			result.epicMerges[task.ID] = receipt
+		}
 		result.judges[task.ID], err = reviewrecord.JudgeViews(options.WorkspaceRoot, tx, task.ID)
 		if err != nil {
 			return issues.Overview{}, next.Result{}, nil, err
@@ -83,7 +102,7 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 		if err := result.readApproval(options.WorkspaceRoot, tx, task.ID, observation); err != nil {
 			return issues.Overview{}, next.Result{}, nil, err
 		}
-		if task.Status == "in_review" {
+		if task.Status == "in_review" && receipt == nil {
 			if policyErr == nil && state == nil && observation.Snapshot.Handoff != nil && len(loaded.Effective.RequiredGitHubChecks) != 0 {
 				h := observation.Snapshot.Handoff
 				result.CICandidates = append(result.CICandidates, CICandidate{

@@ -31,6 +31,9 @@ func Takeover(options Options) (Result, error) {
 		if err != nil {
 			return journal.Event{}, nil, err
 		}
+		if status == "in_epic" {
+			return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: options.TaskID, Message: "this task has merged into its epic", Details: map[string]any{"from_state": status, "to_state": status, "unsatisfied": []string{"task-in-epic"}}}
+		}
 		if category == "completed" || category == "cancelled" {
 			return journal.Event{}, nil, &Refusal{Code: "transition-not-permitted", TaskID: options.TaskID, Message: "this task is closed", Details: map[string]any{"from_state": status, "to_state": status, "unsatisfied": []string{"task-open"}}}
 		}

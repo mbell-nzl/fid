@@ -123,9 +123,13 @@ func writeRunResult(cmd *cobra.Command, op string, r epicwork.RunResult) error {
 	if r.Withdrawal != nil {
 		at, verb, details = r.Withdrawal.At, "Withdrew pre-approval", "No epic merge attempt has been sent"
 		fields["withdrawal"] = r.Withdrawal
-		// Epic-specific merge attempt records are added with the permission
-		// and merge operations. Until then no such attempt can be sent.
-		fields["merge_attempts"] = []string{}
+		fields["merge_attempts"] = r.MergeAttempts
+		if len(r.MergeAttempts) > 0 {
+			details = fmt.Sprintf("%d epic merge attempt(s) recorded", len(r.MergeAttempts))
+			for _, receipt := range r.MergeAttempts {
+				details += " · " + receipt.Attempt.ID + ": " + receipt.Summary()
+			}
+		}
 	}
 	if jsonMode {
 		return cli.WriteSuccess(cmd.OutOrStdout(), op, fields, &cli.Event{ID: r.EventID, OccurredAt: at})

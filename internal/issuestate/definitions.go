@@ -4,8 +4,8 @@ package issuestate
 var definitions = map[string]Definition{
 	"task-default": {
 		ID:          "task-default",
-		States:      map[string]string{"todo": "unstarted", "in_progress": "started", "in_review": "started", "done": "completed", "cancelled": "cancelled"},
-		Transitions: map[string]map[string][]RuleReference{"todo": {"in_progress": nil}, "in_progress": {"in_review": nil}, "in_review": {"in_progress": nil, "done": nil}},
+		States:      map[string]string{"todo": "unstarted", "in_progress": "started", "in_review": "started", "in_epic": "started", "done": "completed", "cancelled": "cancelled"},
+		Transitions: map[string]map[string][]RuleReference{"todo": {"in_progress": nil}, "in_progress": {"in_review": nil}, "in_review": {"in_progress": nil, "done": nil, "in_epic": nil}},
 	},
 	"epic-default": {
 		ID:          "epic-default",

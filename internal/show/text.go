@@ -40,6 +40,9 @@ func WriteText(w io.Writer, result Result, renderer display.Renderer, width int)
 	for _, r := range result.JudgeRounds {
 		blocks = append(blocks, text.value("Judge", r.JudgeText()))
 	}
+	if result.EpicMerge != nil {
+		blocks = append(blocks, text.epicMerge(result))
+	}
 	if result.Completion != nil {
 		blocks = append(blocks, text.completion(result))
 	}

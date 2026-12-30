@@ -8,39 +8,15 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/doneeval"
-	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/policy"
-	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
-// EpicMergeRequest names the exact hand-off the caller proposes to merge.
-// The ledger, never the caller, establishes the run and its target.
-type EpicMergeRequest struct {
-	HandoffID, PR, Head, Base string
-	Target                    epicrecord.TaskTarget
-}
-
-// EpicMergePermit is an observation of permission for one exact merge. It is
-// deliberately separate from the ordinary automatic merge intent. The caller
-// must recheck it immediately before recording and sending the merge attempt.
-// Neither observing permission nor rechecking it changes the ledger.
-type EpicMergePermit struct {
-	Request              EpicMergeRequest
-	TaskID, Actor        string
-	ApprovalID           string
-	Repository, Tree     string
-	Default              policy.Source
-	PolicyDigest         string
-	Binding              reviewrecord.Binding
-	Lane, CheckLane      string
-	WaiverID             string
-	ReviewIDs, CheckIDs  []string
-	RequiredGitHubChecks []string
-	RollbackDigest       string
-	CI                   github.EpicCI
-}
+// EpicMergeRequest and EpicMergePermit retain the exact proposal and its evidence.
+type EpicMergeRequest = epicmerge.Request
+type EpicMergePermit = epicmerge.Permit
 
 // PrepareEpicMerge checks a proposed merge with fresh ledger and GitHub facts.
 // The ledger is checked again after network I/O, without holding its write
@@ -56,7 +32,7 @@ func PrepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, 
 	if err != nil {
 		return EpicMergePermit{}, err
 	}
-	ci, rollback, err := observeEpicMerge(ctx, local, runner)
+	remote, err := observeEpicMerge(ctx, local, runner)
 	if err != nil {
 		return EpicMergePermit{}, err
 	}
@@ -67,7 +43,7 @@ func PrepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, 
 	if !reflect.DeepEqual(local, fresh) {
 		return EpicMergePermit{}, fmt.Errorf("epic merge evidence changed during GitHub observation")
 	}
-	fresh.CI, fresh.RollbackDigest = ci, rollback
+	fresh.CI, fresh.RollbackDigest, fresh.DefaultCI = remote.CI, remote.RollbackDigest, remote.DefaultCI
 	return fresh, nil
 }
 
@@ -95,49 +71,51 @@ func RecheckEpicMerge(ctx context.Context, o Options, permit EpicMergePermit, ru
 	return attempt(fresh)
 }
 
-func observeEpicMerge(ctx context.Context, p EpicMergePermit, runner github.Runner) (github.EpicCI, string, error) {
+func observeEpicMerge(ctx context.Context, p EpicMergePermit, runner github.Runner) (EpicMergePermit, error) {
 	repository, err := github.ParseOrigin("https://github.com/" + p.Repository)
 	if err != nil {
-		return github.EpicCI{}, "", err
+		return EpicMergePermit{}, err
 	}
 	defaultBranch := strings.TrimPrefix(p.Default.Ref, "origin/")
 	main, err := github.New(repository, defaultBranch, runner)
 	if err != nil {
-		return github.EpicCI{}, "", err
+		return EpicMergePermit{}, err
 	}
 	target, err := github.New(repository, p.Request.Target.Branch, runner)
 	if err != nil {
-		return github.EpicCI{}, "", err
+		return EpicMergePermit{}, err
 	}
 	if err := main.RequireDefaultBranch(ctx, defaultBranch); err != nil {
-		return github.EpicCI{}, "", err
+		return EpicMergePermit{}, err
 	}
 	pr, err := target.EpicPR(ctx, p.Request.PR)
 	if err != nil {
-		return github.EpicCI{}, "", err
+		return EpicMergePermit{}, err
 	}
 	if pr.HeadSHA != p.Request.Head || pr.BaseSHA != p.Request.Base {
-		return github.EpicCI{}, "", fmt.Errorf("PR head or base differs from proposed epic merge")
+		return EpicMergePermit{}, fmt.Errorf("PR head or base differs from proposed epic merge")
 	}
 	if p.Lane == "assured" && !doneeval.HasRollback(pr.Body) {
-		return github.EpicCI{}, "", fmt.Errorf("assured epic merge requires a Rollback section")
+		return EpicMergePermit{}, fmt.Errorf("assured epic merge requires a Rollback section")
 	}
 	for _, branch := range []*github.Client{main, target} {
 		if err := branch.RequireEpicRules(ctx); err != nil {
-			return github.EpicCI{}, "", err
+			return EpicMergePermit{}, err
 		}
 	}
-	if _, err := main.DefaultCommitCI(ctx, p.Default.Commit); err != nil {
-		return github.EpicCI{}, "", err
+	mainCI, err := main.DefaultCommitCI(ctx, p.Default.Commit)
+	if err != nil {
+		return EpicMergePermit{}, err
 	}
 	ci, err := target.EpicPRCI(ctx, pr, p.Tree, p.RequiredGitHubChecks)
 	if err != nil {
-		return github.EpicCI{}, "", err
+		return EpicMergePermit{}, err
 	}
 	if err := confirmEpicEndpoints(ctx, main, target, p, pr); err != nil {
-		return github.EpicCI{}, "", err
+		return EpicMergePermit{}, err
 	}
-	return ci, checkrecord.BytesDigest([]byte(pr.Body)), nil
+	p.CI, p.RollbackDigest, p.DefaultCI = ci, checkrecord.BytesDigest([]byte(pr.Body)), mainCI.Runs
+	return p, nil
 }
 
 func confirmEpicEndpoints(ctx context.Context, main, target *github.Client, p EpicMergePermit, pr github.PullRequest) error {

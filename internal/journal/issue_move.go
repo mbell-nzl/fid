@@ -72,6 +72,9 @@ func ResolveIssueMove(q IssueMoveQuery, task, target, actor, reason string, sequ
 	if kind != "task" {
 		return s, moveRefusal("only a task can move; subtasks move with their parent")
 	}
+	if status == "in_epic" {
+		return s, moveRefusal("work merged into an epic cannot move; send the epic back for a fix or refuse it")
+	}
 	if status == "done" || status == "cancelled" {
 		return s, moveRefusal("done or cancelled tasks cannot move")
 	}

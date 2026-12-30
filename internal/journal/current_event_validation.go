@@ -157,6 +157,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if event.EventType == "merge.observed" || event.EventType == "ci.result-recorded" {
 		return validateMergeCI(tx, event)
 	}
+	if event.EventType == EpicMergeAttemptFamily || event.EventType == EpicMergeObservationFamily {
+		return validateEpicTaskMerge(tx, event)
+	}
 	if event.EventType == "epic.pre-approve" || event.EventType == "epic.reapprove" || event.EventType == "epic.withdraw" {
 		return validateEpicRun(tx, event)
 	}

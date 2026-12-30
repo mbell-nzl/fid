@@ -13,9 +13,12 @@ import (
 // EpicCI identifies the current workflow attempt and its tested merge tree.
 // The six job receipts belong to that attempt and to the exact PR head.
 type EpicCI struct {
-	RunID, Attempt, ArtifactID int64
-	TestedCommit, Tree         string
-	CheckIDs                   []int64
+	RunID        int64   `json:"run_id"`
+	Attempt      int64   `json:"attempt"`
+	ArtifactID   int64   `json:"artifact_id"`
+	TestedCommit string  `json:"tested_commit"`
+	Tree         string  `json:"tree"`
+	CheckIDs     []int64 `json:"check_ids"`
 }
 
 // EpicPRCI establishes successful checks on the PR head and proves that the

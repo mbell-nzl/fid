@@ -123,6 +123,9 @@ func fill(words []string, first, rest int, suffix string) []string {
 // StateText is how a workflow state reads: underscores as spaces, and todo
 // as "to do".
 func StateText(state string) string {
+	if state == "in_epic" {
+		return "in the epic"
+	}
 	if state == "todo" {
 		return "to do"
 	}

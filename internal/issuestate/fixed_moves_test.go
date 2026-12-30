@@ -11,6 +11,7 @@ func TestMoveOwnerNamesEachCommandsMoves(t *testing.T) {
 		{"task", "todo", "in_progress"}:      FamilyStart,
 		{"task", "in_progress", "in_review"}: FamilyHandoff,
 		{"task", "in_review", "in_progress"}: FamilyRework,
+		{"task", "in_review", "in_epic"}:     FamilyEpicMerge,
 		{"task", "in_review", "done"}:        FamilyDone,
 		{"epic", "", "todo"}:                 FamilyCreate,
 		{"epic", "todo", "in_progress"}:      FamilyStart,
@@ -23,7 +24,7 @@ func TestMoveOwnerNamesEachCommandsMoves(t *testing.T) {
 		}
 	}
 	delete(owned, [3]string{"epic", "in_review", "cancelled"})
-	states := []string{"", "todo", "in_progress", "in_review", "done", "cancelled"}
+	states := []string{"", "todo", "in_progress", "in_review", "in_epic", "done", "cancelled"}
 	for _, kind := range []string{"task", "epic"} {
 		for _, from := range states {
 			for _, to := range states {
