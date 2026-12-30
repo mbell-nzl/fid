@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -83,12 +84,18 @@ func TestPreBaselineProjectionRebuildsFromJournal(t *testing.T) {
 			// These historical Events predate automatic merges, hand-off lane
 			// raises, CI returns, full-plan blocker exceptions and pre-approved runs,
 			// and have no historical blocker start. The new tables are empty.
-			for _, table := range []string{"automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations", "epic_runs", "epic_run_withdrawals", "epic_run_reapprovals"} {
+			for _, table := range []string{"automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations", "epic_runs", "epic_run_withdrawals", "epic_run_reapprovals", "epic_task_merge_attempts", "epic_task_merge_observations"} {
 				if len(after[table]) != 1 {
 					t.Fatalf("historical Events populated %s: %v", table, after[table])
 				}
 				before[table] = []string{after[table][0]}
 			}
+			// Migration 60 adds exactly one workflow state and one transition.
+			// Retain the old schema and all previous rows in primary-key order.
+			before["workflow_states"] = slices.Insert(before["workflow_states"], 11,
+				`[{"Type":"text","Value":"dGFzay1kZWZhdWx0"},{"Type":"text","Value":"aW5fZXBpYw=="},{"Type":"text","Value":"c3RhcnRlZA=="},{"Type":"integer","Value":"6"}]`)
+			before["workflow_transitions"] = slices.Insert(before["workflow_transitions"], 16,
+				`[{"Type":"text","Value":"dGFzay1kZWZhdWx0"},{"Type":"text","Value":"aW5fcmV2aWV3"},{"Type":"text","Value":"aW5fZXBpYw=="}]`)
 			var admissionCount int
 			if err := conn.QueryRow(`SELECT count(*) FROM projection_event_ids`).Scan(&admissionCount); err != nil || admissionCount != 3 {
 				t.Fatalf("rebuilt admission records = %d/%v", admissionCount, err)

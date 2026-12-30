@@ -22,7 +22,7 @@ func TestMigrateUpSeedsTaskDefaultWorkflowStates(t *testing.T) {
 	}
 	defer closeDB(t, conn)
 
-	want := map[string]string{"todo": "unstarted", "in_progress": "started", "in_review": "started", "done": "completed", "cancelled": "cancelled"}
+	want := map[string]string{"todo": "unstarted", "in_progress": "started", "in_review": "started", "in_epic": "started", "done": "completed", "cancelled": "cancelled"}
 
 	got := make(map[string]string, len(want))
 	rows, err := conn.Query(`
