@@ -222,82 +222,103 @@ fid epic validation pass FID-ad060c V3 --actor human:mark --reason 'Ten full PR 
 
 ## V4. Test inventory, execution and coverage
 
-Use a successful full CI run for each tree. For the first commit, use PR
-#268. For main, use a full push run on `$main` or a full PR run whose
-`ci-tree-<tree>` artifact matches `git rev-parse "$main^{tree}"`. Save the
-run IDs in `before_run` and `main_run`. Download the shards and merged
-coverage, then compare the Go tests listed at the first commit with those
-executed on main.
+Compare the first commit with a successful full CI run of main. For main, use
+a full push run on `$main` or a full PR run whose `ci-tree-<tree>` artifact
+matches `git rev-parse "$main^{tree}"`. Set `main_run` to its ID. The first
+commit's run is PR #268's. Its artifacts have expired, so list its tests again
+and read its coverage for each function from the `quality` job's log.
 
 ```sh
 git -C "$scratch/main" worktree add --detach "$scratch/before" "$before"
-gh pr checks 268 --json name,link
 gh run list --workflow ci.yml --status success --json databaseId,event,headSha,url
-# Set before_run and main_run from the matching runs before downloading.
+before_run=51200084552
 ```
 
 ```sh
 (
   set -e
-  for pair in "before:${before_run:?set before_run}" "main:${main_run:?set main_run}"; do
-    evidence="$scratch/${pair%:*}-evidence"
-    mkdir "$evidence"
-    gh run download "${pair#*:}" --pattern 'shard-*' --dir "$evidence"
-    gh run download "${pair#*:}" --name coverage --dir "$evidence"
-  done
+  : "${main_run:?set main_run}"
+  go test -C "$scratch/before" -list . -json ./... > "$scratch/before-tests"
+  job=$(gh api "repos/{owner}/{repo}/actions/runs/$before_run/jobs" \
+    --jq '.jobs[] | select(.name == "quality") | .id')
+  gh api "repos/{owner}/{repo}/actions/jobs/$job/logs" > "$scratch/before-functions"
+  mkdir "$scratch/main-evidence"
+  gh run download "$main_run" --pattern 'shard-*' --dir "$scratch/main-evidence"
+  gh run download "$main_run" --name coverage --dir "$scratch/main-evidence"
+  cd "$scratch/main"
+  go tool cover -func="$scratch/main-evidence/coverage.out" > "$scratch/main-functions"
 )
 ```
 
-Continue after both runs' artifacts download successfully. Move aside any
-partial evidence directory before retrying. The comparison requires all
-four shard manifests for each tree and prints missing Go tests before the
-two coverage percentages, baseline first.
+Move aside a partial `main-evidence` directory before retrying. The comparison
+needs all four of main's shard manifests. It prints the missing Go tests, then
+the coverage of the code that was there at the start: the functions listed in
+both runs, weighted by their statements on main. It leaves out names listed
+twice in one file.
 
 ```sh
 (
   set -e
   python3 - "$scratch" <<'PY'
+from bisect import bisect_right
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
+import re
 import sys
 
-def tests(side, field):
-    directory = Path(sys.argv[1]) / f"{side}-evidence"
-    names = set()
-    for shard in range(4):
-        path = directory / f"shard-{shard}" / "manifest.json"
-        try:
-            manifest = json.loads(path.read_text())
-        except (OSError, ValueError) as error:
-            sys.exit(f"{path}: {error}")
-        if manifest["index"] != shard or manifest["count"] != 4:
-            sys.exit(f"{path}: expected shard {shard} of 4")
-        if field == "inventory":
-            for package, targets in manifest[field].items():
-                names.update((package, target) for target in targets)
-        else:
-            names.update((package, target) for package, target in manifest[field])
-    if not names:
-        sys.exit(f"{directory}: no Go tests in {field}")
-    return names
+scratch = Path(sys.argv[1])
+module = "github.com/mbell-nzl/fid/"
 
-before = tests("before", "inventory")
-main = tests("main", "executed")
+before = set()
+for line in (scratch / "before-tests").read_text().splitlines():
+    event = json.loads(line)
+    name = event.get("Output", "").strip()
+    if re.fullmatch(r"(Test|Fuzz|Example)\w*", name):
+        before.add((event["Package"], name))
+main = set()
+for shard in range(4):
+    manifest = json.loads((scratch / f"main-evidence/shard-{shard}/manifest.json").read_text())
+    if manifest["index"] != shard or manifest["count"] != 4:
+        sys.exit(f"expected shard {shard} of 4")
+    main.update((package, target) for package, target in manifest["executed"])
+if not before or not main:
+    sys.exit("no Go tests listed")
+print(f"{len(before)} Go tests at the start, {len(main)} run on main, missing:")
 for package, target in sorted(before - main):
     print(f"{package}\t{target}")
+
+def functions(name):
+    found = defaultdict(list)
+    for line in (scratch / name).read_text().splitlines():
+        match = re.search(re.escape(module) + r"(\S+?):(\d+):\s+(\S+)\s+([\d.]+)%", line)
+        if match:
+            found[match[1], match[3]].append((int(match[2]), float(match[4])))
+    return found
+
+old, new = functions("before-functions"), functions("main-functions")
+starts = defaultdict(list)
+for (path, name), places in new.items():
+    starts[path].extend((line, name) for line, _ in places)
+for places in starts.values():
+    places.sort()
+statements = Counter()
+for line in (scratch / "main-evidence/coverage.out").read_text().splitlines()[1:]:
+    position, count, _ = line.split()
+    path, _, span = position.removeprefix(module).partition(":")
+    place = bisect_right(starts[path], (int(span.split(".")[0]), chr(0x10FFFF))) - 1
+    statements[path, starts[path][place][1]] += int(count)
+both = [key for key in old if len(old[key]) == len(new.get(key, ())) == 1]
+total = sum(statements[key] for key in both)
+start, now = (sum(side[key][0][1] * statements[key] for key in both) / total for side in (old, new))
+print(f"{len(both)} functions in both: {start:.2f}% at the start, {now:.2f}% on main")
 PY
-  for side in before main; do
-    awk 'NR > 1 {total += $(NF-1); if ($NF) covered += $(NF-1)}
-         END {if (!total) exit 1; printf "%.6f%%\n", 100 * covered / total}' \
-      "$scratch/$side-evidence/coverage.out"
-  done
 )
 ```
 
-If the artifacts expired, regenerate the shard manifests and profiles in
-each corresponding checkout. From its root, set `evidence` to the fresh
-absolute path `$scratch/before-evidence` or `$scratch/main-evidence` and
-run the same commands as CI.
+If main's artifacts have expired, regenerate its shard manifests and profiles.
+From `$scratch/main`, set `evidence` to `$scratch/main-evidence` and run the
+same commands as CI.
 
 ```sh
 (
@@ -351,11 +372,11 @@ CI script tests pass in the `checks` job. Inspect the shard JSON logs and
 the Python test output for newly skipped cases. For every missing or
 renamed test, trace the surviving case or find the PR that explains its
 removal for a reason other than speed. Pass when every original test is
-accounted for, retained tests still run in CI, and total statement
-coverage is at most 0.5 percentage points lower.
+accounted for, retained tests still run in CI, and code that was there at
+the start is covered no more than 0.5 points less.
 
 ```sh
-fid epic validation pass FID-ad060c V4 --actor human:mark --reason 'Test inventory and CI execution compared in <reference>, coverage <before>% to <main>%, removals <PR references or none>'
+fid epic validation pass FID-ad060c V4 --actor human:mark --reason 'Test inventory and CI execution compared in <reference>, coverage of the starting code <start>% to <main>%, removals <PR references or none>'
 ```
 
 ## V5. CI flags slow tests and shards
