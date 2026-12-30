@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/epicmerge"
@@ -18,10 +19,10 @@ import (
 
 const practiceMergedCommit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-func (m *epicPermitFixture) mergedResponse() {
+func (m *epicPermitFixture) mergedResponse(attempt epicmerge.Attempt) {
 	pr := m.remote["pr"].(map[string]any)
 	pr["state"] = "MERGED"
-	pr["mergedAt"] = "2026-12-25T10:11:00Z"
+	pr["mergedAt"] = attempt.At // GitHub and fid record time to the second.
 	pr["mergeCommit"] = map[string]any{"oid": practiceMergedCommit}
 	m.remote["git/commits/"+practiceMergedCommit] = map[string]any{"sha": practiceMergedCommit, "tree": m.tree, "parents": []string{m.request.Base, m.request.Head}}
 	m.remote["git/ref/heads/"+url.PathEscape(m.request.Target.Branch)] = practiceBranchRef(m.request.Target.Branch, practiceMergedCommit)
@@ -60,9 +61,17 @@ func TestPreApprovalRehearsalEpicTaskMergeReceipts(t *testing.T) {
 	if startEventCount(t, m.f.workspace) != before+1 {
 		t.Fatal("unmerged PR changed ledger")
 	}
-	m.mergedResponse()
+	m.mergedResponse(attempt)
+	at, err := time.Parse(time.RFC3339, attempt.At)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedAt := at.Add(time.Second)
+	m.remote["pr"].(map[string]any)["mergedAt"] = mergedAt.Format(time.RFC3339)
+	m.options.Clock = func() time.Time { return mergedAt.Add(time.Second) }
+	m.f.clock = m.options.Clock
 	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
-	if err != nil || !observed.InEpic || observed.Commit.SHA != practiceMergedCommit || observed.Commit.Tree != m.tree || !reflect.DeepEqual(observed.Commit.Parents, []string{m.request.Base, m.request.Head}) {
+	if err != nil || !observed.InEpic || observed.Commit.SHA != practiceMergedCommit || observed.Commit.Tree != m.tree || observed.MergedAt != mergedAt.Format(time.RFC3339) || !reflect.DeepEqual(observed.Commit.Parents, []string{m.request.Base, m.request.Head}) {
 		t.Fatalf("merge observation = %+v, %v", observed, err)
 	}
 	if startEventCount(t, m.f.workspace) != before+2 {
@@ -265,6 +274,10 @@ func TestPreApprovalRehearsalEpicTaskMergeMismatch(t *testing.T) {
 			m.remote["git/ref/heads/"+url.PathEscape(m.request.Target.Branch)] = practiceBranchRef(m.request.Target.Branch, m.request.Head)
 		}},
 		{"retargeted", func(m *epicPermitFixture) { m.remote["pr"].(map[string]any)["baseRefName"] = "trunk" }},
+		{"preceding merge", func(m *epicPermitFixture) {
+			m.remote["pr"].(map[string]any)["mergedAt"] = "2000-01-01T00:00:00Z"
+		}},
+		{"cross repository", func(m *epicPermitFixture) { m.remote["pr"].(map[string]any)["isCrossRepository"] = true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -274,22 +287,36 @@ func TestPreApprovalRehearsalEpicTaskMergeMismatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := startEventCount(t, m.f.workspace)
-			m.mergedResponse()
+			original, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
+			m.mergedResponse(attempt)
 			tc.change(m)
 			observed, err := mergework.ObserveEpicMerge(context.Background(), m.options, attempt.ID, m.runner(t))
 			if err == nil || observed.InEpic || observed.ID == "" || startEventCount(t, m.f.workspace) != before+1 {
 				t.Fatalf("mismatching merge must record a refusal: %+v, %v", observed, err)
 			}
+			pr := m.remote["pr"].(map[string]any)
+			if observed.MergedAt != pr["mergedAt"] || observed.CrossRepository != pr["isCrossRepository"] {
+				t.Fatalf("mismatch lost GitHub's reported time or repository scope: %+v", observed)
+			}
 			assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
 			shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
 			receipt := shown["epic_merge"].(map[string]any)
-			if shown["kept"] == nil || receipt["observation"].(map[string]any)["in_epic"] != false {
-				t.Fatalf("mismatch released work or counted: %v", shown)
+			saved := receipt["observation"].(map[string]any)
+			if shown["kept"] == nil || !reflect.DeepEqual(shown["kept"], original["kept"]) || saved["in_epic"] != false || saved["id"] != observed.ID || saved["merged_at"] != pr["mergedAt"] || saved["cross_repository"] != pr["isCrossRepository"] {
+				t.Fatalf("mismatch released work, counted or lost observed facts: %v", shown)
+			}
+			retry, err := mergework.ObserveEpicMerge(context.Background(), m.options, attempt.ID, m.runner(t))
+			if err == nil || !reflect.DeepEqual(retry, observed) || startEventCount(t, m.f.workspace) != before+1 {
+				t.Fatalf("mismatch retry changed the recorded outcome: %+v, %v", retry, err)
 			}
 			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
 				t.Fatalf("rebuild mismatch: %#v", rebuilt)
 			}
 			assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
+			rebuilt, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
+			if !reflect.DeepEqual(rebuilt["kept"], original["kept"]) || !reflect.DeepEqual(rebuilt["epic_merge"], receipt) {
+				t.Fatalf("rebuild changed mismatched receipt or reservation: %v", rebuilt)
+			}
 		})
 	}
 }
@@ -304,7 +331,7 @@ func TestPreApprovalRehearsalEpicTaskMergeIdentity(t *testing.T) {
 	}
 	before := startEventCount(t, m.f.workspace)
 	original, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
-	m.mergedResponse()
+	m.mergedResponse(attempt)
 	// The lookup of the PR's reported commit returns another commit with
 	// exactly the expected parents, tree and branch tip.
 	const reported = "cccccccccccccccccccccccccccccccccccccccc"
@@ -319,7 +346,7 @@ func TestPreApprovalRehearsalEpicTaskMergeIdentity(t *testing.T) {
 	if shown["kept"] == nil || !reflect.DeepEqual(shown["kept"], original["kept"]) || !reflect.DeepEqual(shown["epic_merge"], original["epic_merge"]) || shown["epic_merge"].(map[string]any)["observation"] != nil {
 		t.Fatalf("identity refusal changed the reservation or pending receipt: %v", shown)
 	}
-	m.mergedResponse()
+	m.mergedResponse(attempt)
 	observed, err = mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
 	if err != nil || !observed.InEpic || observed.AttemptID != attempt.ID || observed.Commit.SHA != practiceMergedCommit || startEventCount(t, m.f.workspace) != before+1 {
 		t.Fatalf("consistent retry did not count the original attempt: %+v, %v", observed, err)

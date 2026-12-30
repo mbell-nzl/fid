@@ -62,6 +62,10 @@ func TestPreApprovalRehearsalEpicTaskMergeAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	at, err = time.Parse(time.RFC3339, attempt.At)
+	if err != nil {
+		t.Fatal(err)
+	}
 	observed := epicmerge.Observation{ID: "EMO-dry-run", AttemptID: attempt.ID, Actor: "agent:loop", At: at.Format(time.RFC3339), PR: permit.Request.PR, Repository: permit.Repository, State: "MERGED", Branch: permit.Request.Target.Branch, Head: permit.Request.Head, Commit: github.CommitFacts{SHA: practiceMergedCommit, Tree: permit.Tree, Parents: []string{permit.Request.Base, permit.Request.Head}}, TargetTip: practiceMergedCommit, MergedAt: at.Format(time.RFC3339)}
 	for _, tc := range []struct {
 		name   string
@@ -75,6 +79,10 @@ func TestPreApprovalRehearsalEpicTaskMergeAdmission(t *testing.T) {
 		{"closed with merge facts", func(_ *journal.Event, o *epicmerge.Observation) { o.State = "CLOSED" }},
 		{"open with merge facts", func(_ *journal.Event, o *epicmerge.Observation) { o.State = "OPEN" }},
 		{"wrong target", func(_ *journal.Event, o *epicmerge.Observation) { o.Branch = "trunk" }},
+		{"preceding merge", func(_ *journal.Event, o *epicmerge.Observation) {
+			o.MergedAt = at.Add(-time.Second).Format(time.RFC3339)
+		}},
+		{"cross repository", func(_ *journal.Event, o *epicmerge.Observation) { o.CrossRepository = true }},
 		{"missing release", func(e *journal.Event, _ *epicmerge.Observation) { e.Effects = e.Effects[:2] }},
 		{"missing state move", func(e *journal.Event, _ *epicmerge.Observation) { e.Effects = e.Effects[:1] }},
 		{"release another hold", func(e *journal.Event, _ *epicmerge.Observation) { e.Effects[2].PK["id"] = "HLD-other" }},

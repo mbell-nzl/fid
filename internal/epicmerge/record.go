@@ -118,7 +118,13 @@ func validTime(value string) bool {
 
 func (o Observation) Matches(a Attempt) bool {
 	p := a.Permit
-	return o.State == "MERGED" && o.Branch == p.Request.Target.Branch && !o.CrossRepository && o.Head == p.Request.Head &&
+	attempted, attemptErr := time.Parse(time.RFC3339, a.At)
+	merged, mergeErr := time.Parse(time.RFC3339, o.MergedAt)
+	// Both clocks report seconds and permission requires an open PR. Allow
+	// equality at that resolution. With unknown clock skew, an earlier
+	// reported merge requires reconciliation; there is no safe grace period.
+	return attemptErr == nil && mergeErr == nil && !merged.Before(attempted) &&
+		o.State == "MERGED" && o.Branch == p.Request.Target.Branch && !o.CrossRepository && o.Head == p.Request.Head &&
 		o.Commit.Tree == p.Tree && slices.Equal(o.Commit.Parents, []string{p.Request.Base, p.Request.Head}) &&
 		o.TargetTip == o.Commit.SHA
 }

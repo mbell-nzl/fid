@@ -1,0 +1,170 @@
+//go:build fid_epic_rehearsal
+
+package main
+
+import (
+	"context"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
+	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/mergework"
+	"github.com/mbell-nzl/fid/internal/reviewwork"
+)
+
+func TestPreApprovalRehearsalEpicTaskMergeRunGuard(t *testing.T) {
+	t.Parallel()
+	t.Run("pending and uncounted", func(t *testing.T) {
+		t.Parallel()
+		first, task := epicMergePair(t)
+		// A person can take over work in a different worktree even while
+		// the sequential scheduler would wait. Give that task real checks,
+		// a hand-off and reviews so only the merge guard can refuse it.
+		second := secondEpicMergeFixture(t, first, task, first.request.Base, true)
+		permit := second.permit(t)
+		assertSecondEpicMergeAdmission(t, second, permit, "")
+		attempt, err := mergework.RecordEpicMergeAttempt(context.Background(), first.options, first.permit(t), first.runner(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertSecondEpicMergeRefused(t, second, permit, attempt.ID)
+		first.mergedResponse(attempt)
+		// A retargeted merge leaves the epic branch at its original base.
+		first.remote["pr"].(map[string]any)["baseRefName"] = "other"
+		first.remote["git/ref/heads/"+url.PathEscape(first.request.Target.Branch)] = practiceBranchRef(first.request.Target.Branch, first.request.Base)
+		observed, err := mergework.ObserveEpicMerge(context.Background(), first.options, attempt.ID, first.runner(t))
+		if err == nil || observed.ID == "" || observed.InEpic {
+			t.Fatalf("expected durable uncounted observation: %+v, %v", observed, err)
+		}
+		assertSecondEpicMergeRefused(t, second, permit, attempt.ID)
+		if rebuilt := first.f.run("rebuild"); rebuilt.err != nil {
+			t.Fatalf("rebuild: %#v", rebuilt)
+		}
+		assertSecondEpicMergeRefused(t, second, permit, attempt.ID)
+	})
+	t.Run("verified", func(t *testing.T) {
+		t.Parallel()
+		first, task := epicMergePair(t)
+		attempt, err := mergework.RecordEpicMergeAttempt(context.Background(), first.options, first.permit(t), first.runner(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Use an actual two-parent commit in the temporary Git repository
+		// as the second task's new base after the first merge is counted.
+		merged := strings.TrimSpace(identityGit(t, first.f.workspace, "-c", "user.name=fid test", "-c", "user.email=fid@example.test", "-c", "commit.gpgsign=false",
+			"commit-tree", first.tree, "-p", first.request.Base, "-p", first.request.Head, "-m", "Merge first task"))
+		first.mergedResponse(attempt)
+		first.remote["pr"].(map[string]any)["mergeCommit"] = map[string]any{"oid": merged}
+		first.remote["git/commits/"+merged] = map[string]any{"sha": merged, "tree": first.tree, "parents": []string{first.request.Base, first.request.Head}}
+		first.remote["git/ref/heads/"+url.PathEscape(first.request.Target.Branch)] = practiceBranchRef(first.request.Target.Branch, merged)
+		observed, err := mergework.ObserveEpicMerge(context.Background(), first.options, attempt.ID, first.runner(t))
+		if err != nil || !observed.InEpic {
+			t.Fatalf("first merge did not count: %+v, %v", observed, err)
+		}
+		second := secondEpicMergeFixture(t, first, task, merged, false)
+		permit := second.permit(t)
+		assertSecondEpicMergeAdmission(t, second, permit, "")
+		before := startEventCount(t, second.f.workspace)
+		next, err := mergework.RecordEpicMergeAttempt(context.Background(), second.options, permit, second.runner(t))
+		if err != nil || next.ID == "" || next.Permit.TaskID != second.task || startEventCount(t, second.f.workspace) != before+1 {
+			t.Fatalf("verified first merge prevented the second attempt: %+v, %v", next, err)
+		}
+	})
+}
+
+func epicMergePair(t *testing.T) (*epicPermitFixture, string) {
+	t.Helper()
+	var second string
+	first := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {
+		created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Second work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "second-task"), "issue.create")
+		second = created["issue"].(map[string]any)["id"].(string)
+	})
+	return first, second
+}
+
+func secondEpicMergeFixture(t *testing.T, first *epicPermitFixture, task, base string, takeover bool) *epicPermitFixture {
+	t.Helper()
+	f := *first.f
+	f.t = t
+	f.workspace = gittest.AddWorktree(t, first.f.workspace)
+	identityGit(t, f.workspace, "checkout", "--detach", base)
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/"+first.request.Target.Branch, base)
+	actor := "agent:builder"
+	var hold string
+	if takeover {
+		actor = "human:mark"
+		taken, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", actor, "--model", "codex/gpt-6.1-sol", "--reason", "Prepare second task independently for the merge guard rehearsal"), "task.takeover")
+		hold = taken["hold_id"].(string)
+	} else {
+		hold = claimReportTask(t, &f, first.epic, task)
+	}
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", actor, "--idempotency-key", "second-start"), "task.start")
+	head := reportCommit(t, &f, "second.go")
+	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: first.request.Target.Branch, Body: "## Rollback\nRevert the second merge."}
+	facts := doneeval.GitHubFacts{PR: pr}
+	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", actor, "--idempotency-key", "second-check"), "check.execute")
+	handoff, _ := lifecycleResult(t, runEpicTargetHandoff(t, &f, doneRunner(t, facts, nil), "--json", "handoff", "--hold", hold, "--actor", actor, "--idempotency-key", "second-handoff", "--pr", pr.URL), "task.handoff")
+	lifecycleResult(t, recordReviewTask(t, &f, reviewInput(), "second-primary", "agent:reviewer", task), "review.record")
+	separate := reviewInput()
+	separate["stream"] = "separate"
+	separate["reviewer"].(map[string]any)["session_id"] = "second-separate-session"
+	lifecycleResult(t, recordReviewTask(t, &f, separate, "second-separate", "agent:reviewer", task), "review.record")
+	judge := judgeInput("MERGE")
+	delete(judge, "lane_raise")
+	lifecycleResult(t, recordReviewTask(t, &f, judge, "second-judge", "agent:sol-judge", task), "review.record")
+	options := first.options
+	options.WorkspaceRoot, options.TaskID = f.workspace, task
+	second := &epicPermitFixture{f: &f, epic: first.epic, task: task, options: options,
+		request: mergework.EpicMergeRequest{HandoffID: handoff["handoff_id"].(string), PR: pr.URL, Head: head, Base: base, Target: first.request.Target},
+		facts:   facts, tree: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", head+"^{tree}"))}
+	second.remote = second.greenResponses(t)
+	second.greenDefault(t, first.request.Base)
+	return second
+}
+
+// Admission is checked against a separately obtained permit, not a permit
+// fabricated from the first task's evidence.
+func assertSecondEpicMergeAdmission(t *testing.T, second *epicPermitFixture, permit mergework.EpicMergePermit, blockedBy string) {
+	t.Helper()
+	conn, err := reviewwork.OpenProjection(second.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	at := second.f.clock().UTC().Truncate(time.Second)
+	a := epicmerge.Attempt{ID: "EMA-dry-run-second", Attribution: epicmerge.Attribution, Method: "merge", At: at.Format(time.RFC3339), Permit: permit}
+	effect, err := journal.EpicMergeAttemptEffect(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := mergeAdmissionEvent(at, journal.EpicMergeAttemptFamily, journal.EpicMergeAttemptFamily, "epic-merge-attempt", a.ID, effect.Table, effect.Values)
+	err = journal.DryRunProjectEvent(conn, event)
+	if blockedBy == "" {
+		if err != nil {
+			t.Fatalf("otherwise eligible second attempt refused by admission: %v", err)
+		}
+	} else if err == nil || !strings.Contains(err.Error(), blockedBy) {
+		t.Errorf("second attempt admission must refuse naming %s: %v", blockedBy, err)
+	}
+}
+
+func assertSecondEpicMergeRefused(t *testing.T, second *epicPermitFixture, permit mergework.EpicMergePermit, blockedBy string) {
+	t.Helper()
+	before := startEventCount(t, second.f.workspace)
+	got, err := mergework.PrepareEpicMerge(context.Background(), second.options, second.request, second.runner(t))
+	if err == nil || !strings.Contains(err.Error(), blockedBy) || !reflect.DeepEqual(got, mergework.EpicMergePermit{}) {
+		t.Errorf("second merge permission must refuse naming %s: %+v, %v", blockedBy, got, err)
+	}
+	assertSecondEpicMergeAdmission(t, second, permit, blockedBy)
+	if startEventCount(t, second.f.workspace) != before {
+		t.Fatal("refused second attempt changed the ledger")
+	}
+	assertEpicTaskState(t, second.f.workspace, second.task, "in_review")
+}

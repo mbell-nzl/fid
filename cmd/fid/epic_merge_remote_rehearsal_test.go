@@ -28,7 +28,7 @@ func (m *epicPermitFixture) greenResponses(t *testing.T) map[string]any {
 	pr := m.facts.PR
 	head, base, branch := pr.HeadSHA, pr.BaseSHA, pr.BaseRef
 	workflow := map[string]any{"id": 23, "run_attempt": 1, "workflow_id": 8, "name": "ci", "path": ".github/workflows/ci.yml", "event": "pull_request", "head_sha": head, "head_branch": "task", "status": "completed", "conclusion": "success", "html_url": practiceRunURL,
-		"pull_requests": []any{map[string]any{"number": 63, "head": map[string]any{"ref": "task", "sha": head}, "base": map[string]any{"ref": branch, "sha": base}}}}
+		"pull_requests": []any{map[string]any{"number": pr.Number, "head": map[string]any{"ref": "task", "sha": head}, "base": map[string]any{"ref": branch, "sha": base}}}}
 	const started = "2026-12-25T10:00:00Z"
 	const finished = "2026-12-25T10:10:00Z"
 	var runs, jobs, required []map[string]any
@@ -109,7 +109,7 @@ func (m *epicPermitFixture) runner(t *testing.T) github.Runner {
 				t.Fatalf("request to another repository: %v", args)
 			}
 			key = strings.TrimPrefix(key, "/")
-		} else if len(args) != 7 || args[0] != "pr" || args[1] != "view" || args[2] != "63" || args[3] != "--repo" || args[4] != practiceRepo || args[5] != "--json" {
+		} else if len(args) != 7 || args[0] != "pr" || args[1] != "view" || args[2] != fmt.Sprint(m.facts.PR.Number) || args[3] != "--repo" || args[4] != practiceRepo || args[5] != "--json" {
 			t.Fatalf("unexpected GitHub request: %v", args)
 		}
 		response, ok := m.remote[key]

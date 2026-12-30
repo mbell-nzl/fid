@@ -3363,11 +3363,14 @@ also blocks further merge attempts in that run. The loop's merge caller will
 use these receipts when sending its request.
 
 `mergework.ObserveEpicMerge` reads the attempted PR and GitHub's immutable
-merge commit and records the actual target, head, ordered parents, tree and
-observed target tip. The task enters `in_epic` only when the PR targets the
-expected branch, its head and the merge's two parents match the attempt, the
-tree equals the tested hand-off tree, the target tip is the merge commit, and
-the hand-off still has its review reservation. If a takeover has released
+merge commit and records the actual target, head, ordered parents, tree,
+observed target tip, repository scope and merge time. The task enters `in_epic`
+only when the PR targets the expected branch within the run's repository, its
+head and the merge's two parents match the attempt, the tree equals the tested
+hand-off tree, the target tip is the merge commit, the reported merge time is
+at or after the attempt time, and the hand-off still has its review reservation.
+Both recorded times have second resolution. Earlier reported merges require
+reconciliation even if clock skew is possible. If a takeover has released
 that reservation, the merge observation survives without changing the task's
 state or its replacement hold. A mismatch or a PR closed without merging is
 retained as an observation requiring reconciliation. An open PR or a failed

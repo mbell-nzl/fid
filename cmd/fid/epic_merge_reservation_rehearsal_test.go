@@ -40,7 +40,7 @@ func TestPreApprovalRehearsalEpicTaskMergeCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.mergedResponse()
+	m.mergedResponse(attempt)
 	before := startEventCount(t, m.f.workspace)
 	t.Run("journal admission", func(t *testing.T) {
 		if err := journal.DryRunProjectEvent(conn, cancel); err == nil || !strings.Contains(err.Error(), attempt.ID) {
@@ -136,7 +136,7 @@ func TestPreApprovalRehearsalEpicTaskMergeTakeover(t *testing.T) {
 	if replacement == taken["previous_hold_id"] || taken["previous_hold_id"] == nil {
 		t.Fatalf("takeover did not replace the hand-off reservation: %v", taken)
 	}
-	m.mergedResponse()
+	m.mergedResponse(attempt)
 	before := startEventCount(t, m.f.workspace)
 	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
 	if err == nil || observed.ID == "" || observed.InEpic || observed.Commit.SHA != practiceMergedCommit || startEventCount(t, m.f.workspace) != before+1 {

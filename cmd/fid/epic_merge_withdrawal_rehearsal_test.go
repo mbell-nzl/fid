@@ -34,7 +34,7 @@ func TestPreApprovalRehearsalEpicTaskMergeAfterWithdrawal(t *testing.T) {
 		t.Fatalf("withdrawal did not report pending attempt: %v", withdrawn)
 	}
 	assertMergeRestartRefused(t, m, attempt.ID)
-	m.mergedResponse()
+	m.mergedResponse(attempt)
 	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
 	if err != nil || !observed.InEpic {
 		t.Fatalf("withdrawal lost already sent merge: %+v, %v", observed, err)
@@ -85,7 +85,7 @@ func TestPreApprovalRehearsalEpicTaskMergeWithdrawalPrompts(t *testing.T) {
 			lifecycleResult(t, m.f.run("--json", "epic", "withdraw", m.epic, "--actor", "human:mark", "--reason", "Stop during send"), "epic.withdraw")
 			assertWithdrawnPendingPrompt(t, m, sibling, attempt.ID)
 			if state == "MERGED" {
-				m.mergedResponse()
+				m.mergedResponse(attempt)
 				m.remote["pr"].(map[string]any)["baseRefName"] = "trunk"
 			} else {
 				m.remote["pr"].(map[string]any)["state"] = "CLOSED"
@@ -229,7 +229,7 @@ func TestPreApprovalRehearsalEpicTaskMergeMovedPending(t *testing.T) {
 		}
 	}
 	refuseNewRun()
-	m.mergedResponse()
+	m.mergedResponse(attempt)
 	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
 	if err == nil || observed.ID == "" || observed.InEpic {
 		t.Fatalf("moved task counted in its new epic: %+v, %v", observed, err)
@@ -264,7 +264,7 @@ func TestPreApprovalRehearsalEpicTaskMergeMovedIntoOpenRun(t *testing.T) {
 			assertMovedMergeReapprovalRefused(t, m, id, attempt.ID)
 
 			if state == "MERGED" {
-				m.mergedResponse()
+				m.mergedResponse(attempt)
 			} else {
 				m.remote["pr"].(map[string]any)["state"] = "CLOSED"
 			}

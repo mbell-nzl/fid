@@ -121,7 +121,7 @@ func observationRefusal(o epicmerge.Observation) error {
 		return fmt.Errorf("epic merge attempt %s: GitHub reports PR closed without merging", o.AttemptID)
 	}
 	if !o.InEpic {
-		return fmt.Errorf("epic merge %s does not match the permitted parents, tree, branch tip or task reservation; reconcile the run", o.Commit.SHA)
+		return fmt.Errorf("epic merge %s could not be verified against the attempt's time, PR, parents, tree, branch tip and task reservation; reconcile the run", o.Commit.SHA)
 	}
 	return nil
 }
