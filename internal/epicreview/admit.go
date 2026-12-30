@@ -62,17 +62,18 @@ func reviewsComplete(records map[string]Record) bool {
 }
 
 // A task's builder is attributed by hold actor, as in task review admission.
-// The loop also records its fresh session UUID in the start, check and hand-off
-// idempotency keys. Check those explicitly so relabelling the actor cannot
-// reuse a recorded builder session. A check key can point to the request
-// itself or its latest check start. A task reviewer may return in a new
-// session under the same configured actor.
+// The loop also records its fresh session UUID in the start, check, hand-off
+// and usage idempotency keys. Check those explicitly so relabelling the actor
+// cannot reuse a recorded session. A check key can point to the request itself
+// or its latest check start. Usage can be the only record naming a resumed
+// builder session. A task reviewer may return in a new session under the
+// same configured actor.
 func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer reviewrecord.Reviewer) error {
 	for _, task := range run.Plan.Snapshot.Tasks {
 		if task.Kind != "task" {
 			continue
 		}
-		var built bool
+		var built, used bool
 		err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM holds WHERE task_id=? AND (actor=? OR id=?))
  OR EXISTS(SELECT 1 FROM idempotency_results WHERE result_entity_id=? AND
  ((operation_scope LIKE 'task.start:%' AND idempotency_key=?) OR
@@ -81,14 +82,21 @@ func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer review
  LEFT JOIN check_starts s ON s.id=i.result_entity_id
  JOIN check_requests c ON c.id=COALESCE(s.request_id,i.result_entity_id)
  WHERE c.task_id=? AND i.operation_scope LIKE 'check.execute:%' AND
- (i.idempotency_key=? OR substr(i.idempotency_key,1,length(?))=?))`,
+ (i.idempotency_key=? OR substr(i.idempotency_key,1,length(?))=?)),
+ EXISTS(SELECT 1 FROM idempotency_results i
+ JOIN usage_sessions u ON u.id=i.result_entity_id
+ WHERE u.task_id=? AND i.operation_scope LIKE 'usage.record:%' AND i.idempotency_key=?)`,
 			task.ID, reviewer.Actor, reviewer.SessionID, task.ID, reviewer.SessionID+"-start", reviewer.SessionID+"-handoff",
-			task.ID, reviewer.SessionID+"-check", reviewer.SessionID+"-check-", reviewer.SessionID+"-check-").Scan(&built)
+			task.ID, reviewer.SessionID+"-check", reviewer.SessionID+"-check-", reviewer.SessionID+"-check-",
+			task.ID, reviewer.SessionID+"-usage").Scan(&built, &used)
 		if err != nil {
 			return err
 		}
 		if built {
 			return fmt.Errorf("whole-epic reviewer built task %s", task.ID)
+		}
+		if used {
+			return fmt.Errorf("whole-epic reviewer has a recorded session for task %s", task.ID)
 		}
 		rounds, err := reviewrecord.Read(q, task.ID)
 		if err != nil {

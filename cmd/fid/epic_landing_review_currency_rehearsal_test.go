@@ -3,11 +3,13 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicwork"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -79,32 +81,95 @@ func TestPreApprovalRehearsalLandingReviewPlanCurrency(t *testing.T) {
 	}
 }
 
-func TestPreApprovalRehearsalLandingReviewChanges(t *testing.T) {
+func TestPreApprovalRehearsalLandingReviewResumedBuilderSession(t *testing.T) {
 	t.Parallel()
-	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 	if approved.err != nil {
 		t.Fatalf("pre-approval: %#v", approved)
 	}
+	firstHold := reportStart(t, f, epic, task)
+	lifecycleResult(t, f.run("--json", "park", "--hold", firstHold, "--actor", "agent:builder", "--interrupted", "--reason", "Interrupted", "--idempotency-key", "initial-park"), "hold.park")
+	resumed, _ := lifecycleResult(t, f.run("--json", "next", "--claim", "--epic", epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	hold := resumed["hold"].(map[string]any)
+	if resumed["kind"] != "resume" || hold["replaces"] != firstHold {
+		t.Fatalf("expected resumed task: %v", resumed)
+	}
+	resumeHold := hold["id"].(string)
+	beforeStart := startEventCount(t, f.workspace)
+	_, event := lifecycleResult(t, f.run("--json", "start", "--hold", resumeHold, "--actor", "agent:builder", "--idempotency-key", "resumed-session-start"), "task.start")
+	if event != nil || startEventCount(t, f.workspace) != beforeStart {
+		t.Fatalf("already bound resume unexpectedly wrote a start event: %v", event)
+	}
+	reportCommit(t, f, "notes.md")
+	// The session stops before checks or hand-off; only its usage key names it.
+	output := filepath.Join(t.TempDir(), "agent.stdout")
+	writeBackupTestFile(t, output, `{"type":"turn.completed","usage":{"input_tokens":20,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0}}`)
+	usage, _ := lifecycleResult(t, f.run("--json", "usage", "record", "--hold", resumeHold, "--actor", "agent:builder", "--tool", "codex", "--tool-output", output, "--idempotency-key", "resumed-session-usage"), "usage.record")
+	record := usage["usage"].(map[string]any)
+	if record["task_id"] != task || record["hold_id"] != resumeHold || record["role"] != "build" {
+		t.Fatalf("usage did not identify the resumed builder: %v", record)
+	}
+	lifecycleResult(t, f.run("--json", "park", "--hold", resumeHold, "--actor", "agent:builder", "--interrupted", "--reason", "Interrupted again", "--idempotency-key", "second-park"), "hold.park")
+	// Usage on a task outside the approved epic must not exclude its session.
+	other := *f
+	other.workspace = gittest.AddWorktree(t, f.workspace)
+	created, _ := lifecycleResult(t, other.run("--json", "issue", "create", "--kind", "task", "--title", "Unrelated work", "--lane", "routine", "--actor", "human:mark", "--idempotency-key", "other-task"), "issue.create")
+	otherTask := created["issue"].(map[string]any)["id"].(string)
+	claimed, _ := lifecycleResult(t, other.run("--json", "next", "--claim", "--actor", "agent:alias", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	if claimed["task"].(map[string]any)["id"] != otherTask {
+		t.Fatalf("expected unrelated task: %v", claimed)
+	}
+	otherHold := claimed["hold"].(map[string]any)["id"].(string)
+	lifecycleResult(t, other.run("--json", "start", "--hold", otherHold, "--actor", "agent:alias", "--idempotency-key", "other-start"), "task.start")
+	lifecycleResult(t, other.run("--json", "usage", "record", "--hold", otherHold, "--actor", "agent:alias", "--tool", "codex", "--tool-output", output, "--idempotency-key", "fresh-session-usage"), "usage.record")
 	o := reviewRunOptions(f, epic)
 	b := *readLandingEvidence(t, o).Binding
-	input := landingReviewInput(epicreview.Primary, "agent:reviewer", "changes")
-	input.Verdict = "CHANGES"
-	input.Findings = []reviewrecord.FindingInput{{Profile: "code", Severity: "major", Summary: "Whole-epic defect", Evidence: "Combined changes disagree", Fix: "Resolve the conflict"}}
-	receipt, err := epicwork.RecordLandingReview(o, b, input)
-	if err != nil || receipt.Review == nil || receipt.Review.Verdict != "CHANGES" || len(receipt.Review.Findings) != 1 || receipt.Review.Findings[0].Summary != "Whole-epic defect" {
-		t.Fatalf("review asking for changes lost its finding: %+v %v", receipt, err)
+	before := startEventCount(t, f.workspace)
+	if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", "resumed-session")); err == nil || !strings.Contains(err.Error(), "recorded session for task "+task) || startEventCount(t, f.workspace) != before {
+		t.Fatalf("resumed builder session relabelled as a reviewer: %v", err)
 	}
-	if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Separate, "agent:reviewer", "separate")); err == nil || !strings.Contains(err.Error(), "approving primary") {
-		t.Fatalf("separate review counted after primary changes: %v", err)
-	}
-	if _, err := epicwork.RecordLandingRollback(o, b, "Revert the whole epic."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Judge, "agent:judge", "judge")); err == nil || !strings.Contains(err.Error(), "two approving reviews") {
-		t.Fatalf("judge counted after primary changes: %v", err)
-	}
-	if readLandingEvidence(t, o).Complete {
-		t.Fatal("changes verdict counted as approval")
+	recordWholeReview(t, o, b, epicreview.Primary, "agent:alias", "fresh-session")
+}
+
+func TestPreApprovalRehearsalLandingReviewChanges(t *testing.T) {
+	t.Parallel()
+	for _, stream := range []string{epicreview.Primary, epicreview.Separate} {
+		t.Run(stream, func(t *testing.T) {
+			t.Parallel()
+			f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+			approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+			if approved.err != nil {
+				t.Fatalf("pre-approval: %#v", approved)
+			}
+			o := reviewRunOptions(f, epic)
+			b := *readLandingEvidence(t, o).Binding
+			if stream == epicreview.Separate {
+				recordWholeReview(t, o, b, epicreview.Primary, "agent:reviewer", "primary")
+			}
+			input := landingReviewInput(stream, "agent:reviewer", "changes")
+			input.Verdict = "CHANGES"
+			input.Findings = []reviewrecord.FindingInput{{Profile: "code", Severity: "major", Summary: "Whole-epic defect", Evidence: "Combined changes disagree", Fix: "Resolve the conflict"}}
+			receipt, err := epicwork.RecordLandingReview(o, b, input)
+			if err != nil || receipt.Review == nil || receipt.Review.Verdict != "CHANGES" || len(receipt.Review.Findings) != 1 || receipt.Review.Findings[0].Summary != "Whole-epic defect" {
+				t.Fatalf("review asking for changes lost its finding: %+v %v", receipt, err)
+			}
+			if stream == epicreview.Primary {
+				before := startEventCount(t, f.workspace)
+				if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Separate, "agent:reviewer", "separate")); err == nil || !strings.Contains(err.Error(), "approving primary") || startEventCount(t, f.workspace) != before {
+					t.Fatalf("separate review counted after primary changes: %v", err)
+				}
+			}
+			if _, err := epicwork.RecordLandingRollback(o, b, "Revert the whole epic."); err != nil {
+				t.Fatal(err)
+			}
+			before := startEventCount(t, f.workspace)
+			if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Judge, "agent:judge", "judge")); err == nil || !strings.Contains(err.Error(), "two approving reviews") || startEventCount(t, f.workspace) != before {
+				t.Fatalf("judge counted after %s changes: %v", stream, err)
+			}
+			if readLandingEvidence(t, o).Complete {
+				t.Fatal("changes verdict counted as approval")
+			}
+		})
 	}
 }
