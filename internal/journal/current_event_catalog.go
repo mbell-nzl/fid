@@ -36,6 +36,9 @@ func currentEffectKey(table, op string) string { return table + "/" + op }
 // Retained Event-v2 families keep their accepted Effect grammar. Lean families
 // check every stage in order; older Issue writers also retain SQL guards.
 var retainedCurrentRules = map[string]currentEventRule{
+	EpicLandingReviewFamily:       currentRule("epic-landing-review", workActors, currentStage(1, currentEffectKey("epic_landing_reviews", "insert"))),
+	EpicLandingReviewAnswerFamily: currentRule("epic-landing-review-answer", personActors, currentStage(1, currentEffectKey("epic_landing_review_answers", "insert"))),
+
 	EpicMergeAttemptFamily:     currentRule("epic-merge-attempt", "agent", currentStage(1, currentEffectKey("epic_task_merge_attempts", "insert"))),
 	EpicMergeObservationFamily: currentRule("epic-merge-observation", "agent", currentStage(1, currentEffectKey("epic_task_merge_observations", "insert")), currentStage(0, currentEffectKey("issues", "update")), currentStage(0, currentEffectKey("holds", "update"))),
 	"epic.reapprove":           currentRule("epic", personActors, currentStage(1, currentEffectKey("epic_run_reapprovals", "insert"))),

@@ -1523,3 +1523,34 @@ from release or replacement until a confirmed unmerged closure or landing.
 The archive schema advances to 61. The down migration removes the new tables
 and state before records exist. After writes of these families, fix forward
 from the canonical journal.
+
+
+### FID-43beae — Whole-epic review evidence
+
+Migration `0062_epic_landing_reviews` and projection cache version 45 install
+`epic_landing_reviews` and `epic_landing_review_answers`. The review table
+has `id` (PK), `epic_run_id` (FK), `approval_id`, `head`, `kind` and
+`record_json`. Each run, approval, head and kind is unique. The four kinds
+are primary, separate, rollback and judge. The immutable record retains
+the epic, run, approval, exact head, recording attribution and review
+input or rollback text.
+
+`epic.landing-review-recorded` inserts one review receipt. Admission binds
+its columns and attribution to the Event, checks the currently recorded run
+approval and requires the reviewer's independence from task work and other
+whole-epic review sessions. A separate review requires an approved primary.
+A judge requires both approvals and rollback for the same binding.
+Journal admission uses the recorded plan and session history, without
+requiring historical Git objects. The live writer additionally requires
+a rehearsal build and the current locally observed epic branch head.
+
+`epic.landing-review-answered` inserts one disclosure receipt, keyed by
+`judge_id` (PK/FK), with `record_json` retaining the person's first
+decision, reason, actor, time and exact judge binding. It accepts a person
+actor and one of accept, send-back and refuse. The later landing-decision
+writer owns this receipt; it supplies no landing permission by itself.
+A read view reveals only the judge whose receipt has such an answer.
+Both families undergo the same validation on append, replay and archive
+import. The archive schema advances to 62. Before any new records exist,
+the down migration removes both tables. After these records are written,
+fix forward from the journal.

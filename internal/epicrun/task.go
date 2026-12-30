@@ -246,15 +246,54 @@ func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.Task
 	if withdrawal != nil {
 		return nil, fmt.Errorf("task %s targets %s: epic run is withdrawn", task, run.Branch)
 	}
-	p, err := epicplan.Preview(q, run.EpicID)
+	current, err := recordedPlanCurrent(q, *run)
 	if err != nil {
 		return nil, err
 	}
-	binding, err := epicplan.BoundRunDocuments(q, run.EpicID, p.Binding, run.Plan.Snapshot.Documents)
-	if err != nil || p.State == "done" || p.State == "cancelled" || !reflect.DeepEqual(binding, run.Plan) || !slices.Equal(CancelledTasks(p), run.Cancelled) {
+	if !current {
 		return nil, fmt.Errorf("task %s targets %s: epic run plan changed", task, run.Branch)
 	}
 	return run, nil
+}
+
+// ValidateRecordedApproval checks an epic-wide receipt's historical run and
+// approval identity without consulting Git or the rehearsal runtime gate.
+func ValidateRecordedApproval(q epicplan.Queryer, epic, runID, approvalID string) (Permission, error) {
+	open, err := Open(q)
+	if err != nil {
+		return Permission{}, err
+	}
+	if open == nil || open.ID != runID || open.EpicID != epic {
+		return Permission{}, fmt.Errorf("receipt requires the open epic run")
+	}
+	history, err := ReadReapprovals(q, runID)
+	if err != nil {
+		return Permission{}, err
+	}
+	run := Approved(*open, history)
+	if run.ApprovalID != approvalID {
+		return Permission{}, fmt.Errorf("receipt requires the current epic approval")
+	}
+	current, err := recordedPlanCurrent(q, run)
+	if err != nil {
+		return Permission{}, err
+	}
+	if !current {
+		return Permission{}, fmt.Errorf("epic run plan changed")
+	}
+	return run, nil
+}
+
+func recordedPlanCurrent(q epicplan.Queryer, run Permission) (bool, error) {
+	p, err := epicplan.Preview(q, run.EpicID)
+	if err != nil {
+		return false, err
+	}
+	if run.Plan.Snapshot == nil || run.Plan.Snapshot.Documents == nil {
+		return false, fmt.Errorf("epic run has no full plan binding")
+	}
+	binding, err := epicplan.BoundRunDocuments(q, run.EpicID, p.Binding, run.Plan.Snapshot.Documents)
+	return err == nil && p.State != "done" && p.State != "cancelled" && reflect.DeepEqual(binding, run.Plan) && slices.Equal(CancelledTasks(p), run.Cancelled), nil
 }
 
 // RefuseOrdinary keeps the existing merge and completion mechanisms away

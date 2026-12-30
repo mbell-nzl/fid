@@ -12,6 +12,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
@@ -56,6 +57,8 @@ func validateEmbeddedJSON(event Event) error {
 // still check their complete records. Structs fold keys like encoding/json;
 // map/interface destinations keep exact keys at every nested map boundary.
 var embeddedJSONTypes = map[string]reflect.Type{
+	"epic_landing_reviews.record_json":               reflect.TypeFor[epicreview.Record](),
+	"epic_landing_review_answers.record_json":        reflect.TypeFor[epicreview.Answer](),
 	"epic_task_merge_attempts.record_json":           reflect.TypeFor[epicmerge.Attempt](),
 	"epic_task_merge_observations.record_json":       reflect.TypeFor[epicmerge.Observation](),
 	"epic_run_reapprovals.record_json":               reflect.TypeFor[epicrun.Reapproval](),

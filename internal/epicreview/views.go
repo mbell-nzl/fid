@@ -1,0 +1,119 @@
+package epicreview
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+)
+
+type View struct {
+	Record
+	Current bool    `json:"current"`
+	Sealed  bool    `json:"sealed,omitempty"`
+	Answer  *Answer `json:"answer,omitempty"`
+}
+
+type Evidence struct {
+	Binding  *Binding `json:"binding,omitempty"`
+	Records  []View   `json:"records"`
+	Complete bool     `json:"complete"`
+}
+
+func decodeRecord(raw string) (Record, error) {
+	var r Record
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		return r, err
+	}
+	return r, r.Validate()
+}
+
+func read(q reviewrecord.Queryer, runID string) ([]Record, error) {
+	rows, err := q.Query(`SELECT record_json FROM epic_landing_reviews WHERE epic_run_id=? ORDER BY rowid`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var records []Record
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		r, err := decodeRecord(raw)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, r)
+	}
+	return records, rows.Err()
+}
+
+func readAnswer(q reviewrecord.Queryer, judgeID string) (*Answer, error) {
+	var raw string
+	err := q.QueryRow(`SELECT record_json FROM epic_landing_review_answers WHERE judge_id=?`, judgeID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var a Answer
+	if err := json.Unmarshal([]byte(raw), &a); err != nil {
+		return nil, err
+	}
+	if err := a.Validate(); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// Visible returns a receipt safe for human and JSON output. Even provenance,
+// reviewer attribution and verification text from a sealed judge are hidden.
+func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
+	v := View{Record: r, Current: current != nil && r.Binding == *current}
+	if r.Kind != Judge {
+		return v, nil
+	}
+	answer, err := readAnswer(q, r.ID)
+	if err != nil {
+		return View{}, err
+	}
+	if answer != nil {
+		if answer.JudgeID != r.ID || answer.Binding != r.Binding {
+			return View{}, fmt.Errorf("epic judge answer binding differs")
+		}
+		v.Answer = answer
+		return v, nil
+	}
+	v.Sealed = true
+	v.Record = Record{ID: r.ID, Kind: Judge, Binding: r.Binding}
+	return v, nil
+}
+
+// Read returns historical receipts for a run and counts only the supplied
+// current binding. A nil binding (for example, offline or paused) counts none.
+// Completeness is evidence presence; it does not authorize landing or expose
+// the judge's verdict.
+func Read(q reviewrecord.Queryer, runID string, current *Binding) (Evidence, error) {
+	result := Evidence{Binding: current, Records: []View{}}
+	records, err := read(q, runID)
+	if err != nil {
+		return Evidence{}, err
+	}
+	counting := map[string]Record{}
+	for _, r := range records {
+		visible, err := Visible(q, r, current)
+		if err != nil {
+			return Evidence{}, err
+		}
+		result.Records = append(result.Records, visible)
+		if visible.Current {
+			counting[r.Kind] = r
+		}
+	}
+	result.Complete = reviewsComplete(counting) && counting[Judge].ID != ""
+	return result, nil
+}

@@ -1,0 +1,132 @@
+package epicreview
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+)
+
+// Admit is used for live append, journal replay and archive import. The
+// writer observes the branch tip locally; historical admission needs only
+// the recorded commit identity and the plan and review history at this event.
+func Admit(q reviewrecord.Queryer, r Record) error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	b := r.Binding
+	run, err := epicrun.ValidateRecordedApproval(q, b.EpicID, b.RunID, b.ApprovalID)
+	if err != nil {
+		return err
+	}
+	records, err := read(q, b.RunID)
+	if err != nil {
+		return err
+	}
+	current := map[string]Record{}
+	for _, prior := range records {
+		if prior.Binding == b {
+			current[prior.Kind] = prior
+		}
+		if r.Review != nil && prior.Review != nil && r.Review.Reviewer.SessionID == prior.Review.Reviewer.SessionID {
+			return fmt.Errorf("whole-epic review requires a fresh session")
+		}
+	}
+	if _, exists := current[r.Kind]; exists {
+		return fmt.Errorf("epic %s already recorded for this approval and head", r.Kind)
+	}
+	if r.Review != nil {
+		if err := independent(q, run, r.Review.Reviewer); err != nil {
+			return err
+		}
+	}
+	if r.Kind == Separate && !approved(current[Primary]) {
+		return fmt.Errorf("separate epic review requires an approving primary review of this head")
+	}
+	if r.Kind == Judge && !reviewsComplete(current) {
+		return fmt.Errorf("epic judge requires two approving reviews and rollback evidence for this head")
+	}
+	return nil
+}
+
+func approved(r Record) bool {
+	return r.Review != nil && r.Review.Verdict == "APPROVE"
+}
+
+func reviewsComplete(records map[string]Record) bool {
+	return approved(records[Primary]) && approved(records[Separate]) && strings.TrimSpace(records[Rollback].Rollback) != ""
+}
+
+// A task's builder is attributed by hold actor, as in task review admission.
+// The loop also records its fresh session UUID in the start, check and hand-off
+// idempotency keys. Check those explicitly so relabelling the actor cannot
+// reuse a recorded builder session. A task reviewer may return in a new
+// session under the same configured actor.
+func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer reviewrecord.Reviewer) error {
+	for _, task := range run.Plan.Snapshot.Tasks {
+		if task.Kind != "task" {
+			continue
+		}
+		var built bool
+		err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM holds WHERE task_id=? AND (actor=? OR id=?))
+ OR EXISTS(SELECT 1 FROM idempotency_results WHERE result_entity_id=? AND
+ ((operation_scope LIKE 'task.start:%' AND idempotency_key=?) OR
+ (operation_scope LIKE 'task.handoff:%' AND idempotency_key=?)))
+ OR EXISTS(SELECT 1 FROM idempotency_results i JOIN check_requests c ON c.id=i.result_entity_id
+ WHERE c.task_id=? AND i.operation_scope LIKE 'check.execute:%' AND
+ (i.idempotency_key=? OR substr(i.idempotency_key,1,length(?))=?))`,
+			task.ID, reviewer.Actor, reviewer.SessionID, task.ID, reviewer.SessionID+"-start", reviewer.SessionID+"-handoff",
+			task.ID, reviewer.SessionID+"-check", reviewer.SessionID+"-check-", reviewer.SessionID+"-check-").Scan(&built)
+		if err != nil {
+			return err
+		}
+		if built {
+			return fmt.Errorf("whole-epic reviewer built task %s", task.ID)
+		}
+		rounds, err := reviewrecord.Read(q, task.ID)
+		if err != nil {
+			return err
+		}
+		for _, round := range rounds {
+			if round.Reviewer.SessionID == reviewer.SessionID {
+				return fmt.Errorf("whole-epic reviewer already reviewed task %s in this session", task.ID)
+			}
+		}
+		var claimed bool
+		if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM review_claims WHERE task_id=? AND id=?)`, task.ID, reviewer.SessionID).Scan(&claimed); err != nil {
+			return err
+		}
+		if claimed {
+			return fmt.Errorf("whole-epic reviewer already held a review of task %s", task.ID)
+		}
+	}
+	return nil
+}
+
+// AdmitAnswer binds disclosure to one recorded judge and a person's answer.
+// A new head or run has a different judge receipt, which remains sealed.
+func AdmitAnswer(q reviewrecord.Queryer, answer Answer) error {
+	if err := answer.Validate(); err != nil {
+		return err
+	}
+	var raw string
+	if err := q.QueryRow(`SELECT record_json FROM epic_landing_reviews WHERE id=?`, answer.JudgeID).Scan(&raw); err != nil {
+		return fmt.Errorf("read answered epic judge: %w", err)
+	}
+	r, err := decodeRecord(raw)
+	if err != nil {
+		return err
+	}
+	if r.Kind != Judge || r.Binding != answer.Binding {
+		return fmt.Errorf("answer differs from the recorded epic judge")
+	}
+	prior, err := readAnswer(q, r.ID)
+	if err != nil {
+		return err
+	}
+	if prior != nil {
+		return fmt.Errorf("epic judge already has a person's answer")
+	}
+	return nil
+}

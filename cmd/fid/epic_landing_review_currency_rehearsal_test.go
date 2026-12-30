@@ -1,0 +1,99 @@
+//go:build fid_epic_rehearsal
+
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/epicreview"
+	"github.com/mbell-nzl/fid/internal/epicwork"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+)
+
+func TestPreApprovalRehearsalLandingReviewPlanCurrency(t *testing.T) {
+	t.Parallel()
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	approve := func() {
+		t.Helper()
+		approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+		if approved.err != nil {
+			t.Fatalf("pre-approval: %#v", approved)
+		}
+	}
+	approve()
+	o := reviewRunOptions(f, epic)
+	b := *readLandingEvidence(t, o).Binding
+	judge := completeLandingReviews(t, o, b, "first")
+	addPlanCriterion(t, f, task, "New requirement", 1)
+	refuseCurrent := func(want string) {
+		t.Helper()
+		before := startEventCount(t, f.workspace)
+		if _, err := epicwork.RecordLandingRollback(o, b, "Rollback for an outdated plan"); err == nil || !strings.Contains(err.Error(), want) || startEventCount(t, f.workspace) != before {
+			t.Fatalf("outdated binding accepted: %v", err)
+		}
+	}
+	refuseCurrent("paused")
+	paused := readLandingEvidence(t, o)
+	if paused.Complete || paused.Binding != nil || len(paused.Records) != 4 {
+		t.Fatalf("paused plan still counted: %+v", paused)
+	}
+	approve()
+	reapproved := readLandingEvidence(t, o)
+	if reapproved.Complete || reapproved.Binding == nil || reapproved.Binding.Head != b.Head || reapproved.Binding.ApprovalID == b.ApprovalID {
+		t.Fatalf("renewed approval inherited prior receipts: %+v", reapproved)
+	}
+	for _, receipt := range reapproved.Records {
+		if receipt.Current {
+			t.Fatalf("receipt from the previous approval counted: %+v", receipt)
+		}
+	}
+	refuseCurrent("current approval")
+	b = *reapproved.Binding
+	newJudge := completeLandingReviews(t, o, b, "second")
+	if newJudge.ID == judge.ID || !readLandingEvidence(t, o).Complete {
+		t.Fatal("new approval failed to record its own evidence")
+	}
+	lifecycleResult(t, f.run("--json", "epic", "withdraw", epic, "--actor", "human:mark", "--reason", "Stop the run"), "epic.withdraw")
+	refuseCurrent("withdrawn")
+	withdrawn := readLandingEvidence(t, o)
+	if withdrawn.Complete || withdrawn.Binding != nil || len(withdrawn.Records) != 8 {
+		t.Fatalf("withdrawn approval still counted: %+v", withdrawn)
+	}
+	approve()
+	fresh := readLandingEvidence(t, o)
+	if fresh.Complete || fresh.Binding == nil || fresh.Binding.RunID == b.RunID || fresh.Binding.Head != b.Head || len(fresh.Records) != 0 {
+		t.Fatalf("new run inherited prior run receipts: %+v", fresh)
+	}
+	refuseCurrent("changed")
+}
+
+func TestPreApprovalRehearsalLandingReviewChanges(t *testing.T) {
+	t.Parallel()
+	f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if approved.err != nil {
+		t.Fatalf("pre-approval: %#v", approved)
+	}
+	o := reviewRunOptions(f, epic)
+	b := *readLandingEvidence(t, o).Binding
+	input := landingReviewInput(epicreview.Primary, "agent:reviewer", "changes")
+	input.Verdict = "CHANGES"
+	input.Findings = []reviewrecord.FindingInput{{Profile: "code", Severity: "major", Summary: "Whole-epic defect", Evidence: "Combined changes disagree", Fix: "Resolve the conflict"}}
+	receipt, err := epicwork.RecordLandingReview(o, b, input)
+	if err != nil || receipt.Review == nil || receipt.Review.Verdict != "CHANGES" || len(receipt.Review.Findings) != 1 || receipt.Review.Findings[0].Summary != "Whole-epic defect" {
+		t.Fatalf("review asking for changes lost its finding: %+v %v", receipt, err)
+	}
+	if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Separate, "agent:reviewer", "separate")); err == nil || !strings.Contains(err.Error(), "approving primary") {
+		t.Fatalf("separate review counted after primary changes: %v", err)
+	}
+	if _, err := epicwork.RecordLandingRollback(o, b, "Revert the whole epic."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Judge, "agent:judge", "judge")); err == nil || !strings.Contains(err.Error(), "two approving reviews") {
+		t.Fatalf("judge counted after primary changes: %v", err)
+	}
+	if readLandingEvidence(t, o).Complete {
+		t.Fatal("changes verdict counted as approval")
+	}
+}
