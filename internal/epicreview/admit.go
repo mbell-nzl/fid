@@ -62,12 +62,12 @@ func reviewsComplete(records map[string]Record) bool {
 }
 
 // A task's builder is attributed by hold actor, as in task review admission.
-// The loop also records its fresh session UUID in the start, check, hand-off
-// and usage idempotency keys. Check those explicitly so relabelling the actor
-// cannot reuse a recorded session. A check key can point to the request itself
-// or its latest check start. Usage can be the only record naming a resumed
-// builder session. A task reviewer may return in a new session under the
-// same configured actor.
+// The loop also records its fresh session UUID in the start, check, hand-off,
+// waiting and usage idempotency keys. Check those explicitly so relabelling
+// the actor cannot reuse a recorded session. A check key can point to the
+// request itself or its latest check start. A waiting question or usage can
+// be the only record naming a resumed builder session. A task reviewer may
+// return in a new session under the same configured actor.
 func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer reviewrecord.Reviewer) error {
 	for _, task := range run.Plan.Snapshot.Tasks {
 		if task.Kind != "task" {
@@ -79,6 +79,9 @@ func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer review
  ((operation_scope LIKE 'task.start:%' AND idempotency_key=?) OR
  (operation_scope LIKE 'task.handoff:%' AND idempotency_key=?)))
  OR EXISTS(SELECT 1 FROM idempotency_results i
+ JOIN holds h ON h.id=i.result_entity_id
+ WHERE h.task_id=? AND i.operation_scope LIKE 'hold.park:%' AND i.idempotency_key=?)
+ OR EXISTS(SELECT 1 FROM idempotency_results i
  LEFT JOIN check_starts s ON s.id=i.result_entity_id
  JOIN check_requests c ON c.id=COALESCE(s.request_id,i.result_entity_id)
  WHERE c.task_id=? AND i.operation_scope LIKE 'check.execute:%' AND
@@ -87,6 +90,7 @@ func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer review
  JOIN usage_sessions u ON u.id=i.result_entity_id
  WHERE u.task_id=? AND i.operation_scope LIKE 'usage.record:%' AND i.idempotency_key=?)`,
 			task.ID, reviewer.Actor, reviewer.SessionID, task.ID, reviewer.SessionID+"-start", reviewer.SessionID+"-handoff",
+			task.ID, reviewer.SessionID+"-waiting",
 			task.ID, reviewer.SessionID+"-check", reviewer.SessionID+"-check-", reviewer.SessionID+"-check-",
 			task.ID, reviewer.SessionID+"-usage").Scan(&built, &used)
 		if err != nil {
