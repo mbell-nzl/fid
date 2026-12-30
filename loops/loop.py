@@ -2,6 +2,7 @@
 import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, sys, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
+from loop_disk import builder_fid, check_disk_space, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
 
 HERE = Path(__file__).resolve().parent
@@ -37,6 +38,9 @@ def fid(cwd, *args, before_attempt=None, deadline=None):
             before_attempt(deadline)
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"fid {args}: retry budget exhausted after 180 seconds")
+        if ((args[0] == "next" and "--claim" in args) or args[0] == "check"
+                or args[:3] == ("epic", "validation", "verify")):
+            check_disk_space()
         p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
         raw = p.stdout if p.returncode == 0 else p.stderr
         try:
@@ -770,8 +774,14 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
                    "SESSION": session, "CONTEXT": output / "context.json", "REPORT": output / "report.md",
                    "REVIEW": output / "review.json", "ANSWERS": output / "answers.json",
                    "WORKTREE": Path(cwd).resolve(), "INSTRUCTIONS": launch}
-        env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
-        launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, (*worktrees, *project_worktrees))
+        settings = disk_space_settings() if role == "builder" else []
+        guard = (builder_fid(launch, exports["FID"], settings, base=Path.cwd())
+                 if settings else contextlib.nullcontext(exports["FID"]))
+        with guard as executable:
+            exports["FID"] = executable
+            env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
+            launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env,
+                         (*worktrees, *project_worktrees))
     return context
 
 def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees):
@@ -789,6 +799,7 @@ def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format,
               "common_dir": run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"),
               "output_dir": str(output), "worktree": env["LOOP_WORKTREE"], "instructions": str(launch)}
     command = agent_command([s.format(**values) for s in command], usage_format, launch, env, worktrees)
+    check_disk_space()
     version = ""
     try:
         probe = sp.run([command[0], "--version"], cwd=launch, env=env, capture_output=True, text=True, timeout=5)
@@ -796,6 +807,9 @@ def launch_agent(cwd, launch, actor, model, hold, output, command, usage_format,
             version = probe.stdout.strip()
     except (OSError, sp.TimeoutExpired):
         pass
+    # Space may have changed during the version probe. Check before starting
+    # the session or entering its usage-recording block.
+    check_disk_space()
     try:
         with (output / "prompt.md").open() as inp, (output / "agent.stdout").open("w") as stdout, (output / "agent.stderr").open("w") as stderr:
             child = sp.Popen(command, cwd=launch, env=env, stdin=inp, stdout=stdout, stderr=stderr, start_new_session=True)
@@ -894,6 +908,7 @@ def main():
     separate_model = os.getenv("LOOP_SEPARATE_REVIEWER_MODEL", models[1])
     if len(set(actors)) != 3: raise ValueError("builder, reviewer and judge actors must differ")
     if separate_actor in (actors[0], actors[2]): raise ValueError("separate reviewer actor must differ from builder and judge actors")
+    check_disk_space()
     next_work(build, actors[0], models[0])
     done(build, actors[0])
     review = os.getenv("LOOP_REVIEW_WORKTREE", build + "-review")
