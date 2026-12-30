@@ -132,6 +132,27 @@ func TestPreApprovalRehearsalLandingReviewResumedBuilderSession(t *testing.T) {
 	recordWholeReview(t, o, b, epicreview.Primary, "agent:alias", "fresh-session")
 }
 
+func TestPreApprovalRehearsalLandingReviewPair(t *testing.T) {
+	t.Parallel()
+	first, task := epicMergePair(t)
+	second := secondEpicMergeFixture(t, first, task, first.request.Base, true)
+	o := reviewRunOptions(first.f, first.epic)
+	b := *readLandingEvidence(t, o).Binding
+	// Distinct review sessions on both tasks exercise the entire approved
+	// plan, regardless of the order of the generated task IDs.
+	for _, tc := range []struct{ task, session string }{
+		{first.task, "separate-session"},
+		{second.task, "second-separate-session"},
+	} {
+		before := startEventCount(t, first.f.workspace)
+		_, err := epicwork.RecordLandingReview(o, b, landingReviewInput(epicreview.Primary, "agent:alias", tc.session))
+		if err == nil || !strings.Contains(err.Error(), "already reviewed task "+tc.task) || startEventCount(t, first.f.workspace) != before {
+			t.Fatalf("task %s review session %s was not refused without a write: %v", tc.task, tc.session, err)
+		}
+	}
+	recordWholeReview(t, o, b, epicreview.Primary, "agent:alias", "fresh-session")
+}
+
 func TestPreApprovalRehearsalLandingReviewChanges(t *testing.T) {
 	t.Parallel()
 	for _, stream := range []string{epicreview.Primary, epicreview.Separate} {
