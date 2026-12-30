@@ -225,6 +225,9 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 	bad.Profiles = []string{"code"}
 	bad.Verdict = "CHANGES"
 	refuse(bad, "major findings")
+	bad.Verdict = "APPROVE"
+	bad.Findings = []reviewrecord.FindingInput{{Profile: "code", Severity: "major", Summary: "Whole-epic defect", Evidence: "Combined changes disagree", Fix: "Resolve the conflict"}}
+	refuse(bad, "major findings")
 
 	recordWholeReview(t, o, b, epicreview.Primary, "agent:fresh", "primary-session")
 	refuse(landingReviewInput(epicreview.Separate, "agent:alias", "primary-session"), "fresh session")
