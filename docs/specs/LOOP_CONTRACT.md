@@ -429,12 +429,21 @@ is restored. Unscoped selection is unchanged.
   This existing read command makes a restarted loop independent of local
   agent reports. These and the show fields are additive in `fid-cli.v2`.
 - `finding answer <finding> --actor <builder> --text <text>` and
-  `finding defer <finding> --actor <builder> --title <title> [--summary <text>]`: `response`
+  `finding defer <finding> --actor <builder> --title <title> --epic <backlog> [--summary <text>]`: `response`
   contains `id`, `finding_id`, `task_id`, `handoff_id`, `actor`, `text`, `at`
   and, for a deferral, `deferred_task` with `id`, `title`, `epic_id`, `lane`
   and optional `summary` (the trimmed issue summary when supplied).
   Answers leave findings open; a minor/nit deferral closes the finding and
-  files discovered work awaiting a person's acceptance. After a fixer session,
+  files discovered work in `LOOP_BACKLOG_EPIC` (fid's default is `FID-383e4e`),
+  awaiting a person's acceptance. If a new deferral is pending, refuse a blank
+  backlog setting or one matching the reviewed task's `show.issue.parent_id`
+  before recording any responses from the file. Read `show.issue.parent_id`
+  again immediately before every deferral command attempt, including retries
+  after backoff, and refuse a matching backlog with the same diagnostic.
+  These reads share the deferral command's retry deadline. Keep any responses
+  already recorded. The read and write are separate commands: a move into
+  the backlog and plan approval in that interval can lapse the approval,
+  which must then be renewed before new work starts. After a fixer session,
   record its answers before `check`. These commands have no retry key: skip
   a finding when `review list` already has this builder's actor in `responses`,
   including after a partial recording followed by interruption. A failed
