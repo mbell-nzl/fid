@@ -2667,6 +2667,62 @@ os.statvfs = statvfs
                     self.assertEqual(json.loads(parked.stderr), [str(task), park])
                     self.assertEqual(parked.stdout, "")
 
+    def test_disk_space_builder_launcher_guards_leading_check_flags(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-disk-") as tmp:
+            launch = Path(tmp)
+            (launch / ".git").mkdir()
+            script = launch / "fid stub"
+            stub = 'import json, sys; print(json.dumps(sys.argv[1:]))'
+            script.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-c", stub]) + ' "$@"\n')
+            script.chmod(0o700)
+            env = isolated_env(launch)
+            settings = [{"path": str(launch), "warn_gib": 4, "stop_gib": 2}]
+            flags = {"--hold": "HLD-123abc", "--actor": "agent:builder",
+                     "--idempotency-key": "session-check-1"}
+            cases = []
+            for flag, value in flags.items():
+                rest = [arg for pair in flags.items() if pair[0] != flag for arg in pair]
+                cases.extend(([flag, value, "check", *rest], [f"{flag}={value}", "check", *rest]))
+            all_flags = [arg for pair in flags.items() for arg in pair]
+            cases.extend([[*all_flags, "check"], ["--help=false", "check", *all_flags],
+                          ["-h=false", "check", *all_flags]])
+            for args in cases:
+                with self.subTest(args=args):
+                    free_gib = 8
+                    def statvfs(path):
+                        return os.statvfs_result((4096, 4096, 2**30, 2**30, free_gib * 2**18,
+                                                  1, 1, 1, 0, 255))
+                    with mock.patch.object(os, "statvfs", side_effect=statvfs), \
+                            self.assertRaisesRegex(RuntimeError, "low disk space: .*1.00 GiB"), \
+                            loop.builder_fid(launch, str(script), settings, base=launch) as launcher:
+                        command = [launcher, "--json", *args]
+                        admitted = subprocess.run(command, cwd=launch, env=env, capture_output=True,
+                                                  text=True, timeout=30)
+                        self.assertEqual(admitted.returncode, 0, admitted.stderr)
+                        self.assertEqual(json.loads(admitted.stdout), command[1:])
+                        free_gib = 1
+                        command = [arg.replace("session-check-1", "session-check-2") for arg in command]
+                        refused = subprocess.run(command, cwd=launch, env=env, capture_output=True,
+                                                 text=True, timeout=30)
+                        self.assertEqual(refused.returncode, 1, refused.stdout)
+                        self.assertIn("low disk space", refused.stderr)
+                        # A new key and recovered space still cannot admit a check in this session.
+                        free_gib = 8
+                        retry_command = [arg.replace("session-check-2", "session-check-3") for arg in command]
+                        retry = subprocess.run(retry_command, cwd=launch, env=env, capture_output=True,
+                                               text=True, timeout=30)
+                        # A park with a flag value of "check" must still be forwarded after refusal.
+                        park = ["--json", "--idempotency-key", "check", "park", "--hold", "HLD-123abc",
+                                "--actor", "agent:builder", "--waiting", "check"]
+                        parked = subprocess.run([launcher, *park], cwd=launch, env=env, capture_output=True,
+                                                text=True, timeout=30)
+                    self.assertEqual(refused.stdout, "")
+                    self.assertEqual(retry.returncode, 1, retry.stdout)
+                    self.assertEqual(retry.stdout, "")
+                    self.assertEqual(retry.stderr, refused.stderr)
+                    self.assertEqual(parked.returncode, 0, parked.stderr)
+                    self.assertEqual(json.loads(parked.stdout), park)
+
     def test_disk_space_builder_launcher_does_not_reuse_abandoned_admission(self):
         with tempfile.TemporaryDirectory(prefix="fid-loop-disk-") as tmp:
             launch = Path(tmp)

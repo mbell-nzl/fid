@@ -64,12 +64,14 @@ def check_disk_space(settings=None, *, base=None):
 
 
 def is_check(args):
-    # fid accepts its persistent flags before or after the command.
+    # Cobra accepts both persistent and check-specific flags before the command.
     remaining = iter(args)
     for arg in remaining:
-        if arg == "--project":
-            next(remaining, None)
-        elif arg == "--json" or arg.startswith(("--json=", "--project=")):
+        flag, equals, _ = arg.partition("=")
+        if flag in ("--project", "--hold", "--actor", "--idempotency-key"):
+            if not equals:
+                next(remaining, None)
+        elif flag in ("--json", "--help", "-h"):
             continue
         elif arg == "--":
             return next(remaining, None) == "check"
