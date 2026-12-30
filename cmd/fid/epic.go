@@ -282,7 +282,7 @@ func epicPreviewRows(r display.Renderer, width int, tasks []epicplan.Task, snaps
 			ID: task.ID, Title: task.Title, Right: display.StateText(task.State),
 			IDWidth: idWidth, Width: width, RightRole: display.RoleMuted,
 		}
-		if task.Accept {
+		if task.Accept || task.RenewAcceptance {
 			row.Note = "will accept"
 		}
 		if task.Kind == "task" {

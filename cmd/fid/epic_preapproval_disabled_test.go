@@ -66,6 +66,8 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 	lifecycleResult(t, f.run("--json", "issue", "update", task, "--spec-md", path, "--actor", "human:mark", "--idempotency-key", "brief"), "issue.update")
 	approveTestEpic(t, f, epic)
 	hold := reportStart(t, f, epic, task)
+	subtask := createAcceptanceTask(t, f, "agent:planner", "subtask", task)
+	acceptDecision(t, f, subtask)
 	var original epicrun.Record
 	writeHistoricalBlockerEvent(t, f, "epic.pre-approve", "epic.pre-approve", "epic", epic, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
 		loaded, err := policy.Load(f.workspace)
@@ -86,6 +88,7 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 		return err
 	})
 	newCommit := commitPlanDocument(t, f, path, "New brief\n")
+	addPlanCriterion(t, f, subtask, "Changed requirement in disabled run", 1)
 	var reapproved epicrun.Reapproval
 	writeHistoricalBlockerEvent(t, f, "epic.reapprove", "epic.pre-approve", "epic", epic, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
 		binding, err := epicplan.RunBindingAt(q, epic, f.workspace, newCommit)
@@ -137,6 +140,20 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 			t.Fatalf("recovered run granted permission: %v", err)
 		}
 		before := startEventCount(t, root)
+		status, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "status"), "project.status")
+		found := false
+		for _, raw := range status["needs_you"].([]any) {
+			item := raw.(map[string]any)
+			found = found || item["kind"] == "accept" && strings.Contains(item["summary"].(string), subtask) && strings.Contains(item["summary"].(string), "Changed requirement in disabled run")
+		}
+		if !found {
+			t.Fatalf("disabled run hid lapsed subtask acceptance: %v", status)
+		}
+		refused := executeCommandForTest(root, "--json", "issue", "transition", subtask, "--to", "in_progress", "--actor", "agent:builder", "--idempotency-key", "subtask-start")
+		assertJSONFailureCode(t, refused.stderr, "issue.transition", "transition-not-permitted")
+		if !strings.Contains(refused.stderr, "task-accepted") || startEventCount(t, root) != before {
+			t.Fatalf("disabled run permitted lapsed subtask: %#v", refused)
+		}
 		planned, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "next", "--epic", epic), "next.get")
 		if planned["task"] != nil || planned["kind"] != "none" {
 			t.Fatalf("disabled run offered ordinary work: %v", planned)

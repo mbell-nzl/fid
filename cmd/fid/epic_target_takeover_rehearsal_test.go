@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -105,4 +106,95 @@ func assertReviewTakeoverRetainsTarget(t *testing.T, expire bool) {
 		t.Fatalf("import changed reviewed task and run binding: %v", shown)
 	}
 	assertClaimBindingReplayRefusesWrongReceipt(t, imported, run["branch"].(string))
+}
+
+func TestPreApprovalRehearsalReapprovalCoversLapsedSingleAcceptance(t *testing.T) {
+	t.Parallel()
+	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml"]`, "", "agent:planner", "routine")
+	configureEpicTargetMerge(t, f)
+	acceptDecision(t, f, task)
+	approveWithdrawalTestRun(t, f, epic)
+	addPlanCriterion(t, f, task, "A changed requirement", 1)
+	if item := selectionItem(t, f, "accept"); !strings.Contains(fmt.Sprint(item), "A changed requirement") {
+		t.Fatalf("paused run hid changed acceptance criteria: %v", item)
+	}
+	takeover := []string{"--json", "takeover", task, "--actor", "human:mark", "--reason", "Take over approved task"}
+	refused := f.run(takeover...)
+	assertJSONFailureCode(t, refused.stderr, "task.takeover", "transition-not-permitted")
+	if !strings.Contains(refused.stderr, "task-accepted") {
+		t.Fatal(refused)
+	}
+	reapproved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+	if reapproved.err != nil {
+		t.Fatalf("re-approval: %#v", reapproved)
+	}
+	approval := decodeCanonicalResult(t, reapproved.stdout)["reapproval"].(map[string]any)["id"].(string)
+	before := startEventCount(t, f.workspace)
+	if got := acceptDecision(t, f, task); got != approval || startEventCount(t, f.workspace) != before {
+		t.Fatalf("current run acceptance = %s, want %s without writing", got, approval)
+	}
+	if item := selectionItem(t, f, "accept"); item != nil {
+		t.Fatalf("current run still needs individual acceptance: %v", item)
+	}
+	taken, _ := lifecycleResult(t, f.run(takeover...), "task.takeover")
+	hold := taken["hold_id"].(string)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "start-reapproved"), "task.start")
+	assertStartedAcceptance(t, f, task, approval)
+}
+
+func TestPreApprovalRehearsalReapprovalCoversLapsedSubtask(t *testing.T) {
+	t.Parallel()
+	for _, withdraw := range []bool{false, true} {
+		t.Run(fmt.Sprintf("withdraw=%t", withdraw), func(t *testing.T) {
+			t.Parallel()
+			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+			subtask := createAcceptanceTask(t, f, "agent:planner", "subtask", task)
+			first := acceptDecision(t, f, subtask)
+			run := approveWithdrawalTestRun(t, f, epic)
+			addPlanCriterion(t, f, subtask, "Changed subtask requirement", 1)
+			start := []string{"--json", "issue", "transition", subtask, "--to", "in_progress", "--actor", "agent:builder", "--idempotency-key", "subtask-start"}
+			assertLapsedRunSubtask(t, f, subtask, start)
+			assertPreApprovalPermission(t, f, epic, run["id"].(string), "paused", subtask+" criteria changed")
+
+			reapproved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
+			if reapproved.err != nil {
+				t.Fatalf("re-approval: %#v", reapproved)
+			}
+			assertPreApprovalPermission(t, f, epic, run["id"].(string), "current")
+			approval := decodeCanonicalResult(t, reapproved.stdout)["reapproval"].(map[string]any)["id"].(string)
+			before := startEventCount(t, f.workspace)
+			if got := acceptDecision(t, f, subtask); got != approval || startEventCount(t, f.workspace) != before {
+				t.Fatalf("current run subtask acceptance = %s, want %s without writing", got, approval)
+			}
+			if item := selectionItem(t, f, "accept"); item != nil {
+				t.Fatalf("current run still needs subtask acceptance: %v", item)
+			}
+			if withdraw {
+				withdrawTestRun(t, f, epic)
+				assertLapsedRunSubtask(t, f, subtask, start)
+				return
+			}
+			if rebuilt := f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild after re-approval: %#v", rebuilt)
+			}
+			if item := selectionItem(t, f, "accept"); item != nil {
+				t.Fatalf("replayed run still needs subtask acceptance: %v", item)
+			}
+			lifecycleResult(t, f.run(start...), "issue.transition")
+			assertAcceptanceHistory(t, f, subtask, first)
+		})
+	}
+}
+
+func assertLapsedRunSubtask(t *testing.T, f *statusFixture, subtask string, start []string) {
+	t.Helper()
+	if item := selectionItem(t, f, "accept"); !strings.Contains(fmt.Sprint(item), subtask) || !strings.Contains(fmt.Sprint(item), "Changed subtask requirement") {
+		t.Fatalf("missing changed subtask requirement: %v", item)
+	}
+	before := startEventCount(t, f.workspace)
+	refused := f.run(start...)
+	assertJSONFailureCode(t, refused.stderr, "issue.transition", "transition-not-permitted")
+	if !strings.Contains(refused.stderr, "task-accepted") || startEventCount(t, f.workspace) != before {
+		t.Fatalf("subtask start refusal = %#v", refused)
+	}
 }

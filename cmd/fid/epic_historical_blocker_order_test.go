@@ -103,7 +103,7 @@ func TestEpicHistoricalBlockerEventOrders(t *testing.T) {
 					taken, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:mark", "--reason", "Take the historical task", "--idempotency-key", "takeover"), "task.takeover")
 					hold = taken["hold_id"].(string)
 				case "start":
-					recordHistoricalTaskStart(t, f, task, hold)
+					recordHistoricalTaskStart(t, f, task, hold, nil)
 				case "link", "unlink":
 					action := "add"
 					if step == "unlink" {
@@ -284,7 +284,7 @@ func recordHistoricalEpicApproval(t *testing.T, f *statusFixture, epic string) {
 	})
 }
 
-func recordHistoricalTaskStart(t *testing.T, f *statusFixture, task, hold string) {
+func recordHistoricalTaskStart(t *testing.T, f *statusFixture, task, hold string, brief *epicplan.ApprovedBrief) {
 	t.Helper()
 	writeHistoricalBlockerEvent(t, f, "task.started", "task.start", "task", task, func(conn *sql.DB, lock *journal.WriteLock, e journal.Event) error {
 		var epic, status string
@@ -312,7 +312,11 @@ func recordHistoricalTaskStart(t *testing.T, f *statusFixture, task, hold string
 			return err
 		}
 		request := journal.IdempotencyRequest{OperationScope: "task.start:" + cfg.ProjectID, IdempotencyKey: "historical-start", RequestDigest: digest, RequestFieldDigests: fields}
-		raw, err := journal.MarshalCanonicalJSON(map[string]any{"fields": map[string]any{"task_id": task, "status": "in_progress", "hold_id": hold, "lane": "standard"}, "occurred_at": stamp, "replayed": false, "worktree": ""})
+		receipt := map[string]any{"task_id": task, "status": "in_progress", "hold_id": hold, "lane": "standard"}
+		if brief != nil {
+			receipt["approved_brief"] = brief
+		}
+		raw, err := journal.MarshalCanonicalJSON(map[string]any{"fields": receipt, "occurred_at": stamp, "replayed": false, "worktree": ""})
 		if err != nil {
 			return err
 		}

@@ -2160,17 +2160,41 @@ accepted by tasks. Acceptance or cancellation clears the item. The
 approved-epic discovered-blocker exception and plan acceptance are described
 under Epic approval and validations (RESET 3.1a) below.
 
-Acceptance records one immutable person decision of kind `accept` per issue,
-bound to that task/subtask. Its optional reason defaults to `Accepted for
-work`. Repeating acceptance returns its existing decision without writing.
+Acceptance records an immutable person decision of kind `accept`, bound to
+the task or subtask and its criteria as they stand at that Event in the
+journal. Adding a criterion to an unstarted agent-created issue lapses
+its single acceptance. Editing or retiring a criterion will also lapse
+acceptance when those operations are available. A current full epic plan
+approval covering the criteria satisfies acceptance. A current enabled
+pre-approved run also satisfies acceptance for tasks and subtasks in its
+signed plan. Otherwise `next`
+skips the lapsed task with `not-accepted`, including for a held task, and
+`start`, `takeover` and a subtask's transition into started refuse with
+`transition-not-permitted`, unsatisfied `task-accepted` (or
+`epic-plan-current` when the epic approval is required). Status uses the
+same `accept` item, asks for acceptance again and names each changed
+criterion by ID and text. The existing hold remains available when the
+person accepts again or approves the current epic plan.
+
+Title, summary, label, priority and status changes do not lapse acceptance.
+A started task or subtask retains its acceptance even when its
+criteria change. Historical acceptances cover the criteria at their
+recorded journal position, and historical starts continue to replay.
+A new acceptance after a lapse appends a new immutable decision for the
+current criteria, retaining earlier decisions. Its optional reason defaults
+to `Accepted for work`. Repeating a current acceptance returns its existing
+decision without writing. When a task starts with its lapsed single acceptance
+covered by a signed epic plan, the approval ID in its first start receipt
+remains the acceptance decision for repeat requests. Criteria first changed
+after start leave the original acceptance decision in force.
 Several IDs run in argument order in separate Events; a later refusal does
 not undo earlier acceptances. JSON is `{decisions: [{issue_id, accepted: true,
 decision_id, reason?}, ...]}` with no single top-level Event. Text is
 `✓ Accepted <issue> · decision <decision>`. Neither command takes a retry key.
 Each receipt goes directly to stdout in the success role, with both the
 issue and decision IDs in the ID role. It wraps at stdout's resolved width
-with two-space continuations, retaining every ID whole. Repeated acceptance
-prints the existing decision's receipt in the same form without writing.
+with two-space continuations, retaining every ID whole. Repeating a current
+acceptance prints the existing decision's receipt in the same form without writing.
 
 An allowance applies to an open task, with positive signed 64-bit `rounds`.
 Each invocation creates a new `rework-allowance` person decision, bound to the
@@ -2965,8 +2989,9 @@ right. The preview shows the planned lane covered by approval, before any automa
 raise at hand-off. Subtasks
 use reference rows without a lane. As in `show`, the state moves beneath
 the title if fewer than ten title columns would remain. Each issue that
-approval will accept has a `will accept` line beneath its title. Validation
-rows retain every claim, verifier, recipe, timing and reason for later work.
+approval will accept, including those needing renewed single acceptance, has a
+`will accept` line beneath its title. Validation rows retain every claim,
+verifier, recipe, timing and reason for later work.
 `fid show <epic>` also displays the timing and reason. The epic report includes
 the reason in the active validation and its revision history. Empty sections say
 `○ No tasks` and `○ No validations`. The preview uses stderr's width and
@@ -3025,9 +3050,12 @@ summaries and labels do not affect the plan binding. Open epics approved
 under the older validation-only rule require a new approval before another
 task starts or the epic closes. Their earlier decisions remain in history.
 Historical closes replay using the approval rule they relied on.
-Mark also decided that criteria changes should stale individual task
-acceptance, tracked separately as FID-11da41. Changing a linked file's bytes,
-adding a missing file, removing a file or editing a document link lapses an
+A current full plan approval also covers individually accepted tasks whose
+criteria changed since their single acceptance. It can serve those tasks
+under the approved plan without a separate acceptance decision when the
+approval's signed snapshot includes the issue and its current criteria.
+Changing a linked file's bytes, adding a missing file, removing a file or
+editing a document link lapses an
 open epic's approval and names the path in status and the next preview.
 An unrelated default-branch commit whose linked file versions are identical
 leaves approval current. Working-tree or index edits do not affect currency.
@@ -3049,7 +3077,7 @@ and its linked brief's path and digest or missing state. An absent brief is
 recorded with no path. This binding is exposed in `fid show <task> --json`
 and remains the same through resume, rework, review and later epic approvals,
 even if the task's spec path is edited. An old start receipt without the binding
-continues to replay. Tasks without epics are unaffected.
+continues to replay. Tasks without epics use the single-acceptance rule above.
 
 An agent-created task or subtask filed in the epic under its current plan
 approval receives a discovered-blocker exception when it first blocks
@@ -3064,7 +3092,9 @@ that approval. Closing either task leaves the exception intact. Later changes to
 the approval, as do changes to tasks already in the approved plan.
 Re-linking the blocker cannot replace the exception's recorded plan.
 An unstarted blocker can use the acceptance exception only while the epic's
-approval is current. Started work continues after approval lapses.
+approval is current. If its single acceptance has lapsed, the blocker needs
+a new individual acceptance or an epic approval whose signed snapshot includes
+its current criteria. Started work continues after approval lapses.
 For historical validation-only approvals, replay records a started
 blocker's eligibility when it first blocks an open task in the same epic,
 including a link added after start or a move bringing the tasks together.

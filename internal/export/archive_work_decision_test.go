@@ -1,6 +1,7 @@
 package export
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -9,7 +10,12 @@ import (
 
 func workDecisionFixture(t *testing.T) (*semanticValidator, journal.Event) {
 	t.Helper()
-	v, err := newSemanticValidator(testMigrationsFS(t), 37)
+	return workDecisionFixtureAt(t, 37)
+}
+
+func workDecisionFixtureAt(t *testing.T, schema int) (*semanticValidator, journal.Event) {
+	t.Helper()
+	v, err := newSemanticValidator(testMigrationsFS(t), schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,4 +195,70 @@ func applyWorkDecisionEvent(t *testing.T, v *semanticValidator, mode string, e j
 		}
 	}()
 	return applyReworkEvent(v, mode, e)
+}
+
+// The fixture represents records at the point of admission of a second
+// decision. The first decision and criterion changes also have end-to-end
+// coverage through actual commands and export/import.
+func TestSingleAcceptanceRepeatAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, change string
+		schema       int
+		valid        bool
+	}{
+		{name: "unchanged", schema: 60},
+		{name: "added", schema: 60, change: `INSERT INTO acceptance_criteria VALUES ('AC-new','FID-a',2,'New criterion')`, valid: true},
+		{name: "edited", schema: 60, change: `UPDATE acceptance_criteria SET text='Edited criterion' WHERE id='AC-old'`, valid: true},
+		{name: "retired", schema: 60, change: `DELETE FROM acceptance_criteria WHERE id='AC-old'`, valid: true},
+		{name: "unchanged edit", schema: 60, change: `UPDATE acceptance_criteria SET text=text WHERE id='AC-old'`},
+		{name: "another issue", schema: 60, change: `INSERT INTO acceptance_criteria VALUES ('AC-other','FID-b',1,'Other criterion')`},
+		{name: "started", schema: 60, change: `INSERT INTO acceptance_criteria VALUES ('AC-new','FID-a',2,'New criterion'); UPDATE issues SET status='in_progress' WHERE id='FID-a'`},
+		{name: "person-created", schema: 60, change: `INSERT INTO acceptance_criteria VALUES ('AC-new','FID-a',2,'New criterion')`},
+		{name: "historical archive profile", schema: 59, change: `INSERT INTO acceptance_criteria VALUES ('AC-new','FID-a',2,'New criterion')`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v, e := workDecisionFixtureAt(t, tc.schema)
+			creator := "agent:orchestrator"
+			if tc.name == "person-created" {
+				creator = "human:mark"
+			}
+			if _, err := v.conn.Exec(`INSERT INTO issue_creators VALUES ('FID-a',?)`, creator); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := v.conn.Exec(`INSERT INTO acceptance_criteria VALUES ('AC-old','FID-a',1,'Original criterion')`); err != nil {
+				t.Fatal(err)
+			}
+			if err := applyWorkDecisionEvent(t, v, "import", e); err != nil {
+				t.Fatalf("first historical-shape decision refused: %v", err)
+			}
+			if tc.change != "" {
+				if _, err := v.conn.Exec(tc.change); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.EventID, e.Aggregate.Sequence = "EVT-20261122-000002", 2
+			e.Effects[0].PK = map[string]any{"id": "PDN-repeat"}
+			for _, mode := range []string{"live", "import"} {
+				err := applyWorkDecisionEvent(t, v, mode, e)
+				if (err == nil) != tc.valid || err != nil && !strings.Contains(err.Error(), "work already accepted") {
+					t.Fatalf("%s repeat admission = %v, valid=%t", mode, err, tc.valid)
+				}
+			}
+			want := 1
+			if tc.valid {
+				want = 2
+				e.EventID, e.Aggregate.Sequence = "EVT-20261122-000003", 3
+				e.Effects[0].PK = map[string]any{"id": "PDN-third"}
+				if err := applyWorkDecisionEvent(t, v, "import", e); err == nil || !strings.Contains(err.Error(), "work already accepted") {
+					t.Fatalf("repeat without another change = %v", err)
+				}
+			}
+			var count int
+			if err := v.conn.QueryRow(`SELECT count(*) FROM person_decisions WHERE kind='accept'`).Scan(&count); err != nil || count != want {
+				t.Fatalf("decision history = %d, want %d (%v)", count, want, err)
+			}
+		})
+	}
 }

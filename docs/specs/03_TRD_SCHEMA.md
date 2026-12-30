@@ -1471,3 +1471,29 @@ changed paths with the epic target as their comparison branch. Ordinary
 `task.default-conflict` events (including `default-behind`) cannot return run
 work to its builder. There is no new Event family or projection migration.
 Ordinary ledgers and current rehearsal records retain their recovery guarantees.
+
+### FID-11da41 — Single task acceptance currency
+
+Migration `0060_task_acceptance_changes` and projection cache version 43
+add `projection_acceptance_changes(decision_id, criterion_id, criterion_text)`.
+Its composite primary key identifies a changed criterion for each
+individual acceptance decision. The decision has a foreign key to
+`person_decisions`; the criterion ID and text remain available if the
+criterion is removed. Triggers record criterion inserts, changes to text
+or ordinal and deletes against the latest single acceptance in the same
+projection transaction. Future retirement fields must also participate
+in this change tracking. The table is derived in journal application order,
+independent of the times or issue revisions on the Events. Rebuild
+reconstructs it for historical decisions, retaining all original records.
+The archive schema advances to 60. Earlier archive profiles keep their
+single-decision admission rule.
+
+The existing `work.accepted` family can append a further task-bound
+decision when an unstarted agent-created issue has a changed criterion
+since the latest individual decision. Journal admission validates that
+lapse, and derives currency from the new decision's position in the
+journal. Started issues retain individual acceptance, including when
+replaying historically permitted starts. A current full epic plan approval
+covers changed criteria without appending another individual decision.
+Only `fid accept` or a person's epic approval can supply the new decision.
+The projection's derived table accepts no caller-supplied Effects.
