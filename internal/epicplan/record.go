@@ -58,6 +58,9 @@ type Task struct {
 	Lane     string  `json:"lane,omitempty"`
 	Revision int     `json:"revision"`
 	Accept   bool    `json:"accept"`
+	// RenewAcceptance is a preview notice. Accept alone controls the
+	// first-time acceptance Effects in an epic approval Event.
+	RenewAcceptance bool `json:"renew_acceptance,omitempty"`
 }
 
 type Plan struct {
@@ -243,6 +246,13 @@ func legacyCurrency(q db.Queryer, epic string, a Approval) (Approval, error) {
 }
 
 func Preview(q Queryer, epic string, roots ...string) (Plan, error) {
+	p, _, err := PreviewWithApproval(q, epic, roots...)
+	return p, err
+}
+
+// PreviewWithApproval compares the previously signed approval against the
+// binding prepared for this preview, including its committed documents.
+func PreviewWithApproval(q Queryer, epic string, roots ...string) (Plan, Approval, error) {
 	return previewFull(q, epic, "NULL", roots...)
 }
 
@@ -254,13 +264,14 @@ func LegacyPreview(q Queryer, epic string) (Plan, error) {
 
 // PreviewWithSummaries reads the plan for show from the current projection.
 func PreviewWithSummaries(q Queryer, epic string) (Plan, error) {
-	return previewFull(q, epic, "i.summary")
+	p, _, err := previewFull(q, epic, "i.summary")
+	return p, err
 }
 
-func previewFull(q Queryer, epic, summaryColumn string, roots ...string) (Plan, error) {
+func previewFull(q Queryer, epic, summaryColumn string, roots ...string) (Plan, Approval, error) {
 	p, err := preview(q, epic, summaryColumn)
 	if err != nil {
-		return p, err
+		return p, Approval{}, err
 	}
 	if len(roots) != 0 && roots[0] != "" {
 		p.Binding, err = LiveBinding(q, epic, roots[0])
@@ -268,15 +279,15 @@ func previewFull(q Queryer, epic, summaryColumn string, roots ...string) (Plan, 
 		p.Binding, err = FullBinding(q, epic)
 	}
 	if err != nil {
-		return p, err
+		return p, Approval{}, err
 	}
 	a, err := LatestApproval(q, epic)
 	if err != nil {
-		return p, err
+		return p, Approval{}, err
 	}
 	a, err = compareApproval(q, a, p.Binding)
 	p.Changes = a.Changes
-	return p, err
+	return p, a, err
 }
 
 func preview(q Queryer, epic, summaryColumn string) (Plan, error) {

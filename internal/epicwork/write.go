@@ -16,6 +16,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/persondecision"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
+	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
 type Options struct {
@@ -263,7 +264,7 @@ func Approve(o Options) (Result, error) {
 			return r, err
 		}
 	}
-	preview, err := epicplan.Preview(q, o.EpicID, o.WorkspaceRoot)
+	preview, err := approvalPreview(q, o)
 	_ = q.Close()
 	if err != nil {
 		return Result{}, err
@@ -280,7 +281,7 @@ func Approve(o Options) (Result, error) {
 	}
 	o = o.frozen()
 	return o.write("epic.approve", func(q *sql.DB) ([]journal.Effect, Result, error) {
-		p, err := epicplan.Preview(q, o.EpicID, o.WorkspaceRoot)
+		p, err := approvalPreview(q, o)
 		if err != nil {
 			return nil, Result{}, err
 		}
@@ -306,6 +307,24 @@ func Approve(o Options) (Result, error) {
 		}
 		return effects, r, nil
 	})
+}
+
+// approvalPreview adds renewal notices only for interactive ordinary approvals.
+// Journal admission keeps using the historical first-time acceptance rule.
+func approvalPreview(q epicplan.Queryer, o Options) (epicplan.Plan, error) {
+	p, previous, err := epicplan.PreviewWithApproval(q, o.EpicID, o.WorkspaceRoot)
+	if err != nil {
+		return p, err
+	}
+	for i := range p.Tasks {
+		task := &p.Tasks[i]
+		acceptance, err := workrecord.SingleAcceptance(q, task.ID)
+		if err != nil {
+			return p, err
+		}
+		task.RenewAcceptance = len(acceptance.Changes) != 0 && workrecord.SignedAcceptance(previous, task.ID) == ""
+	}
+	return p, nil
 }
 
 func (o Options) frozen() Options {
