@@ -103,10 +103,18 @@ func epicApprovingReviews(q reviewrecord.Queryer, s doneeval.Snapshot, current p
 		}
 		ids = append(ids, separate.ID)
 	}
-	if latest["judge"].Verdict != "MERGE" {
+	judge := latest["judge"]
+	if judge.Verdict != "MERGE" {
 		return nil, fmt.Errorf("epic merge requires the current judge's MERGE")
 	}
-	return append(ids, latest["judge"].ID), nil
+	independent, err := reviewrecord.RecordedJudgeIndependent(q, judge)
+	if err != nil {
+		return nil, err
+	}
+	if !independent {
+		return nil, fmt.Errorf("epic merge judge must be independent of every builder and reviewer")
+	}
+	return append(ids, judge.ID), nil
 }
 
 func approvesProfiles(round reviewrecord.Round, profiles []string) bool {

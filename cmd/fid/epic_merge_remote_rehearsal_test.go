@@ -109,12 +109,25 @@ func (m *epicPermitFixture) runner(t *testing.T) github.Runner {
 				t.Fatalf("request to another repository: %v", args)
 			}
 			key = strings.TrimPrefix(key, "/")
-		} else if len(args) < 5 || args[0] != "pr" || args[1] != "view" || args[2] != "63" || args[4] != practiceRepo {
+		} else if len(args) != 7 || args[0] != "pr" || args[1] != "view" || args[2] != "63" || args[3] != "--repo" || args[4] != practiceRepo || args[5] != "--json" {
 			t.Fatalf("unexpected GitHub request: %v", args)
 		}
 		response, ok := m.remote[key]
 		if !ok {
 			t.Fatalf("unexpected GitHub request: %v", args)
+		}
+		if key == "pr" {
+			// gh pr view --json returns only the fields named by the caller.
+			fields := response.(map[string]any)
+			selected := make(map[string]any)
+			for _, name := range strings.Split(args[6], ",") {
+				value, ok := fields[name]
+				if !ok {
+					t.Fatalf("unexpected PR field requested: %s", name)
+				}
+				selected[name] = value
+			}
+			response = selected
 		}
 		if data, ok := response.([]byte); ok {
 			return github.Result{Stdout: data}

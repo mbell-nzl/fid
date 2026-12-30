@@ -105,9 +105,79 @@ func (m *epicPermitFixture) recordJudge(t *testing.T, verdict string) {
 	lifecycleResult(t, recordReviewTask(t, m.f, in, "judge", "agent:sol-judge", m.task), "review.record")
 }
 
+func TestPreApprovalRehearsalEpicMergeLateSeparateReview(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, actor, session string
+		independent          bool
+	}{
+		{"judge actor", "agent:sol-judge", "separate-session", false},
+		{"judge session", "agent:reviewer", "judge-session", false},
+		{"independent", "agent:other-reviewer", "separate-session", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Ordinary policy permits the judge to record its call before the
+			// second review. The epic still requires both independent roles.
+			m := newEpicPermitFixture(t, "assured", "work.go", true, false, true, func(raw string) string {
+				return strings.Replace(raw, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1)
+			})
+			in := reviewInput()
+			in["stream"] = "separate"
+			in["reviewer"].(map[string]any)["actor"] = tc.actor
+			in["reviewer"].(map[string]any)["session_id"] = tc.session
+			lifecycleResult(t, recordReviewTask(t, m.f, in, "late-separate", tc.actor, m.task), "review.record")
+			if !tc.independent {
+				m.refuseInitial(t, "judge must be independent")
+				return
+			}
+			permit := m.permit(t)
+			sent := 0
+			err := mergework.RecheckEpicMerge(context.Background(), m.options, permit, m.runner(t), func(mergework.EpicMergePermit) error {
+				sent++
+				return nil
+			})
+			if err != nil || sent != 1 {
+				t.Fatalf("independent late review refused: %d attempts, %v", sent, err)
+			}
+		})
+	}
+}
+
 func TestPreApprovalRehearsalEpicMergeReplacedHandOff(t *testing.T) {
 	t.Parallel()
 	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	permit := m.rehandOffWithClosedMajor(t)
+	primary := reviewInput()
+	primary["reviewer"].(map[string]any)["session_id"] = "review-session-2"
+	lifecycleResult(t, recordReviewTask(t, m.f, primary, "fresh-primary", "agent:reviewer", m.task), "review.record")
+	// The separate review still approves the unchanged fingerprint, but the
+	// earlier judge call cannot authorize a new hand-off.
+	m.refuseInitial(t, "judge's MERGE")
+	in := judgeInput("MERGE")
+	delete(in, "lane_raise")
+	in["reviewer"].(map[string]any)["session_id"] = "judge-session-2"
+	lifecycleResult(t, recordReviewTask(t, m.f, in, "fresh-judge", "agent:sol-judge", m.task), "review.record")
+	fresh := m.permit(t)
+	if fresh.Request.HandoffID == permit.Request.HandoffID || fresh.ReviewIDs[0] == permit.ReviewIDs[0] || fresh.ReviewIDs[1] != permit.ReviewIDs[1] || fresh.ReviewIDs[2] == permit.ReviewIDs[2] {
+		t.Fatalf("wrong currency after re-hand-off: old %+v, fresh %+v", permit, fresh)
+	}
+}
+
+func TestPreApprovalRehearsalEpicMergeClosedMajorNeedsApproval(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	m.rehandOffWithClosedMajor(t)
+	in := judgeInput("MERGE")
+	delete(in, "lane_raise")
+	in["reviewer"].(map[string]any)["session_id"] = "judge-session-2"
+	lifecycleResult(t, recordReviewTask(t, m.f, in, "fresh-judge", "agent:sol-judge", m.task), "review.record")
+	// Closing the finding does not replace the latest primary CHANGES verdict.
+	m.refuseInitial(t, "primary review")
+}
+
+func (m *epicPermitFixture) rehandOffWithClosedMajor(t *testing.T) mergework.EpicMergePermit {
+	t.Helper()
 	permit := m.permit(t)
 	changed, _ := lifecycleResult(t, recordReviewTask(t, m.f, changesInput("primary"), "changes", "agent:reviewer", m.task), "review.record")
 	finding := changed["round"].(map[string]any)["findings"].([]any)[0].(map[string]any)["id"].(string)
@@ -123,20 +193,7 @@ func TestPreApprovalRehearsalEpicMergeReplacedHandOff(t *testing.T) {
 	// Keeping the exact tree cannot close a reviewer's major finding.
 	m.refuseInitial(t, "open major")
 	lifecycleResult(t, m.f.run("--json", "finding", "close", finding, "--actor", "human:mark", "--reason", "Reviewed additional evidence", "--idempotency-key", "close"), "finding.close")
-	primary := reviewInput()
-	primary["reviewer"].(map[string]any)["session_id"] = "review-session-2"
-	lifecycleResult(t, recordReviewTask(t, m.f, primary, "fresh-primary", "agent:reviewer", m.task), "review.record")
-	// The separate review still approves the unchanged fingerprint, but the
-	// earlier judge call cannot authorize a new hand-off.
-	m.refuseInitial(t, "judge's MERGE")
-	in := judgeInput("MERGE")
-	delete(in, "lane_raise")
-	in["reviewer"].(map[string]any)["session_id"] = "judge-session-2"
-	lifecycleResult(t, recordReviewTask(t, m.f, in, "fresh-judge", "agent:sol-judge", m.task), "review.record")
-	fresh := m.permit(t)
-	if fresh.Request.HandoffID == permit.Request.HandoffID || fresh.ReviewIDs[0] == permit.ReviewIDs[0] || fresh.ReviewIDs[1] != permit.ReviewIDs[1] || fresh.ReviewIDs[2] == permit.ReviewIDs[2] {
-		t.Fatalf("wrong currency after re-hand-off: old %+v, fresh %+v", permit, fresh)
-	}
+	return permit
 }
 
 func TestPreApprovalRehearsalEpicMergeApprovalAndDefaultBinding(t *testing.T) {
