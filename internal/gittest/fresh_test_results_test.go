@@ -49,7 +49,8 @@ for path in inputs:
         raise SystemExit(marker)
 `))
 	quotedMarker := strconv.Quote(freshnessMarker)
-	exit := "\nfunc init() { println(" + quotedMarker + "); os.Exit(86) }\n"
+	// The built-in panic makes the child fail without relying on the edited file's imports.
+	goProbe := "\nfunc init() { panic(" + quotedMarker + ") }\n"
 	writeFreshnessEmbeds(t, root)
 	t.Run("unrelated-files", func(t *testing.T) { //nolint:paralleltest // The probes edit inputs in one shared scratch module.
 		probeUnrelatedTests(t, root)
@@ -70,9 +71,9 @@ for path in inputs:
 			{path: ".github/scripts/named_test.py", prefix: "raise SystemExit(" + quotedMarker + ")\n"},
 		}},
 		{"TestCheckResultFieldDigestGuardAndMalformedInsertFailClosedThroughCLI", "internal/export", []freshnessEdit{
-			{path: "cmd/fid/main.go", suffix: exit},
+			{path: "cmd/fid/main.go", suffix: goProbe},
 			// The show package is in the child CLI's import graph only.
-			{path: "internal/show/recipe.go", suffix: exit},
+			{path: "internal/show/recipe.go", suffix: goProbe},
 			{path: freshnessEmbeddedRoot, suffix: "changed\n", want: freshnessEmbeddedMarker},
 			{path: freshnessEmbeddedNested, suffix: "changed\n", want: freshnessEmbeddedMarker},
 			// Cobra is used by the child CLI build and absent from the export test's dependencies.
@@ -87,7 +88,7 @@ for path in inputs:
 				want:    "missing go.sum entry for module providing package github.com/spf13/cobra",
 			},
 			// Adding then removing a file changes the directory's mtime, so probe additions last.
-			{path: "cmd/fid/fid_freshness_probe.go", suffix: "package main\n\nimport \"os\"\n" + exit},
+			{path: "cmd/fid/fid_freshness_probe.go", suffix: "package main\n" + goProbe},
 		}},
 	} {
 		t.Run(tc.pkg, func(t *testing.T) { //nolint:paralleltest // The probes edit inputs in one shared scratch module.
