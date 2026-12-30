@@ -4,10 +4,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/mergework"
 )
@@ -273,13 +276,82 @@ func TestPreApprovalRehearsalEpicMergePersonWaivesChecks(t *testing.T) {
 	if len(original.CheckIDs) != 2 {
 		t.Fatalf("original check receipts: %+v", original)
 	}
-	waiveSuccess(t, waiveForTest(m.f, m.task, m.task+"\n", true, "--lane", "standard", "--idempotency-key", "waiver"))
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
+	var unitID string
+	for _, raw := range shown["checks"].([]any) {
+		check := raw.(map[string]any)
+		if check["name"] == "unit" {
+			unitID = check["start"].(map[string]any)["id"].(string)
+		}
+	}
+	if unitID == "" {
+		t.Fatal("missing unit check receipt")
+	}
+	waived := waiveSuccess(t, waiveForTest(m.f, m.task, m.task+"\n", true, "--lane", "standard", "--idempotency-key", "waiver"))
+	waiverID := waived["decision"].(map[string]any)["decision_id"]
 	if err := os.Remove(keptTaskCheckPath(t, m.f, m.task)); err != nil {
 		t.Fatal(err)
 	}
 	m.refuseRecheck(t, original, "permission changed")
 	fresh := m.permit(t)
-	if fresh.WaiverID == "" || fresh.CheckLane != "standard" || fresh.Lane != "assured" || len(fresh.CheckIDs) != 1 || len(fresh.ReviewIDs) != 3 || fresh.RollbackDigest == "" {
+	if fresh.WaiverID != waiverID || fresh.CheckLane != "standard" || fresh.Lane != "assured" || !reflect.DeepEqual(fresh.CheckIDs, []string{unitID}) || len(fresh.ReviewIDs) != 3 || !reflect.DeepEqual(fresh.ReviewIDs, original.ReviewIDs) || fresh.RollbackDigest == "" {
 		t.Fatalf("person's waiver binding: %+v", fresh)
+	}
+	assertWaivedEpicStatusLane(t, m, "before attempt")
+	ctx := context.Background()
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, fresh, m.runner(t))
+	if err != nil || !reflect.DeepEqual(attempt.Permit, fresh) {
+		t.Fatalf("waived merge attempt: %+v, %v", attempt, err)
+	}
+	assertWaivedEpicStatusLane(t, m, "pending observation")
+	m.mergedResponse(attempt)
+	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+	if err != nil || !observed.InEpic {
+		t.Fatalf("waived merge observation: %+v, %v", observed, err)
+	}
+	assertWaivedEpicReceipt(t, m, attempt, observed)
+	assertWaivedEpicStatusLane(t, m, "counted observation")
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild waived merge: %#v", rebuilt)
+	}
+	assertWaivedEpicReceipt(t, m, attempt, observed)
+	assertWaivedEpicStatusLane(t, m, "after rebuild")
+}
+
+func assertWaivedEpicStatusLane(t *testing.T, m *epicPermitFixture, phase string) {
+	t.Helper()
+	board, _ := lifecycleResult(t, m.f.run("--json", "status"), "project.status")
+	for _, epic := range board["in_progress"].(map[string]any)["epics"].([]any) {
+		for _, raw := range epic.(map[string]any)["tasks"].([]any) {
+			row := raw.(map[string]any)
+			if row["id"] == m.task {
+				if row["lane"] != "standard" {
+					t.Errorf("%s: status task=%s lane=%v want=standard", phase, m.task, row["lane"])
+				}
+				return
+			}
+		}
+	}
+	t.Fatalf("%s: status missing %s", phase, m.task)
+}
+
+func assertWaivedEpicReceipt(t *testing.T, m *epicPermitFixture, attempt epicmerge.Attempt, observed epicmerge.Observation) {
+	t.Helper()
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.task), "issue.show")
+	issue := shown["issue"].(map[string]any)
+	if issue["status"] != "in_epic" || issue["status_category"] != "started" || shown["working"] != nil || shown["kept"] != nil || shown["completion"] != nil || shown["approval"].(map[string]any)["state"] != "not-required" {
+		t.Fatalf("waived merge state: %v", shown)
+	}
+	raw, err := json.Marshal(shown["epic_merge"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt epicmerge.Receipt
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	p, want := receipt.Attempt.Permit, attempt.Permit
+	if receipt.Attempt.ID != attempt.ID || receipt.Attempt.Attribution != epicmerge.Attribution || p.Lane != want.Lane || p.CheckLane != want.CheckLane || p.WaiverID != want.WaiverID || !reflect.DeepEqual(p.CheckIDs, want.CheckIDs) || !reflect.DeepEqual(p.ReviewIDs, want.ReviewIDs) || receipt.Observation == nil || !reflect.DeepEqual(*receipt.Observation, observed) {
+		t.Fatalf("waived merge lost evidence: %+v", receipt)
 	}
 }

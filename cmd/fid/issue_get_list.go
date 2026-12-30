@@ -132,7 +132,7 @@ func issueReadMark(kind, status string) (display.Symbol, display.Role) {
 		return display.SymbolSuccess, display.RoleSuccess
 	case "cancelled":
 		return display.SymbolError, display.RoleMuted
-	case "in_progress", "in_review":
+	case "in_progress", "in_review", "in_epic":
 		return display.SymbolStarted, display.RoleNormal
 	}
 	if kind == "epic" {

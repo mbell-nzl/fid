@@ -20,7 +20,7 @@ func readLanes(root string, conn reviewrecord.Queryer, tasks []issues.WorkTask, 
 
 func taskLane(root string, conn reviewrecord.Queryer, task issues.WorkTask, observation ReviewObservation) (*string, error) {
 	// A hand-off's raise updates the issue lane in the same event.
-	if task.Status == "in_review" {
+	if task.Status == "in_review" && !observation.EpicMergeReconciliation {
 		// Selection already evaluated the hand-off's waiver on this snapshot.
 		if observation.Snapshot.Waiver.State == "current" {
 			return pointer(observation.Snapshot.EffectiveLane()), nil

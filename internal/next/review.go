@@ -40,6 +40,8 @@ type ReviewObservation struct {
 	BehindLimit    *defaultconflict.UpdateLimit
 	ReworkLimit    *doneeval.ReworkLimit
 	MergeInspected bool
+	// EpicMergeReconciliation means selection stopped before gathering reviews.
+	EpicMergeReconciliation bool
 }
 
 func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, now time.Time) (map[string]reviewCandidate, error) {
@@ -68,7 +70,10 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 				return nil, err
 			}
 			if receipt != nil && receipt.Attempt.Permit.Request.Target == *task.Target {
-				reviews[task.ID] = reviewCandidate{unavailable: "epic merge attempt " + receipt.Attempt.ID + " requires reconciliation"}
+				reviews[task.ID] = reviewCandidate{
+					observation: ReviewObservation{EpicMergeReconciliation: true},
+					unavailable: "epic merge attempt " + receipt.Attempt.ID + " requires reconciliation",
+				}
 				continue
 			}
 		}

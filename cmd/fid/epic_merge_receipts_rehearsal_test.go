@@ -52,6 +52,11 @@ func TestPreApprovalRehearsalEpicTaskMergeReceipts(t *testing.T) {
 		t.Fatalf("attempt not durably attributed: %+v", attempt)
 	}
 	assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
+	nextText := m.f.run("next", "--epic", m.epic, "--explain")
+	message := strings.Join(strings.Fields(nextText.stdout), " ")
+	if nextText.err != nil || !strings.Contains(message, "Epic merge unavailable:") || !strings.Contains(message, attempt.ID) || strings.Contains(message, "Default update unavailable") {
+		t.Errorf("pending merge diagnostic: %#v", nextText)
+	}
 	if _, err := mergework.RecordEpicMergeAttempt(ctx, m.options, permit, m.runner(t)); err == nil {
 		t.Fatal("second merge send permitted")
 	}
