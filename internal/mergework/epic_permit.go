@@ -37,6 +37,9 @@ func prepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, 
 	if err != nil {
 		return epicMergeSnapshot{}, err
 	}
+	if err := local.History.AccountMain(o.WorkspaceRoot); err != nil {
+		return epicMergeSnapshot{}, err
+	}
 	remote, err := observeEpicMerge(ctx, o.WorkspaceRoot, local, runner)
 	if err != nil {
 		return epicMergeSnapshot{}, err

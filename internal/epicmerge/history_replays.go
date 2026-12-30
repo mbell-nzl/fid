@@ -43,6 +43,12 @@ func historyChanges(root, base, head string) ([]historyChange, error) {
 }
 
 func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]bool, main []historyChange) error {
+	accountedBases := map[string]bool{h.Start: true}
+	mergedHeads := map[string]bool{}
+	for _, merge := range h.Merges {
+		accountedBases[merge.SHA] = true
+		mergedHeads[merge.Parents[1]] = true
+	}
 	var changes []recordedChange
 	handedOff := map[taskHead]bool{}
 	for _, record := range h.Handoffs {
@@ -54,6 +60,12 @@ func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]
 		// commits (cherry-picks), including superseded hand-offs.
 		comparison := historyChange{Base: record.Base, Head: record.Head}
 		changes = append(changes, recordedChange{historyChange: comparison, Subject: "task " + record.TaskID})
+		// A pending branch built on an accounted merge can be squashed
+		// onto main together with the preceding epic work.
+		if record.Base != h.Start && accountedBases[record.Base] && !mergedHeads[record.Head] {
+			cumulative := historyChange{Base: h.Start, Head: record.Head}
+			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + record.TaskID})
+		}
 		commits, err := historyChanges(root, record.Base, record.Head)
 		if err != nil {
 			return fmt.Errorf("cannot account for task %s hand-off %s: %w", record.TaskID, record.ID, err)
@@ -67,9 +79,7 @@ func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]
 	}
 	// A squash of multiple epic merges can differ from every individual
 	// task. Compare each accounted prefix from the original run base too.
-	accountedBases := map[string]bool{h.Start: true}
 	for _, merge := range h.Merges {
-		accountedBases[merge.SHA] = true
 		change := historyChange{Base: h.Start, Head: merge.SHA}
 		changes = append(changes, recordedChange{historyChange: change, Subject: "epic run " + h.RunID})
 	}
@@ -90,6 +100,10 @@ func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]
 		if accountedBases[common] {
 			change := historyChange{Base: common, Head: checked.Commit}
 			changes = append(changes, recordedChange{historyChange: change, Subject: "task " + checked.TaskID})
+			if common != h.Start {
+				cumulative := historyChange{Base: h.Start, Head: checked.Commit}
+				changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + checked.TaskID})
+			}
 		}
 		parents, err := historyGit(root, "show", "-s", "--no-notes", "--no-show-signature", "--format=%P", checked.Commit)
 		if err != nil {

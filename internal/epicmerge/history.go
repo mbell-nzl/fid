@@ -39,11 +39,13 @@ type taskHead struct {
 	TaskID, Commit string
 }
 
-// InspectBranchHistory accounts for the first-parent line from the original
-// run base. Every accepted merge contributes exactly one commit in order.
+// CaptureBranchHistory reads the receipts and accounts for the first-parent
+// line from the original run base. Every accepted merge contributes exactly
+// one commit in order. Call AccountMain on this snapshot outside the ledger
+// lock, then compare against a fresh capture before using the result.
 // Updates from main and whole-epic fixes will extend the recorded merge list
 // when their receipts are introduced.
-func InspectBranchHistory(q reviewrecord.Queryer, root string, run epicrun.Permission, main, epic policy.Source) (BranchHistory, error) {
+func CaptureBranchHistory(q reviewrecord.Queryer, root string, run epicrun.Permission, main, epic policy.Source) (BranchHistory, error) {
 	h := BranchHistory{RunID: run.ID, ApprovalID: run.ApprovalID, Start: run.Base.Commit, Repository: run.Repository, Default: main, Epic: epic}
 	if main.Ref != run.Base.Ref || epic.Ref != "origin/"+run.Branch || !oid.MatchString(main.Commit) || !oid.MatchString(epic.Commit) || !oid.MatchString(h.Start) {
 		return h, fmt.Errorf("epic run %s has unavailable or different branch identities; fetch both branches", run.ID)
@@ -67,7 +69,7 @@ func InspectBranchHistory(q reviewrecord.Queryer, root string, run epicrun.Permi
 	if err := h.readCheckedHeads(q, run); err != nil {
 		return h, err
 	}
-	return h, h.accountMain(root)
+	return h, nil
 }
 
 func (h *BranchHistory) readMerges(q reviewrecord.Queryer) error {
@@ -210,7 +212,9 @@ func (h *BranchHistory) readCheckedHeads(q reviewrecord.Queryer, run epicrun.Per
 	return rows.Err()
 }
 
-func (h BranchHistory) accountMain(root string) error {
+// AccountMain compares immutable Git commits from the captured history. Its
+// replay comparisons can be expensive and must run outside the ledger lock.
+func (h BranchHistory) AccountMain(root string) error {
 	common, err := historyGit(root, "merge-base", h.Start, h.Default.Commit)
 	if err != nil {
 		return fmt.Errorf("cannot establish %s history at %s from run base %s: %w", h.Default.Ref, h.Default.Commit, h.Start, err)

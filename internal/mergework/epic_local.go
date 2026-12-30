@@ -29,7 +29,9 @@ func readEpicMerge(o Options, request EpicMergeRequest) (epicMergeSnapshot, erro
 }
 
 // epicLocalSnapshot reads permission from a refreshed projection under the ledger lock.
-// The later merge-intent writer can use the same gate in its append transaction.
+// The caller accounts for replays onto main outside the ledger lock, then
+// verifies this snapshot again before using it. The merge-intent writer also
+// compares this snapshot in its append transaction.
 func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeRequest) (epicMergeSnapshot, error) {
 	var snapshot epicMergeSnapshot
 	run, err := epicrun.CurrentForTask(q, o.WorkspaceRoot, o.TaskID)
@@ -66,7 +68,7 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 	if err != nil {
 		return snapshot, err
 	}
-	history, err := epicmerge.InspectBranchHistory(q, o.WorkspaceRoot, *run, loaded.Source, target)
+	history, err := epicmerge.CaptureBranchHistory(q, o.WorkspaceRoot, *run, loaded.Source, target)
 	if target.Commit != h.Base {
 		if err != nil {
 			return snapshot, fmt.Errorf("hand-off base differs from current epic branch %s: %w", target.Ref, err)

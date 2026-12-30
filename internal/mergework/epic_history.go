@@ -25,6 +25,9 @@ func VerifyEpicRunBranches(ctx context.Context, o Options, epicID, runID string,
 	if err != nil {
 		return err
 	}
+	if err := local.AccountMain(o.WorkspaceRoot); err != nil {
+		return err
+	}
 	repo, err := github.ParseOrigin("https://github.com/" + local.Repository)
 	if err != nil {
 		return err
@@ -68,7 +71,7 @@ func readRunBranchHistory(o Options, epicID, runID string) (epicmerge.BranchHist
 		if err != nil {
 			return journal.Event{}, err
 		}
-		history, err = epicmerge.InspectBranchHistory(w.conn, o.WorkspaceRoot, run, main, target)
+		history, err = epicmerge.CaptureBranchHistory(w.conn, o.WorkspaceRoot, run, main, target)
 		return journal.Event{}, err
 	})
 	return history, err
