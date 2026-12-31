@@ -39,22 +39,22 @@ func TestRepairReviewBindingIsScopedAndExact(t *testing.T) {
 		return fmt.Sprintf("%x", sha256.Sum256([]byte(algorithm+"\n"+base+"\n"+pin+"\n"+head+"\n")))
 	}
 	good := fingerprint.Result{Algorithm: algorithm, Fingerprint: digest(base, pin, head), Base: base, Head: head}
-	if err := ValidateReviewFingerprint(conn, repair.RepairID, good); err != nil {
-		t.Fatalf("valid repair binding refused: %v", err)
-	}
-	for _, task := range []string{"FID-ordinary", "FID-clean"} {
-		if err := ValidateReviewFingerprint(conn, task, good); err == nil {
-			t.Errorf("exact conflict binding accepted for %s", task)
+	for _, task := range []string{repair.RepairID, "FID-clean"} {
+		if err := ValidateReviewFingerprint(conn, task, good); err != nil {
+			t.Errorf("valid repair binding refused for %s: %v", task, err)
+		}
+		for _, wrong := range []fingerprint.Result{
+			{Algorithm: algorithm, Fingerprint: digest(base, base, head), Base: base, Head: head},
+			{Algorithm: algorithm, Fingerprint: good.Fingerprint, Base: base, Head: strings.Repeat("d", 40)},
+			{Algorithm: algorithm, Fingerprint: good.Fingerprint, Base: strings.Repeat("d", 40), Head: head},
+			{Algorithm: algorithm, Fingerprint: digest(base, pin, base), Base: base, Head: base},
+		} {
+			if err := ValidateReviewFingerprint(conn, task, wrong); err == nil {
+				t.Errorf("invalid exact repair binding accepted for %s: %+v", task, wrong)
+			}
 		}
 	}
-	for _, wrong := range []fingerprint.Result{
-		{Algorithm: algorithm, Fingerprint: digest(base, base, head), Base: base, Head: head},
-		{Algorithm: algorithm, Fingerprint: good.Fingerprint, Base: base, Head: strings.Repeat("d", 40)},
-		{Algorithm: algorithm, Fingerprint: good.Fingerprint, Base: strings.Repeat("d", 40), Head: head},
-		{Algorithm: algorithm, Fingerprint: digest(base, pin, base), Base: base, Head: base},
-	} {
-		if err := ValidateReviewFingerprint(conn, repair.RepairID, wrong); err == nil {
-			t.Errorf("invalid exact repair binding accepted: %+v", wrong)
-		}
+	if err := ValidateReviewFingerprint(conn, "FID-ordinary", good); err == nil {
+		t.Error("exact repair binding accepted for an ordinary task")
 	}
 }

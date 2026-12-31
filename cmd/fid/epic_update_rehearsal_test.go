@@ -125,45 +125,68 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 	t.Parallel()
 	t.Run("combined", func(t *testing.T) {
 		t.Parallel()
-		testConflictingEpicUpdateRepair(t, "combined")
+		testEpicUpdateRepair(t, "combined")
 	})
 	t.Run("take-epic", func(t *testing.T) {
 		t.Parallel()
-		testConflictingEpicUpdateRepair(t, "take-epic")
+		testEpicUpdateRepair(t, "take-epic")
 	})
 	t.Run("take-main", func(t *testing.T) {
 		t.Parallel()
-		testConflictingEpicUpdateRepair(t, "take-main")
+		testEpicUpdateRepair(t, "take-main")
 	})
 	t.Run("missing-pin-in-head", func(t *testing.T) {
 		t.Parallel()
-		testConflictingEpicUpdateRepair(t, "missing-pin-in-head")
+		testEpicUpdateRepair(t, "missing-pin-in-head")
 	})
 	t.Run("missing-pin-on-main", func(t *testing.T) {
 		t.Parallel()
-		testConflictingEpicUpdateRepair(t, "missing-pin-on-main")
+		testEpicUpdateRepair(t, "missing-pin-on-main")
 	})
 }
 
-func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
+func TestPreApprovalRehearsalTreeNeutralSemanticRepair(t *testing.T) {
+	t.Parallel()
+	testEpicUpdateRepair(t, "semantic")
+}
+
+func testEpicUpdateRepair(t *testing.T, scenario string) {
 	t.Helper()
 	ctx := context.Background()
 	takeEpic := scenario == "take-epic"
 	takeMain := scenario == "take-main"
+	semantic := scenario == "semantic"
+	const helper = "package practice\n\nfunc helper() int { return 1 }\n"
 	m, nextTask := epicMergePairWithWork(t, func(f *statusFixture) string {
+		if semantic {
+			writeBackupTestFile(t, filepath.Join(f.workspace, "work.go"), helper)
+			identityGit(t, f.workspace, "add", "work.go")
+			runGitForTest(t, f.workspace, "commit", "-qm", "Add epic helper")
+			return strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+		}
 		return reportCommit(t, f, "work.go", "other.go")
 	})
 	mainBase := m.request.Base
 	base := recordEpicHistoryMerge(t, m)
 	identityGit(t, m.f.workspace, "checkout", "--detach", mainBase)
-	writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "main's version\n")
-	identityGit(t, m.f.workspace, "add", "work.go")
+	mainPath, mainContent := "work.go", "main's version\n"
+	if semantic {
+		mainPath, mainContent = "duplicate.go", helper
+	}
+	writeBackupTestFile(t, filepath.Join(m.f.workspace, mainPath), mainContent)
+	identityGit(t, m.f.workspace, "add", mainPath)
 	runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Independent main work")
 	main := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
 	setHistoricalMain(t, m, main)
-	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t))
-	if err != nil || plan.State != "repair" || plan.Update.RepairID == "" || !reflect.DeepEqual(plan.Update.Conflicts, []string{"work.go"}) {
-		t.Fatalf("conflicting update = %+v, %v", plan, err)
+	request := mergework.UpdateRequest{}
+	conflicts := []string{"work.go"}
+	if semantic {
+		request = mergework.UpdateRequest{Early: "Remove the duplicate helper before the next task", Repair: true, Base: base, Main: main}
+		conflicts = []string{}
+	}
+	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, request, m.runner(t))
+	if err != nil || plan.State != "repair" || plan.Update.RepairID == "" || !reflect.DeepEqual(plan.Update.Conflicts, conflicts) {
+		t.Fatalf("update repair = %+v, %v", plan, err)
 	}
 	repair := plan.Update.RepairID
 	edit := m.f.run("--json", "issue", "update", repair, "--title", "Unauthorised replacement", "--actor", "agent:builder", "--idempotency-key", "change-repair")
@@ -178,28 +201,41 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 	lifecycleResult(t, m.f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-start"), "task.start")
 	identityGit(t, m.f.workspace, "checkout", "--detach", base)
 	// The two pinned parents include the original epic work and green main.
-	// Construct the resolved result locally, preserving both parents.
-	if takeMain {
-		identityGit(t, m.f.workspace, "checkout", main, "--", "work.go")
-	} else if !takeEpic {
-		writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "combined epic and main work\n")
+	var head, tree, resolution string
+	if semantic {
+		runGitForTest(t, m.f.workspace, "merge", "--no-ff", "--no-commit", main)
+		automatic := strings.TrimSpace(identityGit(t, m.f.workspace, "write-tree"))
+		if automatic != plan.Update.Tree || automatic == strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}")) {
+			t.Fatalf("clean merge did not incorporate main's duplicate: %s", automatic)
+		}
+		identityGit(t, m.f.workspace, "rm", "-f", "duplicate.go")
+		runGitForTest(t, m.f.workspace, "commit", "-qm", "Remove duplicate helper while merging main")
+		head = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+		tree = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD^{tree}"))
+		resolution = "Removed the duplicate helper from main, keeping the epic implementation."
+	} else {
+		// Construct the resolved conflict locally, preserving both parents.
+		resolution = "Combined both changes in work.go."
+		switch {
+		case takeMain:
+			identityGit(t, m.f.workspace, "checkout", main, "--", "work.go")
+			resolution = "Resolved work.go by keeping the main side."
+		case takeEpic:
+			resolution = "Resolved work.go by keeping the epic side."
+		default:
+			writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "combined epic and main work\n")
+		}
+		identityGit(t, m.f.workspace, "add", "work.go")
+		tree = strings.TrimSpace(identityGit(t, m.f.workspace, "write-tree"))
+		parents := []string{base, main}
+		if scenario == "missing-pin-in-head" {
+			parents = []string{base}
+		}
+		head = practiceHistoryCommit(t, m, tree, "Resolve work.go", parents...)
+		identityGit(t, m.f.workspace, "reset", "--hard", head)
 	}
-	identityGit(t, m.f.workspace, "add", "work.go")
-	tree := strings.TrimSpace(identityGit(t, m.f.workspace, "write-tree"))
-	if takeEpic && tree != strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}")) {
-		t.Fatal("taking the epic side should preserve its entire tree")
-	}
-	parents := []string{base, main}
-	if scenario == "missing-pin-in-head" {
-		parents = []string{base}
-	}
-	head := practiceHistoryCommit(t, m, tree, "Resolve work.go", parents...)
-	identityGit(t, m.f.workspace, "reset", "--hard", head)
-	resolution := "Combined both changes in work.go."
-	if takeEpic {
-		resolution = "Resolved work.go by keeping the epic side."
-	} else if takeMain {
-		resolution = "Resolved work.go by keeping the main side."
+	if (takeEpic || semantic) && tree != strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}")) {
+		t.Fatal("resolution should preserve the epic's entire tree")
 	}
 	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: resolution + "\n\n## Rollback\nRevert the update."}
 	m.facts = doneeval.GitHubFacts{PR: pr}
@@ -290,7 +326,10 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 	if permit.Update == nil || permit.Update.RepairID != repair || len(permit.ReviewIDs) != 3 || len(permit.CheckIDs) == 0 {
 		t.Fatalf("repair permit = %+v", permit)
 	}
-	if takeEpic {
+	if semantic && !reflect.DeepEqual(permit.RepairPaths, []string{"duplicate.go"}) {
+		t.Fatalf("semantic repair did not bind the edited path: %+v", permit.RepairPaths)
+	}
+	if takeEpic || semantic {
 		const algorithm = "epic-repair-commits-v1"
 		want := fmt.Sprintf("%x", sha256.Sum256([]byte(algorithm+"\n"+base+"\n"+main+"\n"+head+"\n")))
 		if permit.Binding.Algorithm != algorithm || permit.Binding.Fingerprint != want || permit.Binding.Base != base || permit.Binding.Head != head {
@@ -305,7 +344,7 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 			t.Fatalf("main was allowed to contain the repair resolution before landing: %v", err)
 		}
 	}
-	if !takeEpic && !takeMain {
+	if scenario == "combined" {
 		identityGit(t, m.f.workspace, "checkout", "--detach", advanced)
 		identityGit(t, m.f.workspace, "checkout", head, "--", "work.go")
 		runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Replay only the repair resolution")
@@ -340,7 +379,7 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 		t.Fatalf("repair did not release next planned task: %v", next)
 	}
 	assertUpdateRecovery(t, m)
-	if !takeEpic && !takeMain {
+	if scenario == "combined" {
 		refuseReplay()
 	}
 }

@@ -318,7 +318,7 @@ base and head using the recorded patch-id algorithm. Reviews, task approvals
 and waivers are current when their algorithm and fingerprint match. A clean
 rebase can preserve them; an edit makes them stale. Checks instead bind to
 the tree and their own definition. Epic approval binds to the plan snapshot.
-A tree-neutral epic conflict repair binds its reviews to the exact epic base,
+A tree-neutral epic update repair binds its reviews to the exact epic base,
 pinned main commit and resolved head.
 Use when: explaining which evidence survives a later hand-off.
 Avoid: equating a commit ID, tree ID and change fingerprint, or promising

@@ -2422,11 +2422,12 @@ Admission examines **every** build hold of the task, including ended,
 lapsed and replaced holds. A reviewer who ever held it is refused. There
 must be a latest hand-off; the round binds to its recorded base and head
 using the local `patch-id-verbatim-per-file-v1` fingerprint, never fetching missing
-objects. A run-owned conflict repair whose head preserves the epic base tree uses
+objects. A run-owned update repair whose head preserves the epic base tree uses
 `epic-repair-commits-v1`, the SHA-256 of the algorithm name, epic base, pinned main
 commit and reviewed head, each followed by LF. Replay verifies that binding
-against the recorded repair. Each primary or separate round must include the required profiles selected from that
-hand-off's lane, changed paths and policy snapshot: `code` for Standard and
+against the recorded repair, including repairs of a clean automatic merge.
+Each primary or separate round must include the required profiles selected from
+that hand-off's lane, changed paths and policy snapshot: `code` for Standard and
 Assured, plus `test-adequacy` in any lane whose paths match the frozen test
 paths. Unsupported changed paths conservatively trigger test adequacy.
 Additional profiles are retained but add no gates.

@@ -10,8 +10,8 @@ import (
 )
 
 // ReviewFingerprint preserves ordinary change fingerprints, including their
-// size and object checks. A tree-neutral conflict repair still has work to
-// review: its choice of resolution and the exact histories it joins.
+// size and object checks. A tree-neutral update repair still has work to
+// review: its resolution of Git's automatic result and the exact histories it joins.
 func ReviewFingerprint(root string, q epicplan.Queryer, task, base, head string) (fingerprint.Result, error) {
 	fp, err := fingerprint.Compute(root, base, head)
 	var failure *fingerprint.Failure
@@ -22,14 +22,14 @@ func ReviewFingerprint(root string, q epicplan.Queryer, task, base, head string)
 	if readErr != nil {
 		return fp, readErr
 	}
-	if repair == nil || len(repair.Conflicts) == 0 || repair.Base != base || base == head {
+	if repair == nil || repair.Base != base || base == head {
 		return fp, err
 	}
 	return repairBinding(*repair, head), nil
 }
 
 // ValidateReviewFingerprint scopes the exact-commit algorithm to a recorded
-// conflict repair, and verifies its digest without Git during journal replay.
+// update repair, and verifies its digest without Git during journal replay.
 func ValidateReviewFingerprint(q epicplan.Queryer, task string, fp fingerprint.Result) error {
 	if fp.Algorithm == fingerprint.Algorithm {
 		return nil
@@ -38,8 +38,8 @@ func ValidateReviewFingerprint(q epicplan.Queryer, task string, fp fingerprint.R
 	if err != nil {
 		return err
 	}
-	if repair == nil || len(repair.Conflicts) == 0 || fp.Base == fp.Head || fp != repairBinding(*repair, fp.Head) {
-		return fmt.Errorf("review fingerprint differs from the pinned conflict repair")
+	if repair == nil || fp.Base == fp.Head || fp != repairBinding(*repair, fp.Head) {
+		return fmt.Errorf("review fingerprint differs from the pinned update repair")
 	}
 	return nil
 }
