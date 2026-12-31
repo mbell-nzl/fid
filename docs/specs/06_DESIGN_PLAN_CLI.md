@@ -3487,6 +3487,55 @@ The run-level gate returns a refusal to stop the caller. The task that builds
 the epic loop will use it between tasks. Normal builds cannot use the gate.
 No new journal record or output field is needed.
 
+### Whole-epic review evidence (FID-43beae)
+
+In a rehearsal build, the internal writers
+`epicwork.RecordLandingReview` and `epicwork.RecordLandingRollback`
+record evidence against the current run, its approval ID and the exact
+locally observed epic branch head. The supplied head must match the local
+remote-tracking ref when recording. Each receipt has its own ID, recording
+actor and time. Review receipts retain the reviewer's actor, model, session,
+profiles, verdict, findings and verification. Rollback receipts retain the
+text of the rollback plan.
+
+Both the primary and separate reviews must approve, each with the code
+profile. A CHANGES review retains its findings for the next fix. The
+separate review follows an approving primary. Each review uses a fresh
+session. Admission refuses a reviewer attributed as a builder of any
+covered task, a recorded task builder session, a session with a review
+of any covered task, or a reused whole-epic review session. A configured
+reviewer actor may review the whole epic in a fresh session.
+
+A judge can record one MERGE or HOLD call after both reviews approve and
+the rollback plan is recorded. A waiver or a project policy that omits a
+task's separate review cannot supply any of these receipts. The exact
+approval and head admit one receipt of each kind. A repeated record is
+refused and the earlier receipt remains available to read.
+
+`epicwork.ReadLandingReviews` returns the latest run's history and whether
+its current binding has complete review evidence. The current approval
+and remote-tracking head must match exactly. After a new commit or plan
+approval, earlier reviews, rollback and judge calls remain historical.
+A missing target, paused or withdrawn run, or disabled build counts no
+review evidence. Completeness describes the presence of the reviews,
+rollback and a judge call. Landing still requires the later checks, CI,
+branch accounting, page and person's decision.
+
+The recording result, read view and `fid epic report` expose only the
+identity and binding of a sealed whole-epic judge. Its verdict, reason,
+reviewer, verification and provenance remain hidden. The landing-decision
+writer records the person's first answer (accept, send back or refuse)
+against that judge's receipt and binding before showing the call. The
+answer reveals that judge permanently, including in history after a new
+commit. A different judge retains its own seal. The answer receipt supplies
+disclosure evidence. The subsequent landing-decision task owns its
+interactive command and the separate binding and gates for acceptance.
+
+The REVIEWS section of `epic report` includes these whole-epic receipts
+with their recorded head, approval and locally known currency, including
+the rollback text and the judge's sealed or disclosed state. Recording and
+disclosure do not use ordinary task-review or individual approval records.
+
 ### Epic evidence report (FID-6b87d5)
 
 ```text

@@ -17,6 +17,8 @@
     "completions",
     "default_conflicts",
     "epic_blocker_exceptions",
+    "epic_landing_review_answers",
+    "epic_landing_reviews",
     "epic_metadata",
     "epic_plan_acceptances",
     "epic_run_reapprovals",
