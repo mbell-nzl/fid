@@ -22,12 +22,15 @@ class EpicLoopTest(unittest.TestCase):
                      "judge_rounds": [{"current": True, "handoff_id": "HOF-task", "verdict": "MERGE", "reason": "Ready"}]}
         self.status = {"epic_run": self.epic, "in_progress": {"tasks": [], "epics": [{"tasks": [self.task]}]},
                        "ci_candidates": [{"task_id": "FID-task", "handoff_id": "HOF-task", "head": "b"*40,
-                                          "required_checks": ["quality"]}]}
+                                          "required_checks": ["quality"], "epic_id": "FID-epic", "pr": self.handoff["pr"]}]}
         self.pr = {"number": 7, "state": "OPEN", "isDraft": True, "headRefOid": "b"*40,
                    "baseRefName": "epic/FID-epic", "baseRefOid": "a"*40}
         self.calls = []
         self.refuse = None
         self.pending_ci = False
+        self.status_checks = []
+        self.failed_shard = False
+        self.quality = "success"
         env = mock.patch.dict(os.environ, {"LOOP_EPIC": "FID-epic"})
         env.start()
         self.addCleanup(env.stop)
@@ -53,6 +56,14 @@ class EpicLoopTest(unittest.TestCase):
             if self.refuse == "observe":
                 raise RuntimeError("GitHub has not confirmed the attempt")
             return {"attempt_id": "EMA-task", "in_epic": True, "commit": {"sha": "c"*40}}
+        if args[:2] == ("rework", "ci-failure"):
+            self.assertEqual(args, ("rework", "ci-failure", "FID-task", "--actor", "agent:loop",
+                                    "--handoff", "HOF-task", "--head", "b"*40, "--check", "quality",
+                                    "--run", "123", "--attempt", "2",
+                                    "--url", "https://github.com/test/project/actions/runs/123/job/456"))
+            self.task["status"] = "in_progress"
+            self.status["ci_candidates"] = []
+            return {"returned": True}
         if args == ("status",):
             return self.status
         if args == ("merge", "epic-verify", "FID-epic", "EPR-run", "--actor", "agent:loop"):
@@ -77,9 +88,31 @@ class EpicLoopTest(unittest.TestCase):
                            "completed_at": "2026-12-25T10:00:00Z", "id": i} for i, n in enumerate(names, 1)]
                 if self.pending_ci:
                     checks.pop()
+                quality = checks[1]
+                if self.failed_shard:
+                    # GitHub may report the failed shard before the gate.
+                    shard = checks.pop(2)
+                    shard["conclusion"] = "failure"
+                    checks.insert(0, shard)
+                quality["details_url"] = "https://github.com/test/project/actions/runs/123/job/456"
+                if self.quality == "missing":
+                    checks.remove(quality)
+                elif self.quality == "queued":
+                    quality.update(status="queued", completed_at=None, conclusion=None)
+                else:
+                    quality["conclusion"] = self.quality
                 return json.dumps([{"check_runs": checks}])
+            if endpoint == "repos/test/project/pulls/7":
+                return json.dumps({"number": 7, "html_url": self.handoff["pr"], "state": "open",
+                                   "head": {"sha": self.handoff["head"]}})
+            if endpoint == "repos/test/project/actions/runs/123":
+                return json.dumps({"id": 123, "head_sha": self.handoff["head"], "run_attempt": 2})
+            if endpoint == "repos/test/project/actions/runs/123/attempts/2/jobs?per_page=100":
+                return json.dumps([{"jobs": [{"id": 456, "run_id": 123, "head_sha": self.handoff["head"],
+                                              "name": "quality", "status": "completed", "conclusion": self.quality,
+                                              "check_run_url": "https://api.github.com/repos/test/project/check-runs/2"}]}])
             if "/status?" in endpoint:
-                return json.dumps([{"sha": "b"*40, "statuses": []}])
+                return json.dumps([{"sha": "b"*40, "statuses": self.status_checks}])
             if endpoint.endswith("/merge"):
                 self.assertIn(("fid", ("merge", "epic-record", "FID-task", "--actor", "agent:loop",
                                        "--handoff", "HOF-task", "--head", "b"*40, "--base", "a"*40,
@@ -156,6 +189,58 @@ class EpicLoopTest(unittest.TestCase):
         self.assertEqual(self.merge(), "merged")
         self.assertEqual(len(self.sent()), 1)
 
+    def test_epic_requires_actions_job_even_with_green_commit_status(self):
+        self.pending_ci = True
+        self.status_checks = [{"context": "tests (3)", "state": "success"}]
+        self.assertEqual(self.merge(), "waiting")
+        self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record") for kind, args in self.calls))
+        self.assertEqual(self.sent(), [])
+
+    def test_epic_waits_for_quality_before_returning_failed_shard(self):
+        self.failed_shard = True
+        candidate = self.status["ci_candidates"][0]
+        for pending in ("queued", "missing", "skipped"):
+            with self.subTest(quality=pending):
+                self.quality = pending
+                self.calls.clear()
+                self.pr["isDraft"] = True
+                self.task["status"] = "in_review"
+                self.status["ci_candidates"] = [candidate]
+                with mock.patch.object(loop, "fid", side_effect=self.fid), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"), \
+                        mock.patch.object(loop, "backup_after_step") as backup, \
+                        mock.patch.object(loop.time, "sleep") as pause:
+                    self.assertTrue(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
+                    pause.assert_called_once_with(15)
+                    backup.assert_not_called()
+                    self.assertFalse(any(kind == "fid" and args[:2] == ("rework", "ci-failure")
+                                         for kind, args in self.calls))
+                    self.quality = "failure"
+                    self.assertTrue(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
+                    backup.assert_called_once_with("/practice")
+                    self.assertFalse(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
+                self.assertEqual(sum(kind == "fid" and args[:2] == ("rework", "ci-failure")
+                                     for kind, args in self.calls), 1)
+                self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record")
+                                     for kind, args in self.calls))
+                self.assertEqual(self.sent(), [])
+
+    def test_epic_failed_shard_still_blocks_merge_with_green_quality(self):
+        self.failed_shard = True
+        with self.assertRaisesRegex(RuntimeError, r"GitHub check tests \(0\): failure"):
+            self.merge()
+        self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record") for kind, args in self.calls))
+        self.assertEqual(self.sent(), [])
+
+    def test_epic_current_judge_hold_stops_before_publishing(self):
+        self.task["judge_rounds"][0].update(verdict="HOLD", reason="Missing evidence from the reviewed tree")
+        with self.assertRaisesRegex(RuntimeError, "FID-task: judge HOLD: Missing evidence from the reviewed tree"):
+            self.merge()
+        self.assertFalse(any(kind == "run" and args[:3] == ("gh", "pr", "ready") for kind, args in self.calls))
+        self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record") for kind, args in self.calls))
+        self.assertEqual(self.sent(), [])
+
     def test_epic_merge_observes_even_a_lost_reply(self):
         self.assertEqual(self.merge(), "merged")
         self.assertEqual(len(self.sent()), 1)
@@ -204,6 +289,8 @@ class EpicLoopTest(unittest.TestCase):
             root = Path(tmp)
             launch = root / "launch"
             launch.mkdir()
+            (launch / ".git").mkdir()
+            (launch / ".git/HEAD").write_text("ref: refs/heads/main\n")
             accepted = launch / "accepted-fid"
             accepted.write_text("#!/bin/sh\nprintf accepted")
             accepted.chmod(0o700)
@@ -212,12 +299,21 @@ class EpicLoopTest(unittest.TestCase):
             previous = Path.cwd()
             try:
                 os.chdir(launch)
-                with mock.patch.dict(os.environ, {"LOOP_FID": "./accepted-fid"}):
-                    loop.pin_fid()
-                    try:
-                        output = subprocess.check_output([os.environ["LOOP_FID"]], cwd=other, text=True)
-                    except OSError as error:
-                        self.fail(f"accepted executable unavailable from review directory: {error}")
-                    self.assertEqual(output, "accepted")
+                with mock.patch.dict(os.environ, {"LOOP_FID": "./accepted-fid"}), \
+                        mock.patch.object(tempfile, "tempdir", str(launch)):
+                    with loop.pin_fid():
+                        pinned = Path(os.environ["LOOP_FID"])
+                        self.assertFalse(pinned.is_relative_to(launch), "private executable was stored inside a worktree")
+                        try:
+                            output = subprocess.check_output([pinned], cwd=other, text=True)
+                        except OSError as error:
+                            self.fail(f"accepted executable unavailable from review directory: {error}")
+                        self.assertEqual(output, "accepted")
+                        # A build can overwrite its output even when it lives
+                        # outside every checkout (as make build does in /tmp).
+                        accepted.write_text("#!/bin/sh\nprintf replacement")
+                        self.assertEqual(subprocess.check_output([pinned], cwd=other, text=True), "accepted")
+                    self.assertFalse(pinned.exists(), "private executable survived the loop's lifetime")
+                    self.assertEqual(os.environ["LOOP_FID"], "./accepted-fid")
             finally:
                 os.chdir(previous)

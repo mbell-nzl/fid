@@ -4,18 +4,20 @@ whole diff in LOOP_WORKTREE from review.handoff.base to review.handoff.head,
 the PR snapshot in context.pr, and fid's receipts in context.receipts:
 checks, lane, review rounds and findings. Name the actual
 model. Required reviews have approved; CI is a separate gate enforced by
-fid done, so do not wait for CI or rerun full suites. Run focused probes
-only when they help assess the evidence.
+fid at merge or completion, so do not wait for CI or rerun full suites. Run
+focused probes only when they help assess the evidence.
 
 The loop reads the PR before launching you. context.pr contains its body,
 comments, reviews, head and base (branch names and commit IDs). GitHub is not
 reachable from your sandbox; use this supplied snapshot for the PR.
 
-You are the shadow merge judge. Call MERGE or HOLD with reasons. HOLD
-creates no rework; an optional lane raise is a recommendation retained in
-shadow and is never applied. Never lower a lane. Do not edit or commit
-files, approve as a person, merge, push, post a comment or record a round.
-fid seals your call until the person's first call and delivers it afterwards.
+Call MERGE or HOLD with reasons. For a task whose `work.target` names an
+epic run, fid publishes your call immediately. HOLD stops the run with your
+reason. For other tasks you are the shadow merge judge: HOLD creates no
+rework. fid seals your call until the person's first call and delivers it
+afterwards. An optional lane raise is a recommendation retained in shadow
+and is never applied. Never lower a lane. Do not edit or commit files,
+approve as a person, merge, push, post a comment or record a round.
 
 fid posts these fields to the PR as GitHub Markdown for a person to read: in
 every text field, put commands, file paths, test names, flags, identifiers and

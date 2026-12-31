@@ -137,7 +137,7 @@ def merge_run_task(cwd, actor, epic, status, *, fid, run, repo):
         if pr["isDraft"]:
             run(cwd, "gh", "pr", "ready", handoff["pr"], "--repo", repo)
         try:
-            github_checks(cwd, handoff["head"], sorted(set(candidate["required_checks"]) | set(EPIC_CHECKS)), run, repo)
+            github_checks(cwd, handoff["head"], candidate["required_checks"], run, repo, required_jobs=EPIC_CHECKS)
         except ChecksPending as error:
             print(f"epic task {task['id']}: waiting for CI: {error}", flush=True)
             return "waiting"

@@ -357,9 +357,12 @@ epic. The accepted launcher fetches the recorded default branch and runs
 the loop from a private checkout of that commit, with all its imported
 modules and contract. Builder, reviewer and judge instructions continue to
 come from the default branch through the private instruction checkout
-used for ordinary work. The launcher pins the configured accepted fid
-executable to an absolute path before changing directories, and every role
-uses it through the same export and storage guard. The loop performs no
+used for ordinary work. Each loop invocation copies the configured accepted
+fid executable to a private temporary directory outside worktrees before its
+first fid call. Git checkout and shared build output such as `/tmp/fid` can
+replace the original file while the loop runs. Every role receives the
+private executable, through the storage guard where configured. The copy
+survives interruption cleanup and is removed on exit. The loop performs no
 build installation or acceptance.
 
 The loop reconciles pending attempts before verifying the branch history.
@@ -382,8 +385,11 @@ new attempt's exact request, sends one merge request and calls
 again from an existing attempt. Only a verified observation releases the
 task, which is now in the epic and still open. Another branch verification
 precedes selection of the next task. When CI is incomplete the loop polls
-every 15 seconds, and an unsettled workflow in fid's final gate uses the
-usual bounded retry. Other gate refusals stop with their reason.
+every 15 seconds. A failed shard while `quality` is unsettled waits for
+its configured gate, so a confirmed `quality` failure returns the task to
+its builder. All six required Actions jobs must still pass to merge. An
+unsettled workflow in fid's final gate uses the usual bounded retry. Other
+gate refusals stop with their reason.
 
 No task is completed on the epic branch, and the loop does not land the
 epic. An unrelated Assured task follows the ordinary person-approval route.

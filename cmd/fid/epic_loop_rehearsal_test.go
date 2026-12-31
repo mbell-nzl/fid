@@ -51,6 +51,11 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	if count := strings.TrimSpace(identityGit(t, remote, "rev-list", "--first-parent", "--count", base+".."+tip)); count != "2" {
 		t.Fatalf("epic branch has %s first-parent merges, want 2", count)
 	}
+	// The first task commits a replacement for the ignored executable in
+	// the review worktree. Its real checkout must have displaced the original.
+	if got, want := string(mustReadCommandFile(t, filepath.Join(state, "review/build/fid"))), string(mustReadCommandFile(t, filepath.Join(state, "bin/fid"))); got != want {
+		t.Fatal("review checkout did not replace the configured executable")
+	}
 	assertEpicLoopCalls(t, state, first, second, base, branch, string(out))
 }
 
@@ -156,9 +161,23 @@ func epicLoopEnvironment(t *testing.T, f *statusFixture, state string, fixture r
 	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		return strings.HasPrefix(entry, "LOOP_") || strings.HasPrefix(entry, "STUB_")
 	})
-	// Use a relative executable at launch. All child working directories,
-	// including the main instruction checkout, must still use that binary.
-	accepted, err := filepath.Rel(f.workspace, filepath.Join(bin, "accepted-fid"))
+	// Configure an ignored executable in the review checkout. The first
+	// task tracks a different executable there, which git checkout replaces.
+	// All loop calls and agent exports must continue using the accepted bytes.
+	review := filepath.Join(state, "review")
+	identityGit(t, f.workspace, "worktree", "add", "--detach", review, fixture.base)
+	exclude := filepath.Join(f.workspace, ".git/info/exclude")
+	writeBackupTestFile(t, exclude, "/build/fid\n")
+	if err := os.Mkdir(filepath.Join(review, "build"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(review, "build/fid")
+	writeDoneExecutable(t, executable, mustReadCommandFile(t, filepath.Join(bin, "accepted-fid")))
+	if got := strings.TrimSpace(identityGit(t, review, "status", "--porcelain")); got != "" {
+		t.Fatalf("review fixture is dirty: %s", got)
+	}
+	// Retain relative-path coverage from the original rehearsal.
+	accepted, err := filepath.Rel(f.workspace, executable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +186,7 @@ func epicLoopEnvironment(t *testing.T, f *statusFixture, state string, fixture r
 		"XDG_CONFIG_HOME="+f.configHome, "XDG_CACHE_HOME="+filepath.Join(state, "cache"),
 		"GIT_ALLOW_PROTOCOL=file", "GIT_AUTHOR_NAME=fid test", "GIT_AUTHOR_EMAIL=fid@example.test",
 		"GIT_COMMITTER_NAME=fid test", "GIT_COMMITTER_EMAIL=fid@example.test",
-		"LOOP_FID="+accepted, "LOOP_GH_REPO=example/practice", "LOOP_EPIC="+fixture.epic,
+		"LOOP_FID="+accepted, "LOOP_REVIEW_WORKTREE="+review, "LOOP_GH_REPO=example/practice", "LOOP_EPIC="+fixture.epic,
 		"LOOP_DISK_SPACE=[{\"path\":\".\",\"warn_gib\":0,\"stop_gib\":0}]",
 		"LOOP_BUILDER_COMMAND="+filepath.Join(bin, "agent"), "LOOP_REVIEWER_COMMAND="+filepath.Join(bin, "agent"), "LOOP_JUDGE_COMMAND="+filepath.Join(bin, "agent"),
 		"LOOP_BUILDER_USAGE=none", "LOOP_REVIEWER_USAGE=none", "LOOP_JUDGE_USAGE=none",

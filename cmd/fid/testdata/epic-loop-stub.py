@@ -295,6 +295,11 @@ def agent():
             source = Path(cwd, "cmd/fid/main.go")
             source.parent.mkdir(parents=True)
             source.write_text('package main\nfunc main() { panic("unaccepted fid") }\n')
+            replacement = Path(cwd, "build/fid")
+            replacement.parent.mkdir(exist_ok=True)
+            replacement.write_bytes((STATE / "bin/fid").read_bytes())
+            replacement.chmod(0o700)
+            git("add", "-f", "build/fid", cwd=cwd)
         else:
             assert Path(cwd, "AGENTS.md").read_text() == "Unaccepted instructions\n"
         Path(cwd, task+".txt").write_text(task + "\n")

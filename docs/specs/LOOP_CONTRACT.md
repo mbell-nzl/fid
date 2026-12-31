@@ -662,10 +662,13 @@ the current `ci_candidates` for configured checks.
 With a matching scope, the accepted launcher fetches the default branch
 and runs the epic loop in a private checkout of that commit. All loop
 modules and role prompts come from default-branch code. The
-configured executable (`LOOP_FID`, default `fid`) is resolved once at
-launch and passed by absolute path to the loop and agents, through the
-existing disk-space guard where configured. No loop step installs or
-accepts a build.
+configured executable (`LOOP_FID`, default `fid`) is copied at launch into
+a private temporary directory outside worktrees. The copied executable is
+passed by absolute path to the loop and agents, through the existing
+disk-space guard where configured, and retained through interruption
+cleanup. A checkout or `make build` can replace the original path without
+changing the running loop's executable. No loop step installs or accepts
+a build.
 
 Before selecting work, reconcile pending attempts via
 `merge epic-observe <task> <attempt> --actor <actor>`. This reads GitHub and
@@ -684,8 +687,10 @@ tasks require both approving review sessions even when the ordinary
 separate-review switch is off or a waiver changes the check lane.
 
 For a current task judge MERGE, publish the exact matching draft and wait
-for the configured checks and all six required Actions jobs. Then call
-`merge epic-record <task> --actor <actor> --handoff <id> --head <sha> --base <sha>
+for the configured checks and all six required Actions jobs. A failure in
+an additional job while the configured `quality` gate is unsettled keeps
+polling, so a confirmed failure of the configured gate can return the task
+to its builder. Then call `merge epic-record <task> --actor <actor> --handoff <id> --head <sha> --base <sha>
 --pr <url> --run-id <id> --branch <branch>`. The command obtains the permit
 and rechecks all its conditions before writing the attempt. An unsettled PR
 CI workflow or unfinished check returns retryable `done-ci-waiting` before

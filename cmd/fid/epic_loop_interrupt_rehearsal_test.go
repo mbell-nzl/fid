@@ -111,4 +111,7 @@ func TestPreApprovalRehearsalLoopInterruptParksBuilder(t *testing.T) {
 	if checkouts, err := filepath.Glob(filepath.Join(r.state, "fid-agent-instructions-*")); err != nil || len(checkouts) != 0 {
 		t.Fatalf("private checkouts left after child exit: %v, %v", checkouts, err)
 	}
+	if executables, err := filepath.Glob(filepath.Join(r.state, "fid-accepted-executable-*")); err != nil || len(executables) != 0 {
+		t.Fatalf("private executables left after child exit: %v, %v", executables, err)
+	}
 }

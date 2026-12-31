@@ -1437,7 +1437,9 @@ else:
     def test_judge_markdown_guidance(self):
         prompt = " ".join((SOURCE / "prompts/judge.md").read_text().split())
         for instruction in ("GitHub Markdown", "in every text field", "`backticks`", "whole diff", "MERGE", "HOLD", "shadow", "LOOP_REVIEW",
-                            "context.pr", "GitHub is not reachable from your sandbox"):
+                            "context.pr", "GitHub is not reachable from your sandbox", "`work.target`",
+                            "fid publishes your call immediately", "HOLD stops the run with your reason",
+                            "fid seals your call until the person's first call"):
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
 
@@ -3329,7 +3331,6 @@ os.statvfs = statvfs
                      mock.patch.object(loop, "REPO", "test/project"), \
                      mock.patch.object(loop, "ACTIVE", None), \
                      mock.patch.object(loop, "fid", side_effect=fid_reply), \
-                     mock.patch.object(loop, "pin_fid"), \
                      mock.patch.object(loop, "run", side_effect=run_reply), \
                      mock.patch.object(loop, "agent_settings", return_value=(["stub-agent"], "codex")), \
                      mock.patch.object(loop, "instruction_checkout", return_value=contextlib.nullcontext((root, "trusted", env, [root]))), \

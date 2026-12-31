@@ -13,7 +13,8 @@ class ChecksPending(RuntimeError):
     """GitHub has not yet reported a complete set of current checks."""
 
 
-def github_checks(cwd, head, required, run, repo):
+def github_checks(cwd, head, required, run, repo, *, required_jobs=()):
+    required, required_jobs = set(required), set(required_jobs)
     endpoint = f"repos/{repo}/commits/{head}"
     # The hand-off URL is on github.com; GH_HOST must not redirect CI or merging.
     pages = json.loads(run(cwd, "gh", "api", endpoint + "/check-runs?filter=all&per_page=100",
@@ -42,6 +43,15 @@ def github_checks(cwd, head, required, run, repo):
     if unfinished:
         name, status = next(iter(unfinished.items()))
         raise ChecksPending(f"GitHub check {name}: unfinished ({status})")
+    # A run also requires each protected Actions job. Only policy-configured
+    # failures qualify for CI return. While its configured gate is missing
+    # or skipped (e.g. after publishing a draft), wait for that gate before
+    # treating a failed shard as a terminal error.
+    pending_gates = sorted(name for name in required & required_jobs
+                           if name not in latest or latest[name][1] == "skipped")
+    if pending_gates:
+        raise ChecksPending("GitHub checks unsettled: " + ", ".join(pending_gates))
+    required |= required_jobs
     passed = set()
     for name, (_, conclusion) in latest.items():
         # A skipped draft matrix can have a different name from its ready
@@ -53,6 +63,9 @@ def github_checks(cwd, head, required, run, repo):
         if conclusion != "success":
             raise RuntimeError(f"GitHub check {name}: {conclusion}")
         passed.add(name)
+    missing_jobs = sorted(required_jobs - passed)
+    if missing_jobs:
+        raise ChecksPending("GitHub Actions jobs missing: " + ", ".join(missing_jobs))
     pages = json.loads(run(cwd, "gh", "api", endpoint + "/status?per_page=100",
                            "--hostname", "github.com", "--paginate", "--slurp"))
     for page in pages:

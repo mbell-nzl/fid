@@ -538,6 +538,18 @@ def task_brief(cwd, shown):
     except UnicodeDecodeError as error:
         raise RuntimeError(f"{description} is not readable as text") from error
 
+def private_temp_root():
+    def inside_worktree(path):
+        return any((parent / ".git").is_file() or (parent / ".git/HEAD").is_file()
+                   for parent in (path, *path.parents))
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if inside_worktree(temp_root):
+        temp_root = Path("/tmp").resolve()
+    if inside_worktree(temp_root):
+        raise RuntimeError("the loop needs a temporary directory outside repository worktrees")
+    return temp_root
+
+
 @contextlib.contextmanager
 def instruction_checkout(cwd):
     # Use a separate repository so discovery cannot walk back into the task
@@ -558,15 +570,7 @@ def instruction_checkout(cwd):
     local_vars -= {"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_NO_REPLACE_OBJECTS"}
     launch_env = {k: v for k, v in os.environ.items() if k not in local_vars}
     checkout_env = {**launch_env, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
-    def inside_worktree(path):
-        return any((parent / ".git").is_file() or (parent / ".git/HEAD").is_file()
-                   for parent in (path, *path.parents))
-    temp_root = Path(tempfile.gettempdir()).resolve()
-    if inside_worktree(temp_root):
-        temp_root = Path("/tmp").resolve()
-    if inside_worktree(temp_root):
-        raise RuntimeError("agent instruction checkout needs a temporary directory outside repository worktrees")
-    with tempfile.TemporaryDirectory(prefix="fid-agent-instructions-", dir=temp_root) as tmp:
+    with tempfile.TemporaryDirectory(prefix="fid-agent-instructions-", dir=private_temp_root()) as tmp:
         launch = Path(tmp).resolve()
         run(launch, "git", "init", "-q", "--template=", "--object-format=" + object_format, env=checkout_env)
         # Share objects locally without fetching any refs or creating a remote
@@ -910,13 +914,27 @@ def stop_if_head_returned(cwd, previous_head, validated_head, output):
     if previous_head and previous_head != validated_head and run(cwd, "git", "rev-parse", "HEAD") == previous_head:
         raise builder_stop(output, "unchanged hand-off: HEAD returned to the preceding hand-off after the builder session")
 
+@contextlib.contextmanager
 def pin_fid():
-    # Resolve the operator's accepted executable before any working-directory
-    # changes. All fid calls and agent exports use this same absolute path.
+    # Copy the accepted executable before any fid calls or checkout changes.
+    # An absolute path or hard link alone cannot survive an overwritten build
+    # output (including /tmp/fid) or a path displaced by git checkout.
+    configured = os.getenv("LOOP_FID")
     executable = shutil.which(os.getenv("LOOP_FID", "fid"))
     if executable is None:
         raise RuntimeError("the configured LOOP_FID executable is unavailable")
-    os.environ["LOOP_FID"] = str(Path(executable).resolve())
+    with tempfile.TemporaryDirectory(prefix="fid-accepted-executable-", dir=private_temp_root()) as tmp:
+        private = Path(tmp) / "fid"
+        shutil.copyfile(Path(executable).resolve(), private)
+        private.chmod(0o500)
+        os.environ["LOOP_FID"] = str(private)
+        try:
+            yield
+        finally:
+            if configured is None:
+                os.environ.pop("LOOP_FID", None)
+            else:
+                os.environ["LOOP_FID"] = configured
 
 
 def launch_epic_loop(cwd, epic):
@@ -1016,8 +1034,6 @@ def main(run_id=None):
     separate_model = os.getenv("LOOP_SEPARATE_REVIEWER_MODEL", models[1])
     if len(set(actors)) != 3: raise ValueError("builder, reviewer and judge actors must differ")
     if separate_actor in (actors[0], actors[2]): raise ValueError("separate reviewer actor must differ from builder and judge actors")
-    check_disk_space()
-    pin_fid()
     if run_id is not None:
         require_trusted_runtime(build)
     next_work(build, actors[0], models[0])
@@ -1177,18 +1193,23 @@ def main(run_id=None):
         backup_after_step(cwd)
 
 if __name__ == "__main__":
-    try:
-        if len(sys.argv) == 1:
-            main()
-        elif len(sys.argv) == 3 and sys.argv[1] == "--epic-run":
-            main(sys.argv[2])
-        else:
-            raise RuntimeError("unexpected loop arguments")
-    except (Exception, KeyboardInterrupt) as error:
-        print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
-        if ACTIVE:
-            cwd, hold, reviewing = ACTIVE
-            for args in ([] if reviewing else [("park", *hold, "--interrupted", "--reason", str(error)[:500] or "Ctrl-C", "--idempotency-key", uuid.uuid4().hex)]) + [("backup",)]:
-                try: fid(cwd, *args)
-                except Exception as park_error: print(f"park/backup failed: {park_error}", file=sys.stderr)
-        sys.exit(1)
+    # Keep the snapshot alive through the trusted child's exit and this
+    # process's own interruption cleanup, including park and backup.
+    with contextlib.ExitStack() as runtime:
+        try:
+            check_disk_space()
+            runtime.enter_context(pin_fid())
+            if len(sys.argv) == 1:
+                main()
+            elif len(sys.argv) == 3 and sys.argv[1] == "--epic-run":
+                main(sys.argv[2])
+            else:
+                raise RuntimeError("unexpected loop arguments")
+        except (Exception, KeyboardInterrupt) as error:
+            print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
+            if ACTIVE:
+                cwd, hold, reviewing = ACTIVE
+                for args in ([] if reviewing else [("park", *hold, "--interrupted", "--reason", str(error)[:500] or "Ctrl-C", "--idempotency-key", uuid.uuid4().hex)]) + [("backup",)]:
+                    try: fid(cwd, *args)
+                    except Exception as park_error: print(f"park/backup failed: {park_error}", file=sys.stderr)
+            sys.exit(1)
