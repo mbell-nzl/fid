@@ -117,6 +117,32 @@ class EpicLoopTest(unittest.TestCase):
                     self.merge()
                 self.assertEqual(self.sent(), [])
 
+    def test_epic_refuses_a_mismatched_pr_before_publishing(self):
+        correct_pr = self.pr.copy()
+        correct_url = self.handoff["pr"]
+        for field, value, url in (("baseRefName", "trunk", correct_url),
+                                  ("baseRefOid", "c"*40, correct_url),
+                                  ("headRefOid", "c"*40, correct_url),
+                                  ("state", "CLOSED", correct_url),
+                                  ("number", 8, correct_url),
+                                  ("number", 0, "https://github.com/test/project/pull/0"),
+                                  ("number", "7", correct_url),
+                                  ("number", True, correct_url),
+                                  ("isDraft", "true", correct_url)):
+            with self.subTest(field=field, value=value):
+                self.calls.clear()
+                self.pr = {**correct_pr, field: value}
+                self.handoff["pr"] = url
+                with self.assertRaises(Exception) as refusal:
+                    self.merge()
+                self.assertFalse(any(kind == "run" and args[:3] == ("gh", "pr", "ready")
+                                     for kind, args in self.calls))
+                self.assertFalse(any(kind == "run" and args[:2] == ("gh", "api") for kind, args in self.calls))
+                self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record") for kind, args in self.calls))
+                self.assertEqual(self.sent(), [])
+                self.assertIsInstance(refusal.exception, RuntimeError)
+                self.assertIn("PR differs from the open hand-off", str(refusal.exception))
+
     def test_epic_merge_waits_for_all_checks(self):
         self.pending_ci = True
         try:

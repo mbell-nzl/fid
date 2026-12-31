@@ -934,7 +934,31 @@ def launch_epic_loop(cwd, epic):
             raise RuntimeError("the default branch has no loop code for the epic run")
         # Ignore Python module overrides from the invoking environment. The
         # script directory is the private default-branch checkout.
-        child = sp.run([sys.executable, "-E", "-s", str(script), "--epic-run", epic["id"]], cwd=cwd, env=env)
+        child = None
+        interrupted = forwarded = False
+
+        def interrupt(*_):
+            nonlocal interrupted, forwarded
+            interrupted = True
+            if child is not None and child.returncode is None and not forwarded:
+                forwarded = True
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(child.pid, signal.SIGINT)
+
+        # The trusted child owns the active hold. Forward even a terminal
+        # process-group interrupt to it exactly once, and wait while it parks
+        # and backs up. subprocess.run would kill it after a short grace period.
+        previous = signal.signal(signal.SIGINT, interrupt)
+        try:
+            child = sp.Popen([sys.executable, "-E", "-s", str(script), "--epic-run", epic["id"]],
+                             cwd=cwd, env=env, start_new_session=True)
+            if interrupted:  # Ctrl-C arrived during process creation.
+                interrupt()
+            child.wait()
+        finally:
+            signal.signal(signal.SIGINT, previous)
+        if interrupted:
+            raise KeyboardInterrupt
         if child.returncode:
             raise RuntimeError(f"pre-approved epic loop exited with status {child.returncode}")
 

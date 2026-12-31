@@ -18,6 +18,51 @@ import (
 
 func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	t.Parallel()
+	r := newEpicLoopRehearsal(t)
+	f, state := r.ledger, r.state
+	first, second, base := r.fixture.first, r.fixture.second, r.fixture.base
+	branch, remote := "epic/"+r.fixture.epic, r.fixture.remote
+	cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(r.fixture.repository, "loops/loop.py"))
+	cmd.Dir, cmd.Env = f.workspace, r.env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		for _, path := range agentStderrFiles(t, f.workspace) {
+			t.Logf("%s:\n%s", path, mustReadCommandFile(t, path))
+		}
+		t.Fatalf("loop rehearsal: %v\n%s", err, out)
+	}
+	if after := string(mustReadCommandFile(t, filepath.Join(f.configHome, "fid/accepted-build.json"))); after != r.acceptance {
+		t.Fatal("the loop changed the accepted-build record")
+	}
+	assertEpicTaskState(t, f.workspace, first, "in_epic")
+	secondShown, _ := lifecycleResult(t, f.run("--json", "show", second), "issue.show")
+	if secondShown["issue"].(map[string]any)["status"] != "in_epic" || secondShown["approval"] != nil ||
+		secondShown["completion"] != nil || secondShown["working"] != nil || secondShown["kept"] != nil {
+		t.Fatalf("Standard task did not enter the epic without a person: %v", secondShown)
+	}
+	receipt := secondShown["epic_merge"].(map[string]any)
+	if receipt["attempt"].(map[string]any)["attribution"] != "epic-pre-approval" || receipt["observation"].(map[string]any)["in_epic"] != true {
+		t.Fatalf("missing Standard epic receipt: %v", receipt)
+	}
+	if got := strings.TrimSpace(identityGit(t, remote, "rev-parse", "refs/heads/trunk")); got != base {
+		t.Fatalf("default branch moved: %s, started at %s", got, base)
+	}
+	tip := strings.TrimSpace(identityGit(t, remote, "rev-parse", "refs/heads/"+branch))
+	if count := strings.TrimSpace(identityGit(t, remote, "rev-list", "--first-parent", "--count", base+".."+tip)); count != "2" {
+		t.Fatalf("epic branch has %s first-parent merges, want 2", count)
+	}
+	assertEpicLoopCalls(t, state, first, second, base, branch, string(out))
+}
+
+type epicLoopRehearsal struct {
+	ledger            *statusFixture
+	fixture           repoLoopFixture
+	state, acceptance string
+	env               []string
+}
+
+func newEpicLoopRehearsal(t *testing.T) epicLoopRehearsal {
+	t.Helper()
 	f, epic, first := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml", "protected/**"]`, "", "human:mark", "assured")
 	configured := strings.ReplaceAll(string(mustReadCommandFile(t, filepath.Join(f.workspace, ".fid.toml"))), "checks = []", "checks = ['unit']")
 	writeBackupTestFile(t, filepath.Join(f.workspace, ".fid.toml"), strings.Replace(configured, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1)+"\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\ndefined_by = ['Makefile']\n")
@@ -65,37 +110,9 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	// Unlike earlier gate fixtures, the loop must actually create the branch.
 	identityGit(t, f.workspace, "update-ref", "-d", "refs/remotes/origin/"+branch)
 	state := t.TempDir()
-	env, acceptance := epicLoopEnvironment(t, f, state, repoLoopFixture{repository: repository, remote: remote, epic: epic, first: first, second: second, base: base, run: run["id"].(string)})
-	cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(repository, "loops/loop.py"))
-	cmd.Dir, cmd.Env = f.workspace, env
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		for _, path := range agentStderrFiles(t, f.workspace) {
-			t.Logf("%s:\n%s", path, mustReadCommandFile(t, path))
-		}
-		t.Fatalf("loop rehearsal: %v\n%s", err, out)
-	}
-	if after := string(mustReadCommandFile(t, filepath.Join(f.configHome, "fid/accepted-build.json"))); after != acceptance {
-		t.Fatal("the loop changed the accepted-build record")
-	}
-	assertEpicTaskState(t, f.workspace, first, "in_epic")
-	secondShown, _ := lifecycleResult(t, f.run("--json", "show", second), "issue.show")
-	if secondShown["issue"].(map[string]any)["status"] != "in_epic" || secondShown["approval"] != nil ||
-		secondShown["completion"] != nil || secondShown["working"] != nil || secondShown["kept"] != nil {
-		t.Fatalf("Standard task did not enter the epic without a person: %v", secondShown)
-	}
-	receipt := secondShown["epic_merge"].(map[string]any)
-	if receipt["attempt"].(map[string]any)["attribution"] != "epic-pre-approval" || receipt["observation"].(map[string]any)["in_epic"] != true {
-		t.Fatalf("missing Standard epic receipt: %v", receipt)
-	}
-	if got := strings.TrimSpace(identityGit(t, remote, "rev-parse", "refs/heads/trunk")); got != base {
-		t.Fatalf("default branch moved: %s, started at %s", got, base)
-	}
-	tip := strings.TrimSpace(identityGit(t, remote, "rev-parse", "refs/heads/"+branch))
-	if count := strings.TrimSpace(identityGit(t, remote, "rev-list", "--first-parent", "--count", base+".."+tip)); count != "2" {
-		t.Fatalf("epic branch has %s first-parent merges, want 2", count)
-	}
-	assertEpicLoopCalls(t, state, first, second, base, branch, string(out))
+	fixture := repoLoopFixture{repository: repository, remote: remote, epic: epic, first: first, second: second, base: base, run: run["id"].(string)}
+	env, acceptance := epicLoopEnvironment(t, f, state, fixture)
+	return epicLoopRehearsal{ledger: f, fixture: fixture, state: state, env: env, acceptance: acceptance}
 }
 
 func agentStderrFiles(t *testing.T, root string) []string {

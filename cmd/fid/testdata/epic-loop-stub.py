@@ -3,9 +3,11 @@ import datetime
 import io
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
+import time
 import urllib.parse
 import zipfile
 
@@ -274,6 +276,11 @@ def agent():
     assert called["kind"] == "fid" and called["args"] == ["--json", "show", task] and called["cwd"] == cwd, called
     log("agent", task=task, role=role, base=git("rev-parse", "HEAD", cwd=cwd), executable=executable)
     if role == "builder":
+        if os.getenv("STUB_INTERRUPT_BUILDER"):
+            (STATE / "builder-pids").write_text(json.dumps([os.getppid(), os.getpid()]))
+            (STATE / "builder-ready").touch()
+            signal.pause()
+            raise AssertionError("the interrupted builder should be stopped")
         first = task == os.environ["STUB_FIRST"]
         assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
         if first:
@@ -330,6 +337,14 @@ if NAME == "accepted-fid":
         log("forbidden", args=ARGS)
         raise AssertionError("loop tried to accept a build")
     log("fid", args=ARGS, cwd=str(Path.cwd()))
+    if os.getenv("STUB_INTERRUPT_BUILDER") and ARGS[:2] == ["--json", "park"]:
+        # Model slow interruption cleanup without touching the real ledger
+        # until the test has observed that the launcher is still waiting.
+        (STATE / "park-started").touch()
+        deadline = time.monotonic() + 30
+        while not (STATE / "park-release").exists():
+            assert time.monotonic() < deadline, "test did not release park"
+            time.sleep(0.02)
     os.execv(os.environ["STUB_FID"], [os.environ["STUB_FID"], *ARGS])
 elif NAME == "git":
     git_command()
