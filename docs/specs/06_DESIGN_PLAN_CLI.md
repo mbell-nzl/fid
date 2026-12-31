@@ -3441,10 +3441,12 @@ checks all commits newly reachable from the default tip for epic merge
 commits, checked heads and task commits, including those reached through a
 second parent. It refuses shallow history. To account for replays under new
 commit IDs, fid uses the complete recorded hand-off comparisons (including
-superseded hand-offs), the checked heads' comparisons from their common
-ancestor with the epic when that ancestor is an accounted first-parent
-commit, and individual single-parent commits in these task histories. A
-task-branch merge's first-parent change is excluded from individual replay
+superseded hand-offs), the checked heads' comparisons from their latest
+accounted first-parent ancestor when one exists, and individual single-parent
+commits in these task histories. fid recovers that comparison base even after
+an intermediate checked head becomes part of a recorded epic merge. A check
+at the accounted base itself introduces no task change. A task-branch
+merge's first-parent change is excluded from individual replay
 comparisons because it can contain main's own work. Exact commit identity
 still counts. A commit that names a recorded change's commit in Git's
 cherry-pick source marker requires reconciliation even if its patch has
@@ -3457,9 +3459,11 @@ parent. The candidate must already contain the change and its first parent
 must not. This catches a cherry-pick after a nearby edit or rename, and a
 squash or other copy together with independent work. fid names every matching
 task for the offending commit. It also compares cumulative deltas from the
-run base to the recorded epic merges and pending hand-off or checked heads
-based on them, since a later task can undo part of an earlier one. A matched
-epic merge names the run and the latest matching merge. A copy whose own changed lines
+run base to the recorded epic merges, pending hand-off heads and checked
+heads based on those merges, since a later task can undo part of an earlier
+one. A matched epic merge names the run and the latest matching merge. For exact commit
+identity, fid names the run, the latest reachable recorded epic merge and
+all tasks whose recorded merges reached main. A copy whose own changed lines
 were also edited is not caught by this replay comparison, though exact
 commit IDs, source markers, known PRs or intact individual task changes can
 still stop the run. The default-branch replay scan runs

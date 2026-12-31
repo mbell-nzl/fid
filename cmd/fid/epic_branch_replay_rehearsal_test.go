@@ -273,6 +273,42 @@ func testSquashedEpic(t *testing.T, earlierSource bool) {
 	}
 }
 
+func TestPreApprovalRehearsalEpicHistoryExactEpicOnMain(t *testing.T) {
+	t.Parallel()
+	first, task := epicMergePair(t)
+	firstMerge := recordEpicHistoryMerge(t, first)
+	second := secondEpicMergeFixture(t, first, task, firstMerge, false)
+	latest := recordEpicHistoryMerge(t, second)
+	ctx := context.Background()
+	verify := func() error {
+		return mergework.VerifyEpicRunBranches(ctx, second.options, second.epic, second.request.Target.RunID, second.runner(t))
+	}
+	before := startEventCount(t, second.f.workspace)
+	independent := practiceHistoryCommit(t, second, first.request.Base+"^{tree}", "Independent advance", first.request.Base)
+	identityGit(t, second.f.workspace, "update-ref", "refs/remotes/origin/trunk", independent)
+	second.greenDefault(t, independent)
+	if err := verify(); err != nil {
+		t.Fatalf("independent default branch advance refused: %v", err)
+	}
+	for _, reached := range []string{firstMerge, latest} {
+		// Main retains its first parent's tree, so the refusal must come
+		// from exact ancestry and name the latest reachable recorded merge.
+		main := practiceHistoryCommit(t, second, independent+"^{tree}", "Merge epic history on main", independent, reached)
+		identityGit(t, second.f.workspace, "update-ref", "refs/remotes/origin/trunk", main)
+		second.greenDefault(t, main)
+		err := verify()
+		if err == nil || !strings.Contains(err.Error(), second.request.Target.RunID) || !strings.Contains(err.Error(), reached) || !strings.Contains(err.Error(), first.task) {
+			t.Errorf("exact epic history through %s on main omitted the run, latest reachable merge or first task: %v", reached, err)
+		}
+		if err != nil && strings.Contains(err.Error(), task) != (reached == latest) {
+			t.Errorf("exact epic history through %s on main misreported second task %s: %v", reached, task, err)
+		}
+	}
+	if startEventCount(t, second.f.workspace) != before {
+		t.Fatal("exact epic history observation changed the ledger")
+	}
+}
+
 // Observe a task merge with actual fetched Git parents and tree.
 func recordEpicHistoryMerge(t *testing.T, m *epicPermitFixture) string {
 	t.Helper()

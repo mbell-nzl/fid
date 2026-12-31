@@ -64,13 +64,17 @@ the task can be missed. They also refuse cherry-picks with or without source
 markers, including an amended cherry-pick that retains its source marker, a
 clean cherry-pick after a nearby context edit or a file rename, manual
 squashes with independent additions, partial task replays and copies of
-checked work before hand-off. The independent context edit, rename and
-isolated task-branch merge delta preserve permission. When a copied commit
+checked work before hand-off. An intermediate checked version is also
+caught after its task has merged into the epic, including work checked from
+a later recorded merge. The independent context edit, rename and isolated
+task-branch merge delta preserve permission. When a copied commit
 contains several tasks, the refusal names each task and, if the entire
-recorded epic is present, the run and its latest merge. Cumulative branch
-comparisons also catch a squash where a later task undid part of an earlier
-one. Replay matching does
-not catch a copy whose own changed lines were also edited. Exact commit IDs,
+recorded epic is present, the run and its latest merge. The exact-history
+journey reaches one, then both recorded epic merges through a second parent
+and names the run, latest reachable merge and affected tasks. Cumulative
+branch comparisons also catch a squash where a later task undid part of an
+earlier one. Replay matching does not catch a copy whose own changed lines
+were also edited. Exact commit IDs,
 source markers, known PRs and intact individual task changes can still
 cause refusal. The known PRs stay open in the hand-off cases. A retargeted
 PR is also detected when its squash merge has a different SHA from the task

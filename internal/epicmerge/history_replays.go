@@ -87,13 +87,13 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		changes = append(changes, singles...)
 	}
 	// A check start records a head but no comparison base. Use the full
-	// comparison from its common ancestor with the epic when that ancestor
-	// is an accounted first-parent commit, and each single commit since it.
+	// comparison from the latest accounted ancestor, including after the
+	// checked version becomes part of the epic, and each single commit since it.
 	for _, checked := range h.CheckedHeads {
 		if handedOff[checked] {
 			continue
 		}
-		common, err := historyGit(root, "merge-base", h.Epic.Commit, checked.Commit)
+		common, err := h.checkedComparisonBase(root, checked.Commit, accountedBases)
 		if err != nil {
 			return nil, fmt.Errorf("cannot account for checked commit %s of task %s: %w", checked.Commit, checked.TaskID, err)
 		}
@@ -115,6 +115,24 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		changes = append(changes, singles...)
 	}
 	return changes, nil
+}
+
+// A checked head can be inside a merged task's history. Its common
+// ancestor with today's epic tip is then the head itself, or another task
+// commit. Walk back through the accounted first-parent line to recover the
+// comparison base that preceded that work.
+func (h BranchHistory) checkedComparisonBase(root, head string, accountedBases map[string]bool) (string, error) {
+	common, err := historyGit(root, "merge-base", h.Epic.Commit, head)
+	if err != nil || accountedBases[common] {
+		return common, err
+	}
+	for _, merge := range slices.Backward(h.Merges) {
+		common, err = historyGit(root, "merge-base", merge.Parents[0], head)
+		if err != nil || accountedBases[common] {
+			return common, err
+		}
+	}
+	return common, nil
 }
 
 // A merge's first-parent delta can contain main's work. Keep exact commit

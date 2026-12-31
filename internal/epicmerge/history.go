@@ -22,10 +22,16 @@ import (
 type BranchHistory struct {
 	RunID, ApprovalID, Start, Repository string
 	Default, Epic                        policy.Source
-	Merges                               []github.CommitFacts
+	Merges                               []recordedMerge
 	Handoffs                             []taskHandoff
 	CheckedHeads                         []taskHead
 	CountedPRs                           []string
+}
+
+// A verified merge receipt identifies the task as well as its Git object.
+type recordedMerge struct {
+	github.CommitFacts
+	TaskID string
 }
 
 // Historical hand-offs can have older check-evidence formats. Branch
@@ -88,7 +94,7 @@ func (h *BranchHistory) readMerges(q reviewrecord.Queryer) error {
 		if !o.InEpic || o.Validate(r.Attempt) != nil || !o.Matches(r.Attempt) {
 			return fmt.Errorf("epic merge attempt %s requires reconciliation (commit %s)", r.Attempt.ID, o.Commit.SHA)
 		}
-		h.Merges = append(h.Merges, o.Commit)
+		h.Merges = append(h.Merges, recordedMerge{CommitFacts: o.Commit, TaskID: r.Attempt.Permit.TaskID})
 		h.CountedPRs = append(h.CountedPRs, o.PR)
 	}
 	return nil
@@ -232,10 +238,16 @@ func (h BranchHistory) AccountMain(root string) error {
 	for _, commit := range reachable {
 		newOnMain[commit.Head] = true
 	}
+	var latest string
+	var tasks []string
 	for _, commit := range h.Merges {
 		if newOnMain[commit.SHA] {
-			return fmt.Errorf("epic merge %s already reached %s; reconcile the run", commit.SHA, h.Default.Ref)
+			latest = commit.SHA
+			tasks = append(tasks, commit.TaskID)
 		}
+	}
+	if latest != "" {
+		return fmt.Errorf("epic merge %s of run %s already reached %s (tasks %s); reconcile the run", latest, h.RunID, h.Default.Ref, strings.Join(tasks, ", "))
 	}
 	if len(newOnMain) == 0 {
 		return nil
