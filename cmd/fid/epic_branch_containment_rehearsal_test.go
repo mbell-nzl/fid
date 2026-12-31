@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -158,6 +160,67 @@ func TestPreApprovalRehearsalEpicHistoryEditedCopyWithoutSource(t *testing.T) {
 	}
 	if startEventCount(t, m.f.workspace) != before {
 		t.Fatal("history observation changed the ledger")
+	}
+}
+
+// PDN-b040fd accepts the limit of a clean Git three-way comparison:
+// a manual copy can contain the task's exact changed lines yet conflict
+// when an independent edit adjoins them.
+func TestPreApprovalRehearsalEpicHistoryAdjacentLineCopy(t *testing.T) {
+	t.Parallel()
+	const original = "package practice\n\n// Original comment\nconst Value = 1\n"
+	changed := strings.Replace(original, "Value = 1", "Value = 2", 1)
+	independent := strings.Replace(original, "Original comment", "Updated comment", 1)
+	copied := strings.Replace(independent, "Value = 1", "Value = 2", 1)
+	commitWork := func(f *statusFixture, contents, message string) string {
+		writeBackupTestFile(t, filepath.Join(f.workspace, "work.go"), contents)
+		runGitForTest(t, f.workspace, "add", "work.go")
+		runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", message)
+		return strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+	}
+	m := newEpicPermitFixtureWithWork(t, "human:mark", "assured", true, true, true, nil,
+		func(f *statusFixture, _, _ string) {
+			base := commitWork(f, original, "Initial value")
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", base)
+		}, func(f *statusFixture) string {
+			return commitWork(f, changed, "Change value")
+		})
+	ctx := context.Background()
+	verify := func() error {
+		return mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t))
+	}
+	setDefault := func(sha string) {
+		identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", sha)
+		m.greenDefault(t, sha)
+	}
+	identityGit(t, m.f.workspace, "checkout", "--detach", m.request.Base)
+	setDefault(commitWork(m.f, independent, "Independent adjacent comment edit"))
+	before := startEventCount(t, m.f.workspace)
+	if err := verify(); err != nil {
+		t.Fatalf("independent adjacent edit refused: %v", err)
+	}
+	m.permit(t)
+
+	// Copy only the exact task change, leaving its PR open against the epic
+	// and with neither the original commit identity nor a source marker.
+	replayed := commitWork(m.f, copied, "Manual value change")
+	setDefault(replayed)
+	out, err := exec.Command("git", "-C", m.f.workspace, "merge-tree", "--write-tree", "--name-only", "--no-messages", replayed, m.request.Head).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), "work.go") {
+		t.Fatalf("expected an adjacent-line conflict applying the recorded change: %v: %s", err, out)
+	}
+
+	if err := verify(); err != nil {
+		t.Fatalf("conflicting manual copy is outside content matching: %v", err)
+	}
+	permit := m.permit(t)
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("history and permission observations changed the ledger")
+	}
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, m.options, permit, m.runner(t))
+	if err != nil || attempt.ID == "" || startEventCount(t, m.f.workspace) != before+1 {
+		t.Fatalf("documented conflicting-copy limit: attempt=%q, err=%v", attempt.ID, err)
 	}
 }
 

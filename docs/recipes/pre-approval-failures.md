@@ -79,15 +79,26 @@ branch comparisons also catch a squash where a later task undid part of an
 earlier one. Main takes changes through pull requests. For other manual
 copies, replay matching covers the whole unedited change of a recorded
 hand-off, checked version, individual non-merge commit or cumulative
-recorded epic comparison. Manual copies that match none of those complete
-changes fall outside content matching, including copies with edits to the
-task's own changed lines, partial copies of a change, or copies of a merge
-commit's own delta without a source line. Exact commit IDs, cherry-pick
-source lines and known PRs are independent reasons for refusal. The
-known PRs stay open in the hand-off cases. A retargeted PR is also detected when its squash merge has a different SHA from the task
-head, including another task's PR and a retarget after the merge attempt was
-recorded. Journal admission refuses an
-attempt whose base precedes an already recorded merge. An earlier ordinary
+recorded epic comparison when Git can apply it cleanly to the candidate
+without changing its tree and the first parent did not already contain it.
+A conflict applying the change to the candidate falls outside content
+matching even if the task's own lines are identical (Mark, 2026-12-31,
+PDN-b040fd). The adjacent-line copy rehearsal
+(`TestPreApprovalRehearsalEpicHistoryAdjacentLineCopy`) edits the comment
+immediately preceding the task's changed line on the default branch, then
+copies that line unchanged in a separate commit without a source marker.
+It confirms that Git reports a conflict applying the task change to the
+copied commit and that the run gate, merge permit and attempt writer allow
+the work with the known PR still open against the epic. Other manual copies
+that match none of the complete changes also fall outside content matching,
+including copies with edits to the task's own changed lines, partial copies
+of a change, or copies of a merge commit's own delta without a source line.
+Exact commit IDs, cherry-pick source lines and known PRs are independent
+reasons for refusal. The known PRs stay open in the hand-off cases. A
+retargeted PR is also detected when its squash merge has a different SHA
+from the task head, including another task's PR and a retarget after the
+merge attempt was recorded. Journal admission refuses an attempt whose base
+precedes an already recorded merge. An earlier ordinary
 PR that gains another file and edits the task's own lines after hand-off
 is still caught if GitHub reports its squash merge during the run. The
 recorded-version rehearsal exercises checks and hand-offs made before the

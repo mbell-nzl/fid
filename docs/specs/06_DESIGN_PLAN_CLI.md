@@ -3474,14 +3474,20 @@ identity, fid names the run, the latest reachable recorded epic merge and
 all tasks whose recorded merges reached main. Main takes changes through
 pull requests. Content matching requires the whole unedited change of a
 recorded hand-off, checked version, individual non-merge commit or cumulative
-recorded epic comparison. Manual copies that match none of those complete
-changes fall outside content matching, including copies that edit the task's
-own changed lines, copy only part of a change, or copy a merge commit's own
-first-parent delta without a source line. Exact commit IDs, cherry-pick source
-lines and known PRs are independent reasons for refusal. The default-branch
-replay scan runs outside the ledger write lock against the captured commit
-IDs. Before
-granting permission or recording an attempt, fid revalidates the captured
+recorded epic comparison to apply cleanly to the candidate without changing
+its tree, while its first parent did not already contain that change. A
+conflict applying the change to the candidate is outside content matching,
+even when the task's own changed lines are identical. For example, an
+independent edit to the line immediately before a task's change on main can
+make a later manual copy of that change conflict. Mark accepted this limit
+on 2026-12-31 (PDN-b040fd). Other manual copies that match none of those
+complete changes also fall outside content matching, including copies that
+edit the task's own changed lines, copy only part of a change, or copy a
+merge commit's own first-parent delta without a source line. Exact commit
+IDs, cherry-pick source lines and known PRs are independent reasons for
+refusal. The default-branch replay scan runs outside the ledger write lock
+against the captured commit IDs. Before granting permission or recording an
+attempt, fid revalidates the captured
 history and reuses the scan only while the snapshot is identical. fid also
 reads the tasks' known pull requests, including old PRs superseded by a
 later hand-off, to catch an early merge made with a different commit identity
