@@ -3477,11 +3477,12 @@ granting permission or recording an attempt, fid revalidates the captured
 history and reuses the scan only while the snapshot is identical. fid also
 reads the tasks' known pull requests, including old PRs superseded by a
 later hand-off, to catch an early merge made with a different commit identity
-(such as a squash merge). An open PR handed off in the current run must still
-target its epic branch. Earlier
-work already on the default branch when the run started does not count as an
-early merge. A PR already counted by a verified merge receipt needs no
-further PR lookup.
+(such as a squash merge). Any known open PR of a covered task that targets the
+default branch stops the run, including PRs handed off before the run. An
+open PR handed off in the current run must still target its epic branch.
+Earlier work already on the default branch when the run started does not
+count as an early merge. A PR already counted by a verified merge receipt
+needs no further PR lookup.
 
 `mergework.VerifyEpicRunBranches` is a read-only run gate for the loop and
 landing caller. Call it after fetching both branches and reconciling any

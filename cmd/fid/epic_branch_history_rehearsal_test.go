@@ -249,18 +249,21 @@ func TestPreApprovalRehearsalEpicHistoryOtherTaskOpenPRRetargeted(t *testing.T) 
 	before := startEventCount(t, second.f.workspace)
 	// The first task's PR is still open and the tips stay fixed. Only
 	// its target changes after the second task obtained permission.
-	first.remote["pr"].(map[string]any)["baseRefName"] = "trunk"
-	assertRetargeted := func(err error) {
-		t.Helper()
-		if err == nil || !strings.Contains(err.Error(), first.task) || !strings.Contains(err.Error(), first.request.PR) || !strings.Contains(err.Error(), "base-branch mismatch") || !strings.Contains(err.Error(), "got trunk") {
-			t.Errorf("retargeted open PR %s for task %s escaped detection: %v", first.request.PR, first.task, err)
+	// A PR handed off in this run must target the epic branch exclusively.
+	for _, branch := range []string{"trunk", "unrelated"} {
+		first.remote["pr"].(map[string]any)["baseRefName"] = branch
+		assertRetargeted := func(err error) {
+			t.Helper()
+			if err == nil || !strings.Contains(err.Error(), first.task) || !strings.Contains(err.Error(), first.request.PR) || !strings.Contains(err.Error(), "base-branch mismatch") || !strings.Contains(err.Error(), "got "+branch) {
+				t.Errorf("retargeted open PR %s for task %s escaped detection: %v", first.request.PR, first.task, err)
+			}
 		}
-	}
-	assertRetargeted(mergework.VerifyEpicRunBranches(ctx, second.options, second.epic, second.request.Target.RunID, second.runner(t)))
-	attempt, err := mergework.RecordEpicMergeAttempt(ctx, second.options, permit, second.runner(t))
-	assertRetargeted(err)
-	if attempt.ID != "" || startEventCount(t, second.f.workspace) != before {
-		t.Fatalf("retargeted open PR allowed attempt %s to be written", attempt.ID)
+		assertRetargeted(mergework.VerifyEpicRunBranches(ctx, second.options, second.epic, second.request.Target.RunID, second.runner(t)))
+		attempt, err := mergework.RecordEpicMergeAttempt(ctx, second.options, permit, second.runner(t))
+		assertRetargeted(err)
+		if attempt.ID != "" || startEventCount(t, second.f.workspace) != before {
+			t.Fatalf("retargeted open PR allowed attempt %s to be written", attempt.ID)
+		}
 	}
 }
 
@@ -488,5 +491,65 @@ func TestPreApprovalRehearsalEpicHistoryEarlierOrdinaryPR(t *testing.T) {
 				t.Fatal("earlier PR observation changed the ledger")
 			}
 		})
+	}
+}
+
+func TestPreApprovalRehearsalEpicHistoryEarlierOpenPRRetargeted(t *testing.T) {
+	t.Parallel()
+	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+	policyPath := filepath.Join(f.workspace, ".fid.toml")
+	policy, err := os.ReadFile(policyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured := strings.ReplaceAll(string(policy), "checks = []", "checks = ['unit']")
+	configured = strings.Replace(configured, "test_adequacy = []", "test_adequacy = ['**/*.go']", 1)
+	writeBackupTestFile(t, policyPath, configured+"\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\ndefined_by = ['Makefile']\n")
+	configureEpicTargetMerge(t, f)
+	created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Second work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "second-task"), "issue.create")
+	secondTask := created["issue"].(map[string]any)["id"].(string)
+	approveTestEpic(t, f, epic)
+	hold := reportStart(t, f, epic, task)
+	head := reportCommit(t, f, "ordinary.md")
+	prURL := "https://github.com/example/practice/pull/63"
+	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "ordinary-check"), "check.execute")
+	lifecycleResult(t, f.run("--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "ordinary-handoff", "--pr", prURL), "task.handoff")
+	run := approveWithdrawalTestRun(t, f, epic)
+	base := run["base"].(map[string]any)["commit"].(string)
+	branch := "epic/" + epic
+	pr := map[string]any{"number": 63, "url": prURL, "state": "OPEN", "mergedAt": nil, "mergeCommit": nil, "headRefOid": head, "headRefName": "ordinary", "baseRefName": branch, "baseRefOid": base, "isCrossRepository": false, "body": "Ordinary work"}
+	first := &epicPermitFixture{f: f, epic: epic, task: task,
+		options: mergework.Options{WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop", Clock: f.clock},
+		request: mergework.EpicMergeRequest{PR: prURL, Head: head, Base: base, Target: epicrecord.TaskTarget{RunID: run["id"].(string), Branch: branch}},
+		remote:  map[string]any{"pr": pr}}
+	second := secondEpicMergeFixture(t, first, secondTask, base, true)
+	ctx := context.Background()
+	before := startEventCount(t, second.f.workspace)
+	// Earlier open PRs on other branches and closed, unmerged PRs on
+	// the default branch are allowed. Only the current run's open PRs
+	// are required to target the epic.
+	for _, allowed := range []struct{ state, branch string }{{"OPEN", "unrelated"}, {"CLOSED", "trunk"}, {"OPEN", branch}} {
+		pr["state"], pr["baseRefName"] = allowed.state, allowed.branch
+		if err := mergework.VerifyEpicRunBranches(ctx, second.options, epic, second.request.Target.RunID, second.runner(t)); err != nil {
+			t.Fatalf("earlier %s PR against %s stopped the run: %v", allowed.state, allowed.branch, err)
+		}
+	}
+	permit := second.permit(t)
+	// The prior ordinary hand-off's PR is still open. Only its base changes
+	// after the second task obtained permission; neither branch tip moves.
+	pr["baseRefName"] = "trunk"
+	assertRetargeted := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), prURL) || !strings.Contains(err.Error(), "base-branch mismatch") || !strings.Contains(err.Error(), "got trunk") {
+			t.Errorf("earlier open PR %s for task %s escaped detection: %v", prURL, task, err)
+		}
+	}
+	assertRetargeted(mergework.VerifyEpicRunBranches(ctx, second.options, epic, second.request.Target.RunID, second.runner(t)))
+	_, err = mergework.PrepareEpicMerge(ctx, second.options, second.request, second.runner(t))
+	assertRetargeted(err)
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, second.options, permit, second.runner(t))
+	assertRetargeted(err)
+	if attempt.ID != "" || startEventCount(t, second.f.workspace) != before {
+		t.Fatalf("retargeted earlier PR allowed attempt %s to be written", attempt.ID)
 	}
 }

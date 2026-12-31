@@ -263,6 +263,8 @@ func (h BranchHistory) AccountMain(root string) error {
 // CheckPRs checks the remaining known PRs, including squash merges where
 // the task's recorded head would not be reachable from the default branch.
 func (h BranchHistory) CheckPRs(ctx context.Context, root string, client *github.Client) error {
+	defaultBranch := strings.TrimPrefix(h.Default.Ref, "origin/")
+	epicBranch := strings.TrimPrefix(h.Epic.Ref, "origin/")
 	seen := map[github.PRIdentity]bool{}
 	for _, pr := range h.CountedPRs {
 		identity, err := github.ParsePRURL(pr)
@@ -286,7 +288,7 @@ func (h BranchHistory) CheckPRs(ctx context.Context, root string, client *github
 		}
 		current := record.Target != nil && record.Target.RunID == h.RunID
 		if !pr.Merged {
-			if current && pr.State == "OPEN" && pr.BaseRef != strings.TrimPrefix(h.Epic.Ref, "origin/") {
+			if pr.State == "OPEN" && (pr.BaseRef == defaultBranch || current && pr.BaseRef != epicBranch) {
 				return fmt.Errorf("task %s PR %s base-branch mismatch: expected %s, got %s; reconcile the run", record.TaskID, record.PR, h.Epic.Ref, pr.BaseRef)
 			}
 			continue
@@ -294,7 +296,7 @@ func (h BranchHistory) CheckPRs(ctx context.Context, root string, client *github
 		if !current {
 			// An earlier hand-off matters here if its PR reached main
 			// during this run. The branch graph accounts for epic commits.
-			if pr.BaseRef != strings.TrimPrefix(h.Default.Ref, "origin/") {
+			if pr.BaseRef != defaultBranch {
 				continue
 			}
 			common, err := historyGit(root, "merge-base", h.Start, pr.MergeCommit)
