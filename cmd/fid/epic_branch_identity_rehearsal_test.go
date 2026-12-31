@@ -74,6 +74,11 @@ func testEpicHistoryCherryPickMergeSource(t *testing.T, encoding string) {
 	if attempt.ID != "" || startEventCount(t, m.f.workspace) != before {
 		t.Fatalf("marked task merge allowed attempt %s to be written", attempt.ID)
 	}
+
+	// An unrelated descendant has no source marker of its own. Both
+	// branch tips now identify it, while the offending pick is in history.
+	setHistoricalMain(t, m, reportCommit(t, m.f, "after-pick.md"))
+	assertHistoricalLandingRefused(t, m, permit, m.task, source, replayed, "named as a cherry-pick source")
 }
 
 func TestPreApprovalRehearsalEpicHistoryCherryPickEmptyCheckedSource(t *testing.T) {

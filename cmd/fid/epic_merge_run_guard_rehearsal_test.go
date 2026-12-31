@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"reflect"
 	"strings"
@@ -105,11 +106,16 @@ func secondEpicMergeFixture(t *testing.T, first *epicPermitFixture, task, base s
 
 func secondEpicMergeFixtureWithWork(t *testing.T, first *epicPermitFixture, task, base string, takeover bool, work func(*statusFixture) string) *epicPermitFixture {
 	t.Helper()
-	f := *first.f
+	return nextEpicMergeFixtureWithWork(t, first, task, base, takeover, 64, "second", work)
+}
+
+func nextEpicMergeFixtureWithWork(t *testing.T, previous *epicPermitFixture, task, base string, takeover bool, number int64, name string, work func(*statusFixture) string) *epicPermitFixture {
+	t.Helper()
+	f := *previous.f
 	f.t = t
-	f.workspace = gittest.AddWorktree(t, first.f.workspace)
+	f.workspace = gittest.AddWorktree(t, previous.f.workspace)
 	identityGit(t, f.workspace, "checkout", "--detach", base)
-	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/"+first.request.Target.Branch, base)
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/"+previous.request.Target.Branch, base)
 	actor := "agent:builder"
 	var hold string
 	if takeover {
@@ -117,32 +123,36 @@ func secondEpicMergeFixtureWithWork(t *testing.T, first *epicPermitFixture, task
 		taken, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", actor, "--model", "codex/gpt-6.1-sol", "--reason", "Prepare second task independently for the merge guard rehearsal"), "task.takeover")
 		hold = taken["hold_id"].(string)
 	} else {
-		hold = claimReportTask(t, &f, first.epic, task)
+		hold = claimReportTask(t, &f, previous.epic, task)
 	}
-	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", actor, "--idempotency-key", "second-start"), "task.start")
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", actor, "--idempotency-key", name+"-start"), "task.start")
 	head := work(&f)
-	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: first.request.Target.Branch, Body: "## Rollback\nRevert the second merge."}
+	pr := &github.PullRequest{Number: number, URL: fmt.Sprintf("https://github.com/example/practice/pull/%d", number), State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: previous.request.Target.Branch, Body: "## Rollback\nRevert the " + name + " merge."}
 	facts := doneeval.GitHubFacts{PR: pr}
-	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", actor, "--idempotency-key", "second-check"), "check.execute")
-	handoff, _ := lifecycleResult(t, runEpicTargetHandoff(t, &f, doneRunner(t, facts, nil), "--json", "handoff", "--hold", hold, "--actor", actor, "--idempotency-key", "second-handoff", "--pr", pr.URL), "task.handoff")
-	lifecycleResult(t, recordReviewTask(t, &f, reviewInput(), "second-primary", "agent:reviewer", task), "review.record")
+	lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", actor, "--idempotency-key", name+"-check"), "check.execute")
+	handoff, _ := lifecycleResult(t, runEpicTargetHandoff(t, &f, doneRunner(t, facts, nil), "--json", "handoff", "--hold", hold, "--actor", actor, "--idempotency-key", name+"-handoff", "--pr", pr.URL), "task.handoff")
+	lifecycleResult(t, recordReviewTask(t, &f, reviewInput(), name+"-primary", "agent:reviewer", task), "review.record")
 	separate := reviewInput()
 	separate["stream"] = "separate"
-	separate["reviewer"].(map[string]any)["session_id"] = "second-separate-session"
-	lifecycleResult(t, recordReviewTask(t, &f, separate, "second-separate", "agent:reviewer", task), "review.record")
+	separate["reviewer"].(map[string]any)["session_id"] = name + "-separate-session"
+	lifecycleResult(t, recordReviewTask(t, &f, separate, name+"-separate", "agent:reviewer", task), "review.record")
 	judge := judgeInput("MERGE")
 	delete(judge, "lane_raise")
-	lifecycleResult(t, recordReviewTask(t, &f, judge, "second-judge", "agent:sol-judge", task), "review.record")
-	options := first.options
+	lifecycleResult(t, recordReviewTask(t, &f, judge, name+"-judge", "agent:sol-judge", task), "review.record")
+	options := previous.options
 	options.WorkspaceRoot, options.TaskID = f.workspace, task
-	second := &epicPermitFixture{f: &f, epic: first.epic, task: task, options: options,
-		request: mergework.EpicMergeRequest{HandoffID: handoff["handoff_id"].(string), PR: pr.URL, Head: head, Base: base, Target: first.request.Target},
+	next := &epicPermitFixture{f: &f, epic: previous.epic, task: task, options: options,
+		request: mergework.EpicMergeRequest{HandoffID: handoff["handoff_id"].(string), PR: pr.URL, Head: head, Base: base, Target: previous.request.Target},
 		facts:   facts, tree: strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", head+"^{tree}"))}
-	second.remote = second.greenResponses(t)
-	second.remote["pr/63"] = first.remote["pr"]
-	first.remote["pr/64"] = second.remote["pr"]
-	second.greenDefault(t, first.request.Base)
-	return second
+	next.remote = next.greenResponses(t)
+	previousPR, err := github.ParsePRURL(previous.request.PR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.remote[fmt.Sprintf("pr/%d", previousPR.Number)] = previous.remote["pr"]
+	previous.remote[fmt.Sprintf("pr/%d", number)] = next.remote["pr"]
+	next.greenDefault(t, previous.request.Base)
+	return next
 }
 
 // Admission is checked against a separately obtained permit, not a permit

@@ -60,6 +60,11 @@ func TestPreApprovalRehearsalEpicHistorySquashWithNotes(t *testing.T) {
 	if attempt.ID != "" || startEventCount(t, m.f.workspace) != before {
 		t.Fatalf("squash with notes allowed attempt %s to be written", attempt.ID)
 	}
+
+	// A later unrelated commit keeps the squash reachable but introduces
+	// none of its changes. The earlier offending commit must still be named.
+	setHistoricalMain(t, m, reportCommit(t, m.f, "after-squash.md"))
+	assertHistoricalLandingRefused(t, m, permit, m.task, replayed)
 }
 
 func TestPreApprovalRehearsalEpicHistoryShallowSecondParent(t *testing.T) {
@@ -306,5 +311,58 @@ func TestPreApprovalRehearsalEpicHistoryNetEpicBranch(t *testing.T) {
 				t.Fatalf("cumulative branch %s of %s replayed as %s escaped detection: %v", head, subject, replayed, err)
 			}
 		})
+	}
+}
+
+// A later merge must not hide an earlier cumulative change, even when
+// that prefix contains no whole individual task change new to main.
+func TestPreApprovalRehearsalEpicHistoryEarlierCumulativeMerge(t *testing.T) {
+	t.Parallel()
+	var tasks []string
+	first := newEpicPermitFixtureWithWork(t, "human:mark", "assured", true, true, true, nil, func(f *statusFixture, epic, _ string) {
+		for _, sequence := range []string{"2", "3"} {
+			created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", sequence, "--title", "Work "+sequence, "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "task-"+sequence), "issue.create")
+			tasks = append(tasks, created["issue"].(map[string]any)["id"].(string))
+		}
+	}, func(f *statusFixture) string {
+		return reportCommit(t, f, "work.go", "temporary.md")
+	})
+	base := recordEpicHistoryMerge(t, first)
+	second := secondEpicMergeFixtureWithWork(t, first, tasks[0], base, false, func(f *statusFixture) string {
+		runGitForTest(t, f.workspace, "rm", "temporary.md")
+		runGitForTest(t, f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Remove temporary file")
+		return strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+	})
+	middle := recordEpicHistoryMerge(t, second)
+	third := nextEpicMergeFixtureWithWork(t, second, tasks[1], middle, false, 65, "third", func(f *statusFixture) string {
+		return reportCommit(t, f, "third.go")
+	})
+	third.greenDefault(t, first.request.Base)
+	recordEpicHistoryMerge(t, third)
+	root := third.f.workspace
+	identityGit(t, root, "checkout", "--detach", first.request.Base)
+	setHistoricalMain(t, third, reportCommit(t, third.f, "independent.md"))
+	verify := func() error {
+		return mergework.VerifyEpicRunBranches(context.Background(), third.options, third.epic, third.request.Target.RunID, third.runner(t))
+	}
+	before := startEventCount(t, root)
+	if err := verify(); err != nil {
+		t.Fatalf("independent advance with three accounted merges refused: %v", err)
+	}
+
+	// Copy only the middle prefix: the first task's temporary file is
+	// absent, the second task's deletion was already present at the run
+	// base, and the third task's file is absent. The run and its middle
+	// merge receipt must be named even if a checked version also matches.
+	runGitForTest(t, root, "merge", "--squash", middle)
+	runGitForTest(t, root, "-c", "commit.gpgsign=false", "commit", "-m", "Squash earlier epic prefix")
+	replayed := strings.TrimSpace(identityGit(t, root, "rev-parse", "HEAD"))
+	setHistoricalMain(t, third, replayed)
+	err := verify()
+	if err == nil || !strings.Contains(err.Error(), "epic run "+third.request.Target.RunID) || !strings.Contains(err.Error(), middle) || !strings.Contains(err.Error(), replayed) {
+		t.Fatalf("earlier epic prefix %s copied as %s escaped detection: %v", middle, replayed, err)
+	}
+	if startEventCount(t, root) != before {
+		t.Fatal("earlier cumulative merge observation changed the ledger")
 	}
 }
