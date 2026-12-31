@@ -204,9 +204,23 @@ func accountReplayedChanges(root, ref string, main []historyChange, changes []re
 			scope := strings.Split(change.PathScope, "\x00")
 			paths = slices.DeleteFunc(paths, func(path string) bool { return !slices.Contains(scope, path) })
 		}
-		if len(paths) > 0 {
-			replayable = append(replayable, change)
+		if len(paths) == 0 {
+			continue
 		}
+		// A repair delta can restore content already present on pinned
+		// main, either in the resolution or in a follow-up edit. Its
+		// later restoration on main is independent of the repair. Deltas
+		// already compared against the pin have passed the nonempty check.
+		if change.RepairMain != "" && change.Base != change.RepairMain {
+			present, err := change.matchesReplay(root, change.RepairMain)
+			if err != nil {
+				return fmt.Errorf("compare %s repair delta %s with pinned main: %w", change.Subject, change.Head, err)
+			}
+			if present {
+				continue
+			}
+		}
+		replayable = append(replayable, change)
 	}
 	if len(sources) == 0 {
 		return nil

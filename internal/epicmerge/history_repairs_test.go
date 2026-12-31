@@ -89,6 +89,70 @@ func TestRepairReplayOfBinaryResolutionWithoutAutomaticDelta(t *testing.T) {
 	}
 }
 
+func TestRepairReplayAllowsMainToRestoreItsOwnResolution(t *testing.T) {
+	t.Parallel()
+	const middle = "\n1\n2\n3\n4\n5\n6\n7\n8\n"
+	for _, scenario := range []struct {
+		name, original, main, epic, resolved string
+		followUp                             bool
+	}{
+		{"text", "original\n", "main\n", "epic\n", "main\n", false},
+		{"binary", "original\x00content", "main\x00content", "epic\x00content", "main\x00content", false},
+		{"same-file", "original" + middle + "before\n", "original" + middle + "main\n", "epic edit" + middle + "epic\n", "epic edit" + middle + "main\n", false},
+		{"follow-up", "original\n", "main\n", "epic\n", "main\n", true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			root, git, write := repairHistoryRepository(t)
+			start := write("shared.go", scenario.original)
+			main := write("shared.go", scenario.main)
+			git("checkout", "--detach", start)
+			write("shared.go", scenario.epic)
+			base := write("other.go", "unrelated epic work")
+			tree, err := InspectUpdateTree(root, base, main)
+			if err != nil || len(tree.Conflicts) != 1 || tree.Conflicts[0] != "shared.go" {
+				t.Fatalf("expected shared.go conflict: %+v, %v", tree, err)
+			}
+			resolution := scenario.resolved
+			if scenario.followUp {
+				resolution = "provisional conflict resolution\n"
+			}
+			write("shared.go", resolution)
+			head := git("commit-tree", "HEAD^{tree}", "-p", base, "-p", main, "-m", "Resolve conflict")
+			if scenario.followUp {
+				git("reset", "--hard", head)
+				head = write("shared.go", scenario.resolved)
+			}
+			const task = "FID-repair"
+			h := BranchHistory{
+				Start: start, Epic: policy.Source{Ref: "origin/epic/FID-epic", Commit: base},
+				Repairs:  map[string]epicrun.Update{task: {Base: base, Main: policy.Source{Ref: "origin/main", Commit: main}, Tree: tree.Tree, Conflicts: tree.Conflicts}},
+				Handoffs: []taskHandoff{{TaskID: task, View: handoffrecord.View{Base: base, Head: head}}},
+			}
+			git("checkout", "--detach", main)
+			write("shared.go", "independent main edit\n")
+			restored := write("shared.go", scenario.main)
+			h.Default = policy.Source{Ref: "origin/main", Commit: restored}
+			if err := h.AccountMain(root); err != nil {
+				t.Fatalf("main restoring its own pinned content without any epic work was refused: %v", err)
+			}
+			if scenario.followUp {
+				replayed := write("shared.go", resolution)
+				h.Default.Commit = replayed
+				if err := h.AccountMain(root); err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
+					t.Fatalf("superseded conflict resolution replay escaped detection: %v", err)
+				}
+			}
+			git("checkout", "--detach", restored)
+			git("commit", "--allow-empty", "-m", "(cherry picked from commit "+head+")")
+			h.Default.Commit = git("rev-parse", "HEAD")
+			if err := h.AccountMain(root); err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), "named as a cherry-pick source") {
+				t.Fatalf("explicit repair source escaped detection: %v", err)
+			}
+		})
+	}
+}
+
 func repairHistoryRepository(t *testing.T) (string, func(...string) string, func(string, string) string) {
 	t.Helper()
 	root := gittest.NewWorkspace(t)

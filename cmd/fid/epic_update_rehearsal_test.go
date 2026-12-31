@@ -131,6 +131,10 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 		t.Parallel()
 		testConflictingEpicUpdateRepair(t, "take-epic")
 	})
+	t.Run("take-main", func(t *testing.T) {
+		t.Parallel()
+		testConflictingEpicUpdateRepair(t, "take-main")
+	})
 	t.Run("missing-pin-in-head", func(t *testing.T) {
 		t.Parallel()
 		testConflictingEpicUpdateRepair(t, "missing-pin-in-head")
@@ -145,6 +149,7 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 	t.Helper()
 	ctx := context.Background()
 	takeEpic := scenario == "take-epic"
+	takeMain := scenario == "take-main"
 	m, nextTask := epicMergePairWithWork(t, func(f *statusFixture) string {
 		return reportCommit(t, f, "work.go", "other.go")
 	})
@@ -174,7 +179,9 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 	identityGit(t, m.f.workspace, "checkout", "--detach", base)
 	// The two pinned parents include the original epic work and green main.
 	// Construct the resolved result locally, preserving both parents.
-	if !takeEpic {
+	if takeMain {
+		identityGit(t, m.f.workspace, "checkout", main, "--", "work.go")
+	} else if !takeEpic {
 		writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "combined epic and main work\n")
 	}
 	identityGit(t, m.f.workspace, "add", "work.go")
@@ -191,6 +198,8 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 	resolution := "Combined both changes in work.go."
 	if takeEpic {
 		resolution = "Resolved work.go by keeping the epic side."
+	} else if takeMain {
+		resolution = "Resolved work.go by keeping the main side."
 	}
 	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: resolution + "\n\n## Rollback\nRevert the update."}
 	m.facts = doneeval.GitHubFacts{PR: pr}
@@ -257,6 +266,14 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 	// current main and the pin used in the repair must still have green CI.
 	identityGit(t, m.f.workspace, "checkout", "--detach", main)
 	advanced := reportCommit(t, m.f, "independent-main.md")
+	if takeMain {
+		writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "another main edit\n")
+		identityGit(t, m.f.workspace, "add", "work.go")
+		runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "More independent main work")
+		identityGit(t, m.f.workspace, "checkout", main, "--", "work.go")
+		runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Restore main's own pinned version")
+		advanced = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+	}
 	identityGit(t, m.f.workspace, "checkout", "--detach", head)
 	setHistoricalMain(t, m, advanced)
 	sourcePath := "actions/runs?head_sha=" + main + "&per_page=100&page=1&branch=trunk&event=push"
@@ -288,7 +305,7 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 			t.Fatalf("main was allowed to contain the repair resolution before landing: %v", err)
 		}
 	}
-	if !takeEpic {
+	if !takeEpic && !takeMain {
 		identityGit(t, m.f.workspace, "checkout", "--detach", advanced)
 		identityGit(t, m.f.workspace, "checkout", head, "--", "work.go")
 		runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Replay only the repair resolution")
@@ -323,7 +340,7 @@ func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
 		t.Fatalf("repair did not release next planned task: %v", next)
 	}
 	assertUpdateRecovery(t, m)
-	if !takeEpic {
+	if !takeEpic && !takeMain {
 		refuseReplay()
 	}
 }
