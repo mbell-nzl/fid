@@ -77,7 +77,7 @@ func recreateRepairTree(o Options) error {
 		return err
 	}
 	if tree.Tree != repair.Tree || !slices.Equal(tree.Conflicts, repair.Conflicts) {
-		return fmt.Errorf("Git's merge tree has changed since repair %s was created", repair.RepairID)
+		return fmt.Errorf("git merge tree has changed since repair %s was created", repair.RepairID)
 	}
 	return nil
 }

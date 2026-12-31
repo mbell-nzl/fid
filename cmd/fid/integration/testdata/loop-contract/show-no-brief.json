@@ -18,6 +18,9 @@
     "checks[].satisfied": [
       false
     ],
+    "epic_repair?.base": null,
+    "epic_repair?.main.commit": null,
+    "epic_repair?.repair_id": null,
     "handoff.head": null,
     "handoff.id": null,
     "handoff.pr": null,

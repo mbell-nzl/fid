@@ -125,7 +125,7 @@ func ActiveRepair(q epicplan.Queryer, run string) (*Repair, error) {
 }
 
 func (r Repair) Validate(run Permission) error {
-	if !r.Update.ValidFor(run) || r.RepairID == "" || r.RunID != run.ID || r.ApprovalID != run.ApprovalID ||
+	if !r.ValidFor(run) || r.RepairID == "" || r.RunID != run.ID || r.ApprovalID != run.ApprovalID ||
 		!strings.HasPrefix(r.Actor, "agent:") || !policy.Allows(r.Actor, policy.WorkSet) {
 		return fmt.Errorf("invalid run repair identity or update")
 	}

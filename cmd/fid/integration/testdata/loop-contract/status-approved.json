@@ -19,8 +19,13 @@
     "epic_run?.branch": null,
     "epic_run?.epic_id": null,
     "epic_run?.id": null,
+    "epic_run?.repair?.repair_id": null,
     "epic_run?.repository": null,
     "epic_run?.state": null,
+    "epic_updates?[].attempt.id": null,
+    "epic_updates?[].attempt.permit.request.target.run_id": null,
+    "epic_updates?[].attempt.permit.update.epic_id": null,
+    "epic_updates?[].observation": null,
     "needs_you[].kind": [
       "merge"
     ],

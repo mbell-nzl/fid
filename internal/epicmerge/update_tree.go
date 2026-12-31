@@ -39,7 +39,7 @@ func InspectUpdateTree(root, base, main string) (UpdateTree, error) {
 	fields := bytes.Split(out, []byte{0})
 	result := UpdateTree{Tree: strings.TrimSpace(string(fields[0])), Conflicts: []string{}}
 	if !oid.MatchString(result.Tree) {
-		return UpdateTree{}, fmt.Errorf("Git did not return an epic update tree")
+		return UpdateTree{}, fmt.Errorf("git did not return an epic update tree")
 	}
 	for _, field := range fields[1:] {
 		if len(field) == 0 {
@@ -49,7 +49,7 @@ func InspectUpdateTree(root, base, main string) (UpdateTree, error) {
 	}
 	slices.Sort(result.Conflicts)
 	if (err != nil) != (len(result.Conflicts) != 0) {
-		return UpdateTree{}, fmt.Errorf("Git returned inconsistent epic update conflict evidence")
+		return UpdateTree{}, fmt.Errorf("git returned inconsistent epic update conflict evidence")
 	}
 	return result, nil
 }
