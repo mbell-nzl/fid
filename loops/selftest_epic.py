@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -13,8 +14,20 @@ import loop
 from loop_epic import active_run, merge_run_task, reconcile_pending, refresh_run
 
 
+def startup_env(root):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LOOP_", "PYTHON", "GIT_", "STUB_"))}
+    env.update(HOME=str(root / "home"), XDG_CONFIG_HOME=str(root / "config"), XDG_CACHE_HOME=str(root / "cache"),
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
+               GIT_CONFIG_KEY_1="gc.auto", GIT_CONFIG_VALUE_1="0")
+    return env
+
+
 class EpicLoopTest(unittest.TestCase):
     def setUp(self):
+        ordinary = mock.patch.object(loop, "ORDINARY_JOURNAL", None)
+        ordinary.start()
+        self.addCleanup(ordinary.stop)
         self.epic = {"id": "EPR-run", "epic_id": "FID-epic", "state": "current", "branch": "epic/FID-epic",
                      "base": {"ref": "origin/trunk", "commit": "a"*40}, "repository": "test/project"}
         self.target = {"run_id": "EPR-run", "branch": "epic/FID-epic"}
@@ -914,40 +927,145 @@ class EpicLoopTest(unittest.TestCase):
                     self.assertFalse(accepted)
                     self.assertEqual(subprocess.check_output([os.environ["LOOP_FID"]], text=True), "rollback")
 
+    def test_launchers_ignore_checkout_and_user_python_modules(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-imports-") as tmp:
+            root = Path(tmp)
+            task = root / "task"
+            task.mkdir()
+            env = startup_env(root)
+            env["PYTHONPATH"] = "."
+            subprocess.run(["git", "init", "-q", "--template=", str(task)], env=env, check=True)
+            journal = task / ".git/fid/journal"
+            journal.mkdir(parents=True)
+            (journal / "2026-12-26.jsonl").write_text('{"event_type":"project.initialized"}\n')
+            user_site = Path(subprocess.check_output(
+                [sys.executable, "-E", "-s", "-c", "import site; print(site.getusersitepackages())"],
+                env=env, cwd=task, text=True).strip())
+            user_site.mkdir(parents=True)
+            marker = root / "untrusted-import"
+            (task / "uuid.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+                                         "raise RuntimeError('loaded checkout module')\n")
+            (user_site / "probe.pth").write_text(f"import pathlib; pathlib.Path({str(marker)!r}).touch()\n")
+            stub = root / "fid"
+            stub.write_text("#!/bin/sh\nprintf 'fixture fid reached' >&2\nexit 7\n")
+            stub.chmod(0o700)
+            env["LOOP_FID"] = str(stub)
+            for role in ("BUILDER", "REVIEWER", "JUDGE", "SEPARATE_REVIEWER"):
+                env[f"LOOP_{role}_COMMAND"] = str(stub)
+                env[f"LOOP_{role}_USAGE"] = "none"
+            launch = root / "launch"
+            (launch / ".git").mkdir(parents=True)
+            with loop.builder_fid(launch, str(stub), [], base=task) as helper:
+                for name, command in (
+                    ("launcher", [str(Path(loop.__file__).resolve())]),
+                    ("helper", [helper, "--json", "show", "FID-example"]),
+                ):
+                    with self.subTest(name=name):
+                        marker.unlink(missing_ok=True)
+                        result = subprocess.run(command, cwd=task, env=env, capture_output=True, text=True)
+                        self.assertFalse(marker.exists(), "loaded a module from the task checkout or user site")
+                        self.assertIn("fixture fid reached", result.stderr)
+
+            # A manual invocation without the environment-isolation flag
+            # must stop before importing any of the loop's modules. User
+            # site processing, which happens before the script, is disabled
+            # here so this specifically probes the script's startup guard.
+            marker.unlink(missing_ok=True)
+            result = subprocess.run([sys.executable, "-s", str(Path(loop.__file__).resolve())],
+                                    cwd=task, env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(marker.exists(), "unisolated manual invocation loaded a checkout module")
+            self.assertIn("python3 -E -s", result.stderr)
+            self.assertNotIn("fixture fid reached", result.stderr)
+
     def test_preapproved_route_requires_installation_evidence(self):
-        open_run = copy.deepcopy(self.status)
-        del self.status["epic_run"]
-        self.task["epic_merge"] = {"attempt": {"id": "EMA-task"}, "observation": None}
-        with mock.patch.object(loop, "agent_settings"), \
-                mock.patch.object(loop, "run", return_value="/practice"), \
-                mock.patch.object(loop, "launch_epic_loop") as launch, \
-                mock.patch.object(loop, "require_trusted_runtime") as trusted:
-            for state, status in (("open", open_run), ("pending", self.status)):
-                # Even a differently scoped loop runs an unscoped done batch.
-                for scope in ("FID-epic", "FID-other"):
-                    def status_only(cwd, *args):
-                        self.assertEqual(args, ("status",), "unaccepted startup ran another fid command")
-                        return status
-                    with self.subTest(state=state, scope=scope), \
-                            mock.patch.dict(os.environ, {"LOOP_EPIC": scope}), \
-                            mock.patch.object(loop, "fid", side_effect=status_only) as fid:
+        # The journal is independent of both the executable and its projection.
+        # An old or missing SQLite projection cannot hide a run or its attempts.
+        for state, events in (
+            ("open", ["epic.pre-approve"]),
+            ("pending", ["epic.pre-approve", "epic.task-merge-attempted", "epic.withdraw"]),
+            ("withdrawn", ["epic.pre-approve", "epic.withdraw"]),
+        ):
+            for scope in ("FID-epic", "FID-other"):
+                with self.subTest(state=state, scope=scope), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    env = startup_env(root)
+                    env["LOOP_EPIC"] = scope
+                    subprocess.run(["git", "init", "-q", "--template=", str(root)], env=env, check=True)
+                    journal = root / ".git/fid/journal"
+                    journal.mkdir(parents=True)
+                    (journal / "2026-12-26.jsonl").write_text("".join(
+                        json.dumps({"event_type": event}) + "\n" for event in events))
+                    with mock.patch.dict(os.environ, env, clear=True), \
+                            mock.patch.object(Path, "cwd", return_value=root), \
+                            mock.patch.object(loop, "agent_settings"), \
+                            mock.patch.object(loop, "fid") as fid, \
+                            mock.patch.object(loop, "launch_epic_loop") as launch:
                         with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
                             loop.main(accepted=False)
-                        fid.assert_called_once_with("/practice", "status")
+                        fid.assert_not_called()
                         launch.assert_not_called()
-            with mock.patch.object(loop, "fid") as fid:
+        with mock.patch.object(loop, "agent_settings"), \
+                mock.patch.object(loop, "run", return_value="/practice"), \
+                mock.patch.object(loop, "fid") as fid, \
+                mock.patch.object(loop, "require_trusted_runtime") as trusted:
+            with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
+                loop.main(self.epic["id"], accepted=False)
+            trusted.assert_not_called()
+            fid.assert_not_called()
+
+    def test_unaccepted_ordinary_linked_worktree_can_start(self):
+        with tempfile.TemporaryDirectory(prefix="fid-loop-ordinary-") as tmp:
+            root, linked = Path(tmp) / "main", Path(tmp) / "linked"
+            env = startup_env(Path(tmp))
+            env.update(GIT_AUTHOR_NAME="fid test", GIT_AUTHOR_EMAIL="fid@example.test",
+                       GIT_COMMITTER_NAME="fid test", GIT_COMMITTER_EMAIL="fid@example.test")
+            subprocess.run(["git", "init", "-q", "--template=", str(root)], env=env, check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "--allow-empty", "-qm", "Initial"], env=env, check=True)
+            subprocess.run(["git", "-C", str(root), "worktree", "add", "--detach", str(linked), "HEAD"],
+                           env=env, check=True, capture_output=True)
+            journal = root / ".git/fid/journal"
+            journal.mkdir(parents=True)
+            (journal / "00000001.jsonl").write_text('{"event_type":"project.initialized"}\n')
+            (journal / "2026-12-26.jsonl").write_text('{"event_type":"epic.approve"}\n')
+            (journal / "notes.jsonl").write_text("Ignored by fid's journal reader.")
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(Path, "cwd", return_value=linked), \
+                    mock.patch.object(loop, "agent_settings"), \
+                    mock.patch.object(loop, "fid", side_effect=RuntimeError("ordinary status reached")) as fid:
+                with self.assertRaisesRegex(RuntimeError, "ordinary status reached"):
+                    loop.main(accepted=False)
+                fid.assert_called_once_with(str(linked), "status")
+                # The same worktree sees a newly approved run in the shared
+                # canonical journal, even with no SQLite projection.
+                fid.reset_mock()
+                (journal / "2026-12-27.jsonl").write_text('{"event_type":"epic.pre-approve"}\n')
                 with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
-                    loop.main(self.epic["id"], accepted=False)
-                trusted.assert_not_called()
+                    loop.main(accepted=False)
                 fid.assert_not_called()
 
+    def test_unaccepted_startup_requires_readable_ordinary_journal(self):
+        for history in (None, "", "{broken", '{"event_type": null}'):
+            with self.subTest(history=history), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                env = startup_env(root)
+                subprocess.run(["git", "init", "-q", "--template=", str(root)], env=env, check=True)
+                if history is not None:
+                    journal = root / ".git/fid/journal"
+                    journal.mkdir(parents=True)
+                    (journal / "2026-12-26.jsonl").write_text(history + "\n")
+                with mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(Path, "cwd", return_value=root), \
+                        mock.patch.object(loop, "agent_settings"), \
+                        mock.patch.object(loop, "fid") as fid:
+                    with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
+                        loop.main(accepted=False)
+                    fid.assert_not_called()
+
     def test_unaccepted_restart_checks_new_pending_attempt_before_observing(self):
-        # An observed historical merge does not require acceptance. A later
-        # status read can see another sent attempt after the ordinary batch.
+        # A later status read can see an attempt after the ordinary
+        # preflight and batch. Keep the fresh status refusal as well.
         del self.status["epic_run"]
-        self.status["in_progress"]["epics"][0]["tasks"].append({
-            "id": "FID-earlier", "epic_id": "FID-epic", "status": "in_epic",
-            "epic_merge": {"attempt": {"id": "EMA-earlier"}, "observation": {"in_epic": True}}})
         before = copy.deepcopy(self.status)
         self.task["epic_merge"] = {"attempt": {"id": "EMA-task"}, "observation": None}
         statuses = iter((before, self.status))
@@ -963,6 +1081,7 @@ class EpicLoopTest(unittest.TestCase):
 
         with mock.patch.object(loop, "agent_settings"), \
                 mock.patch.object(loop, "run", return_value="/practice"), \
+                mock.patch.object(loop, "require_ordinary_journal"), \
                 mock.patch.object(loop, "fid", side_effect=fid_reply) as fid:
             with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
                 loop.main(accepted=False)

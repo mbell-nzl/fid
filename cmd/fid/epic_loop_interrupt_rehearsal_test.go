@@ -19,7 +19,7 @@ func TestPreApprovalRehearsalLoopInterruptParksBuilder(t *testing.T) {
 	r := newEpicLoopRehearsal(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", filepath.Join(r.fixture.repository, "loops/loop.py"))
+	cmd := exec.CommandContext(ctx, filepath.Join(r.fixture.repository, "loops/loop.py"))
 	cmd.Dir = r.ledger.workspace
 	cmd.Env = append(r.env, "STUB_INTERRUPT_BUILDER=1", "TMPDIR="+r.state)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

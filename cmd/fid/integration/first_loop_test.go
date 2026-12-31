@@ -31,7 +31,7 @@ func TestFirstLoopCtrlCParksBuild(t *testing.T) {
 	j := newFirstLoop(t, "ctrl-c")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
+	cmd := exec.CommandContext(ctx, "python3", "-E", "-s", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir, cmd.Env = j.root, j.env
 	var out bytes.Buffer
@@ -140,7 +140,7 @@ func (j firstLoop) runScript(t *testing.T, want int, script string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), firstLoopRunTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", script)
+	cmd := exec.CommandContext(ctx, "python3", "-E", "-s", script)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir, cmd.Env = j.root, j.env
 	started := time.Now()

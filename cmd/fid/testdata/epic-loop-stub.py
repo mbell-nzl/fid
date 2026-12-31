@@ -303,6 +303,10 @@ def agent():
             source = Path(cwd, "cmd/fid/main.go")
             source.parent.mkdir(parents=True)
             source.write_text('package main\nfunc main() { panic("unaccepted fid") }\n')
+            # The next task and a restart can see this module on the epic's
+            # branch. It would shadow the loop's standard-library import if
+            # either entry point honoured PYTHONPATH=.
+            Path(cwd, "uuid.py").write_text("raise RuntimeError('loaded the epic module')\n")
             replacement = Path(cwd, "build/fid")
             replacement.parent.mkdir(exist_ok=True)
             replacement.write_bytes((STATE / "bin/fid").read_bytes())
@@ -316,7 +320,8 @@ def agent():
         Path(os.environ["LOOP_REPORT"]).write_text("What to read first: `"+task+".txt`\n\n## Rollback\nRevert the task merge.\n\n## Left over\nNone.\n")
         # Exercise the builder's direct check through the exported executable.
         subprocess.run([executable, "--json", "check", "--hold", os.environ["LOOP_HOLD"],
-                        "--actor", os.environ["LOOP_ACTOR"], "--idempotency-key", os.environ["LOOP_SESSION"]+"-check"], cwd=cwd, check=True)
+                        "--actor", os.environ["LOOP_ACTOR"], "--idempotency-key", os.environ["LOOP_SESSION"]+"-check"],
+                       cwd=cwd, env={**os.environ, "PYTHONPATH": "."}, check=True)
     else:
         result = {"stream": role, "profiles": work["review"]["required_profiles"],
                   "reviewer": {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"],

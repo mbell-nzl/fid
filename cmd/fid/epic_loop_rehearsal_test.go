@@ -22,7 +22,7 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	f, state := r.ledger, r.state
 	first, second, base := r.fixture.first, r.fixture.second, r.fixture.base
 	branch, remote := "epic/"+r.fixture.epic, r.fixture.remote
-	cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(r.fixture.repository, "loops/loop.py"))
+	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
 	cmd.Dir, cmd.Env = f.workspace, r.env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -63,7 +63,7 @@ func TestPreApprovalRehearsalLoopRestartRefusesReplacedExecutable(t *testing.T) 
 	t.Parallel()
 	r := newEpicLoopRehearsal(t)
 	run := func() ([]byte, error) {
-		cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(r.fixture.repository, "loops/loop.py"))
+		cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
 		cmd.Dir, cmd.Env = r.ledger.workspace, append(r.env, "STUB_STOP_REVIEW_CHECKOUT=1")
 		return cmd.CombinedOutput()
 	}
@@ -171,7 +171,7 @@ func epicLoopEnvironment(t *testing.T, f *statusFixture, state string, fixture r
 	}
 	stub := filepath.Join(fixture.repository, "cmd/fid/testdata/epic-loop-stub.py")
 	for _, name := range []string{"git", "gh", "agent", "fid", "go", "make", "install", "codex", "claude"} {
-		writeDoneExecutable(t, filepath.Join(bin, name), []byte("#!/bin/sh\nexec python3 "+shellLiteral(stub)+" "+shellLiteral(name)+" \"$@\"\n"))
+		writeDoneExecutable(t, filepath.Join(bin, name), []byte("#!/bin/sh\nexec python3 -E -s "+shellLiteral(stub)+" "+shellLiteral(name)+" \"$@\"\n"))
 	}
 	// Build one genuine, clean VCS-stamped rehearsal executable in an
 	// independent source repository, then accept it for this throwaway
@@ -189,7 +189,7 @@ func epicLoopEnvironment(t *testing.T, f *statusFixture, state string, fixture r
 		t.Fatal(err)
 	}
 	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
-		return strings.HasPrefix(entry, "LOOP_") || strings.HasPrefix(entry, "STUB_")
+		return strings.HasPrefix(entry, "LOOP_") || strings.HasPrefix(entry, "STUB_") || strings.HasPrefix(entry, "PYTHON")
 	})
 	// Configure an ignored executable in the review checkout. The first
 	// task tracks a different executable there, which git checkout replaces.

@@ -1,14 +1,22 @@
-#!/usr/bin/env python3
-import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, shutil, sys, tempfile, threading, time, unicodedata, uuid
+#!/usr/bin/env -S python3 -E -s
+import sys
+
+# The executable shebang and documented invocation set these before Python
+# starts. Refuse a manual invocation without them before our other imports.
+if __name__ == "__main__" and not (sys.flags.ignore_environment and sys.flags.no_user_site):
+    sys.exit("start the trusted loop with python3 -E -s or invoke the executable script directly")
+
+import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, shutil, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
-from loop_disk import builder_fid, check_disk_space, disk_space_settings
+from loop_disk import builder_fid, check_disk_space, check_ordinary_history, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
 from loop_epic import active_run, current_judge, fetch_default, judged_run_tasks, merge_run_task, pending_attempts, reconcile_pending, refresh_run, require_current_target, require_handoff, target_for
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
 VERIFIED_EPICS = set()
+ORDINARY_JOURNAL = None
 ACTIVE, REPO = None, os.getenv("LOOP_GH_REPO", "mbell-nzl/fid")
 OPERATIONS = dict(next="next.get", start="task.start", heartbeat="hold.heartbeat", park="hold.park", show="issue.show", status="project.status", backup="project.backup", done="task.done", check="check.execute", handoff="task.handoff", usage="usage.record")
 def run(cwd, *args, allowed=(0,), env=None):
@@ -42,6 +50,8 @@ def fid(cwd, *args, before_attempt=None, deadline=None):
         if ((args[0] == "next" and "--claim" in args) or args[0] == "check"
                 or args[:3] == ("epic", "validation", "verify")):
             check_disk_space()
+        if ORDINARY_JOURNAL is not None:
+            check_ordinary_history(ORDINARY_JOURNAL)
         p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
         raw = p.stdout if p.returncode == 0 else p.stderr
         try:
@@ -822,8 +832,8 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
                    "REVIEW": output / "review.json", "ANSWERS": output / "answers.json",
                    "WORKTREE": Path(cwd).resolve(), "INSTRUCTIONS": launch}
         settings = disk_space_settings() if role == "builder" else []
-        guard = (builder_fid(launch, exports["FID"], settings, base=Path.cwd())
-                 if settings else contextlib.nullcontext(exports["FID"]))
+        guard = (builder_fid(launch, exports["FID"], settings, base=Path.cwd(), ordinary_journal=ORDINARY_JOURNAL)
+                 if settings or ORDINARY_JOURNAL is not None else contextlib.nullcontext(exports["FID"]))
         with guard as executable:
             exports["FID"] = executable
             env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
@@ -1103,6 +1113,15 @@ def advance_epic(cwd, actor, epic, status):
     return False
 
 
+def require_ordinary_journal(cwd):
+    # Discover the canonical shared journal from Git, without asking the
+    # unverified executable or relying on its derived projection.
+    common = Path(run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    journal = common / "fid/journal"
+    check_ordinary_history(journal)
+    return journal
+
+
 def require_epic_acceptance(status, accepted):
     # A withdrawn run can still have a sent merge awaiting observation.
     # The startup done batch is project-wide, so check the whole project
@@ -1160,7 +1179,8 @@ def publish_task(cwd, task, expected_target, branch, prior, head, body, output, 
     fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff", "--run-id", run_id)
 
 def main(run_id=None, *, accepted=False):
-    global ACTIVE
+    global ACTIVE, ORDINARY_JOURNAL
+    ORDINARY_JOURNAL = None
     for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
     build = run(Path.cwd(), "git", "rev-parse", "--show-toplevel")
     actors = [os.getenv("LOOP_" + r + "_ACTOR", "agent:sol-" + r.lower()) for r in ("BUILDER", "REVIEWER", "JUDGE")]
@@ -1174,8 +1194,8 @@ def main(run_id=None, *, accepted=False):
             raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
         require_trusted_runtime(build)
     if not accepted:
-        # Preserve the ordinary-project route without installation evidence.
-        # Its status probe must rule out epic work before next or done.
+        ORDINARY_JOURNAL = require_ordinary_journal(build)
+        # Retain the fresh status guard in case a run was just approved.
         require_epic_acceptance(fid(build, "status"), accepted)
     next_work(build, actors[0], models[0])
     if run_id is None:

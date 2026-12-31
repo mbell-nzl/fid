@@ -251,18 +251,20 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 				return Result{}, order{}, err
 			}
 		}
-		if result.Target == nil && task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
+		if task.Status == "in_progress" && (planned.kind == KindResume || planned.kind == KindRework) {
 			result.CIFailure, err = mergerecord.LatestCIFailure(conn, task.ID)
 			if err != nil {
 				return Result{}, order{}, err
 			}
-			var update *defaultconflict.Evidence
-			update, result.ReworkUnchanged, err = observeDefaultUpdate(options.WorkspaceRoot, conn, task.ID)
-			if err != nil {
-				return Result{}, order{}, err
-			}
-			if result.Rework == nil {
-				result.Rework = update
+			if result.Target == nil {
+				var update *defaultconflict.Evidence
+				update, result.ReworkUnchanged, err = observeDefaultUpdate(options.WorkspaceRoot, conn, task.ID)
+				if err != nil {
+					return Result{}, order{}, err
+				}
+				if result.Rework == nil {
+					result.Rework = update
+				}
 			}
 		}
 		if planned.kind == KindReview || planned.kind == KindJudge {

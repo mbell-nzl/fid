@@ -1,10 +1,15 @@
 # fid's first loop
 
-`python3 /path/to/fid/loops/loop.py` runs in the build worktree. Use Python
-3.9 or later, git, fid, gh and the configured agent executable. Python uses
-only the standard library. This is fid's own copy; RESET 3.3 promotes it to
-the kit. The loop has no physical line limit; its prompts stay short. The test-only Go package runs `selftest.sh` in `make test`
-and CI; `make check-loop-selftest` runs the same guards alone.
+`python3 -E -s /path/to/fid/loops/loop.py` runs in the build worktree, or
+invoke the executable script directly. Use Python 3.9 or later, git, fid, gh and
+the configured agent executable. The interpreter flags ignore Python environment
+overrides and user site packages from startup, including for the private epic
+loop and the agents' fid helper. The launcher refuses a manual
+Python invocation without those flags before importing its loop modules.
+Python uses only the standard library. This is fid's own copy, which RESET 3.3
+promotes to the kit. The loop has no physical line limit and its prompts stay
+short. The test-only Go package runs `selftest.sh` in `make test` and CI.
+`make check-loop-selftest` runs the same guards alone.
 
 `sh loops/selftest.sh` uses up to four test processes. Set `FID_SELFTEST_JOBS=1`,
 `2`, or `3` to use fewer. Run one case with
@@ -363,16 +368,19 @@ first fid call. It verifies the copy's SHA-256 against the current or
 rollback digest in the user's `accepted-build.json` on every invocation,
 including after a restart. Git checkout and shared build output such as
 `/tmp/fid` can replace the original file while the loop runs. A missing
-installation record prevents launching a pre-approved run, recovering a
-pending epic merge (even after withdrawal), or using an executable from a
-worktree or `/tmp/fid`. With a stable external executable and no installation
-record, the launcher reads status before any ordinary `next` or `done` call.
-An open run or unobserved epic merge attempt anywhere in the project stops
-startup. It checks the subsequent status again before reconciling attempts.
-Ordinary projects without an installation record can still use a stable
-external executable. Every role receives the private executable, through
-the storage guard where configured. The copy survives interruption cleanup
-and is removed on exit. The loop performs no build installation or acceptance.
+installation record prevents using an executable from a worktree or
+`/tmp/fid`. For a stable external executable with no installation record,
+the launcher reads the canonical journal in Git's common directory before
+invoking fid. Any pre-approval in the journal, including a withdrawn run,
+requires an accepted executable. If the journal cannot be read, startup
+also refuses. Projects with ordinary history can still use the external
+executable. It rereads the journal before every fallback invocation,
+including agent calls and retries. A newly approved run stops the fallback
+until the loop restarts with an accepted executable. The launcher checks
+status before `next` or `done` and again before reconciling attempts.
+Every role receives the private executable, through the guard where the
+ordinary fallback or disk-space settings require it. The copy survives
+interruption cleanup and is removed on exit. The loop performs no build installation or acceptance.
 
 The loop reconciles pending attempts before verifying the branch history.
 It creates the initial `epic/<ID>` branch at its recorded starting commit

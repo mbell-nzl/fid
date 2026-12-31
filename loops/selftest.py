@@ -63,6 +63,9 @@ def install_role_prompts(root):
 
 class Selftest(unittest.TestCase):
     def setUp(self):
+        ordinary = mock.patch.object(loop, "ORDINARY_JOURNAL", None)
+        ordinary.start()
+        self.addCleanup(ordinary.stop)
         # Direct calls into the loop must also ignore the operator's settings.
         disk_settings = mock.patch.dict(os.environ, {"LOOP_DISK_SPACE": ""})
         disk_settings.start()
@@ -1462,6 +1465,25 @@ else:
                 self.assertIn(instruction, prompt)
         self.assertNotIn("Run the repository's required checks", prompt)
 
+    def test_ordinary_fallback_stops_after_preapproval_appears(self):
+        for scenario in ("ordinary-approval-after-status", "ordinary-approval-during-retry", "ordinary-approval-during-agent",
+                         "ordinary-approval-during-review", "ordinary-approval-during-judge"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                approval = next(i for i, call in enumerate(calls) if call[0] == "approval-recorded")
+                self.assertFalse(any(call[0] == "fid" for call in calls[approval+1:]),
+                                 "an unaccepted executable ran after pre-approval")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("requires an accepted fid executable", result.stderr)
+                if scenario == "ordinary-approval-during-retry":
+                    self.assertIn("lock-unavailable; retrying", result.stderr)
+                if scenario.startswith("ordinary-approval-during-") and scenario != "ordinary-approval-during-retry":
+                    replies = [call[2] for call in calls if call[0] == "agent-fid-reply"]
+                    self.assertEqual(len(replies), 2)
+                    for reply in replies:
+                        self.assertNotEqual(reply["exit"], 0)
+                        self.assertIn("requires an accepted fid executable", reply["stderr"])
+
     def test_builder_fid_default(self):
         result, calls = self.run_loop("answer-before-check", usage="none", default_fid=True)
         self.assertNotEqual(result.returncode, 0)
@@ -1545,6 +1567,9 @@ else:
             git_env = isolated_env(root)
             subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], env=git_env, check=True)
             install_role_prompts(root)
+            journal = root / ".git/fid/journal"
+            journal.mkdir(parents=True)
+            (journal / "2026-12-26.jsonl").write_text('{"event_type":"project.initialized"}\n')
             subprocess.run(["git", "-C", str(root), "add", "loops/prompts"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
                             "commit", "-qm", "fixture"], env=git_env, check=True)
@@ -1624,14 +1649,15 @@ else:
                 (root / ".git/RCL-held").write_text(json.dumps({"actor": actor, "model": model if held_model is None else held_model, "stream": stream, "hold": "RCL-held"}))
             # The Go test/check owns the watchdog for the whole self-test.
             # A per-scenario wall-clock budget flakes when other work uses CPU.
-            command = [sys.executable, str(SOURCE / "loop.py")]
+            command = [sys.executable, "-E", "-s", str(SOURCE / "loop.py")]
             if disk_free is not None:
-                # Replace filesystem observations in the loop and its Python
-                # children. Depletion follows a real stub event independent of
-                # how many observations happened before that event.
+                # Inject observations explicitly in the loop process. The
+                # production interpreter ignores PYTHONPATH, and the builder
+                # guard asks this process to observe disk space.
                 env["STUB_DISK_FREE"] = json.dumps(disk_free)
                 env["STUB_DISK_AFTER"] = json.dumps(disk_after)
-                (bin_dir / "sitecustomize.py").write_text(r"""
+                observer = bin_dir / "disk_observer.py"
+                observer.write_text(r"""
 import errno, json, os
 from pathlib import Path
 
@@ -1676,7 +1702,11 @@ def statvfs(path):
 
 os.statvfs = statvfs
 """)
-                env["PYTHONPATH"] = str(bin_dir)
+                harness = ("import runpy, sys; observer, script, source = sys.argv[1:]; "
+                           "runpy.run_path(observer); sys.argv = [script]; sys.path.insert(0, source); "
+                           "runpy.run_path(script, run_name='__main__')")
+                command = [sys.executable, "-E", "-s", "-c", harness,
+                           str(observer), str(SOURCE / "loop.py"), str(SOURCE)]
             result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
             calls_path = root / ".git" / "calls"
             calls = [json.loads(line) for line in calls_path.read_text().splitlines()] if calls_path.exists() else []
@@ -3360,7 +3390,7 @@ os.statvfs = statvfs
                      contextlib.redirect_stdout(io.StringIO()):
                     if renewal_fails:
                         with self.assertRaisesRegex(RuntimeError, "hold-not-current after agent exit"):
-                            loop.main()
+                            loop.main(accepted=True)
                     elif exit_code:
                         with self.assertRaisesRegex(RuntimeError, "agent failed"):
                             loop.agent(root, "builder", "agent:test", "openai/test", work, root, worktrees=(root,))

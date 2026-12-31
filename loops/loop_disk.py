@@ -1,8 +1,9 @@
-"""Free-space admission for the loop and its builders' direct fid checks."""
+"""Admission for the loop and its agents' direct fid calls."""
 import contextlib
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import select
 import shlex
@@ -80,8 +81,37 @@ def is_check(args):
     return False
 
 
+def check_ordinary_history(journal):
+    # An unverified executable is allowed only for ordinary history. Read
+    # canonical event types for every invocation, including agent calls and
+    # retries, in case an approval was recorded during the loop's lifetime.
+    refusal = "a pre-approved epic requires an accepted fid executable; inspect the installation record"
+    try:
+        files = [path for path in Path(journal).iterdir()
+                 if re.fullmatch(r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8}|[+-][0-9]{7})\.jsonl", path.name)
+                 and not path.is_dir()]
+        seen_event = False
+        for path in files:
+            with path.open(encoding="utf-8") as source:
+                for line in source:
+                    if not line.strip():
+                        continue
+                    event_type = json.loads(line)["event_type"]
+                    if not isinstance(event_type, str) or not event_type:
+                        raise ValueError("missing event type")
+                    seen_event = True
+                    if event_type == "epic.pre-approve":
+                        # Even a withdrawn run can have an unfinished merge.
+                        # Leave interpretation of run history to accepted fid.
+                        raise RuntimeError(refusal)
+        if not seen_event:
+            raise ValueError("no journal events")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RuntimeError(f"{refusal}; cannot establish ordinary journal history: {error}") from error
+
+
 @contextlib.contextmanager
-def builder_fid(launch, executable, settings, *, base):
+def builder_fid(launch, executable, settings, *, base, ordinary_journal=None):
     # Snapshot the running loop's guard into the private launch checkout.
     # Task edits cannot change this session's guard.
     helper = launch / ".git/fid-disk-space.py"
@@ -94,7 +124,8 @@ def builder_fid(launch, executable, settings, *, base):
         requests, replies = (Path(directory) / name for name in ("requests", "replies"))
         os.mkfifo(requests, 0o600)
         os.mkfifo(replies, 0o600)
-        command = [sys.executable, str(helper), executable, str(requests), str(replies)]
+        command = [sys.executable, "-E", "-s", str(helper), executable, str(requests), str(replies),
+                   str(ordinary_journal) if ordinary_journal is not None else ""]
         launcher.write_text("#!/bin/sh\nexec " + shlex.join(command) + ' "$@"\n', encoding="utf-8")
         launcher.chmod(0o700)
         with disk_check_server(requests, replies, settings, base):
@@ -176,7 +207,7 @@ def request_disk_check(requests, replies):
         raise RuntimeError("builder disk-space guard closed before replying")
 
 
-def guarded_fid(executable, requests, replies, *args):
+def guarded_fid(executable, requests, replies, ordinary_journal, *args):
     if is_check(args):
         try:
             reason = request_disk_check(requests, replies)
@@ -184,6 +215,11 @@ def guarded_fid(executable, requests, replies, *args):
             sys.exit(f"builder disk-space guard unavailable: {error}")
         if reason:
             sys.exit(reason)
+    if ordinary_journal:
+        try:
+            check_ordinary_history(ordinary_journal)
+        except RuntimeError as error:
+            sys.exit(str(error))
     os.execvp(executable, [executable, *args])
 
 

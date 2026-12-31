@@ -72,6 +72,47 @@ func TestPreApprovalRehearsalCIReturnRechecksRun(t *testing.T) {
 	}
 }
 
+// The builder should receive the same exact failure on observation, claim
+// and resume, including after the projection has been rebuilt.
+func TestPreApprovalRehearsalCIReturnBuilderContext(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, false)
+	const link = "https://github.com/example/practice/actions/runs/123/job/456"
+	handoff := commandResultFields(t, m.f, "show", m.task)["handoff"].(map[string]any)
+	result, _ := lifecycleResult(t, m.f.run(ciFailureArgs(m.task, handoff, "agent:loop", "quality", "2", link)...), "rework.ci-failure")
+	if result["returned"] != true {
+		t.Fatalf("CI failure did not return the task: %v", result)
+	}
+	assertContext := func(kind string, args ...string) map[string]any {
+		t.Helper()
+		work := commandResultFields(t, m.f, append([]string{"next", "--actor", "agent:builder"}, args...)...)
+		target, ok := work["target"].(map[string]any)
+		if work["kind"] != kind || !ok || target["run_id"] != m.request.Target.RunID ||
+			target["branch"] != m.request.Target.Branch || work["task"].(map[string]any)["id"] != m.task {
+			t.Fatalf("expected %s for the run task: %v", kind, work)
+		}
+		failure, ok := work["ci_failure"].(map[string]any)
+		if !ok || failure["handoff_id"] != handoff["id"] || failure["head"] != handoff["head"] ||
+			failure["check"] != "quality" || failure["run_id"] != float64(123) ||
+			failure["attempt"] != float64(2) || failure["url"] != link {
+			t.Fatalf("%s lacks exact CI failure context: %v", kind, failure)
+		}
+		if work["rework"] != nil {
+			t.Fatalf("run task received a default branch update: %v", work)
+		}
+		return work
+	}
+	assertContext("rework")
+	claimed := assertContext("rework", "--claim", "--model", "codex/gpt-6.1-sol")
+	hold := claimed["hold"].(map[string]any)["id"].(string)
+	lifecycleResult(t, m.f.run("--json", "park", "--hold", hold, "--actor", "agent:builder", "--interrupted", "--reason", "Resume later", "--idempotency-key", "ci-context-park"), "hold.park")
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild: %#v", rebuilt)
+	}
+	assertContext("resume")
+	assertContext("resume", "--claim", "--model", "codex/gpt-6.1-sol")
+}
+
 // A completed review can be delayed while the loop's review agent runs or
 // while the recorder waits for the lock. Neither a new run at the same base
 // nor a HOLD on the hand-off may turn CHANGES into a return.

@@ -57,7 +57,7 @@ func TestFirstLoopAgentChangesBranch(t *testing.T) {
 			// Check the actual bare remote before asserting the loop's refusal.
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "python3", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
+			cmd := exec.CommandContext(ctx, "python3", "-E", "-s", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
 			cmd.WaitDelay = 2 * time.Second
 			cmd.Dir, cmd.Env = j.root, j.env
 			out, err := cmd.CombinedOutput()

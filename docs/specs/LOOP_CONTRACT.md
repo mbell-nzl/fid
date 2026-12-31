@@ -668,24 +668,32 @@ confirmed CI failure, the loop reads `show` for the same hand-off ID and
 head. Ordinary CI returns require both the task's `target` and its
 `handoff.target` to be absent, including after withdrawal. The trusted
 epic loop requires both to match its run, then rereads `status` to confirm
-that run is current and check for a current judge HOLD.
+that run is current and check for a current judge HOLD. After a CI return,
+`next` and `next --claim` include the current hand-off's `ci_failure` for
+run rework and resume as well as ordinary work.
 
 With a matching scope, the accepted launcher fetches the default branch
 and runs the epic loop in a private checkout of that commit. All loop
-modules and role prompts come from default-branch code. The
-configured executable (`LOOP_FID`, default `fid`) is copied at launch into
-a private temporary directory outside worktrees. Before its first fid
-invocation, each launcher verifies the copy's digest against the current
+modules and role prompts come from default-branch code. Start the executable
+launcher directly or use `python3 -E -s`. The private child and the agents'
+fid helper also ignore Python environment overrides and user site packages
+from interpreter startup. The configured executable (`LOOP_FID`, default
+`fid`) is copied at launch into a private temporary directory outside
+worktrees. Before its first fid invocation, each launcher verifies the copy's digest against the current
 or rollback digest in the user's `accepted-build.json`. A restart repeats
-the verification. A missing record prevents launching an epic run,
-recovering an unobserved epic merge after withdrawal, and using an
-executable from a worktree or `/tmp/fid`. Ordinary projects without an
-installation record can use a configured executable outside those
-locations. In that case, first read `status` and refuse an open `epic_run`
-or any pending `epic_merge` across the project before ordinary `next`
-and `done` calls. Recheck the subsequent status before reconciliation.
+the verification. A missing record prevents using an executable from a
+worktree or `/tmp/fid`. A configured executable outside those locations can
+run only after the launcher reads the project's canonical journal from Git's
+common directory and establishes that it has no pre-approval history.
+Any recorded pre-approval, even one withdrawn, or unreadable journal history
+requires an accepted executable before the first fid command. Read the
+journal again before each fallback command, including retries and commands
+through every agent's exported executable. For ordinary history, read
+`status` before `next` or `done` and refuse an open `epic_run` or pending
+`epic_merge` anywhere in the project. Recheck the subsequent status before
+reconciliation.
 The copy is passed by absolute path to the loop and agents, through the
-existing disk-space guard where configured, and
+guard for ordinary fallback or configured disk-space checks, and
 retained through interruption cleanup. A checkout or `make build` can
 replace the original path without changing the running loop's executable.
 No loop step installs or accepts a build.

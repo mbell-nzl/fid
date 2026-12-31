@@ -8,10 +8,10 @@ import sys
 ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "answer-wrong-operation", "answer-missing-field", "answer-before-check", "answer-other-actor")
 DISPOSITION_SCENARIOS = ("review-mixed", "review-closed", "review-open", "review-empty", "review-omitted", "review-unknown")
 HEARTBEAT_SCENARIOS = ("heartbeat", "slow-heartbeat", "initial-heartbeat")
-JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid",
+JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid", "ordinary-approval-during-judge",
                    "judge-swap-task", "judge-swap-handoff", "judge-swap-none", "judge-held",
                    "judge-wrong-actor", "judge-wrong-model", "judge-missing-actor", "judge-missing-model", "judge-missing-attribution")
-REVIEW_SCENARIOS = ("review-streams", "review-held-primary", "review-held-separate",
+REVIEW_SCENARIOS = ("review-streams", "review-held-primary", "review-held-separate", "ordinary-approval-during-review",
                     "review-swap-task", "review-swap-handoff", "review-swap-stream", "review-swap-to-primary", "review-swap-none",
                     "review-wrong-primary-actor", "review-wrong-primary-model", "review-wrong-separate-actor", "review-wrong-separate-model",
                     "review-missing-primary-actor", "review-missing-primary-model", "review-missing-primary-attribution",
@@ -94,6 +94,16 @@ def stub(name):
             return
         os.chdir(os.environ["LOOP_WORKTREE"])
         assert os.environ["LOOP_FID"], "agent needs the loop's fid executable"
+        if scenario.startswith("ordinary-approval-during-"):
+            with (root / "fid/journal/2026-12-26.jsonl").open("a") as journal:
+                journal.write('{"event_type":"epic.pre-approve"}\n')
+            log_event(root, "approval-recorded")
+            for command in (["show", "FID-123abc"], ["check", "--hold", os.environ["LOOP_HOLD"]]):
+                reply = subprocess.run([os.environ["LOOP_FID"], "--json", *command], capture_output=True, text=True)
+                with (root / "calls").open("a") as log:
+                    log.write(json.dumps(["agent-fid-reply", str(Path.cwd()),
+                                          {"exit": reply.returncode, "stderr": reply.stderr}]) + "\n")
+            sys.exit(1)
         context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text()) if scenario in REVIEW_SCENARIOS else None
         stream = context["work"]["review"]["stream"] if context else None
         usage_format = os.environ["LOOP_REVIEWER_USAGE"]
@@ -399,7 +409,7 @@ def stub(name):
                  "merge": "merge." + (args[1] if command == "merge" else ""), "rework": "rework.ci-failure", "handoff": "task.handoff"}[command]
     result = {}
     if command == "next":
-        kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat") else "none"
+        kind = "new" if scenario in ("heartbeat", "missing-nested", "slow-heartbeat", "claim-no-hold", "work-no-task", "park-failure", "backup-failure", "initial-heartbeat", "ordinary-approval-during-agent") else "none"
         if scenario.startswith("ci-return") and Path.cwd().name == "build":
             if (root / "ci-returned").exists() and not (root / "handed-off").exists() and scenario != "ci-return-race-capped":
                 kind = "rework"
@@ -544,6 +554,15 @@ def stub(name):
             result["issue"].update(id=task, parent_id=READY_TASKS[task][1])
             result["handoff"] = {"id": "HOF-123abc", "head": "a" * 40, "pr": "https://github.com/test/project/pull/" + task}
     if command == "status":
+        if scenario in ("ordinary-approval-after-status", "ordinary-approval-during-retry") and not (root / "approval-recorded").exists():
+            (root / "approval-recorded").touch()
+            with (root / "fid/journal/2026-12-26.jsonl").open("a") as journal:
+                journal.write('{"event_type":"epic.pre-approve"}\n')
+            log_event(root, "approval-recorded")
+            if scenario == "ordinary-approval-during-retry":
+                print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                                  "error": {"code": "lock-unavailable", "retryable": True}}), file=sys.stderr)
+                sys.exit(4)
         result = {"needs_you": [], "backup": {"consecutive_failures": 0, "record_error": None, "latest": None}}
         state = root / "backup-state"
         if state.exists():
@@ -762,7 +781,7 @@ def stub(name):
             sys.exit(4)
         count.touch()
         result = {"task_id": "FID-123abc", "hold_id": "HLD-123abc", "last_heartbeat_at": "2026-11-25T00:00:00Z",
-                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario in REVIEW_SCENARIOS or scenario.startswith(("default-behind", "ci-return", "unchanged-rework")) else 0.01}
+                  "expires_at": "2026-11-25T01:00:00Z", "heartbeat_interval_seconds": 300 if scenario in ANSWER_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in JUDGE_SCENARIOS or scenario in REVIEW_SCENARIOS or scenario.startswith(("default-behind", "ci-return", "unchanged-rework", "ordinary-approval")) else 0.01}
     if command == "next" and scenario in ("empty", "malformed"):
         print("" if scenario == "empty" else "{bad-json")
         return
