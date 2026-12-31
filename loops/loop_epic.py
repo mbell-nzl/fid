@@ -111,8 +111,9 @@ def checked_pr(cwd, handoff, target, *, run, repo):
     return pr
 
 
-def merge_run_task(cwd, actor, epic, status, *, fid, run, repo):
-    """Return merged, waiting, or none. A refused permit stops the loop."""
+def judged_run_tasks(epic, status):
+    """Check visible current judge calls before proceeding with run work."""
+    judged = []
     for task in run_tasks(status):
         if task["epic_id"] != epic["epic_id"] or task["status"] != "in_review" or task.get("epic_merge"):
             continue
@@ -124,6 +125,13 @@ def merge_run_task(cwd, actor, epic, status, *, fid, run, repo):
             raise RuntimeError(f"epic task {task['id']} has no visible judge call")
         if judge["verdict"] == "HOLD":
             raise RuntimeError(f"epic task {task['id']}: judge HOLD: {judge['reason']}")
+        judged.append((task, judge))
+    return judged
+
+
+def merge_run_task(cwd, actor, epic, status, *, fid, run, repo):
+    """Return merged, waiting, or none. A refused permit stops the loop."""
+    for task, judge in judged_run_tasks(epic, status):
         shown = fid(cwd, "show", task["id"])
         handoff = shown["handoff"]
         target = target_for(epic)

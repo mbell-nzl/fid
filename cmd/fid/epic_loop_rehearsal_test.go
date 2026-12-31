@@ -59,6 +59,36 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	assertEpicLoopCalls(t, state, first, second, base, branch, string(out))
 }
 
+func TestPreApprovalRehearsalLoopRestartRefusesReplacedExecutable(t *testing.T) {
+	t.Parallel()
+	r := newEpicLoopRehearsal(t)
+	run := func() ([]byte, error) {
+		cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(r.fixture.repository, "loops/loop.py"))
+		cmd.Dir, cmd.Env = r.ledger.workspace, append(r.env, "STUB_STOP_REVIEW_CHECKOUT=1")
+		return cmd.CombinedOutput()
+	}
+	out, err := run()
+	if err == nil || !strings.Contains(string(out), "fixture stopped immediately after review checkout") {
+		t.Fatalf("first invocation did not reach the review checkout: %v\n%s", err, out)
+	}
+	executable := filepath.Join(r.state, "review/build/fid")
+	if got, want := string(mustReadCommandFile(t, executable)), string(mustReadCommandFile(t, filepath.Join(r.state, "bin/fid"))); got != want {
+		t.Fatal("review checkout did not replace the configured executable")
+	}
+	calls := filepath.Join(r.state, "calls.jsonl")
+	before := string(mustReadCommandFile(t, calls))
+	out, err = run()
+	if after := string(mustReadCommandFile(t, calls)); after != before {
+		t.Fatalf("restart invoked fid or another external command before refusing: %s", strings.TrimPrefix(after, before))
+	}
+	if err == nil || !strings.Contains(string(out), "LOOP_FID does not match an accepted executable") {
+		t.Fatalf("restart did not refuse the replaced executable: %v\n%s", err, out)
+	}
+	if after := string(mustReadCommandFile(t, filepath.Join(r.ledger.configHome, "fid/accepted-build.json"))); after != r.acceptance {
+		t.Fatal("the loop changed the accepted-build record")
+	}
+}
+
 type epicLoopRehearsal struct {
 	ledger            *statusFixture
 	fixture           repoLoopFixture
@@ -140,7 +170,7 @@ func epicLoopEnvironment(t *testing.T, f *statusFixture, state string, fixture r
 		t.Fatal(err)
 	}
 	stub := filepath.Join(fixture.repository, "cmd/fid/testdata/epic-loop-stub.py")
-	for _, name := range []string{"git", "gh", "agent", "accepted-fid", "fid", "go", "make", "install", "codex", "claude"} {
+	for _, name := range []string{"git", "gh", "agent", "fid", "go", "make", "install", "codex", "claude"} {
 		writeDoneExecutable(t, filepath.Join(bin, name), []byte("#!/bin/sh\nexec python3 "+shellLiteral(stub)+" "+shellLiteral(name)+" \"$@\"\n"))
 	}
 	// Build one genuine, clean VCS-stamped rehearsal executable in an
@@ -172,7 +202,7 @@ func epicLoopEnvironment(t *testing.T, f *statusFixture, state string, fixture r
 		t.Fatal(err)
 	}
 	executable := filepath.Join(review, "build/fid")
-	writeDoneExecutable(t, executable, mustReadCommandFile(t, filepath.Join(bin, "accepted-fid")))
+	writeDoneExecutable(t, executable, mustReadCommandFile(t, testBinary))
 	if got := strings.TrimSpace(identityGit(t, review, "status", "--porcelain")); got != "" {
 		t.Fatalf("review fixture is dirty: %s", got)
 	}
@@ -199,7 +229,7 @@ func epicLoopEnvironment(t *testing.T, f *statusFixture, state string, fixture r
 	if out, err := install.CombinedOutput(); err != nil {
 		t.Fatalf("accept rehearsal executable: %v\n%s", err, out)
 	}
-	return env, string(mustReadCommandFile(t, filepath.Join(f.configHome, "fid/accepted-build.json")))
+	return append(env, "STUB_FID_TRACE=1"), string(mustReadCommandFile(t, filepath.Join(f.configHome, "fid/accepted-build.json")))
 }
 
 func buildAcceptedEpicLoopFID(t *testing.T, repository, state string) string {
@@ -210,6 +240,10 @@ func buildAcceptedEpicLoopFID(t *testing.T, repository, state string) string {
 			t.Fatal(err)
 		}
 	}
+	// Put the observation hook in the accepted executable itself so every
+	// invocation's bytes can be verified against the real installation record.
+	writeBackupTestFile(t, filepath.Join(source, "cmd/fid/rehearsal_trace.go"),
+		string(mustReadCommandFile(t, filepath.Join(repository, "cmd/fid/testdata/epic-loop-fid-trace.go"))))
 	for _, name := range []string{"go.mod", "go.sum"} {
 		writeBackupTestFile(t, filepath.Join(source, name), string(mustReadCommandFile(t, filepath.Join(repository, name))))
 	}

@@ -359,11 +359,16 @@ modules and contract. Builder, reviewer and judge instructions continue to
 come from the default branch through the private instruction checkout
 used for ordinary work. Each loop invocation copies the configured accepted
 fid executable to a private temporary directory outside worktrees before its
-first fid call. Git checkout and shared build output such as `/tmp/fid` can
-replace the original file while the loop runs. Every role receives the
-private executable, through the storage guard where configured. The copy
-survives interruption cleanup and is removed on exit. The loop performs no
-build installation or acceptance.
+first fid call. It verifies the copy's SHA-256 against the current or
+rollback digest in the user's `accepted-build.json` on every invocation,
+including after a restart. Git checkout and shared build output such as
+`/tmp/fid` can replace the original file while the loop runs. A missing
+installation record also prevents launching a pre-approved run or using an
+executable from a worktree or `/tmp/fid`. Ordinary projects without an
+installation record can still use an executable in a stable external
+location. Every role receives the private executable, through the storage
+guard where configured. The copy survives interruption cleanup and is
+removed on exit. The loop performs no build installation or acceptance.
 
 The loop reconciles pending attempts before verifying the branch history.
 It creates the initial `epic/<ID>` branch at its recorded starting commit
@@ -372,8 +377,9 @@ using GitHub's create-ref operation, fetches both branches, and calls
 opens its draft PR with that epic base. A current judge call is visible
 immediately and printed by the loop. Assured tasks get both approving
 reviews, even if the ordinary separate-review policy is off. For now a
-HOLD stops the loop with the judge's reason. The following stop-handling
-task adds the one automatic return.
+HOLD stops the loop with the judge's reason, including when the task also
+has failing CI. The following stop-handling task adds the one automatic
+return.
 
 Once the task is judged MERGE, the loop checks the open PR's exact head,
 base and target before publishing it. It waits for CI and requests a new

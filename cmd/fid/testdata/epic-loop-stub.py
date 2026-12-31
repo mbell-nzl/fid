@@ -129,7 +129,7 @@ def github_api():
         assert tip(EPIC) == pr["baseRefOid"], pr
         # Check the real ledger through the configured test executable before
         # acting like GitHub. The intent must precede every actual send.
-        accepted = STATE / "bin/accepted-fid"
+        accepted = os.environ["STUB_FID"]
         shown = json.loads(subprocess.check_output([accepted, "--json", "show", pr["task"]], cwd=ROOT, text=True))["result"]
         receipt = shown["epic_merge"]
         assert receipt["observation"] is None and receipt["attempt"]["permit"]["request"]["head"] == fields["sha"], receipt
@@ -270,8 +270,8 @@ def agent():
     cwd = os.environ["LOOP_WORKTREE"]
     shown = json.loads(subprocess.check_output([executable, "--json", "show", task], cwd=cwd, text=True))["result"]
     assert shown["issue"]["id"] == task
-    # The accepted executable's courier logs each invocation. A successful
-    # call through the builder's storage guard must reach that same courier.
+    # The accepted executable logs each invocation. A successful call
+    # through the builder's storage guard must reach that executable.
     called = json.loads((STATE / "calls.jsonl").read_text().splitlines()[-1])
     assert called["kind"] == "fid" and called["args"] == ["--json", "show", task] and called["cwd"] == cwd, called
     log("agent", task=task, role=role, base=git("rev-parse", "HEAD", cwd=cwd), executable=executable)
@@ -331,27 +331,18 @@ def git_command():
         remote("fetch", "-q", str(Path.cwd()), "refs/heads/"+branch+":refs/heads/"+branch)
         git("update-ref", "refs/remotes/origin/"+branch, "refs/heads/"+branch, cwd=Path.cwd())
         return
+    if os.getenv("STUB_STOP_REVIEW_CHECKOUT") and ARGS[:2] == ["checkout", "--detach"]:
+        # The real review checkout displaces the ignored configured fid.
+        subprocess.run([os.environ["STUB_GIT"], *ARGS], check=True)
+        log("review-checkout")
+        raise SystemExit("fixture stopped immediately after review checkout")
     if ARGS[:1] in (["fetch"], ["ls-remote"]) and "origin" in ARGS:
         ARGS[ARGS.index("origin")] = REMOTE
     # GIT_ALLOW_PROTOCOL=file also constrains the local backup fixture.
     os.execv(os.environ["STUB_GIT"], [os.environ["STUB_GIT"], *ARGS])
 
 
-if NAME == "accepted-fid":
-    if ARGS[:3] == ["--json", "maintenance", "accept-build"] or ARGS[:2] == ["maintenance", "accept-build"]:
-        log("forbidden", args=ARGS)
-        raise AssertionError("loop tried to accept a build")
-    log("fid", args=ARGS, cwd=str(Path.cwd()))
-    if os.getenv("STUB_INTERRUPT_BUILDER") and ARGS[:2] == ["--json", "park"]:
-        # Model slow interruption cleanup without touching the real ledger
-        # until the test has observed that the launcher is still waiting.
-        (STATE / "park-started").touch()
-        deadline = time.monotonic() + 30
-        while not (STATE / "park-release").exists():
-            assert time.monotonic() < deadline, "test did not release park"
-            time.sleep(0.02)
-    os.execv(os.environ["STUB_FID"], [os.environ["STUB_FID"], *ARGS])
-elif NAME == "git":
+if NAME == "git":
     git_command()
 elif NAME == "gh":
     log("gh", args=ARGS)

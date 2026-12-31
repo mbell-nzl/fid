@@ -1578,7 +1578,7 @@ else:
                     subprocess.run(["git", "-C", str(root), "config", key, value], env=git_env, check=True)
             if scenario in ANSWER_SCENARIOS or scenario.startswith("unchanged-rework"):
                 (root / ".git/prior-head").write_text(subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip())
-            bin_dir = root / ".git" / "stubs"
+            bin_dir = Path(tmp) / "stubs"
             bin_dir.mkdir()
             if review_text is not None:
                 (root / ".git" / "stub-review.json").write_bytes(review_text.encode("utf-8"))

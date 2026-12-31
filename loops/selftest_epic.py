@@ -1,4 +1,6 @@
 """Focused process-boundary tests for the pre-approved task merge route."""
+import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -241,6 +243,46 @@ class EpicLoopTest(unittest.TestCase):
         self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record") for kind, args in self.calls))
         self.assertEqual(self.sent(), [])
 
+    def test_epic_current_judge_hold_stops_before_failed_ci(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        judge = self.task["judge_rounds"][0]
+        judge.update(verdict="HOLD", reason="Missing evidence from the reviewed tree")
+        with mock.patch.object(loop, "fid", side_effect=self.fid), \
+                mock.patch.object(loop, "run", side_effect=self.run_command), \
+                mock.patch.object(loop, "REPO", "test/project"), \
+                mock.patch.object(loop, "backup_after_step") as backup:
+            with self.assertRaisesRegex(RuntimeError, "FID-task: judge HOLD: Missing evidence from the reviewed tree"):
+                loop.epic_step("/practice", "agent:loop", self.epic["id"])
+            backup.assert_not_called()
+            self.assertFalse(any(kind == "fid" and args[:2] in (("rework", "ci-failure"), ("merge", "epic-record"))
+                                 for kind, args in self.calls))
+            self.assertEqual(self.sent(), [])
+            # An earlier HOLD does not stop an otherwise authorized CI return.
+            judge["current"] = False
+            _, _, again = loop.epic_step("/practice", "agent:loop", self.epic["id"])
+            self.assertTrue(again)
+            self.assertEqual(self.task["status"], "in_progress")
+            self.assertEqual(sum(kind == "fid" and args[:2] == ("rework", "ci-failure")
+                                 for kind, args in self.calls), 1)
+            backup.assert_called_once_with("/practice")
+
+    def test_epic_rechecks_judge_before_returning_failed_ci(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        before = copy.deepcopy(self.status)
+        self.task["judge_rounds"][0].update(verdict="HOLD", reason="New judge reason")
+        with mock.patch.object(loop, "fid", side_effect=self.fid), \
+                mock.patch.object(loop, "run", side_effect=self.run_command), \
+                mock.patch.object(loop, "REPO", "test/project"), \
+                mock.patch.object(loop, "backup_after_step") as backup:
+            with self.assertRaisesRegex(RuntimeError, "FID-task: judge HOLD: New judge reason"):
+                loop.advance_epic("/practice", "agent:loop", self.epic, before)
+            backup.assert_not_called()
+        self.assertFalse(any(kind == "fid" and args[:2] in (("rework", "ci-failure"), ("merge", "epic-record"))
+                             for kind, args in self.calls))
+        self.assertEqual(self.sent(), [])
+
     def test_epic_merge_observes_even_a_lost_reply(self):
         self.assertEqual(self.merge(), "merged")
         self.assertEqual(len(self.sent()), 1)
@@ -294,12 +336,19 @@ class EpicLoopTest(unittest.TestCase):
             accepted = launch / "accepted-fid"
             accepted.write_text("#!/bin/sh\nprintf accepted")
             accepted.chmod(0o700)
+            config = root / "config"
+            (config / "fid").mkdir(parents=True)
+            record = config / "fid/accepted-build.json"
+            digest = "sha256:" + hashlib.sha256(accepted.read_bytes()).hexdigest()
+            record.write_text(json.dumps({"current": "a"*40, "current_digest": digest,
+                                          "previous": "", "previous_digest": "",
+                                          "ledgers": [], "backup_folders": []}))
             other = root / "review"
             other.mkdir()
             previous = Path.cwd()
             try:
                 os.chdir(launch)
-                with mock.patch.dict(os.environ, {"LOOP_FID": "./accepted-fid"}), \
+                with mock.patch.dict(os.environ, {"LOOP_FID": "./accepted-fid", "XDG_CONFIG_HOME": str(config)}), \
                         mock.patch.object(tempfile, "tempdir", str(launch)):
                     with loop.pin_fid():
                         pinned = Path(os.environ["LOOP_FID"])
@@ -315,5 +364,74 @@ class EpicLoopTest(unittest.TestCase):
                         self.assertEqual(subprocess.check_output([pinned], cwd=other, text=True), "accepted")
                     self.assertFalse(pinned.exists(), "private executable survived the loop's lifetime")
                     self.assertEqual(os.environ["LOOP_FID"], "./accepted-fid")
+                    # A new launcher invocation must reject the overwritten
+                    # source before yielding an executable, even with the
+                    # original settings and no prior private copy.
+                    with self.assertRaisesRegex(RuntimeError, "LOOP_FID does not match an accepted executable"):
+                        with loop.pin_fid():
+                            self.fail("a restart pinned the replacement")
+                    record.unlink()
+                    with self.assertRaisesRegex(RuntimeError, "LOOP_FID needs an accepted-build record"):
+                        with loop.pin_fid():
+                            self.fail("a restart without installation evidence pinned the replacement")
             finally:
                 os.chdir(previous)
+
+    def test_accepted_executable_can_use_recorded_rollback_build(self):
+        with tempfile.TemporaryDirectory(prefix="fid-accepted-rollback-") as tmp:
+            root = Path(tmp)
+            config = root / ".config/fid"
+            config.mkdir(parents=True)
+            real = root / "fid"
+            real.write_text("#!/bin/sh\nprintf rollback")
+            real.chmod(0o700)
+            digest = "sha256:" + hashlib.sha256(real.read_bytes()).hexdigest()
+            record = config / "accepted-build.json"
+            record.write_text(json.dumps({"current": "a"*40, "current_digest": "sha256:" + "a"*64,
+                                          "previous": "b"*40, "previous_digest": digest,
+                                          "ledgers": [], "backup_folders": []}))
+            with mock.patch.dict(os.environ, {"HOME": str(root), "XDG_CONFIG_HOME": "", "LOOP_FID": str(real)}):
+                try:
+                    with loop.pin_fid() as accepted:
+                        self.assertTrue(accepted)
+                        self.assertEqual(subprocess.check_output([os.environ["LOOP_FID"]], text=True), "rollback")
+                except RuntimeError as error:
+                    self.fail(f"recorded rollback build refused: {error}")
+                record.write_text("{")
+                with self.assertRaisesRegex(RuntimeError, "cannot read fid's accepted-build record"):
+                    with loop.pin_fid():
+                        self.fail("invalid installation evidence was accepted")
+                record.unlink()
+                with loop.pin_fid() as accepted:
+                    self.assertFalse(accepted)
+                    self.assertEqual(subprocess.check_output([os.environ["LOOP_FID"]], text=True), "rollback")
+
+    def test_preapproved_route_requires_installation_evidence(self):
+        with mock.patch.object(loop, "agent_settings"), \
+                mock.patch.object(loop, "run", return_value="/practice"), \
+                mock.patch.object(loop, "next_work") as next_work, \
+                mock.patch.object(loop, "done_batch"), \
+                mock.patch.object(loop, "print_pending", return_value=self.status), \
+                mock.patch.object(loop, "launch_epic_loop") as launch, \
+                mock.patch.object(loop, "require_trusted_runtime", side_effect=AssertionError(
+                    "unaccepted child reached trusted runtime")) as trusted:
+            with self.assertRaisesRegex(RuntimeError, "a pre-approved epic requires an accepted fid executable"):
+                loop.main(accepted=False)
+            launch.assert_not_called()
+            next_work.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, "a pre-approved epic requires an accepted fid executable"):
+                loop.main(self.epic["id"], accepted=False)
+            trusted.assert_not_called()
+            next_work.assert_not_called()
+
+    def test_shared_build_output_requires_installation_evidence(self):
+        with tempfile.TemporaryDirectory(prefix="fid-accepted-shared-") as tmp:
+            root = Path(tmp)
+            def copy_fixture(_, destination):
+                destination.write_text("#!/bin/sh\nprintf replacement")
+            with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root), "LOOP_FID": "/tmp/fid"}), \
+                    mock.patch.object(loop.shutil, "which", return_value="/tmp/fid"), \
+                    mock.patch.object(loop.shutil, "copyfile", side_effect=copy_fixture):
+                with self.assertRaisesRegex(RuntimeError, "LOOP_FID needs an accepted-build record"):
+                    with loop.pin_fid():
+                        self.fail("a shared build output was pinned without installation evidence")

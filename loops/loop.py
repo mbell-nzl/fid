@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess as sp
 from loop_disk import builder_fid, check_disk_space, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
-from loop_epic import active_run, fetch_default, merge_run_task, reconcile_pending, refresh_run, target_for
+from loop_epic import active_run, fetch_default, judged_run_tasks, merge_run_task, reconcile_pending, refresh_run, target_for
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -538,10 +538,12 @@ def task_brief(cwd, shown):
     except UnicodeDecodeError as error:
         raise RuntimeError(f"{description} is not readable as text") from error
 
+def inside_worktree(path):
+    return any((parent / ".git").is_file() or (parent / ".git/HEAD").is_file()
+               for parent in (path, *path.parents))
+
+
 def private_temp_root():
-    def inside_worktree(path):
-        return any((parent / ".git").is_file() or (parent / ".git/HEAD").is_file()
-                   for parent in (path, *path.parents))
     temp_root = Path(tempfile.gettempdir()).resolve()
     if inside_worktree(temp_root):
         temp_root = Path("/tmp").resolve()
@@ -914,6 +916,40 @@ def stop_if_head_returned(cwd, previous_head, validated_head, output):
     if previous_head and previous_head != validated_head and run(cwd, "git", "rev-parse", "HEAD") == previous_head:
         raise builder_stop(output, "unchanged hand-off: HEAD returned to the preceding hand-off after the builder session")
 
+def verify_accepted_executable(executable):
+    # Use the same installation record and digest identity as fid itself.
+    # Ordinary projects can run without an installation record, but a
+    # pre-approved run requires positive acceptance evidence.
+    config_home, home = os.getenv("XDG_CONFIG_HOME"), os.getenv("HOME")
+    if not config_home and not home:
+        raise RuntimeError("cannot locate fid's accepted-build record: HOME is not defined")
+    config = Path(config_home) if config_home else Path(home) / ".config"
+    if not config.is_absolute():
+        raise RuntimeError("fid's user configuration directory must be absolute")
+    record_path = config / "fid/accepted-build.json"
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"cannot read fid's accepted-build record {record_path}: {error}") from error
+    if not isinstance(record, dict):
+        raise RuntimeError(f"invalid fid accepted-build record {record_path}")
+    current, previous = record.get("current_digest"), record.get("previous_digest", "")
+    valid = re.compile(r"sha256:[0-9a-f]{64}")
+    if (not isinstance(current, str) or not valid.fullmatch(current)
+            or not isinstance(previous, str) or previous and not valid.fullmatch(previous)):
+        raise RuntimeError(f"invalid executable digests in {record_path}")
+    digest = hashlib.sha256()
+    with executable.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if "sha256:" + digest.hexdigest() not in (current, previous):
+        raise RuntimeError(f"LOOP_FID does not match an accepted executable in {record_path}; "
+                           "restore the installed fid or configure LOOP_FID to name it before restarting")
+    return True
+
+
 @contextlib.contextmanager
 def pin_fid():
     # Copy the accepted executable before any fid calls or checkout changes.
@@ -923,13 +959,23 @@ def pin_fid():
     executable = shutil.which(os.getenv("LOOP_FID", "fid"))
     if executable is None:
         raise RuntimeError("the configured LOOP_FID executable is unavailable")
+    source = Path(executable).absolute()
+    resolved = source.resolve()
     with tempfile.TemporaryDirectory(prefix="fid-accepted-executable-", dir=private_temp_root()) as tmp:
         private = Path(tmp) / "fid"
-        shutil.copyfile(Path(executable).resolve(), private)
+        shutil.copyfile(resolved, private)
         private.chmod(0o500)
+        accepted = verify_accepted_executable(private)
+        # Without installation evidence, keep the configured executable
+        # route for ordinary projects only where a checkout or make build
+        # cannot displace the source between loop invocations.
+        if not accepted and any(inside_worktree(path) or path == Path("/tmp/fid")
+                                for path in (source, resolved)):
+            raise RuntimeError("LOOP_FID needs an accepted-build record for an executable in a worktree or /tmp/fid; "
+                               "restore the installed fid or configure LOOP_FID to name it before restarting")
         os.environ["LOOP_FID"] = str(private)
         try:
-            yield
+            yield accepted
         finally:
             if configured is None:
                 os.environ.pop("LOOP_FID", None)
@@ -1001,6 +1047,7 @@ def epic_step(cwd, actor, run_id):
     current = active_run(status)
     if not current or current["id"] != run_id or current["state"] != "current":
         raise RuntimeError(f"epic run {run_id} changed after branch verification; inspect fid status")
+    judged_run_tasks(epic, status)
     if return_failed_ci(cwd, actor, status):
         backup_after_step(cwd)
         return epic, status, True
@@ -1011,7 +1058,9 @@ def advance_epic(cwd, actor, epic, status):
     try:
         outcome = merge_run_task(cwd, actor, epic, status, fid=fid, run=run, repo=REPO)
     except RequiredCheckFailed:
-        if return_failed_ci(cwd, actor, fid(cwd, "status")):
+        latest = fid(cwd, "status")
+        judged_run_tasks(epic, latest)
+        if return_failed_ci(cwd, actor, latest):
             backup_after_step(cwd)
             return True
         raise
@@ -1024,7 +1073,7 @@ def advance_epic(cwd, actor, epic, status):
     return False
 
 
-def main(run_id=None):
+def main(run_id=None, *, accepted=False):
     global ACTIVE
     for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
     build = run(Path.cwd(), "git", "rev-parse", "--show-toplevel")
@@ -1035,6 +1084,8 @@ def main(run_id=None):
     if len(set(actors)) != 3: raise ValueError("builder, reviewer and judge actors must differ")
     if separate_actor in (actors[0], actors[2]): raise ValueError("separate reviewer actor must differ from builder and judge actors")
     if run_id is not None:
+        if not accepted:
+            raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
         require_trusted_runtime(build)
     next_work(build, actors[0], models[0])
     if run_id is None:
@@ -1042,6 +1093,8 @@ def main(run_id=None):
     initial_status = print_pending(build)
     epic = active_run(initial_status)
     if run_id is None and epic:
+        if not accepted:
+            raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
         launch_epic_loop(build, epic)
         return
     if run_id is not None:
@@ -1198,11 +1251,11 @@ if __name__ == "__main__":
     with contextlib.ExitStack() as runtime:
         try:
             check_disk_space()
-            runtime.enter_context(pin_fid())
+            accepted = runtime.enter_context(pin_fid())
             if len(sys.argv) == 1:
-                main()
+                main(accepted=accepted)
             elif len(sys.argv) == 3 and sys.argv[1] == "--epic-run":
-                main(sys.argv[2])
+                main(sys.argv[2], accepted=accepted)
             else:
                 raise RuntimeError("unexpected loop arguments")
         except (Exception, KeyboardInterrupt) as error:
