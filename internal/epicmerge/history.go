@@ -26,12 +26,15 @@ type BranchHistory struct {
 	Handoffs                             []taskHandoff
 	CheckedHeads                         []taskHead
 	CountedPRs                           []string
+	Repairs                              map[string]epicrun.Update
 }
 
 // A verified merge receipt identifies the task as well as its Git object.
 type recordedMerge struct {
 	github.CommitFacts
 	TaskID string
+	Main   string
+	Clean  bool
 }
 
 // Historical hand-offs can have older check-evidence formats. Branch
@@ -69,7 +72,15 @@ func CaptureBranchHistory(q reviewrecord.Queryer, root string, run epicrun.Permi
 	if err := h.accountEpic(root); err != nil {
 		return h, err
 	}
-	members, err := coveredTaskIDs(run)
+	repairs, err := epicrun.Repairs(q, run.ID)
+	if err != nil {
+		return h, err
+	}
+	h.Repairs = map[string]epicrun.Update{}
+	for _, repair := range repairs {
+		h.Repairs[repair.RepairID] = repair.Update
+	}
+	members, err := coveredTaskIDs(run, repairs)
 	if err != nil {
 		return h, err
 	}
@@ -98,7 +109,12 @@ func (h *BranchHistory) readMerges(q reviewrecord.Queryer) error {
 		if !o.InEpic || o.Validate(r.Attempt) != nil || !o.Matches(r.Attempt) {
 			return fmt.Errorf("epic merge attempt %s requires reconciliation (commit %s)", r.Attempt.ID, o.Commit.SHA)
 		}
-		h.Merges = append(h.Merges, recordedMerge{CommitFacts: o.Commit, TaskID: r.Attempt.Permit.TaskID})
+		merge := recordedMerge{CommitFacts: o.Commit, TaskID: r.Attempt.Permit.TaskID}
+		if u := r.Attempt.Permit.Update; u != nil {
+			merge.Main = u.Main.Commit
+			merge.Clean = r.Attempt.Permit.CleanUpdate()
+		}
+		h.Merges = append(h.Merges, merge)
 		h.CountedPRs = append(h.CountedPRs, o.PR)
 	}
 	return nil
@@ -154,6 +170,17 @@ func (h BranchHistory) accountEpic(root string) error {
 		if tree != h.Merges[i].Tree {
 			return fmt.Errorf("unaccounted tree at commit %s on %s; reconcile the epic branch", commit, h.Epic.Ref)
 		}
+		if merge := h.Merges[i]; merge.Main != "" {
+			common, err := historyGit(root, "merge-base", commit, merge.Main)
+			if err != nil || common != merge.Main {
+				return fmt.Errorf("recorded update %s does not include main %s; reconcile the run", commit, merge.Main)
+			}
+			if merge.Clean {
+				if err := VerifyCleanUpdate(root, fields[1], merge.Main, fields[2], UpdateTree{Tree: merge.Tree}); err != nil {
+					return fmt.Errorf("recorded clean update %s: %w", commit, err)
+				}
+			}
+		}
 		parent = commit
 	}
 	if len(commits) < len(h.Merges) {
@@ -167,12 +194,15 @@ func (h BranchHistory) accountEpic(root string) error {
 
 // Use the same approved membership for both histories, including all
 // records written before this run and those superseded by later work.
-func coveredTaskIDs(run epicrun.Permission) (string, error) {
+func coveredTaskIDs(run epicrun.Permission, repairs []epicrun.Repair) (string, error) {
 	var tasks []string
 	for _, task := range run.Plan.Snapshot.Tasks {
 		if task.Kind == "task" {
 			tasks = append(tasks, task.ID)
 		}
+	}
+	for _, repair := range repairs {
+		tasks = append(tasks, repair.RepairID)
 	}
 	members, err := json.Marshal(tasks)
 	return string(members), err
@@ -216,7 +246,8 @@ func (h *BranchHistory) readCheckedHeads(q reviewrecord.Queryer, run epicrun.Per
 		if err := rows.Scan(&head.TaskID, &head.Commit); err != nil {
 			return err
 		}
-		if !run.ContainsTask(head.TaskID) || !oid.MatchString(head.Commit) {
+		_, repair := h.Repairs[head.TaskID]
+		if !repair && !run.ContainsTask(head.TaskID) || !oid.MatchString(head.Commit) {
 			return fmt.Errorf("invalid checked head for task %s in epic run %s", head.TaskID, run.ID)
 		}
 		h.CheckedHeads = append(h.CheckedHeads, head)
@@ -233,6 +264,15 @@ func (h BranchHistory) AccountMain(root string) error {
 	}
 	if common != h.Start {
 		return fmt.Errorf("%s at %s no longer descends from run base %s; reconcile the run", h.Default.Ref, h.Default.Commit, h.Start)
+	}
+	for _, merge := range h.Merges {
+		if merge.Main == "" {
+			continue
+		}
+		common, err := historyGit(root, "merge-base", merge.Main, h.Default.Commit)
+		if err != nil || common != merge.Main {
+			return fmt.Errorf("%s no longer includes recorded update source %s; reconcile the run", h.Default.Ref, merge.Main)
+		}
 	}
 	// All newly reachable commits are relevant, including second-parent
 	// histories. A merge by hand can hide a task's head off the first-parent line.

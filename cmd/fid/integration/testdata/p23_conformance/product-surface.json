@@ -137,6 +137,7 @@
     "merge clear",
     "merge epic-observe",
     "merge epic-record",
+    "merge epic-update",
     "merge epic-verify",
     "merge finish",
     "merge record",

@@ -8,6 +8,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/completionrecord"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -50,14 +51,22 @@ func (r *reportReader) readTask(task epicplan.Task) error {
 	if err := r.readChecks(t); err != nil {
 		return err
 	}
-	if err := r.readCI(t); err != nil {
+	repair, err := epicrun.ReadRepair(r.conn, t.ID)
+	if err != nil {
 		return err
+	}
+	if repair == nil {
+		if err := r.readCI(t); err != nil {
+			return err
+		}
 	}
 	if err := r.readReviews(t); err != nil {
 		return err
 	}
-	if err := r.readConflicts(t.ID); err != nil {
-		return err
+	if repair == nil {
+		if err := r.readConflicts(t.ID); err != nil {
+			return err
+		}
 	}
 	return r.readQuestions(t.ID)
 }

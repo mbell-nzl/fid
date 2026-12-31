@@ -1,0 +1,395 @@
+//go:build fid_epic_rehearsal
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicreview"
+	"github.com/mbell-nzl/fid/internal/epicwork"
+	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/gittest"
+	"github.com/mbell-nzl/fid/internal/mergework"
+	fidmigrations "github.com/mbell-nzl/fid/migrations"
+)
+
+func TestPreApprovalRehearsalCleanEpicUpdateReceipt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	start := m.request.Base
+	base := recordEpicHistoryMerge(t, m)
+	identityGit(t, m.f.workspace, "checkout", "--detach", start)
+	main := reportCommit(t, m.f, "independent.md")
+	setHistoricalMain(t, m, main)
+	before := startEventCount(t, m.f.workspace)
+	redPath := "actions/runs?head_sha=" + main + "&per_page=100&page=1&branch=trunk&event=push"
+	red := m.remote[redPath].(map[string]any)["runs"].([]github.WorkflowRun)
+	red[0].Conclusion = "failure"
+	if _, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t)); err == nil || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("red main was accepted: %v", err)
+	}
+	m.greenDefault(t, main)
+	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t))
+	if err != nil || plan.State != "clean" || plan.Update.Main.Commit != main || plan.Update.Base != base {
+		t.Fatalf("clean update plan = %+v, %v", plan, err)
+	}
+	head := practiceHistoryCommit(t, m, plan.Update.Tree, "Bring main in", base, main)
+	m.request.Base, m.request.Head, m.request.HandoffID = base, head, ""
+	m.request.PR = "https://github.com/example/practice/pull/64"
+	m.facts = doneeval.GitHubFacts{PR: &github.PullRequest{Number: 64, URL: m.request.PR, State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch}}
+	m.tree = plan.Update.Tree
+	m.remote = m.greenResponses(t)
+	m.greenDefault(t, main)
+	m.options.TaskID = m.epic
+	before = startEventCount(t, m.f.workspace)
+	edited := m.request
+	edited.Head = practiceHistoryCommit(t, m, base+"^{tree}", "Omit main's change", base, main)
+	if _, err := mergework.RecordCleanEpicUpdate(ctx, m.options, edited, "", m.runner(t)); err == nil || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("edited tree got clean permission: %v", err)
+	}
+	wrongParents := m.request
+	wrongParents.Head = practiceHistoryCommit(t, m, m.tree, "Wrong parent order", main, base)
+	if _, err := mergework.RecordCleanEpicUpdate(ctx, m.options, wrongParents, "", m.runner(t)); err == nil || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("wrong parent order got clean permission: %v", err)
+	}
+	red = m.remote[redPath].(map[string]any)["runs"].([]github.WorkflowRun)
+	red[0].Conclusion = "failure"
+	if _, err := mergework.RecordCleanEpicUpdate(ctx, m.options, m.request, "", m.runner(t)); err == nil || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("red main got clean update permission: %v", err)
+	}
+	m.greenDefault(t, main)
+	attempt, err := mergework.RecordCleanEpicUpdate(ctx, m.options, m.request, "", m.runner(t))
+	if err != nil || !attempt.Permit.CleanUpdate() || len(attempt.Permit.ReviewIDs) != 0 {
+		t.Fatalf("clean update attempt = %+v, %v", attempt, err)
+	}
+	if _, err := mergework.RecordCleanEpicUpdate(ctx, m.options, m.request, "", m.runner(t)); err == nil {
+		t.Fatal("second send was permitted")
+	}
+	status, _ := lifecycleResult(t, m.f.run("--json", "status"), "project.status")
+	pending := status["epic_updates"].([]any)[0].(map[string]any)
+	if pending["observation"] != nil || pending["attempt"].(map[string]any)["id"] != attempt.ID {
+		t.Fatalf("pending clean update isn't recoverable: %v", pending)
+	}
+	merged := practiceHistoryCommit(t, m, m.tree, "Merge update PR", base, head)
+	m.mergedResponse(attempt)
+	m.remote["pr"].(map[string]any)["mergeCommit"] = map[string]any{"oid": merged}
+	m.remote["git/commits/"+merged] = map[string]any{"sha": merged, "tree": m.tree, "parents": []string{base, head}}
+	m.remote["git/ref/heads/"+url.PathEscape(m.request.Target.Branch)] = practiceBranchRef(m.request.Target.Branch, merged)
+	observed, err := mergework.ObserveEpicMerge(ctx, m.options, attempt.ID, m.runner(t))
+	if err != nil || !observed.InEpic || observed.Commit.SHA != merged {
+		t.Fatalf("update observation = %+v, %v", observed, err)
+	}
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/"+m.request.Target.Branch, merged)
+	if err := mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t)); err != nil {
+		t.Fatalf("accounted update was refused: %v", err)
+	}
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild: %#v", rebuilt)
+	}
+	report := m.f.run("epic", "report", m.epic)
+	if report.err != nil || !strings.Contains(report.stdout, "clean update") || !strings.Contains(report.stdout, merged[:8]) {
+		t.Fatalf("missing update in report: %#v", report)
+	}
+	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
+	assertUpdateRecovery(t, m)
+}
+
+func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, nextTask := epicMergePair(t)
+	mainBase := m.request.Base
+	base := recordEpicHistoryMerge(t, m)
+	identityGit(t, m.f.workspace, "checkout", "--detach", mainBase)
+	writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "main's version\n")
+	identityGit(t, m.f.workspace, "add", "work.go")
+	identityGit(t, m.f.workspace, "commit", "-m", "Independent main work")
+	main := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+	setHistoricalMain(t, m, main)
+	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t))
+	if err != nil || plan.State != "repair" || plan.Update.RepairID == "" || !reflect.DeepEqual(plan.Update.Conflicts, []string{"work.go"}) {
+		t.Fatalf("conflicting update = %+v, %v", plan, err)
+	}
+	repair := plan.Update.RepairID
+	edit := m.f.run("--json", "issue", "update", repair, "--title", "Unauthorised replacement", "--actor", "agent:builder", "--idempotency-key", "change-repair")
+	if edit.err == nil {
+		t.Fatal("ordinary issue edit changed the repair")
+	}
+	assertPreApprovalPermission(t, m.f, m.epic, m.request.Target.RunID, "current")
+	if again, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t)); err != nil || again.State != "busy" {
+		t.Fatalf("second repair was not refused: %+v, %v", again, err)
+	}
+	hold := claimReportTask(t, m.f, m.epic, repair)
+	lifecycleResult(t, m.f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-start"), "task.start")
+	identityGit(t, m.f.workspace, "checkout", "--detach", base)
+	// The two pinned parents include the original epic work and green main.
+	// Construct the resolved result locally, preserving both parents.
+	writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "combined epic and main work\n")
+	identityGit(t, m.f.workspace, "add", "work.go")
+	tree := strings.TrimSpace(identityGit(t, m.f.workspace, "write-tree"))
+	head := practiceHistoryCommit(t, m, tree, "Resolve work.go", base, main)
+	identityGit(t, m.f.workspace, "reset", "--hard", head)
+	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: "Combined both changes in work.go.\n\n## Rollback\nRevert the update."}
+	m.facts = doneeval.GitHubFacts{PR: pr}
+	lifecycleResult(t, m.f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-check"), "check.execute")
+	h, _ := lifecycleResult(t, runEpicTargetHandoff(t, m.f, doneRunner(t, m.facts, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-handoff", "--pr", pr.URL), "task.handoff")
+	reviewRoot := gittest.AddWorktree(t, m.f.workspace)
+	identityGit(t, reviewRoot, "checkout", "--detach", head)
+	review, _ := lifecycleResult(t, executeCommandForTest(reviewRoot, "--json", "next", "--epic", m.epic, "--actor", "agent:reviewer"), "next.get")
+	if review["kind"] != "review" || review["task"].(map[string]any)["id"] != repair {
+		t.Fatalf("repair did not enter the run's review queue: %v", review)
+	}
+	m.options.TaskID = repair
+	m.request.Head, m.request.Base, m.request.PR, m.request.HandoffID = head, base, pr.URL, h["handoff_id"].(string)
+	m.tree = tree
+	m.remote = m.greenResponses(t)
+	m.greenDefault(t, main)
+	m.remote["pr"].(map[string]any)["body"] = pr.Body
+	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
+	if err == nil || !strings.Contains(err.Error(), "primary review") {
+		t.Fatalf("repair without reviews: %v", err)
+	}
+	lifecycleResult(t, recordReviewTask(t, m.f, reviewInput(), "repair-primary", "agent:reviewer", repair), "review.record")
+	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
+	if err == nil || !strings.Contains(err.Error(), "separate review") {
+		t.Fatalf("repair without separate review: %v", err)
+	}
+	in := reviewInput()
+	in["stream"] = "separate"
+	in["reviewer"].(map[string]any)["session_id"] = "repair-separate"
+	lifecycleResult(t, recordReviewTask(t, m.f, in, "repair-separate", "agent:reviewer", repair), "review.record")
+	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
+	if err == nil || !strings.Contains(err.Error(), "judge's MERGE") {
+		t.Fatalf("repair without judge: %v", err)
+	}
+	in = judgeInput("MERGE")
+	delete(in, "lane_raise")
+	in["reviewer"].(map[string]any)["session_id"] = "repair-judge"
+	lifecycleResult(t, recordReviewTask(t, m.f, in, "repair-judge", "agent:sol-judge", repair), "review.record")
+	// Main can advance while the repair is being reviewed. Both the
+	// current main and the pin used in the repair must still have green CI.
+	advanced := practiceHistoryCommit(t, m, main+"^{tree}", "Main advanced while repairing", main)
+	setHistoricalMain(t, m, advanced)
+	sourcePath := "actions/runs?head_sha=" + main + "&per_page=100&page=1&branch=trunk&event=push"
+	sourceCI := m.remote[sourcePath].(map[string]any)["runs"].([]github.WorkflowRun)
+	sourceCI[0].Conclusion = "failure"
+	if _, err := mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t)); err == nil {
+		t.Fatal("red pinned main was allowed into the repair")
+	}
+	sourceCI[0].Conclusion = "success"
+	permit := m.permit(t)
+	if permit.Default.Commit != advanced || len(permit.UpdateCI) != 1 || permit.UpdateCI[0].HeadSHA != main {
+		t.Fatalf("repair lost exact source CI: %+v", permit)
+	}
+	if permit.Update == nil || permit.Update.RepairID != repair || len(permit.ReviewIDs) != 3 {
+		t.Fatalf("repair permit = %+v", permit)
+	}
+	merged := recordEpicHistoryMerge(t, m)
+	if err := mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t)); err != nil {
+		t.Fatalf("account the repaired update: %v", err)
+	}
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild repair: %#v", rebuilt)
+	}
+	report := m.f.run("epic", "report", m.epic)
+	if report.err != nil || !strings.Contains(strings.Join(strings.Fields(report.stdout), " "), "Combined both changes in work.go") || !strings.Contains(report.stdout, "reviewed update repair") || !strings.Contains(report.stdout, merged[:8]) {
+		t.Fatalf("report did not preserve repair: %#v", report)
+	}
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.epic), "issue.show")
+	if len(shown["plan"].([]any)) != 2 || len(shown["children"].([]any)) != 2 {
+		t.Fatalf("repair changed the plan: %v", shown)
+	}
+	landing := reviewRunOptions(m.f, m.epic)
+	binding := *readLandingEvidence(t, landing).Binding
+	reused := landingReviewInput(epicreview.Primary, "agent:reviewer", "repair-separate")
+	if _, err := epicwork.RecordLandingReview(landing, binding, reused); err == nil || !strings.Contains(err.Error(), repair) {
+		t.Fatalf("repair reviewer could review the whole epic in the same session: %v", err)
+	}
+	next, _ := lifecycleResult(t, m.f.run("--json", "next", "--epic", m.epic), "next.get")
+	if next["task"].(map[string]any)["id"] != nextTask {
+		t.Fatalf("repair did not release next planned task: %v", next)
+	}
+	assertUpdateRecovery(t, m)
+}
+
+func assertUpdateRecovery(t *testing.T, m *epicPermitFixture) {
+	t.Helper()
+	before, _ := lifecycleResult(t, m.f.run("--json", "epic", "report", m.epic), "epic.report")
+	archive := filepath.Join(t.TempDir(), "updates.zip")
+	lifecycleResult(t, m.f.run("--json", "export", "create", archive), "export.create")
+	imported := gittest.NewWorkspace(t)
+	lifecycleResult(t, executeCommandForTest(imported, "--json", "export", "import", archive, "--repository", imported, "--idempotency-key", "update-import"), "export.import")
+	backup := newBackupFixture(t)
+	backup.setTarget(backup.target)
+	decodeBackupSuccess(t, backup.backup(m.f.workspace, "--json"))
+	project, err := config.ReadProjectIdentity(m.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := backup.restoreWorkspace(project)
+	decodeRestoreSuccess(t, backup.restore(restored, "--json"))
+	for _, root := range []string{imported, restored} {
+		after, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "epic", "report", m.epic), "epic.report")
+		// The Git objects and remote tracking refs are not part of a
+		// ledger archive. Update receipts themselves are offline facts.
+		if !reflect.DeepEqual(updateReportFacts(before), updateReportFacts(after)) || len(updateReportFacts(after)) == 0 {
+			t.Fatalf("portable recovery changed update receipts: %v", after)
+		}
+	}
+}
+
+func updateReportFacts(report map[string]any) []string {
+	var facts []string
+	for _, raw := range report["sections"].([]any) {
+		for _, fact := range raw.(map[string]any)["facts"].([]any) {
+			text := fact.(map[string]any)["text"].(string)
+			if strings.Contains(text, "clean update (Git's merge tree)") || strings.Contains(text, "reviewed update repair") ||
+				strings.Contains(text, "run repair · main") || strings.Contains(text, "repair paths:") || strings.Contains(text, "update review receipts") {
+				facts = append(facts, text)
+			}
+		}
+	}
+	return facts
+}
+
+func TestPreApprovalRehearsalEarlyUpdateOnlyWhenNeeded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m, second := epicMergePair(t)
+	start := m.request.Base
+	base := recordEpicHistoryMerge(t, m)
+	identityGit(t, m.f.workspace, "checkout", "--detach", start)
+	main := reportCommit(t, m.f, "independent.md")
+	setHistoricalMain(t, m, main)
+	before := startEventCount(t, m.f.workspace)
+	plan := func(request mergework.UpdateRequest) (mergework.UpdatePlan, error) {
+		return mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, request, m.runner(t))
+	}
+	got, err := plan(mergework.UpdateRequest{})
+	if err != nil || got.State != "not-due" || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("independent advance before last task was not deferred: %+v, %v", got, err)
+	}
+	args := []string{m.epic, m.request.Target.RunID, "--actor", "agent:loop", "--early", "The next task needs main"}
+	preview, _ := lifecycleResult(t, runEpicLoopCommand(m, newEpicUpdateCommand(m.runner(t)), args...), "merge.epic-update")
+	if preview["state"] != "clean" || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("explicit early update was refused or mutated the ledger: %v", preview)
+	}
+	// A semantic repair request is meaningful only for the tips inspected.
+	stale := mergework.UpdateRequest{Early: "Renumber independently added migrations", Repair: true, Base: base, Main: start}
+	if _, err := plan(stale); err == nil || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("stale repair proposal created work: %v", err)
+	}
+	stale.Main = main
+	got, err = plan(stale)
+	if err != nil || got.State != "repair" || got.Update.RepairID == "" || len(got.Update.Conflicts) != 0 {
+		t.Fatalf("clean tree requiring edits did not create a repair: %+v, %v", got, err)
+	}
+	repair := got.Update.RepairID
+	next, _ := lifecycleResult(t, m.f.run("--json", "next", "--epic", m.epic), "next.get")
+	if next["task"].(map[string]any)["id"] != repair {
+		t.Fatalf("next task overtook repair %s: %v", repair, next)
+	}
+	for _, raw := range next["queue"].([]any) {
+		row := raw.(map[string]any)
+		if row["id"] == second && row["reason"] == nil {
+			t.Fatalf("ordinary task %s is ready while the repair is active", second)
+		}
+	}
+	hold := claimReportTask(t, m.f, m.epic, repair)
+	lifecycleResult(t, m.f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-start"), "task.start")
+	identityGit(t, m.f.workspace, "checkout", "--detach", base)
+	identityGit(t, m.f.workspace, "merge", "--no-ff", "--no-edit", main)
+	head := reportCommit(t, m.f, "protected/unsafe.md")
+	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: "## Rollback\nRevert."}
+	m.facts = doneeval.GitHubFacts{PR: pr}
+	lifecycleResult(t, m.f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-check"), "check.execute")
+	h, _ := lifecycleResult(t, runEpicTargetHandoff(t, m.f, doneRunner(t, m.facts, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-handoff", "--pr", pr.URL), "task.handoff")
+	m.options.TaskID = repair
+	m.request.Head, m.request.Base, m.request.PR, m.request.HandoffID = head, base, pr.URL, h["handoff_id"].(string)
+	before = startEventCount(t, m.f.workspace)
+	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
+	if err == nil || !strings.Contains(err.Error(), "protected/unsafe.md") || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("protected repair edit was not refused: %v", err)
+	}
+}
+
+func TestPreApprovalRehearsalEarlyCleanUpdateObservation(t *testing.T) {
+	t.Parallel()
+	for _, mismatch := range []bool{false, true} {
+		t.Run(fmt.Sprint(mismatch), func(t *testing.T) {
+			t.Parallel()
+			f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
+			configureEpicTargetMerge(t, f)
+			approved := approveWithdrawalTestRun(t, f, epic)
+			base := approved["base"].(map[string]any)["commit"].(string)
+			branch := "epic/" + epic
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/"+branch, base)
+			main := reportCommit(t, f, "independent.md")
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", main)
+			tree := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", main+"^{tree}"))
+			m := &epicPermitFixture{f: f, epic: epic, task: task, tree: tree, options: mergework.Options{
+				WorkspaceRoot: f.workspace, MigrationsFS: fidmigrations.FS, Actor: "agent:loop", TaskID: epic, Clock: f.clock,
+			}}
+			head := practiceHistoryCommit(t, m, tree, "Clean update before first task", base, main)
+			pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: branch}
+			m.facts = doneeval.GitHubFacts{PR: pr}
+			m.request = mergework.EpicMergeRequest{PR: pr.URL, Head: head, Base: base, Target: epicrecord.TaskTarget{RunID: approved["id"].(string), Branch: branch}}
+			m.remote = m.greenResponses(t)
+			m.greenDefault(t, main)
+			attempt, err := mergework.RecordCleanEpicUpdate(t.Context(), m.options, m.request, "The first task needs main", m.runner(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, _ := lifecycleResult(t, f.run("--json", "next", "--epic", epic), "next.get")
+			if next["kind"] != "none" {
+				t.Fatalf("task overtook the pending update: %v", next)
+			}
+			mergedTree := tree
+			if mismatch {
+				withdrawTestRun(t, f, epic)
+				status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+				if status["epic_run"] != nil || len(status["epic_updates"].([]any)) != 1 {
+					t.Fatalf("withdrawal lost pending update: %v", status)
+				}
+				mergedTree = strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", base+"^{tree}"))
+			}
+			merged := practiceHistoryCommit(t, m, mergedTree, "Merge update PR", base, head)
+			m.mergedResponse(attempt)
+			m.remote["pr"].(map[string]any)["mergeCommit"] = map[string]any{"oid": merged}
+			m.remote["git/commits/"+merged] = map[string]any{"sha": merged, "tree": mergedTree, "parents": []string{base, head}}
+			m.remote["git/ref/heads/"+url.PathEscape(branch)] = practiceBranchRef(branch, merged)
+			observed, err := mergework.ObserveEpicMerge(t.Context(), m.options, attempt.ID, m.runner(t))
+			if mismatch {
+				if err == nil || observed.InEpic || observed.ID == "" {
+					t.Fatalf("mismatched update counted: %+v, %v", observed, err)
+				}
+				return
+			}
+			if err != nil || !observed.InEpic {
+				t.Fatalf("clean update refused: %+v, %v", observed, err)
+			}
+			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/"+branch, merged)
+			if err := mergework.VerifyEpicRunBranches(t.Context(), m.options, epic, m.request.Target.RunID, m.runner(t)); err != nil {
+				t.Fatalf("main's own change was mistaken for epic work: %v", err)
+			}
+			next, _ = lifecycleResult(t, f.run("--json", "next", "--epic", epic), "next.get")
+			if next["task"].(map[string]any)["id"] != task {
+				t.Fatalf("first task did not follow update: %v", next)
+			}
+			setHistoricalMain(t, m, base)
+			if err := mergework.VerifyEpicRunBranches(t.Context(), m.options, epic, m.request.Target.RunID, m.runner(t)); err == nil || !strings.Contains(err.Error(), "no longer includes recorded update source") {
+				t.Fatalf("rewritten main lost its recorded update source: %v", err)
+			}
+		})
+	}
+}

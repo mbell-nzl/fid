@@ -18,7 +18,11 @@ func EpicMergeAttemptEffect(a epicmerge.Attempt) (Effect, error) {
 	if err != nil {
 		return Effect{}, err
 	}
-	return Effect{Op: "insert", Table: "epic_task_merge_attempts", PK: map[string]any{"id": a.ID}, Values: map[string]any{"epic_run_id": a.Permit.Request.Target.RunID, "task_id": a.Permit.TaskID, "handoff_id": a.Permit.Request.HandoffID, "record_json": string(raw)}}, nil
+	var task, handoff any = a.Permit.TaskID, a.Permit.Request.HandoffID
+	if a.Permit.CleanUpdate() {
+		task, handoff = nil, nil
+	}
+	return Effect{Op: "insert", Table: "epic_task_merge_attempts", PK: map[string]any{"id": a.ID}, Values: map[string]any{"epic_run_id": a.Permit.Request.Target.RunID, "task_id": task, "handoff_id": handoff, "record_json": string(raw)}}, nil
 }
 
 // EpicMergeObservationEffects binds the observation, state and release in one
@@ -27,17 +31,24 @@ func EpicMergeObservationEffects(q reviewrecord.Queryer, a epicmerge.Attempt, o 
 	if err := o.Validate(a); err != nil {
 		return nil, err
 	}
-	revision, hold, err := epicmerge.Reservation(q, a)
-	if err != nil && err != sql.ErrNoRows {
-		return nil, err
+	var revision int
+	var hold string
+	if a.Permit.CleanUpdate() {
+		o.InEpic = o.Matches(a)
+	} else {
+		var err error
+		revision, hold, err = epicmerge.Reservation(q, a)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+		o.InEpic = err == nil && o.Matches(a)
 	}
-	o.InEpic = err == nil && o.Matches(a)
 	raw, err := MarshalCanonicalJSON(o)
 	if err != nil {
 		return nil, err
 	}
 	effects := []Effect{{Op: "insert", Table: "epic_task_merge_observations", PK: map[string]any{"id": o.ID}, Values: map[string]any{"attempt_id": a.ID, "record_json": string(raw)}}}
-	if o.InEpic {
+	if o.InEpic && !a.Permit.CleanUpdate() {
 		effects = append(effects,
 			Effect{Op: "update", Table: "issues", PK: map[string]any{"id": a.Permit.TaskID}, Values: map[string]any{"status": "in_epic", "revision": revision + 1, "updated_at": o.At}, Preconditions: map[string]any{"status": "in_review", "revision": revision}},
 			Effect{Op: "update", Table: "holds", PK: map[string]any{"id": hold}, Values: map[string]any{"kept": false}, Preconditions: map[string]any{"kept": true}})
@@ -60,7 +71,11 @@ func validateEpicTaskMerge(tx *sql.Tx, event Event) error {
 		if err := decodeCheckJSON(first.Values["record_json"], &a); err != nil {
 			return err
 		}
-		if len(event.Effects) != 1 || a.ID != event.Aggregate.ID || first.PK["id"] != a.ID || first.Values["epic_run_id"] != a.Permit.Request.Target.RunID || first.Values["task_id"] != a.Permit.TaskID || first.Values["handoff_id"] != a.Permit.Request.HandoffID || actor != a.Permit.Actor || at != a.At {
+		expected, err := EpicMergeAttemptEffect(a)
+		if err != nil {
+			return err
+		}
+		if len(event.Effects) != 1 || a.ID != event.Aggregate.ID || first.PK["id"] != a.ID || first.Values["epic_run_id"] != a.Permit.Request.Target.RunID || !matchingMergeFields(first.Values, expected.Values) || actor != a.Permit.Actor || at != a.At {
 			return fmt.Errorf("epic merge attempt differs from event")
 		}
 		return epicmerge.AdmitAttempt(tx, a)

@@ -135,8 +135,12 @@ def github_api():
         # Check the real ledger through the configured test executable before
         # acting like GitHub. The intent must precede every actual send.
         accepted = os.environ["STUB_FID"]
-        shown = json.loads(subprocess.check_output([accepted, "--json", "show", pr["task"]], cwd=ROOT, text=True))["result"]
-        receipt = shown["epic_merge"]
+        if pr["headRefName"].startswith("fid-update/"):
+            status = json.loads(subprocess.check_output([accepted, "--json", "status"], cwd=ROOT, text=True))["result"]
+            receipt = next(r for r in status["epic_updates"] if r["attempt"]["permit"]["request"]["pr"] == pr["url"])
+        else:
+            shown = json.loads(subprocess.check_output([accepted, "--json", "show", pr["task"]], cwd=ROOT, text=True))["result"]
+            receipt = shown["epic_merge"]
         assert receipt["observation"] is None and receipt["attempt"]["permit"]["request"]["head"] == fields["sha"], receipt
         sha = merge_commit(pr, "Verified task merge")
         remote("update-ref", "refs/heads/" + EPIC, sha, pr["baseRefOid"])
@@ -144,6 +148,11 @@ def github_api():
                   mergeCommit={"oid": sha})
         save_pr(pr)
         log("merge", task=pr["task"], branch=pr["baseRefName"], head=fields["sha"], base=pr["baseRefOid"], commit=sha)
+        if os.getenv("STUB_ADVANCE_MAIN") and pr["task"] == os.environ["STUB_SECOND"]:
+            old_main = tip("trunk")
+            advanced = remote("commit-tree", commit_facts(old_main)["tree"], "-p", old_main, "-m", "Independent main advance")
+            remote("update-ref", "refs/heads/trunk", advanced, old_main)
+            log("main-advance", commit=advanced)
         if pr["task"] == os.environ["STUB_FIRST"]:
             # This request succeeded at GitHub, but its reply was lost.
             sys.exit(1)
@@ -220,17 +229,22 @@ def github_pr():
     action = ARGS[1]
     assert arg("--repo") == REPO, ARGS
     if action == "list":
-        emit([{"url": p["url"]} for p in all_prs() if p["headRefName"] == arg("--head") and p["state"] == "OPEN"])
+        emit([{name: p[name] for name in arg("--json").split(",")} for p in all_prs()
+              if p["headRefName"] == arg("--head") and (arg("--state") == "all" or p["state"] == "OPEN")])
     elif action == "create":
         branch = arg("--base") if "--base" in ARGS else "trunk"
         assert branch == EPIC, f"run PR targeted {branch}"
         head = arg("--head")
         number = len(all_prs()) + 1
-        task = os.environ["STUB_FIRST"] if number == 1 else os.environ["STUB_SECOND"]
+        clean = head.startswith("fid-update/")
+        task = os.environ["STUB_EPIC"] if clean else os.environ["STUB_FIRST"] if number == 1 else os.environ["STUB_SECOND"]
         pr = {"number": number, "url": f"https://github.com/{REPO}/pull/{number}", "state": "OPEN",
               "headRefOid": tip(head), "headRefName": head, "baseRefName": branch, "baseRefOid": tip(branch),
-              "isCrossRepository": False, "isDraft": True, "mergedAt": None, "mergeCommit": None,
-              "body": Path(arg("--body-file")).read_text(), "title": arg("--title"), "comments": [], "reviews": [], "task": task}
+              "isCrossRepository": False, "isDraft": "--draft" in ARGS, "mergedAt": None, "mergeCommit": None,
+              "body": arg("--body") if clean else Path(arg("--body-file")).read_text(), "title": arg("--title"), "comments": [], "reviews": [], "task": task}
+        if clean:
+            assert not pr["isDraft"], pr
+            pr["tested"] = merge_commit(pr, "CI test update merge")
         save_pr(pr)
         print(pr["url"])
     elif action == "view":
@@ -338,6 +352,12 @@ def git_command():
         # No push outside this fixture. Simulate task-branch pushes by
         # fetching their objects into the local bare remote.
         origin = ARGS.index("origin")
+        if ARGS[:origin] == ["push"]:
+            refspec = ARGS[origin+1]
+            sha, ref = refspec.split(":", 1)
+            assert len(sha) == 40 and ref.startswith("refs/heads/fid-update/") and len(ARGS) == origin+2, ARGS
+            remote("fetch", "-q", str(Path.cwd()), refspec)
+            return
         assert ARGS[:origin] == ["push", "-u"], ARGS
         branch = ARGS[origin+1]
         assert branch.startswith("reset-") and len(ARGS) == origin+2, ARGS

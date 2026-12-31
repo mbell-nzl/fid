@@ -198,7 +198,7 @@ func grammarClassRows(t *testing.T) []grammarRow {
 				required = []string{"actor", "handoff", "head", "check", "run", "attempt", "url"}
 			case "merge epic-record":
 				required = []string{"actor", "handoff", "head", "base", "pr", "run-id", "branch"}
-			case "merge epic-observe", "merge epic-verify":
+			case "merge epic-observe", "merge epic-verify", "merge epic-update":
 				required = []string{"actor"}
 			case "merge record":
 				required = []string{"actor", "head", "handoff", "attempt"}

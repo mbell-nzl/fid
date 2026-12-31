@@ -30,6 +30,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if err := validateStateMoves(tx, event); err != nil {
 		return err
 	}
+	if err := refuseRepairEdit(tx, event); err != nil {
+		return err
+	}
 	if err := validateIssueIdentity(event); err != nil {
 		return err
 	}
@@ -159,6 +162,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	}
 	if event.EventType == EpicLandingReviewFamily || event.EventType == EpicLandingReviewAnswerFamily {
 		return validateEpicLandingReview(tx, event)
+	}
+	if event.EventType == EpicRepairFamily {
+		return validateEpicRepair(tx, event)
 	}
 	if event.EventType == EpicMergeAttemptFamily || event.EventType == EpicMergeObservationFamily {
 		return validateEpicTaskMerge(tx, event)

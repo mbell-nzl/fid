@@ -421,6 +421,17 @@ its builder. All six required Actions jobs must still pass to merge. An
 unsettled workflow in fid's final gate uses the usual bounded retry. Other
 gate refusals stop with their reason.
 
+After the last task, the loop brings the fetched green main commit into the
+epic through its own PR. It inspects a possible conflict between tasks.
+Set `LOOP_EPIC_UPDATE_REASON` to a reason when the next task needs main
+earlier. A clean update needs Git's exact merge tree and the two pinned
+parents, passing CI and a new attempt receipt. It needs no reviewer.
+A conflict or a clean update whose required CI fails creates an Assured
+repair owned by the run. The loop prepares the pinned merge on the repair
+branch and starts the usual builder, checks, reviews and judge. The
+repair's report describes its resolution. It counts only as a run update,
+so the signed plan and its task progress are unchanged.
+
 No task is completed on the epic branch, and the loop does not land the
 epic. An unrelated Assured task follows the ordinary person-approval route.
 

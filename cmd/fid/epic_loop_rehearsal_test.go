@@ -59,6 +59,48 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	assertEpicLoopCalls(t, state, first, second, base, branch, r.fixture.run, string(out))
 }
 
+// The complete loop must finish a main update after the final task, without
+// a third agent session or a direct push to the epic branch.
+func TestPreApprovalRehearsalLoopBringsMainIn(t *testing.T) {
+	t.Parallel()
+	r := newEpicLoopRehearsal(t)
+	f := r.ledger
+	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
+	cmd.Dir, cmd.Env = f.workspace, append(r.env, "STUB_ADVANCE_MAIN=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("loop update rehearsal: %v\n%s", err, out)
+	}
+	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+	updates, ok := status["epic_updates"].([]any)
+	if !ok || len(updates) != 1 {
+		t.Fatalf("loop did not record one clean update: %v\n%s", status, out)
+	}
+	receipt := updates[0].(map[string]any)
+	permit := receipt["attempt"].(map[string]any)["permit"].(map[string]any)
+	observed := receipt["observation"].(map[string]any)
+	main := strings.TrimSpace(identityGit(t, r.fixture.remote, "rev-parse", "refs/heads/trunk"))
+	tip := strings.TrimSpace(identityGit(t, r.fixture.remote, "rev-parse", "refs/heads/epic/"+r.fixture.epic))
+	if main == r.fixture.base || permit["default"].(map[string]any)["commit"] != main || observed["in_epic"] != true || observed["commit"].(map[string]any)["sha"] != tip {
+		t.Fatalf("wrong recorded clean update: %v", receipt)
+	}
+	if common := strings.TrimSpace(identityGit(t, r.fixture.remote, "merge-base", tip, main)); common != main {
+		t.Fatalf("epic tip %s lacks main %s", tip, main)
+	}
+	if count := strings.TrimSpace(identityGit(t, r.fixture.remote, "rev-list", "--first-parent", "--count", r.fixture.base+".."+tip)); count != "3" {
+		t.Fatalf("epic branch has %s first-parent commits, want 3", count)
+	}
+	for _, raw := range strings.Split(strings.TrimSpace(string(mustReadCommandFile(t, filepath.Join(r.state, "calls.jsonl")))), "\n") {
+		var row struct{ Kind, Task string }
+		if err := json.Unmarshal([]byte(raw), &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Kind == "agent" && row.Task != r.fixture.first && row.Task != r.fixture.second {
+			t.Fatalf("clean update started an agent: %v", row)
+		}
+	}
+}
+
 func TestPreApprovalRehearsalLoopRestartRefusesReplacedExecutable(t *testing.T) {
 	t.Parallel()
 	r := newEpicLoopRehearsal(t)

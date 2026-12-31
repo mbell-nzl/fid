@@ -59,6 +59,10 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	if err := result.readTitles(tx); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
 	}
+	result.EpicUpdates, err = epicmerge.CleanUpdates(tx)
+	if err != nil {
+		return issues.Overview{}, next.Result{}, nil, err
+	}
 	run, err := result.addOpenEpicRun(tx, options.WorkspaceRoot)
 	if err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
@@ -68,6 +72,17 @@ func readWork(options Options, afterOverview func()) (issues.Overview, next.Resu
 	}
 	if err := result.addUnaccepted(tx, options.WorkspaceRoot, run); err != nil {
 		return issues.Overview{}, next.Result{}, nil, err
+	}
+	for _, group := range [][]issues.OverviewTask{overview.InProgress.Tasks, overview.ToDo.Tasks} {
+		for i := range group {
+			repair, err := epicrun.ReadRepair(tx, group[i].ID)
+			if err != nil {
+				return issues.Overview{}, next.Result{}, nil, err
+			}
+			if repair != nil {
+				group[i].EpicID = &repair.EpicID
+			}
+		}
 	}
 	tasks := append([]issues.OverviewTask{}, overview.InProgress.Tasks...)
 	for _, epic := range overview.InProgress.Epics {

@@ -55,7 +55,7 @@ func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]
 	// Prefer the latest recorded merge in the diagnosis, and keep earlier
 	// prefixes too, since a later task can undo part of an earlier change.
 	for _, merge := range slices.Backward(h.Merges) {
-		change := historyChange{Base: h.Start, Head: merge.SHA}
+		change := historyChange{Base: h.incorporatedMain(merge.SHA), Head: merge.SHA}
 		changes = append(changes, recordedChange{historyChange: change, Subject: "epic run " + h.RunID})
 	}
 	return accountReplayedChanges(root, h.Default.Ref, main, changes)
@@ -83,14 +83,14 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		if len(singles) == 0 {
 			continue
 		}
-		comparison := recordedChange{historyChange: historyChange{Base: record.Base, Head: record.Head}, Subject: "task " + record.TaskID}
+		comparison := recordedChange{historyChange: historyChange{Base: h.taskComparisonBase(record.TaskID, record.Base), Head: record.Head}, Subject: "task " + record.TaskID}
 		handedOff[comparison] = true
 		changes = append(changes, comparison)
 		// The pending branch's net change can survive even when later
 		// changes undo part of the earlier tasks. Once merged, the epic's
 		// cumulative comparison accounts for that branch instead.
 		if record.Base != h.Start && accountedBases[record.Base] && !mergedHeads[record.Head] {
-			cumulative := historyChange{Base: h.Start, Head: record.Head}
+			cumulative := historyChange{Base: h.taskComparisonBase(record.TaskID, h.incorporatedMain(record.Base)), Head: record.Head}
 			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + record.TaskID})
 		}
 		changes = append(changes, singles...)
@@ -109,13 +109,13 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		if common == checked.Commit {
 			continue
 		}
-		change := recordedChange{historyChange: historyChange{Base: common, Head: checked.Commit}, Subject: "task " + checked.TaskID}
+		change := recordedChange{historyChange: historyChange{Base: h.taskComparisonBase(checked.TaskID, common), Head: checked.Commit}, Subject: "task " + checked.TaskID}
 		if handedOff[change] {
 			continue
 		}
 		changes = append(changes, change)
 		if common != h.Start && accountedBases[common] {
-			cumulative := historyChange{Base: h.Start, Head: checked.Commit}
+			cumulative := historyChange{Base: h.taskComparisonBase(checked.TaskID, h.incorporatedMain(common)), Head: checked.Commit}
 			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + checked.TaskID})
 		}
 		singles, err := h.singleTaskChanges(root, checked.TaskID, common, checked.Commit, newOnMain)
@@ -151,7 +151,11 @@ func (h BranchHistory) checkedComparisonBase(root, head string, accountedBases m
 func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMain map[string]bool) ([]recordedChange, error) {
 	// Earlier work already reachable from the run's original main tip
 	// is exempt, even for a hand-off with a still older comparison base.
-	commits, err := historyChanges(root, base, head, h.Start)
+	exclude := []string{h.Start}
+	if repair, ok := h.Repairs[task]; ok {
+		exclude = append(exclude, repair.Main.Commit)
+	}
+	commits, err := historyChanges(root, base, head, exclude...)
 	if err != nil {
 		return nil, fmt.Errorf("cannot account for task %s history at %s: %w", task, head, err)
 	}
@@ -264,4 +268,27 @@ func cherryPickSources(root, commit string, sources map[string][]recordedChange)
 		}
 	}
 	return matches, nil
+}
+
+// Prefix comparisons exclude the main commits that were incorporated by
+// recorded updates. Otherwise an ordinary change on main would be mistaken
+// for a replay of the epic's work.
+func (h BranchHistory) incorporatedMain(base string) string {
+	main := h.Start
+	for _, merge := range h.Merges {
+		if merge.Main != "" {
+			main = merge.Main
+		}
+		if merge.SHA == base {
+			return main
+		}
+	}
+	return h.Start
+}
+
+func (h BranchHistory) taskComparisonBase(task, base string) string {
+	if repair, ok := h.Repairs[task]; ok {
+		return repair.Main.Commit
+	}
+	return base
 }

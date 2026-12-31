@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
@@ -24,6 +25,9 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 	if !oid.MatchString(r.Base) || !oid.MatchString(r.Head) || !oid.MatchString(p.Tree) || !oid.MatchString(p.Default.Commit) {
 		return fmt.Errorf("invalid epic task merge commit or tree")
 	}
+	if p.CleanUpdate() {
+		return admitCleanUpdate(q, p)
+	}
 	if p.Binding.Base != r.Base || p.Binding.Head != r.Head || p.Binding.Algorithm != fingerprint.Algorithm || !digest.MatchString("sha256:"+p.Binding.Fingerprint) || !digest.MatchString(p.RollbackDigest) {
 		return fmt.Errorf("invalid epic task merge comparison or rollback evidence")
 	}
@@ -34,26 +38,23 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 	if run == nil || run.ApprovalID != p.ApprovalID || run.Repository != p.Repository || run.Base.Ref != p.Default.Ref {
 		return fmt.Errorf("epic task merge attempt differs from the current pre-approval")
 	}
-	pr, err := github.ParsePRURL(r.PR)
-	if err != nil || pr.Repository.String() != p.Repository {
-		return fmt.Errorf("epic task merge PR differs from run repository")
-	}
 	if err := RequireNoAttempt(q, run.ID, p.TaskID); err != nil {
 		return err
 	}
 	if err := requireAccountedBase(q, *run, r.Base); err != nil {
 		return err
 	}
-	if err := p.Policy.ValidateRecorded(); err != nil {
+	if err := validateRemoteEvidence(p, *run); err != nil {
 		return err
 	}
-	if p.PolicyDigest != p.Policy.Digest() || !slices.Equal(p.RequiredGitHubChecks, p.Policy.RequiredGitHubChecks) || len(p.RequiredGitHubChecks) == 0 || !slices.Equal(p.Policy.EpicProtectedPaths, run.ProtectedPaths) {
-		return fmt.Errorf("epic task merge attempt differs from recorded policy")
-	}
-	if err := github.ValidateGreenCI(pr.Repository, strings.TrimPrefix(p.Default.Ref, "origin/"), p.Default.Commit, p.DefaultCI); err != nil {
+	repair, err := epicrun.ReadRepair(q, p.TaskID)
+	if err != nil {
 		return err
 	}
-	if err := validateCI(p); err != nil {
+	if repair != nil && (strings.TrimSpace(p.RepairResolution) == "" || checkrecord.BytesDigest([]byte(p.RepairResolution)) != p.RollbackDigest) {
+		return fmt.Errorf("repair resolution report differs from the PR body")
+	}
+	if err := ValidateRepairPermit(p, repair); err != nil {
 		return err
 	}
 	fp := fingerprint.Result{Algorithm: p.Binding.Algorithm, Fingerprint: p.Binding.Fingerprint, Base: r.Base, Head: r.Head}
@@ -74,7 +75,14 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 	if len(p.TargetBlockedPaths) == 0 || !slices.IsSorted(p.TargetBlockedPaths) {
 		return fmt.Errorf("epic merge attempt lacks recorded epic branch path restrictions")
 	}
-	if err := VerifyPaths(h.Paths(), run.ProtectedPaths, p.TargetBlockedPaths, *s.Policy, p.Policy); err != nil {
+	paths := h.Paths()
+	if repair != nil {
+		paths = p.RepairPaths
+		if err := VerifyRepairPaths(*run, *repair, paths); err != nil {
+			return err
+		}
+	}
+	if err := VerifyPaths(paths, run.ProtectedPaths, p.TargetBlockedPaths, *s.Policy, p.Policy); err != nil {
 		return err
 	}
 	return validateCountingEvidence(q, p, s)
@@ -128,7 +136,7 @@ func Reservation(q reviewrecord.Queryer, a Attempt) (int, string, error) {
 	var revision int
 	var hold string
 	err := q.QueryRow(`SELECT i.revision,h.hold_id FROM issues i JOIN handoffs h ON h.id=? AND h.task_id=i.id
- JOIN holds b ON b.id=h.hold_id AND b.task_id=i.id JOIN epic_runs r ON r.id=? AND r.epic_id=i.parent_id WHERE i.id=? AND i.status='in_review' AND b.kept=1 AND b.ended_at IS NOT NULL AND b.end_reason='review'
+ JOIN holds b ON b.id=h.hold_id AND b.task_id=i.id JOIN epic_runs r ON r.id=? WHERE i.id=? AND (r.epic_id=i.parent_id OR EXISTS(SELECT 1 FROM epic_run_repairs rr WHERE rr.id=i.id AND rr.epic_run_id=r.id)) AND i.status='in_review' AND b.kept=1 AND b.ended_at IS NOT NULL AND b.end_reason='review'
  AND h.id=(SELECT id FROM handoffs WHERE task_id=i.id ORDER BY rowid DESC LIMIT 1)
  AND NOT EXISTS(SELECT 1 FROM questions WHERE task_id=i.id AND resolved_at IS NULL)`, a.Permit.Request.HandoffID, a.Permit.Request.Target.RunID, a.Permit.TaskID).Scan(&revision, &hold)
 	return revision, hold, err

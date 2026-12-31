@@ -38,8 +38,19 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 	if err != nil {
 		return snapshot, err
 	}
-	if run == nil || !run.ContainsTask(o.TaskID) || !run.Target().Equal(&request.Target) {
+	if run == nil || !run.Target().Equal(&request.Target) {
 		return snapshot, fmt.Errorf("task does not belong to the proposed current epic run and target")
+	}
+	owns, err := run.OwnsTask(q, o.TaskID)
+	if err != nil {
+		return snapshot, err
+	}
+	if !owns {
+		return snapshot, fmt.Errorf("task does not belong to the proposed current epic run")
+	}
+	repair, err := epicrun.ReadRepair(q, o.TaskID)
+	if err != nil {
+		return snapshot, err
 	}
 	if err := epicmerge.RequireNoAttempt(q, run.ID, o.TaskID); err != nil {
 		return snapshot, err
@@ -96,7 +107,13 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 	if s.Task.Kind != "task" || s.Task.State != "in_review" || s.Task.Lane != h.Lane || s.Policy == nil {
 		return snapshot, fmt.Errorf("epic merge requires an in-review task with current lane and hand-off policy")
 	}
-	blockedPaths, err := verifyEpicPaths(o.WorkspaceRoot, h, run.ProtectedPaths, target, *s.Policy, loaded.Effective)
+	var repairPaths []string
+	var blockedPaths []string
+	if repair == nil {
+		blockedPaths, err = verifyEpicPaths(o.WorkspaceRoot, h, run.ProtectedPaths, target, *s.Policy, loaded.Effective)
+	} else {
+		blockedPaths, repairPaths, err = verifyRepairUpdate(o.WorkspaceRoot, *run, *repair, h, target, loaded.Source, *s.Policy, loaded.Effective)
+	}
 	if err != nil {
 		return snapshot, err
 	}
@@ -114,5 +131,11 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 	}
 	permit := EpicMergePermit{Request: request, TaskID: o.TaskID, Actor: o.Actor, ApprovalID: run.ApprovalID, Repository: run.Repository, Tree: tree,
 		Default: loaded.Source, TargetBlockedPaths: blockedPaths, PolicyDigest: loaded.Effective.Digest(), Policy: loaded.Effective, Binding: reviewrecord.Bind(fp), Lane: h.Lane, CheckLane: s.EffectiveLane(), WaiverID: waiverID, ReviewIDs: reviews, CheckIDs: checks, RequiredGitHubChecks: slices.Clone(loaded.Effective.RequiredGitHubChecks)}
+	if repair != nil {
+		permit.Update, permit.RepairPaths = &repair.Update, repairPaths
+	}
+	if err := epicmerge.ValidateRepairPermit(permit, repair); err != nil {
+		return snapshot, err
+	}
 	return epicMergeSnapshot{Permit: permit, History: history}, nil
 }
