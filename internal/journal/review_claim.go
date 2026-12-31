@@ -102,6 +102,9 @@ func validateReviewClaim(tx *sql.Tx, event Event) error {
 	if fp.Base != s.Handoff.Base || fp.Head != s.Handoff.Head {
 		return fmt.Errorf("review reservation fingerprint differs from hand-off")
 	}
+	if err := requireRecordedRunHandoff(tx, *s.Handoff); err != nil {
+		return err
+	}
 	due := doneeval.DueReview(s)
 	if stream == "judge" {
 		eligible, err := reviewrecord.JudgeDue(tx, *s.Handoff, reviewrecord.Bind(fp))

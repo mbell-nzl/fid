@@ -281,7 +281,8 @@ def agent():
     # through the builder's storage guard must reach that executable.
     called = json.loads((STATE / "calls.jsonl").read_text().splitlines()[-1])
     assert called["kind"] == "fid" and called["args"] == ["--json", "show", task] and called["cwd"] == cwd, called
-    log("agent", task=task, role=role, base=git("rev-parse", "HEAD", cwd=cwd), executable=executable)
+    log("agent", task=task, role=role, base=git("rev-parse", "HEAD", cwd=cwd), executable=executable,
+        handoff_id=work["review"]["handoff"]["id"] if role != "builder" else None)
     if role == "builder":
         if os.getenv("STUB_INTERRUPT_BUILDER"):
             (STATE / "builder-pids").write_text(json.dumps([os.getppid(), os.getpid()]))

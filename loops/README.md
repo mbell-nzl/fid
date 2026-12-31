@@ -378,7 +378,12 @@ The loop reconciles pending attempts before verifying the branch history.
 It creates the initial `epic/<ID>` branch at its recorded starting commit
 using GitHub's create-ref operation, fetches both branches, and calls
 `fid merge epic-verify`. It starts a new task from the fetched epic tip and
-opens its draft PR with that epic base. A current judge call is visible
+opens its draft PR with that epic base. It checks the current run, latest
+hand-off and builder reservation before each push or PR publication action
+and passes the selected run ID to `fid handoff`. Ordinary hand-offs pass an
+empty run ID, and the ordinary default update path checks its hand-off and
+route again before pushing and handing off. Review recording names the
+claimed hand-off explicitly. A current judge call is visible
 immediately and printed by the loop. Assured tasks get both approving
 reviews, even if the ordinary separate-review policy is off. For now a
 HOLD stops the loop with the judge's reason, including when the task also
@@ -386,10 +391,14 @@ has failing CI. The following stop-handling task adds the one automatic
 return. Ordinary CI returns skip run tasks and run hand-offs, even after
 withdrawal. For a run CI return, the trusted loop checks that both targets
 still match its run and rereads status for the current run and judge after
-confirming the GitHub failure.
+confirming the GitHub failure. The writer checks the same hand-off, its run
+and current judge under its lock on each attempted return. It also checks
+run currency for review recording and hand-off, and replay checks recorded
+run membership and judge currency for review reservations and returns.
 
 Once the task is judged MERGE, the loop checks the open PR's exact head,
-base and target before publishing it. It waits for CI and requests a new
+base and target before publishing it. It rechecks the current run, recorded
+hand-off target and judge after that PR read. It waits for CI and requests a new
 `fid merge epic-record` attempt. fid establishes permission, including
 the tested merge tree, active branch protections, green default CI, reviews,
 checks, current pre-approval and absence of stops. The loop compares the

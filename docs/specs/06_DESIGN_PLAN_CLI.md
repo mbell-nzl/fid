@@ -2126,7 +2126,10 @@ current trusted policy and latest hand-off under the journal lock, including
 the task state, kept hold, live review claims and recorded merges. It refuses
 an unresolved automatic merge request or an epic merge attempt that is pending
 or records a merge. A confirmed unmerged epic PR closure permits the return
-if the other conditions hold. The CLI makes no network call.
+if the other conditions hold. A hand-off covered by a run must name that
+current run and its branch, the approved plan must remain current, and the
+current judge must have no HOLD. The writer rechecks these conditions on
+retry. The CLI makes no network call.
 It accepts the run link, a link to its exact attempt or a job link containing
 the run ID in the hand-off's repository. The loop resolves shorter job links
 through GitHub's Actions job API. The record contains the caller's actor and
@@ -2237,12 +2240,15 @@ RESET 2.1c, described below. Review list stays offline.
 **Hand-off and the worktree during review (RESET 1.5a7; Mark, 14 November 2026).**
 
 ```text
-fid handoff --hold <id> --actor <actor> --pr <url> --idempotency-key <key>
+fid handoff --hold <id> --actor <actor> --pr <url> --idempotency-key <key> [--run-id <id>]
 ```
 
-All four flags are required. The PR must be a GitHub pull request URL,
-`https://github.com/<owner>/<repo>/pull/<n>`. It is recorded locally, without
-contacting GitHub or running checks. 1.6 verifies it with `gh`.
+The first four flags are required. The PR must be a GitHub pull request URL,
+`https://github.com/<owner>/<repo>/pull/<n>`. An ordinary hand-off records it
+locally. Run hand-offs observe the PR's exact target and head with `gh`.
+The loop supplies `--run-id` for the run it selected, or an empty value for
+ordinary work. The writer checks that selection under its lock and binds it
+to the retry request. Hand-off uses recorded checks.
 The exact hold must be live, owned by this actor and this worktree, and
 its task must be `in_progress`. The higher of the task's lane and its computed floor must have a `checks` key,
 and `[review] test_adequacy` must be configured (an empty list is valid).
@@ -2347,12 +2353,18 @@ done uses the latest. Rework behavior and its public-command stale-round V8 jour
 ### Review rounds (RESET 1.6d)
 
 ```text
-fid review record <task> --input <file|-> --actor <recorder> --idempotency-key <key>
+fid review record <task> --input <file|-> --actor <recorder> --idempotency-key <key> [--handoff <id>]
 fid review list <task>
 ```
 
 Both commands accept `--project` and `--json`. Their operations are
-`review.record` and `review.list`. `review record --example` prints an
+`review.record` and `review.list`. The loop passes `--handoff` to bind the
+round to its selected hand-off. The writer refuses a changed binding under
+its lock, and includes the supplied ID in the retry request. Run reviews
+require their own hand-off to belong to the current run with no current
+judge HOLD. A direct review of older ordinary evidence remains available
+for approval or judgement, while returning work to a builder requires the
+current task route. `review record --example` prints an
 editable template outside a project; help describes the closed input
 schema. For primary and separate rounds, human success is
 `✓ Recorded review <round> · <stream> · <verdict>` on stdout, in the success

@@ -29,7 +29,7 @@ func newReviewCommand() *cobra.Command {
 }
 
 func newReviewRecordCommand() *cobra.Command {
-	var input, actor, key string
+	var input, actor, key, handoff string
 	cmd := &cobra.Command{Use: "record <task>", Short: "Record a review session and its findings", Args: canonicalExactArgs("review.record", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"input", "actor", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "review.record", flag); err != nil {
@@ -47,7 +47,7 @@ func newReviewRecordCommand() *cobra.Command {
 		if err != nil {
 			return reviewFailure(cmd, "review.record", err, "")
 		}
-		result, err := reviewwork.Record(reviewwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, TaskID: args[0], Actor: actor, IdempotencyKey: key, Input: in, Clock: commandDisplayEnvironment(cmd).now})
+		result, err := reviewwork.Record(reviewwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, TaskID: args[0], Actor: actor, IdempotencyKey: key, ExpectedHandoff: handoff, Input: in, Clock: commandDisplayEnvironment(cmd).now})
 		if err != nil {
 			return reviewFailure(cmd, "review.record", err, "")
 		}
@@ -80,6 +80,7 @@ func newReviewRecordCommand() *cobra.Command {
 	cmd.Flags().StringVar(&input, "input", "", "Read review JSON input")
 	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the review record to this actor")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
+	cmd.Flags().StringVar(&handoff, "handoff", "", "Require this exact current hand-off")
 	installInputDescriptor(cmd, inputDescriptorRegistry["review record"])
 	return cmd
 }

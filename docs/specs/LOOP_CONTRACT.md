@@ -252,7 +252,10 @@ merge request prevents the return. One immutable receipt atomically moves
 the task to `in_progress` and returns the original kept worktree to rework.
 The reply is `{task_id, id, returned}`; `returned: false` reports an already
 recorded failure with its original receipt ID. A stale hand-off is refused
-even on retry. No additional review round is created.
+even on retry. A run hand-off must belong to the current run and its
+recorded branch, with a current plan and no current judge HOLD. fid checks
+these conditions under the same writer lock on every attempted return.
+No additional review round is created.
 
 Both forms of `next` provide optional `ci_failure` with
 `{handoff_id, head, check, run_id, attempt, url}` for rework and resumptions
@@ -541,7 +544,10 @@ is restored. Unscoped selection is unchanged.
   counts and exact medians per task. The result shape and empty-report behavior
   are specified in `06_DESIGN_PLAN_CLI.md`, "Token usage report". It emits no
   Event and counts no person's ledger calls.
-- `review record`: `round` with `id`, `task_id`, `handoff_id`, `stream`,
+- `review record`: pass `--handoff <id>` from the claimed review work.
+  The writer checks that exact hand-off and its route before recording a
+  new round. The binding is part of the retry key's request. `round` has
+  `id`, `task_id`, `handoff_id`, `stream`,
   `profiles`, `verdict` (`APPROVE` or `CHANGES`, or `MERGE`/`HOLD` for `judge`) and `findings[]` with
   `id`, `profile`, `severity`, `summary`, `location`, `evidence`, `fix`. Pass
   findings to the fixing agent and resolved finding IDs to the next review. CHANGES returns the task
@@ -696,14 +702,25 @@ for the branch histories and confirm the current run. The result identifies
 the verified epic and run and writes no event.
 
 Build new run tasks from their fetched epic branch and open drafts with that
-explicit PR base. Reviews and judges use their recorded hand-off. Assured run
+explicit PR base. Before pushing a task branch, creating or editing its PR,
+and handing it off, check the current run, task target, hand-off and builder
+reservation again. The loop passes `handoff --run-id <id>` so the writer
+also checks the selected run under its lock, including on retries. Ordinary
+work supplies an explicit empty `--run-id` and default updates recheck the
+ordinary hand-off before pushing and handing off. Reviews
+and judges use their recorded hand-off. Assured run
 tasks require both approving review sessions even when the ordinary
 separate-review switch is off or a waiver changes the check lane.
 For now, a current task judge HOLD stops the run with the task and reason,
 including before any return for failed CI.
 
 For a current task judge MERGE, publish the exact matching draft and wait
-for the configured checks and all six required Actions jobs. A failure in
+for the configured checks and all six required Actions jobs. Check the
+hand-off's recorded target as well as the task's target, and after reading
+the PR recheck its current run, hand-off and visible judge before making
+it ready. A review reservation, review record or return for earlier CHANGES
+also requires a matching current run hand-off with no current judge HOLD.
+The ordinary draft and merge routes exclude run hand-offs. A failure in
 an additional job while the configured `quality` gate is unsettled keeps
 polling, so a confirmed failure of the configured gate can return the task
 to its builder. Then call `merge epic-record <task> --actor <actor> --handoff <id> --head <sha> --base <sha>

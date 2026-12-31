@@ -56,7 +56,7 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	if got, want := string(mustReadCommandFile(t, filepath.Join(state, "review/build/fid"))), string(mustReadCommandFile(t, filepath.Join(state, "bin/fid"))); got != want {
 		t.Fatal("review checkout did not replace the configured executable")
 	}
-	assertEpicLoopCalls(t, state, first, second, base, branch, string(out))
+	assertEpicLoopCalls(t, state, first, second, base, branch, r.fixture.run, string(out))
 }
 
 func TestPreApprovalRehearsalLoopRestartRefusesReplacedExecutable(t *testing.T) {
@@ -262,7 +262,7 @@ func shellLiteral(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 }
 
-func assertEpicLoopCalls(t *testing.T, state, first, second, base, branch, output string) {
+func assertEpicLoopCalls(t *testing.T, state, first, second, base, branch, runID, output string) {
 	t.Helper()
 	for _, marker := range []string{"trusted-runtime loop.py", "trusted-module loop_merge.py", "trusted-module loop_disk.py", "trusted-module loop_epic.py"} {
 		if !strings.Contains(output, marker) {
@@ -273,10 +273,12 @@ func assertEpicLoopCalls(t *testing.T, state, first, second, base, branch, outpu
 	var roles []string
 	var created int
 	var fidCalls []string
+	var reviewedHandoff string
 	raw := mustReadCommandFile(t, filepath.Join(state, "calls.jsonl"))
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		var row struct {
 			Kind, Task, Role, Base, Branch string
+			HandoffID                      string `json:"handoff_id"`
 			Args                           []string
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
@@ -291,6 +293,18 @@ func assertEpicLoopCalls(t *testing.T, state, first, second, base, branch, outpu
 			if command == "merge" || command == "review" {
 				command += " " + row.Args[2]
 			}
+			if command == "review record" {
+				i := slices.Index(row.Args, "--handoff")
+				if i < 0 || i+1 >= len(row.Args) || row.Args[i+1] != reviewedHandoff || reviewedHandoff == "" {
+					t.Errorf("review recorder did not name the hand-off the agent reviewed: %v", row.Args)
+				}
+			}
+			if command == "handoff" {
+				i := slices.Index(row.Args, "--run-id")
+				if i < 0 || i+1 >= len(row.Args) || row.Args[i+1] != runID {
+					t.Errorf("hand-off did not name the selected run: %v", row.Args)
+				}
+			}
 			fidCalls = append(fidCalls, command)
 		case "create-branch":
 			created++
@@ -298,6 +312,7 @@ func assertEpicLoopCalls(t *testing.T, state, first, second, base, branch, outpu
 				t.Errorf("created branch %s at %s, want %s at %s", row.Branch, row.Base, branch, base)
 			}
 		case "agent":
+			reviewedHandoff = row.HandoffID
 			roles = append(roles, row.Task+":"+row.Role)
 			if row.Role == "builder" {
 				builders = append(builders, row.Task)

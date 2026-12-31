@@ -41,7 +41,7 @@ class EpicLoopTest(unittest.TestCase):
     def fid(self, cwd, *args):
         self.calls.append(("fid", args))
         if args == ("show", "FID-task"):
-            return {"target": self.target, "handoff": self.handoff}
+            return copy.deepcopy({"target": self.target, "handoff": self.handoff})
         if args[:2] == ("merge", "epic-record"):
             expected = ("merge", "epic-record", "FID-task", "--actor", "agent:loop",
                         "--handoff", "HOF-task", "--head", "b"*40, "--base", "a"*40,
@@ -153,6 +153,31 @@ class EpicLoopTest(unittest.TestCase):
                     self.merge()
                 self.assertEqual(self.sent(), [])
 
+    def test_epic_merge_refuses_a_receipt_for_another_proposal(self):
+        cases = (("permit.request.handoff_id", "HOF-other"), ("permit.request.head", "c"*40),
+                 ("permit.request.base", "c"*40), ("permit.request.pr", "https://github.com/test/project/pull/8"),
+                 ("permit.request.target.run_id", "EPR-earlier"), ("permit.request.target.branch", "epic/other"),
+                 ("permit.task_id", "FID-other"), ("permit.repository", "other/project"),
+                 ("permit.actor", "agent:other"), ("id", ""), ("id", 123),
+                 ("attribution", "person"), ("method", "squash"))
+        for path, value in cases:
+            with self.subTest(path=path, value=value):
+                self.calls.clear()
+                self.pr["isDraft"] = True
+                def fid(cwd, *args):
+                    result = copy.deepcopy(self.fid(cwd, *args))
+                    if args[:2] == ("merge", "epic-record"):
+                        *parents, field = path.split(".")
+                        record = result
+                        for parent in parents:
+                            record = record[parent]
+                        record[field] = value
+                    return result
+                with self.assertRaisesRegex(RuntimeError, "differs from the exact reviewed request"):
+                    merge_run_task("/practice", "agent:loop", self.epic, self.status,
+                                   fid=fid, run=self.run_command, repo="test/project")
+                self.assertEqual(self.sent(), [])
+
     def test_epic_refuses_a_mismatched_pr_before_publishing(self):
         correct_pr = self.pr.copy()
         correct_url = self.handoff["pr"]
@@ -178,6 +203,347 @@ class EpicLoopTest(unittest.TestCase):
                 self.assertEqual(self.sent(), [])
                 self.assertIsInstance(refusal.exception, RuntimeError)
                 self.assertIn("PR differs from the open hand-off", str(refusal.exception))
+
+    def test_epic_refuses_a_previous_run_handoff_before_publishing(self):
+        for draft in (True, False):
+            for change in ("handoff target", "task target", "handoff ID", "missing handoff"):
+                with self.subTest(draft=draft, change=change):
+                    self.calls.clear()
+                    self.pr["isDraft"] = draft
+                    target, handoff = copy.deepcopy(self.target), copy.deepcopy(self.handoff)
+                    if change == "handoff target":
+                        self.handoff["target"] = {**self.target, "run_id": "EPR-earlier"}
+                    elif change == "task target":
+                        self.target = {**self.target, "run_id": "EPR-earlier"}
+                    elif change == "handoff ID":
+                        self.handoff["id"] = "HOF-earlier"
+                    else:
+                        self.handoff = None
+                    try:
+                        with self.assertRaises(Exception) as refusal:
+                            self.merge()
+                        self.assertIsInstance(refusal.exception, RuntimeError)
+                        self.assertIn("target or current hand-off changed", str(refusal.exception))
+                        self.assert_no_publication_or_merge()
+                        self.assertFalse(any(kind == "run" for kind, _ in self.calls))
+                    finally:
+                        self.target, self.handoff = target, handoff
+
+    def assert_no_publication_or_merge(self):
+        self.assertFalse(any(kind == "run" and args[:3] == ("gh", "pr", "ready")
+                             for kind, args in self.calls))
+        self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record")
+                             for kind, args in self.calls))
+        self.assertEqual(self.sent(), [])
+
+    def test_epic_rechecks_publication_after_pr_read(self):
+        for change in ("withdrawn", "replaced", "paused", "HOLD", "handoff", "task target",
+                       "handoff target", "no current judge", "judge handoff", "run branch", "judge sealed",
+                       "invalid judge", "task returned", "task moved"):
+            with self.subTest(change=change):
+                self.calls.clear()
+                before = copy.deepcopy(self.status)
+                original_handoff = copy.deepcopy(self.handoff)
+                original_target = copy.deepcopy(self.target)
+                self.pr["isDraft"] = True
+
+                def observe(cwd, *args):
+                    result = self.run_command(cwd, *args)
+                    if args[:3] == ("gh", "pr", "view"):
+                        if change == "withdrawn":
+                            self.status["epic_run"] = None
+                        elif change == "replaced":
+                            self.status["epic_run"] = {**self.epic, "id": "EPR-new"}
+                        elif change == "paused":
+                            self.status["epic_run"] = {**self.epic, "state": "paused"}
+                        elif change == "HOLD":
+                            self.task["judge_rounds"][0].update(verdict="HOLD", reason="Stop now")
+                        elif change == "handoff":
+                            self.handoff["id"] = "HOF-new"
+                        elif change == "task target":
+                            self.target = {**self.target, "run_id": "EPR-new"}
+                        elif change == "handoff target":
+                            self.handoff["target"] = {**self.target, "run_id": "EPR-earlier"}
+                        elif change == "no current judge":
+                            self.task["judge_rounds"][0]["current"] = False
+                        elif change == "judge handoff":
+                            self.task["judge_rounds"][0]["handoff_id"] = "HOF-other"
+                        elif change == "run branch":
+                            self.status["epic_run"] = {**self.epic, "branch": "epic/other"}
+                        elif change == "judge sealed":
+                            self.task["judge_rounds"][0]["sealed"] = True
+                        elif change == "invalid judge":
+                            self.task["judge_rounds"][0]["verdict"] = "unknown"
+                        elif change == "task returned":
+                            self.task["status"] = "in_progress"
+                        elif change == "task moved":
+                            self.task["epic_id"] = "FID-other"
+                    return result
+
+                try:
+                    with self.assertRaises(RuntimeError):
+                        merge_run_task("/practice", "agent:loop", self.epic, before,
+                                       fid=self.fid, run=observe, repo="test/project")
+                    self.assert_no_publication_or_merge()
+                finally:
+                    self.status = before
+                    self.task = self.status["in_progress"]["epics"][0]["tasks"][0]
+                    self.handoff = original_handoff
+                    self.target = original_target
+
+    def test_ordinary_draft_publication_skips_recorded_run_target(self):
+        self.status["needs_you"] = [{"kind": "approval", "subject": {"id": "FID-task"}}]
+        self.status["ci_candidates"] = []
+        for current, recorded in ((None, self.target), (self.target, None), (self.target, self.target)):
+            with self.subTest(current=current, recorded=recorded):
+                self.calls.clear()
+                shown = {"issue": {"parent_id": "FID-epic", "id": "FID-task", "lane": "routine"},
+                         "target": current, "handoff": {**self.handoff, "target": recorded},
+                         "merge_readiness": {"ready": True, "missing": [], "head": "b"*40, "required_github_checks": ["quality"]}}
+                with mock.patch.object(loop, "fid", return_value=shown), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"):
+                    self.assertFalse(loop.done("/practice", "agent:loop", self.status))
+                self.assert_no_publication_or_merge()
+                self.assertFalse(any(kind == "run" for kind, _ in self.calls), "ordinary route read a run PR")
+                # Also exercise the ordinary merge entry independently of done.
+                with mock.patch.object(loop, "run") as run, mock.patch.object(loop, "fid") as fid:
+                    loop.merge_if_ready("/practice", "agent:loop", shown, fid=fid, run=run, repo="test/project")
+                    run.assert_not_called()
+                    fid.assert_not_called()
+
+    def test_ordinary_draft_rechecks_run_target_and_handoff_after_pr_read(self):
+        for change in ("task target", "handoff target", "handoff ID", "missing handoff"):
+            with self.subTest(change=change):
+                self.calls.clear()
+                self.pr["isDraft"] = True
+                status = {"needs_you": [{"kind": "approval", "subject": {"id": "FID-task"}}]}
+                shown = {"issue": {"parent_id": "FID-epic", "id": "FID-task"}, "handoff": {**self.handoff, "target": None}}
+                latest = copy.deepcopy(shown)
+                if change == "task target":
+                    latest["target"] = self.target
+                elif change == "handoff target":
+                    latest["handoff"]["target"] = self.target
+                elif change == "handoff ID":
+                    latest["handoff"]["id"] = "HOF-new"
+                else:
+                    latest["handoff"] = None
+                with mock.patch.object(loop, "fid", side_effect=(shown, latest)), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"):
+                    try:
+                        result = loop.done("/practice", "agent:loop", status)
+                    except RuntimeError as error:
+                        self.fail(f"ordinary route did not skip stale hand-off: {error}")
+                    except (TypeError, AttributeError) as error:
+                        self.fail(f"ordinary route crashed on stale hand-off: {error}")
+                    self.assertFalse(result)
+                self.assert_no_publication_or_merge()
+
+    def test_epic_judge_hold_stops_even_after_a_prior_attempt(self):
+        self.task["epic_merge"] = {"attempt": {"id": "EMA-earlier"}, "observation": {"state": "CLOSED"}}
+        self.task["judge_rounds"][0].update(verdict="HOLD", reason="Hold the new hand-off")
+        with self.assertRaisesRegex(RuntimeError, "judge HOLD: Hold the new hand-off"):
+            self.merge()
+        self.assert_no_publication_or_merge()
+
+    def test_epic_builder_publication_rechecks_run_and_reservation(self):
+        # Drive the builder's draft creation/update and hand-off path. A run
+        # can change while the agent checks work, lists PRs or pushes a branch.
+        for action, change in (("list", "withdrawn"), ("list", "replaced"),
+                               ("list", "paused"), ("list", "task target"),
+                               ("list", "handoff"), ("list", "HOLD"),
+                               ("list", "hold"), ("list", "state"), ("list", "missing hold"),
+                               ("list", "wrong worktree"), ("list", "lapsed hold"), ("push", "withdrawn"),
+                               ("push", "existing PR"), ("create", "withdrawn"),
+                               ("edit", "withdrawn")):
+            with self.subTest(action=action, change=change):
+                calls = []
+                status = copy.deepcopy(self.status)
+                shown = {"target": self.target, "handoff": None, "issue": {"status": "in_progress"},
+                         "working": {"hold_id": "HLD-build", "here": True, "lapsed": False}}
+                prior = copy.deepcopy(self.handoff) if change == "HOLD" else None
+                shown["handoff"] = prior
+                task = {"id": "FID-task"}
+                existing = action == "edit" or change == "existing PR"
+                pr_url = self.handoff["pr"]
+
+                def change_ledger():
+                    if change in ("withdrawn", "existing PR"):
+                        status["epic_run"] = None
+                    elif change == "replaced":
+                        status["epic_run"]["id"] = "EPR-new"
+                    elif change == "paused":
+                        status["epic_run"]["state"] = "paused"
+                    elif change == "task target":
+                        shown["target"] = None
+                    elif change == "handoff":
+                        shown["handoff"] = {"id": "HOF-new"}
+                    elif change == "HOLD":
+                        shown["judge_rounds"] = [{"current": True, "verdict": "HOLD", "reason": "Stop"}]
+                    elif change == "hold":
+                        shown["working"]["hold_id"] = "HLD-other"
+                    elif change == "state":
+                        shown["issue"]["status"] = "in_review"
+                    elif change == "missing hold":
+                        shown["working"] = None
+                    elif change == "wrong worktree":
+                        shown["working"]["here"] = False
+                    elif change == "lapsed hold":
+                        shown["working"]["lapsed"] = True
+
+                def run(cwd, *args):
+                    if args[:3] == ("gh", "pr", "list"):
+                        op, result = "list", json.dumps([{"url": pr_url}] if existing else [])
+                    elif args[:3] == ("gh", "pr", "view"):
+                        op, result = "view", json.dumps({"baseRefName": self.target["branch"]})
+                    elif args[:2] == ("git", "push"):
+                        op, result = "push", ""
+                    elif args[:3] == ("gh", "pr", "create"):
+                        op, result = "create", pr_url
+                    elif args[:3] == ("gh", "pr", "edit"):
+                        op, result = "edit", ""
+                    else:
+                        self.fail(f"unexpected command: {args}")
+                    calls.append(op)
+                    if op == action:
+                        change_ledger()
+                    return result
+
+                def fid(cwd, *args):
+                    if args == ("status",):
+                        return copy.deepcopy(status)
+                    if args == ("show", "FID-task"):
+                        return copy.deepcopy(shown)
+                    if args[0] == "handoff":
+                        calls.append("handoff")
+                        return {}
+                    self.fail(f"unexpected fid call: {args}")
+
+                with mock.patch.object(loop, "fid", side_effect=fid), \
+                        mock.patch.object(loop, "run", side_effect=run), \
+                        mock.patch.object(loop, "pr_title", return_value="Task"), \
+                        mock.patch.object(loop, "stop_if_head_returned"), \
+                        mock.patch.object(loop, "REPO", "test/project"):
+                    with self.assertRaises(Exception) as refusal:
+                        loop.publish_task("/practice", task, self.target, "task-branch", prior, "b"*40,
+                                          Path("report.md"), Path("output"), ["--hold", "HLD-build", "--actor", "agent:loop"])
+                    self.assertIsInstance(refusal.exception, RuntimeError)
+                allowed = {"list": [], "push": ["push"], "create": ["push", "create"],
+                           "edit": ["push", "edit"]}[action]
+                self.assertEqual([op for op in calls if op not in ("list", "view")], allowed)
+
+    def test_ordinary_default_update_rechecks_route_before_push_and_handoff(self):
+        import contextlib
+        for when, change in (("check", "task target"), ("check", "handoff target"),
+                             ("check", "handoff ID"), ("push", "task target"), ("none", "current")):
+            with self.subTest(when=when, change=change):
+                calls = []
+                prior = {**self.handoff, "target": None}
+                shown = {"target": None, "handoff": copy.deepcopy(prior)}
+                work = {"task": {"id": "FID-task"}, "rework": {"handoff_id": prior["id"], "default_ref": "origin/trunk"}}
+                def change_route():
+                    if change == "task target":
+                        shown["target"] = self.target
+                    elif change == "handoff target":
+                        shown["handoff"]["target"] = self.target
+                    else:
+                        shown["handoff"]["id"] = "HOF-new"
+                def fid(cwd, *args):
+                    if args == ("show", "FID-task"):
+                        return copy.deepcopy(shown)
+                    if args[0] == "check":
+                        if when == "check":
+                            change_route()
+                        return {}
+                    if args[0] == "handoff":
+                        calls.append("handoff")
+                        self.assertEqual(args[-2:], ("--run-id", ""))
+                        return {}
+                    self.fail(f"unexpected fid call: {args}")
+                def run(cwd, *args):
+                    if args[:2] == ("git", "status"):
+                        return ""
+                    if args[:2] == ("git", "rev-parse"):
+                        return "c"*40
+                    if args[:2] == ("git", "branch"):
+                        return "task-branch"
+                    if args[:2] == ("git", "push"):
+                        calls.append("push")
+                        if when == "push":
+                            change_route()
+                        return ""
+                    self.fail(f"unexpected command: {args}")
+                with mock.patch.object(loop, "fid", side_effect=fid), \
+                        mock.patch.object(loop, "run", side_effect=run), \
+                        mock.patch.object(loop, "next_work", return_value={"rework_fingerprint_unchanged": True}), \
+                        mock.patch.object(loop, "update_heartbeat", return_value=contextlib.nullcontext()), \
+                        mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 0, "", "")):
+                    args = ("/practice", "agent:loop", "model", work,
+                            ["--hold", "HLD-build", "--actor", "agent:loop"], Path("output"), "task-branch")
+                    if when == "none":
+                        self.assertTrue(loop.clean_default_update(*args))
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "target or current hand-off changed"):
+                            loop.clean_default_update(*args)
+                expected = ["push", "handoff"] if when == "none" else ["push"] if when == "push" else []
+                self.assertEqual(calls, expected)
+
+    def test_builder_handoff_and_review_records_name_selected_bindings(self):
+        task = {"id": "FID-task"}
+        shown = {"target": self.target, "handoff": None, "issue": {"status": "in_progress"},
+                 "working": {"hold_id": "HLD-build", "here": True, "lapsed": False}}
+        calls = []
+        def fid(cwd, *args):
+            if args == ("status",):
+                return self.status
+            if args == ("show", "FID-task"):
+                return shown
+            calls.append(args)
+            return {}
+        def run(cwd, *args):
+            if args[:3] == ("gh", "pr", "list"):
+                return "[]"
+            if args[:2] == ("git", "push"):
+                return ""
+            if args[:3] == ("gh", "pr", "create"):
+                return self.handoff["pr"]
+            self.fail(f"unexpected command: {args}")
+        with tempfile.TemporaryDirectory(prefix="fid-run-bindings-") as tmp, \
+                mock.patch.object(loop, "fid", side_effect=fid), \
+                mock.patch.object(loop, "run", side_effect=run), \
+                mock.patch.object(loop, "pr_title", return_value="Task"), \
+                mock.patch.object(loop, "stop_if_head_returned"):
+            output = Path(tmp)
+            loop.publish_task("/practice", task, self.target, "task-branch", None, "b"*40,
+                              output / "report.md", output, ["--hold", "HLD-build", "--actor", "agent:loop"])
+            path = output / "review.json"
+            path.write_text(json.dumps({"stream": "primary", "reviewer": {"actor": "agent:reviewer", "model": "claude/opus-5.5"}}))
+            loop.record_review("/practice", "agent:reviewer", "claude/opus-5.5", task["id"], path,
+                               "primary", "review-key", self.handoff["id"])
+        self.assertEqual(calls[0], ("handoff", "--hold", "HLD-build", "--actor", "agent:loop", "--pr", self.handoff["pr"],
+                                    "--idempotency-key", output.name + "-handoff", "--run-id", self.target["run_id"]))
+        self.assertEqual(calls[1], ("review", "record", task["id"], "--input", str(output / "review-input.json"),
+                                    "--actor", "agent:reviewer", "--idempotency-key", "review-key", "--handoff", self.handoff["id"]))
+
+    def test_epic_requires_current_ci_candidate_before_publishing(self):
+        original = self.status["ci_candidates"][0]
+        for candidates in ([], [{**original, "handoff_id": "HOF-earlier"}],
+                           [{**original, "head": "c"*40}], [{**original, "task_id": "FID-other"}],
+                           [{**original, "required_checks": []}]):
+            with self.subTest(candidates=candidates):
+                self.calls.clear()
+                self.status["ci_candidates"] = candidates
+                self.pr["isDraft"] = True
+                with self.assertRaisesRegex(RuntimeError, "no current configured CI candidate"):
+                    self.merge()
+                self.assert_no_publication_or_merge()
+                self.assertFalse(any(kind == "run" for kind, _ in self.calls))
+
+    def test_epic_never_requests_new_permission_for_pending_attempt(self):
+        self.task["epic_merge"] = {"attempt": {"id": "EMA-task"}, "observation": None}
+        self.assertEqual(self.merge(), "none")
+        self.assertEqual(self.calls, [])
 
     def test_epic_merge_waits_for_all_checks(self):
         self.pending_ci = True
@@ -264,7 +630,10 @@ class EpicLoopTest(unittest.TestCase):
             self.assertEqual(self.sent(), [])
             # An earlier HOLD does not stop an otherwise authorized CI return.
             judge["current"] = False
-            _, _, again = loop.epic_step("/practice", "agent:loop", self.epic["id"])
+            try:
+                _, _, again = loop.epic_step("/practice", "agent:loop", self.epic["id"])
+            except RuntimeError as error:
+                self.fail(f"stale judge HOLD stopped a valid CI return: {error}")
             self.assertTrue(again)
             self.assertEqual(self.task["status"], "in_progress")
             self.assertEqual(sum(kind == "fid" and args[:2] == ("rework", "ci-failure")
@@ -392,6 +761,35 @@ class EpicLoopTest(unittest.TestCase):
             backup.assert_not_called()
         self.assertFalse(any(kind == "fid" and args[:2] == ("rework", "ci-failure")
                              for kind, args in self.calls))
+
+    def test_epic_ci_return_refusal_rechecks_run_and_judge(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        for change in ("withdrawn", "HOLD"):
+            with self.subTest(change=change):
+                self.calls.clear()
+                self.status["epic_run"] = self.epic
+                self.task["judge_rounds"][0].update(verdict="MERGE", reason="Ready")
+                def fid(cwd, *args):
+                    if args[:2] == ("rework", "ci-failure"):
+                        self.calls.append(("fid", args))
+                        if change == "withdrawn":
+                            self.status["epic_run"] = None
+                        else:
+                            self.task["judge_rounds"][0].update(verdict="HOLD", reason="Stop during retry")
+                        raise loop.FidFailure(args, {"error": {"code": "transition-not-permitted", "retryable": False}}, "refused")
+                    return self.fid(cwd, *args)
+                with mock.patch.object(loop, "fid", side_effect=fid), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"), \
+                        mock.patch.object(loop, "backup_after_step") as backup:
+                    diagnostic = "epic run EPR-run changed" if change == "withdrawn" else "judge HOLD: Stop during retry"
+                    with self.assertRaisesRegex(RuntimeError, diagnostic):
+                        loop.epic_step("/practice", "agent:loop", self.epic["id"])
+                    backup.assert_not_called()
+                self.assertEqual(sum(kind == "fid" and args[:2] == ("rework", "ci-failure")
+                                     for kind, args in self.calls), 1)
+                self.assert_no_publication_or_merge()
 
     def test_epic_merge_observes_even_a_lost_reply(self):
         self.assertEqual(self.merge(), "merged")

@@ -114,38 +114,69 @@ def checked_pr(cwd, handoff, target, *, run, repo):
     return pr
 
 
+def current_judge(task, rounds):
+    judges = [r for r in rounds if r["current"]]
+    if not judges:
+        return None
+    judge = judges[-1]
+    if judge.get("sealed") or judge["verdict"] not in ("MERGE", "HOLD"):
+        raise RuntimeError(f"epic task {task} has no visible judge call")
+    if judge["verdict"] == "HOLD":
+        raise RuntimeError(f"epic task {task}: judge HOLD: {judge['reason']}")
+    return judge
+
+
 def judged_run_tasks(epic, status):
     """Check visible current judge calls before proceeding with run work."""
     judged = []
     for task in run_tasks(status):
-        if task["epic_id"] != epic["epic_id"] or task["status"] != "in_review" or task.get("epic_merge"):
+        if task["epic_id"] != epic["epic_id"] or task["status"] != "in_review":
             continue
-        judges = [r for r in task.get("judge_rounds", ()) if r["current"]]
-        if not judges:
-            continue
-        judge = judges[-1]
-        if judge.get("sealed") or judge["verdict"] not in ("MERGE", "HOLD"):
-            raise RuntimeError(f"epic task {task['id']} has no visible judge call")
-        if judge["verdict"] == "HOLD":
-            raise RuntimeError(f"epic task {task['id']}: judge HOLD: {judge['reason']}")
-        judged.append((task, judge))
+        judge = current_judge(task["id"], task.get("judge_rounds", ()))
+        if judge is not None and not task.get("epic_merge"):
+            judged.append((task, judge))
     return judged
+
+
+def require_current_target(status, target):
+    current = active_run(status)
+    if not current or target_for(current) != target or current["state"] != "current":
+        raise RuntimeError(f"epic run {target['run_id']} changed; inspect fid status")
+    return current
+
+
+def require_handoff(shown, target, handoff_id):
+    handoff = shown["handoff"]
+    if (not handoff or shown.get("target") != target or handoff.get("target") != target
+            or handoff["id"] != handoff_id):
+        raise RuntimeError("task target or current hand-off changed; inspect fid status")
+    return handoff
+
+
+def recheck_publication(cwd, epic, task, handoff, *, fid):
+    # PR observation can take time. Re-read the ledger before publishing;
+    # the subsequent merge-intent writer independently checks permission.
+    status = fid(cwd, "status")
+    current = require_current_target(status, target_for(epic))
+    if not any(t["id"] == task["id"] and judge["handoff_id"] == handoff["id"]
+               for t, judge in judged_run_tasks(current, status)):
+        raise RuntimeError("epic task no longer has a current judge MERGE; inspect fid status")
+    require_handoff(fid(cwd, "show", task["id"]), target_for(current), handoff["id"])
 
 
 def merge_run_task(cwd, actor, epic, status, *, fid, run, repo):
     """Return merged, waiting, or none. A refused permit stops the loop."""
     for task, judge in judged_run_tasks(epic, status):
         shown = fid(cwd, "show", task["id"])
-        handoff = shown["handoff"]
         target = target_for(epic)
-        if shown.get("target") != target or handoff["id"] != judge["handoff_id"]:
-            raise RuntimeError("epic task target or current hand-off changed; inspect fid status")
+        handoff = require_handoff(shown, target, judge["handoff_id"])
         candidate = next((c for c in status.get("ci_candidates", ()) if c["task_id"] == task["id"]
                           and c["handoff_id"] == handoff["id"] and c["head"] == handoff["head"]), None)
         if candidate is None or not candidate["required_checks"]:
             raise RuntimeError(f"epic task {task['id']} has no current configured CI candidate")
         pr = checked_pr(cwd, handoff, target, run=run, repo=repo)
         if pr["isDraft"]:
+            recheck_publication(cwd, epic, task, handoff, fid=fid)
             run(cwd, "gh", "pr", "ready", handoff["pr"], "--repo", repo)
         try:
             github_checks(cwd, handoff["head"], candidate["required_checks"], run, repo, required_jobs=EPIC_CHECKS)

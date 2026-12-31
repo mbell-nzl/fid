@@ -197,7 +197,7 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
     task = shown["issue"]["id"]
     try:
         handoff = shown["handoff"]
-        if shown.get("target"):
+        if shown.get("target") or handoff.get("target"):
             raise RuntimeError("epic run work requires epic merge permission")
         if shown["issue"].get("lane") not in ("routine", "standard"):
             raise RuntimeError("assured-lane or unknown lane requires Mark")

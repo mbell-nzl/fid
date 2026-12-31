@@ -59,6 +59,15 @@ func validateReviewRound(tx *sql.Tx, event Event) error {
 	if err != nil {
 		return err
 	}
+	h, err := reviewrecord.LatestHandoff(tx, r.TaskID)
+	if err != nil {
+		return err
+	}
+	if h.Target != nil || r.Verdict == "CHANGES" {
+		if err := requireRecordedRunHandoff(tx, h); err != nil {
+			return err
+		}
+	}
 	ends, err := ReviewClaimEndEffects(tx, r.TaskID, r.Stream, r.At)
 	if err != nil {
 		return err

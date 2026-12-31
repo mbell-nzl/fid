@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess as sp
 from loop_disk import builder_fid, check_disk_space, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
-from loop_epic import active_run, fetch_default, judged_run_tasks, merge_run_task, pending_attempts, reconcile_pending, refresh_run, target_for
+from loop_epic import active_run, current_judge, fetch_default, judged_run_tasks, merge_run_task, pending_attempts, reconcile_pending, refresh_run, require_current_target, require_handoff, target_for
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -377,7 +377,7 @@ def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handof
             response = fid(cwd, "finding", "answer", finding_id, "--actor", actor, "--text", text)
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)
-def record_review(cwd, actor, model, task_id, path, stream, key):
+def record_review(cwd, actor, model, task_id, path, stream, key, handoff_id):
     def unique_fields(pairs):
         fields = {}
         for name, value in pairs:
@@ -413,7 +413,8 @@ def record_review(cwd, actor, model, task_id, path, stream, key):
     input_path.unlink(missing_ok=True)
     with input_path.open("x", encoding="utf-8") as prepared:
         prepared.write(json.dumps(review_input, ensure_ascii=False, separators=(",", ":")))
-    return fid(cwd, "review", "record", task_id, "--input", str(input_path), "--actor", actor, "--idempotency-key", key)
+    return fid(cwd, "review", "record", task_id, "--input", str(input_path), "--actor", actor,
+               "--idempotency-key", key, "--handoff", handoff_id)
 def verify_epics(cwd, actor, status):
     for item in status["needs_you"]:
         if item["kind"] != "epic-validation-verify": continue
@@ -435,9 +436,7 @@ def ci_return_matches_route(cwd, candidate, epic):
         # CI observation takes network round trips. Recheck the run and
         # judge immediately before recording the return.
         latest = fid(cwd, "status")
-        current = active_run(latest)
-        if not current or target_for(current) != expected or current["state"] != "current":
-            raise RuntimeError(f"epic run {epic['id']} changed during CI observation; inspect fid status")
+        current = require_current_target(latest, expected)
         judged_run_tasks(current, latest)
     return True
 
@@ -467,6 +466,10 @@ def return_failed_ci(cwd, actor, status, *, epic=None):
                 # since observation. Re-selection reads the current ledger.
                 if error.code != "transition-not-permitted":
                     raise
+                if epic is not None:
+                    latest = fid(cwd, "status")
+                    current = require_current_target(latest, target_for(epic))
+                    judged_run_tasks(current, latest)
                 print(f"CI return: {task}: {error}", flush=True)
                 break
             if type(receipt["returned"]) is not bool:
@@ -494,7 +497,7 @@ def done(cwd, actor, status=None):
         if item["kind"] in ("merge", "approval") and item["subject"]["id"] not in returned:
             shown = fid(cwd, "show", item["subject"]["id"])
             if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
-            if shown.get("target"):
+            if shown.get("target") or shown["handoff"].get("target"):
                 continue
             pr = shown["handoff"]["pr"]
             try:
@@ -504,6 +507,11 @@ def done(cwd, actor, status=None):
                 print(f"merge: {shown['issue']['id']}: left for Mark; PR read: {error}", flush=True)
                 continue
             if draft:
+                latest = fid(cwd, "show", item["subject"]["id"])
+                h = latest["handoff"]
+                if (latest.get("target") or not h or h.get("target")
+                        or h["id"] != shown["handoff"]["id"]):
+                    continue
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
             if item["kind"] == "merge":
                 try:
@@ -899,9 +907,8 @@ def update_heartbeat(cwd, hold):
 
 def clean_default_update(cwd, actor, model, work, hold, output, branch):
     if run(cwd, "git", "status", "--porcelain"): return False
-    prior = fid(cwd, "show", work["task"]["id"])["handoff"]
-    if not prior or prior["id"] != work["rework"]["handoff_id"]:
-        raise RuntimeError("default update hand-off changed")
+    task = work["task"]["id"]
+    prior = require_handoff(fid(cwd, "show", task), None, work["rework"]["handoff_id"])
     with update_heartbeat(cwd, hold):
         merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
         if merged.returncode not in (0, 1):
@@ -920,8 +927,10 @@ def clean_default_update(cwd, actor, model, work, hold, output, branch):
         if (run(cwd, "git", "status", "--porcelain") or run(cwd, "git", "rev-parse", "HEAD") != head or
                 run(cwd, "git", "branch", "--show-current") != branch):
             raise RuntimeError("default update checks changed the task branch or tree")
+        require_handoff(fid(cwd, "show", task), None, prior["id"])
         run(cwd, "git", "push", "-u", "origin", branch)
-    fid(cwd, "handoff", *hold, "--pr", prior["pr"], "--idempotency-key", output.name + "-update-handoff")
+    require_handoff(fid(cwd, "show", task), None, prior["id"])
+    fid(cwd, "handoff", *hold, "--pr", prior["pr"], "--idempotency-key", output.name + "-update-handoff", "--run-id", "")
     print(f"updated {work['task']['id']} without a builder session", flush=True)
     return True
 
@@ -1102,6 +1111,54 @@ def require_epic_acceptance(status, accepted):
         raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
 
 
+def require_builder_publication(cwd, task, target, prior, hold):
+    # The agent, checks, and remote PR operations can each outlast a run's
+    # permission. Check the selected route before publishing any task work.
+    if target is not None:
+        require_current_target(fid(cwd, "status"), target)
+    shown = fid(cwd, "show", task["id"])
+    if shown.get("target") != target:
+        raise RuntimeError("task target changed before publication; inspect fid status")
+    if target is None:
+        return
+    working = shown.get("working")
+    if (shown["issue"]["status"] != "in_progress" or not working
+            or working["hold_id"] != hold[1] or not working["here"] or working["lapsed"]):
+        raise RuntimeError("builder's reservation changed before publication; inspect fid status")
+    if (shown["handoff"] or {}).get("id") != (prior or {}).get("id"):
+        raise RuntimeError("task hand-off changed before publication; inspect fid status")
+    if prior and prior.get("target") == target:
+        current_judge(task["id"], shown.get("judge_rounds", ()))
+
+
+def publish_task(cwd, task, expected_target, branch, prior, head, body, output, hold):
+    list_prs = ("gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url")
+    if expected_target:
+        prs = json.loads(run(cwd, *list_prs))
+        if len(prs) > 1:
+            raise RuntimeError("task branch has more than one open PR; reconcile the run")
+        if prs:
+            existing = json.loads(run(cwd, "gh", "pr", "view", prs[0]["url"], "--repo", REPO, "--json", "baseRefName"))
+            if existing["baseRefName"] != expected_target["branch"]:
+                raise RuntimeError("existing task PR targets another branch; reconcile the run")
+    require_builder_publication(cwd, task, expected_target, prior, hold)
+    run(cwd, "git", "push", "-u", "origin", branch)
+    if not expected_target:
+        prs = json.loads(run(cwd, *list_prs))
+    target_args = ["--base", expected_target["branch"]] if expected_target else []
+    if prs:
+        pr = prs[0]["url"]
+        require_builder_publication(cwd, task, expected_target, prior, hold)
+        run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+    else:
+        title = pr_title(cwd, task, expected_target)
+        require_builder_publication(cwd, task, expected_target, prior, hold)
+        pr = run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, *target_args, "--title", title, "--body-file", str(body))
+    stop_if_head_returned(cwd, prior["head"] if prior else None, head, output)
+    require_builder_publication(cwd, task, expected_target, prior, hold)
+    run_id = expected_target["run_id"] if expected_target else ""
+    fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff", "--run-id", run_id)
+
 def main(run_id=None, *, accepted=False):
     global ACTIVE
     for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
@@ -1225,7 +1282,7 @@ def main(run_id=None, *, accepted=False):
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
                 raise RuntimeError("review agent changed the head or left uncommitted changes")
-            recorded = record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
+            recorded = record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name, work["review"]["handoff"]["id"])
             if run_id is not None and role == "judge":
                 judge = recorded["round"]
                 if judge.get("sealed") or judge["verdict"] not in ("MERGE", "HOLD"):
@@ -1254,24 +1311,8 @@ def main(run_id=None, *, accepted=False):
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
             stop_if_head_returned(cwd, previous_head, head, output)
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
-            list_prs = ("gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url")
-            if expected_target:
-                prs = json.loads(run(cwd, *list_prs))
-                if len(prs) > 1:
-                    raise RuntimeError("task branch has more than one open PR; reconcile the run")
-                if prs:
-                    existing = json.loads(run(cwd, "gh", "pr", "view", prs[0]["url"], "--repo", REPO, "--json", "baseRefName"))
-                    if existing["baseRefName"] != expected_target["branch"]:
-                        raise RuntimeError("existing task PR targets another branch; reconcile the run")
-            run(cwd, "git", "push", "-u", "origin", branch)
-            if not expected_target:
-                prs = json.loads(run(cwd, *list_prs))
-            target_args = ["--base", expected_target["branch"]] if expected_target else []
-            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, *target_args, "--title", pr_title(cwd, context["task"], expected_target), "--body-file", str(body))
-            if prs:
-                run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
-            stop_if_head_returned(cwd, previous_head, head, output)
-            fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
+            publish_task(cwd, context["task"], expected_target, branch, prior, head, body, output, hold)
+
         ACTIVE = None
         if run_id is None:
             return_failed_ci(build, actors[0], fid(build, "status"))
