@@ -14,6 +14,16 @@ import (
 
 func TestPreApprovalRehearsalEpicHistoryCherryPickMergeSource(t *testing.T) {
 	t.Parallel()
+	for _, encoding := range []string{"UTF-8", "UTF-16LE"} {
+		t.Run(encoding, func(t *testing.T) {
+			t.Parallel()
+			testEpicHistoryCherryPickMergeSource(t, encoding)
+		})
+	}
+}
+
+func testEpicHistoryCherryPickMergeSource(t *testing.T, encoding string) {
+	t.Helper()
 	var source string
 	m := newEpicPermitFixtureWithWork(t, "human:mark", "assured", true, true, true, nil, nil, func(f *statusFixture) string {
 		base := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
@@ -44,6 +54,9 @@ func TestPreApprovalRehearsalEpicHistoryCherryPickMergeSource(t *testing.T) {
 	replayed := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
 	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
 	m.greenDefault(t, replayed)
+	// Only change how Git displays commit messages. The source marker,
+	// commit graph, branch tips and open PR are identical in either case.
+	identityGit(t, m.f.workspace, "config", "--local", "i18n.logOutputEncoding", encoding)
 	assertRefusal := func(err error) {
 		t.Helper()
 		if err == nil || !strings.Contains(err.Error(), m.task) || !strings.Contains(err.Error(), source) || !strings.Contains(err.Error(), replayed) || !strings.Contains(err.Error(), "named as a cherry-pick source") {

@@ -249,7 +249,9 @@ func replayEvidence(root string, commit historyChange, changes []recordedChange,
 // A cherry-pick can declare its source even if the resulting patch differs.
 // Treat that explicit provenance as reason to stop for reconciliation.
 func cherryPickSources(root, commit string, sources map[string][]recordedChange) ([]recordedChange, error) {
-	message, err := historyGit(root, "show", "-s", "--no-notes", "--no-show-signature", "--format=%B", commit)
+	// Pin the output encoding so the repository's log display settings
+	// cannot change the interpretation of the source line.
+	message, err := historyGit(root, "show", "-s", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--format=%B", commit)
 	if err != nil {
 		return nil, err
 	}
