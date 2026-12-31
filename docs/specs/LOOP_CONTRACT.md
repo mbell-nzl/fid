@@ -666,11 +666,15 @@ configured executable (`LOOP_FID`, default `fid`) is copied at launch into
 a private temporary directory outside worktrees. Before its first fid
 invocation, each launcher verifies the copy's digest against the current
 or rollback digest in the user's `accepted-build.json`. A restart repeats
-the verification. A missing record prevents launching an epic run and
-prevents using an executable from a worktree or `/tmp/fid`. Ordinary
-projects without an installation record can use a configured executable
-outside those locations. The copy is passed by absolute path to the loop
-and agents, through the existing disk-space guard where configured, and
+the verification. A missing record prevents launching an epic run,
+recovering an unobserved epic merge after withdrawal, and using an
+executable from a worktree or `/tmp/fid`. Ordinary projects without an
+installation record can use a configured executable outside those
+locations. In that case, first read `status` and refuse an open `epic_run`
+or any pending `epic_merge` across the project before ordinary `next`
+and `done` calls. Recheck the subsequent status before reconciliation.
+The copy is passed by absolute path to the loop and agents, through the
+existing disk-space guard where configured, and
 retained through interruption cleanup. A checkout or `make build` can
 replace the original path without changing the running loop's executable.
 No loop step installs or accepts a build.

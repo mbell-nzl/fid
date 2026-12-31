@@ -40,16 +40,19 @@ def run_tasks(status):
         yield from epic["tasks"]
 
 
+def pending_attempts(status):
+    for task in run_tasks(status):
+        receipt = task.get("epic_merge")
+        if receipt and receipt["observation"] is None:
+            yield task, receipt["attempt"]["id"]
+
+
 def reconcile_pending(cwd, actor, status, *, fid):
     """Resolve any sent attempt in scope, including one after withdrawal."""
     observed = False
-    for task in run_tasks(status):
+    for task, attempt in pending_attempts(status):
         if os.getenv("LOOP_EPIC") and task["epic_id"] != os.environ["LOOP_EPIC"]:
             continue
-        receipt = task.get("epic_merge")
-        if not receipt or receipt["observation"] is not None:
-            continue
-        attempt = receipt["attempt"]["id"]
         result = fid(cwd, "merge", "epic-observe", task["id"], attempt, "--actor", actor)
         if result["attempt_id"] != attempt or result["in_epic"] is not True:
             raise RuntimeError(f"epic merge attempt {attempt}: observation did not verify the merge")

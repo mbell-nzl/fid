@@ -3130,8 +3130,13 @@ os.statvfs = statvfs
                     self.assertGreaterEqual(sum(c[0] == "fid" and "heartbeat" in c[2] for c in calls), 2)
                 else:
                     self.assertFalse(any(c[0] == "agent" for c in calls))
-                    if scenario != "empty-done":
-                        self.assertEqual([c[2][1] for c in calls if c[0] == "fid"], ["next"])
+                    # Missing installation evidence requires a status probe
+                    # before selection. Invalid replies still stop before any
+                    # further operation, claim or agent session.
+                    expected = (["status"] if scenario in ("version", "nonzero") else
+                                ["status", "next", "done"] if scenario == "empty-done" else
+                                ["status", "next"])
+                    self.assertEqual([c[2][1] for c in calls if c[0] == "fid"], expected)
 
     def test_usage_is_attempted_after_failed_agent_before_park(self):
         result, calls = self.run_loop("slow-heartbeat")
@@ -3217,14 +3222,16 @@ os.statvfs = statvfs
                         batches[-1].append(args)
                 expected = {task for task, (kind, epic, _) in READY_TASKS.items()
                             if kind in ("merge", "approval") and (scenario == "ready-unscoped" or epic == "FID-epic")}
-                self.assertEqual(len(batches), 3, "startup and idle must both reconcile")
-                for batch in batches[1:]:
+                self.assertEqual(len(batches), 4, "acceptance probe, startup and idle status reads")
+                self.assertEqual(batches[:2], [[], []], "no GitHub calls during the acceptance probe")
+                startup, idle = batches[2:]
+                for batch in (startup, idle):
                     viewed = {args[2].rsplit("/", 1)[1] for args in batch if args[:2] == ["pr", "view"]}
                     self.assertEqual(viewed, expected)
                     self.assertTrue(all(args[3:5] == ["--repo", "test/project"] for args in batch))
-                readied = [args[2].rsplit("/", 1)[1] for args in batches[1] if args[:2] == ["pr", "ready"]]
+                readied = [args[2].rsplit("/", 1)[1] for args in startup if args[:2] == ["pr", "ready"]]
                 self.assertCountEqual(readied, expected - {"FID-already-ready"})
-                self.assertFalse(any(args[:2] == ["pr", "ready"] for args in batches[2]), "idle must leave ready PRs alone")
+                self.assertFalse(any(args[:2] == ["pr", "ready"] for args in idle), "idle must leave ready PRs alone")
 
     def test_heartbeat_finishes_before_parking(self):
         result, calls = self.run_loop("slow-heartbeat")

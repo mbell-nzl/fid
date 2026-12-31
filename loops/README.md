@@ -363,12 +363,16 @@ first fid call. It verifies the copy's SHA-256 against the current or
 rollback digest in the user's `accepted-build.json` on every invocation,
 including after a restart. Git checkout and shared build output such as
 `/tmp/fid` can replace the original file while the loop runs. A missing
-installation record also prevents launching a pre-approved run or using an
-executable from a worktree or `/tmp/fid`. Ordinary projects without an
-installation record can still use an executable in a stable external
-location. Every role receives the private executable, through the storage
-guard where configured. The copy survives interruption cleanup and is
-removed on exit. The loop performs no build installation or acceptance.
+installation record prevents launching a pre-approved run, recovering a
+pending epic merge (even after withdrawal), or using an executable from a
+worktree or `/tmp/fid`. With a stable external executable and no installation
+record, the launcher reads status before any ordinary `next` or `done` call.
+An open run or unobserved epic merge attempt anywhere in the project stops
+startup. It checks the subsequent status again before reconciling attempts.
+Ordinary projects without an installation record can still use a stable
+external executable. Every role receives the private executable, through
+the storage guard where configured. The copy survives interruption cleanup
+and is removed on exit. The loop performs no build installation or acceptance.
 
 The loop reconciles pending attempts before verifying the branch history.
 It creates the initial `epic/<ID>` branch at its recorded starting commit

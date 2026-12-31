@@ -407,22 +407,58 @@ class EpicLoopTest(unittest.TestCase):
                     self.assertEqual(subprocess.check_output([os.environ["LOOP_FID"]], text=True), "rollback")
 
     def test_preapproved_route_requires_installation_evidence(self):
+        open_run = copy.deepcopy(self.status)
+        del self.status["epic_run"]
+        self.task["epic_merge"] = {"attempt": {"id": "EMA-task"}, "observation": None}
         with mock.patch.object(loop, "agent_settings"), \
                 mock.patch.object(loop, "run", return_value="/practice"), \
-                mock.patch.object(loop, "next_work") as next_work, \
-                mock.patch.object(loop, "done_batch"), \
-                mock.patch.object(loop, "print_pending", return_value=self.status), \
                 mock.patch.object(loop, "launch_epic_loop") as launch, \
-                mock.patch.object(loop, "require_trusted_runtime", side_effect=AssertionError(
-                    "unaccepted child reached trusted runtime")) as trusted:
-            with self.assertRaisesRegex(RuntimeError, "a pre-approved epic requires an accepted fid executable"):
+                mock.patch.object(loop, "require_trusted_runtime") as trusted:
+            for state, status in (("open", open_run), ("pending", self.status)):
+                # Even a differently scoped loop runs an unscoped done batch.
+                for scope in ("FID-epic", "FID-other"):
+                    def status_only(cwd, *args):
+                        self.assertEqual(args, ("status",), "unaccepted startup ran another fid command")
+                        return status
+                    with self.subTest(state=state, scope=scope), \
+                            mock.patch.dict(os.environ, {"LOOP_EPIC": scope}), \
+                            mock.patch.object(loop, "fid", side_effect=status_only) as fid:
+                        with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
+                            loop.main(accepted=False)
+                        fid.assert_called_once_with("/practice", "status")
+                        launch.assert_not_called()
+            with mock.patch.object(loop, "fid") as fid:
+                with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
+                    loop.main(self.epic["id"], accepted=False)
+                trusted.assert_not_called()
+                fid.assert_not_called()
+
+    def test_unaccepted_restart_checks_new_pending_attempt_before_observing(self):
+        # An observed historical merge does not require acceptance. A later
+        # status read can see another sent attempt after the ordinary batch.
+        del self.status["epic_run"]
+        self.status["in_progress"]["epics"][0]["tasks"].append({
+            "id": "FID-earlier", "epic_id": "FID-epic", "status": "in_epic",
+            "epic_merge": {"attempt": {"id": "EMA-earlier"}, "observation": {"in_epic": True}}})
+        before = copy.deepcopy(self.status)
+        self.task["epic_merge"] = {"attempt": {"id": "EMA-task"}, "observation": None}
+        statuses = iter((before, self.status))
+
+        def fid_reply(cwd, *args):
+            if args == ("status",):
+                return next(statuses)
+            if args[0] == "next":
+                return {"kind": "none"}
+            if args[0] == "done":
+                return {"outcomes": []}
+            self.fail(f"unaccepted startup ran {args}")
+
+        with mock.patch.object(loop, "agent_settings"), \
+                mock.patch.object(loop, "run", return_value="/practice"), \
+                mock.patch.object(loop, "fid", side_effect=fid_reply) as fid:
+            with self.assertRaisesRegex(RuntimeError, "requires an accepted fid executable"):
                 loop.main(accepted=False)
-            launch.assert_not_called()
-            next_work.reset_mock()
-            with self.assertRaisesRegex(RuntimeError, "a pre-approved epic requires an accepted fid executable"):
-                loop.main(self.epic["id"], accepted=False)
-            trusted.assert_not_called()
-            next_work.assert_not_called()
+            self.assertEqual([call.args[1] for call in fid.call_args_list], ["status", "next", "done", "status"])
 
     def test_shared_build_output_requires_installation_evidence(self):
         with tempfile.TemporaryDirectory(prefix="fid-accepted-shared-") as tmp:

@@ -52,6 +52,9 @@ func traceRehearsalFID() error {
 	if kind == "forbidden" {
 		return fmt.Errorf("loop tried to accept a build")
 	}
+	if os.Getenv("STUB_STOP_EPIC_OBSERVE") != "" && len(args) >= 3 && slices.Equal(args[:3], []string{"--json", "merge", "epic-observe"}) {
+		return fmt.Errorf("fixture stopped before epic merge observation")
+	}
 	if os.Getenv("STUB_INTERRUPT_BUILDER") != "" && len(args) >= 2 && slices.Equal(args[:2], []string{"--json", "park"}) {
 		return waitForRehearsalPark(state)
 	}

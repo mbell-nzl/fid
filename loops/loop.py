@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess as sp
 from loop_disk import builder_fid, check_disk_space, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
-from loop_epic import active_run, fetch_default, judged_run_tasks, merge_run_task, reconcile_pending, refresh_run, target_for
+from loop_epic import active_run, fetch_default, judged_run_tasks, merge_run_task, pending_attempts, reconcile_pending, refresh_run, target_for
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -1073,6 +1073,14 @@ def advance_epic(cwd, actor, epic, status):
     return False
 
 
+def require_epic_acceptance(status, accepted):
+    # A withdrawn run can still have a sent merge awaiting observation.
+    # The startup done batch is project-wide, so check the whole project
+    # even when LOOP_EPIC limits the loop's subsequent work.
+    if not accepted and (status.get("epic_run") or any(pending_attempts(status))):
+        raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
+
+
 def main(run_id=None, *, accepted=False):
     global ACTIVE
     for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
@@ -1087,14 +1095,17 @@ def main(run_id=None, *, accepted=False):
         if not accepted:
             raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
         require_trusted_runtime(build)
+    if not accepted:
+        # Preserve the ordinary-project route without installation evidence.
+        # Its status probe must rule out epic work before next or done.
+        require_epic_acceptance(fid(build, "status"), accepted)
     next_work(build, actors[0], models[0])
     if run_id is None:
         done_batch(build, actors[0])
     initial_status = print_pending(build)
+    require_epic_acceptance(initial_status, accepted)
     epic = active_run(initial_status)
     if run_id is None and epic:
-        if not accepted:
-            raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
         launch_epic_loop(build, epic)
         return
     if run_id is not None:
