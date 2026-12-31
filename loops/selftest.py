@@ -2052,9 +2052,14 @@ os.statvfs = statvfs
                         if requests == at:
                             raise RuntimeError("HTTP 404")
                     return json.dumps(replies[args[2]])
+                record = mock.Mock(return_value={"returned": True})
+                def fid_reply(cwd, *args):
+                    if args == ("show", candidate["task_id"]):
+                        return {"handoff": {"id": candidate["handoff_id"], "head": head, "pr": pr}}
+                    return record(cwd, *args)
                 with mock.patch.dict(os.environ, {"LOOP_EPIC": ""}), mock.patch.object(loop, "REPO", repo), \
                         mock.patch.object(loop, "run", side_effect=gh), \
-                        mock.patch.object(loop, "fid", return_value={"returned": True}) as record, \
+                        mock.patch.object(loop, "fid", side_effect=fid_reply), \
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [{**candidate, "required_checks": required}]})
                 self.assertGreaterEqual(requests, at)
@@ -2117,6 +2122,8 @@ os.statvfs = statvfs
         }
         recorded = []
         def record(_cwd, *args):
+            if args == ("show", candidate["task_id"]):
+                return {"handoff": {"id": candidate["handoff_id"], "head": head, "pr": pr}}
             recorded.append(args[args.index("--check") + 1])
             return {"task_id": candidate["task_id"], "id": "CFR-123abc", "returned": recorded[-1] == "security"}
         with mock.patch.dict(os.environ, {"LOOP_EPIC": ""}), mock.patch.object(loop, "REPO", repo), \
@@ -2153,9 +2160,14 @@ os.statvfs = statvfs
                 {"id": 456, "run_id": 123, "head_sha": head, "name": "quality", "status": "completed",
                  "conclusion": "failure", "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/42"}]}],
         }
+        record = mock.Mock(return_value={"returned": True})
+        def fid_reply(cwd, *args):
+            if args == ("show", selected["task_id"]):
+                return {"handoff": {"id": selected["handoff_id"], "head": head, "pr": pr}}
+            return record(cwd, *args)
         with mock.patch.dict(os.environ, {"LOOP_EPIC": "FID-selected"}), mock.patch.object(loop, "REPO", repo), \
                 mock.patch.object(loop, "run", side_effect=lambda _cwd, *args: json.dumps(replies[args[2]])) as gh, \
-                mock.patch.object(loop, "fid", return_value={"returned": True}) as record:
+                mock.patch.object(loop, "fid", side_effect=fid_reply):
             returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [unrelated, selected]})
         self.assertEqual(returned, {"FID-123abc"})
         self.assertCountEqual([call.args[3] for call in gh.call_args_list], list(replies) * 2)

@@ -86,7 +86,8 @@ def workflow(pr):
     return {"id": 100 + number, "run_attempt": 1, "workflow_id": 8, "name": "ci",
             "path": ".github/workflows/ci.yml", "event": "pull_request",
             "head_sha": pr["headRefOid"], "head_branch": pr["headRefName"],
-            "status": "completed", "conclusion": "success", "html_url": run_url(100 + number),
+            "status": "completed", "conclusion": "failure" if os.getenv("STUB_FAIL_QUALITY") else "success",
+            "html_url": run_url(100 + number),
             "pull_requests": [{"number": number, "head": {"ref": pr["headRefName"], "sha": pr["headRefOid"]},
                                "base": {"ref": pr["baseRefName"], "sha": pr["baseRefOid"]}}]}
 
@@ -98,9 +99,13 @@ def collection(field, items, **extra):
 def checks(pr):
     if pr["isDraft"]:
         return []
-    return [{"name": name, "id": pr["number"] * 1000 + i, "head_sha": pr["headRefOid"],
+    runs = [{"name": name, "id": pr["number"] * 1000 + i, "head_sha": pr["headRefOid"],
              "status": "completed", "conclusion": "success", "completed_at": FINISHED,
              "app": {"id": 15368}} for i, name in enumerate(CHECKS, 1)]
+    if os.getenv("STUB_FAIL_QUALITY"):
+        quality = next(check for check in runs if check["name"] == "quality")
+        quality.update(conclusion="failure", details_url=run_url(100 + pr["number"]) + f"/job/{quality['id']+10000}")
+    return runs
 
 
 def github_api():
@@ -179,7 +184,7 @@ def github_api():
         elif parts[-1] == "jobs":
             emit(collection("jobs", [
                 {"id": c["id"]+10000, "run_id": 100+pr["number"], "name": c["name"],
-                 "head_sha": pr["headRefOid"], "status": "completed", "conclusion": "success",
+                 "head_sha": pr["headRefOid"], "status": "completed", "conclusion": c["conclusion"],
                  "check_run_url": f"https://api.github.com/repos/{REPO}/check-runs/{c['id']}",
                  "started_at": STARTED, "completed_at": FINISHED} for c in checks(pr)]))
         elif parts[-1] == "artifacts":
@@ -238,6 +243,8 @@ def github_pr():
         pr["tested"] = merge_commit(pr, "CI test merge")
         save_pr(pr)
         log("ready", task=pr["task"], base=pr["baseRefOid"])
+        if os.getenv("STUB_STOP_AFTER_READY"):
+            raise SystemExit("fixture stopped after publishing epic task PR")
     elif action == "comment":
         pr = get_pr(ARGS[2])
         body = Path(arg("--body-file")).read_text()

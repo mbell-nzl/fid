@@ -424,11 +424,30 @@ def verify_epics(cwd, actor, status):
         result = fid(cwd, "epic", "validation", "verify", epic, "--actor", actor, "--idempotency-key", "loop-validation-" + uuid.uuid4().hex)
         print("epic validation:", json.dumps(result), flush=True)
 
-def return_failed_ci(cwd, actor, status):
+def ci_return_matches_route(cwd, candidate, epic):
+    expected = target_for(epic) if epic is not None else None
+    shown = fid(cwd, "show", candidate["task_id"])
+    handoff = shown["handoff"]
+    if (not handoff or (handoff["id"], handoff["head"]) != (candidate["handoff_id"], candidate["head"])
+            or shown.get("target") != expected or handoff.get("target") != expected):
+        return False
+    if epic is not None:
+        # CI observation takes network round trips. Recheck the run and
+        # judge immediately before recording the return.
+        latest = fid(cwd, "status")
+        current = active_run(latest)
+        if not current or target_for(current) != expected or current["state"] != "current":
+            raise RuntimeError(f"epic run {epic['id']} changed during CI observation; inspect fid status")
+        judged_run_tasks(current, latest)
+    return True
+
+
+def return_failed_ci(cwd, actor, status, *, epic=None):
     returned = set()
+    scope = epic["epic_id"] if epic is not None else os.getenv("LOOP_EPIC")
     for candidate in status.get("ci_candidates", []):
         task = candidate["task_id"]
-        if os.getenv("LOOP_EPIC") and candidate["epic_id"] != os.environ["LOOP_EPIC"]:
+        if scope and candidate["epic_id"] != scope:
             continue
         try:
             failures = required_ci_failures(cwd, candidate, run, REPO)
@@ -436,6 +455,8 @@ def return_failed_ci(cwd, actor, status):
             print(f"CI observation: {task}: {error}", flush=True)
             continue
         for failure in failures:
+            if not ci_return_matches_route(cwd, candidate, epic):
+                break
             try:
                 receipt = fid(cwd, "rework", "ci-failure", task, "--actor", actor,
                               "--handoff", candidate["handoff_id"], "--head", candidate["head"],
@@ -1048,7 +1069,7 @@ def epic_step(cwd, actor, run_id):
     if not current or current["id"] != run_id or current["state"] != "current":
         raise RuntimeError(f"epic run {run_id} changed after branch verification; inspect fid status")
     judged_run_tasks(epic, status)
-    if return_failed_ci(cwd, actor, status):
+    if return_failed_ci(cwd, actor, status, epic=epic):
         backup_after_step(cwd)
         return epic, status, True
     return epic, status, False
@@ -1060,7 +1081,7 @@ def advance_epic(cwd, actor, epic, status):
     except RequiredCheckFailed:
         latest = fid(cwd, "status")
         judged_run_tasks(epic, latest)
-        if return_failed_ci(cwd, actor, latest):
+        if return_failed_ci(cwd, actor, latest, epic=epic):
             backup_after_step(cwd)
             return True
         raise

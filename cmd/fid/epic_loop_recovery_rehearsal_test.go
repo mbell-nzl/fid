@@ -104,3 +104,64 @@ func TestPreApprovalRehearsalLoopRestartRequiresAcceptanceForRecovery(t *testing
 		t.Fatalf("accepted restart observed %d times and backed up %d times, want one each", observed, backedUp)
 	}
 }
+
+func TestPreApprovalRehearsalLoopRestartSkipsWithdrawnCIFailure(t *testing.T) {
+	t.Parallel()
+	r := newEpicLoopRehearsal(t)
+	f, task := r.ledger, r.fixture.first
+	run := func(settings ...string) ([]byte, error) {
+		cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(r.fixture.repository, "loops/loop.py"))
+		cmd.Dir, cmd.Env = f.workspace, append(slices.Clone(r.env), settings...)
+		return cmd.CombinedOutput()
+	}
+	out, err := run("STUB_STOP_AFTER_READY=1")
+	if err == nil || !strings.Contains(string(out), "fixture stopped after publishing epic task PR") {
+		t.Fatalf("first invocation did not stop after publishing the draft: %v\n%s", err, out)
+	}
+	assertEpicTaskState(t, f.workspace, task, "in_review")
+	lifecycleResult(t, f.run("--json", "epic", "withdraw", r.fixture.epic, "--actor", "human:mark", "--reason", "Stop before merge"), "epic.withdraw")
+	shown, _ := lifecycleResult(t, f.run("--json", "show", task), "issue.show")
+	if shown["target"] == nil || shown["epic_merge"] != nil {
+		t.Fatalf("expected a withdrawn run target without a merge attempt: %v", shown)
+	}
+	status, _ := lifecycleResult(t, f.run("--json", "status"), "project.status")
+	if status["epic_run"] != nil || status["ci_candidates"] == nil {
+		t.Fatalf("expected a withdrawn hand-off still eligible for CI observation: %v", status)
+	}
+
+	installed := filepath.Join(r.state, "installed-fid")
+	unaccepted := filepath.Join(r.state, "unaccepted-fid")
+	writeDoneExecutable(t, unaccepted, []byte("#!/bin/sh\nexec "+shellLiteral(installed)+" \"$@\"\n"))
+	record := filepath.Join(f.configHome, "fid/accepted-build.json")
+	if err := os.Remove(record); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(r.state, "calls.jsonl")
+	for _, executable := range []string{unaccepted, installed} {
+		before := string(mustReadCommandFile(t, calls))
+		events := startEventCount(t, f.workspace)
+		out, err = run("LOOP_FID="+executable, "STUB_FAIL_QUALITY=1")
+		if err != nil {
+			t.Fatalf("restart of withdrawn run: %v\n%s", err, out)
+		}
+		after := strings.TrimPrefix(string(mustReadCommandFile(t, calls)), before)
+		for _, line := range strings.Split(strings.TrimSpace(after), "\n") {
+			var row struct {
+				Kind string
+				Args []string
+			}
+			if err := json.Unmarshal([]byte(line), &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Kind == "merge" || row.Kind == "ready" || row.Kind == "agent" ||
+				(row.Kind == "fid" && len(row.Args) >= 3 && slices.Equal(row.Args[:3], []string{"--json", "rework", "ci-failure"})) {
+				t.Errorf("restart attempted to advance withdrawn work: %s", line)
+			}
+		}
+		if startEventCount(t, f.workspace) != events {
+			t.Errorf("restart with %s changed the ledger", filepath.Base(executable))
+		}
+		assertEpicTaskState(t, f.workspace, task, "in_review")
+		writeBackupTestFile(t, record, r.acceptance)
+	}
+}

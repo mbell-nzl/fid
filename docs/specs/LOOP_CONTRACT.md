@@ -657,7 +657,12 @@ ready for consideration or an attempt awaiting reconciliation.
 `epic_merge.attempt` includes its `id` and
 `permit.request.target.run_id`. `epic_merge.observation` is null while
 the GitHub result is unknown. These fields are additive. The loop also uses
-the current `ci_candidates` for configured checks.
+the current `ci_candidates` for configured checks. Before recording a
+confirmed CI failure, the loop reads `show` for the same hand-off ID and
+head. Ordinary CI returns require both the task's `target` and its
+`handoff.target` to be absent, including after withdrawal. The trusted
+epic loop requires both to match its run, then rereads `status` to confirm
+that run is current and check for a current judge HOLD.
 
 With a matching scope, the accepted launcher fetches the default branch
 and runs the epic loop in a private checkout of that commit. All loop

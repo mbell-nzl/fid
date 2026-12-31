@@ -383,7 +383,10 @@ immediately and printed by the loop. Assured tasks get both approving
 reviews, even if the ordinary separate-review policy is off. For now a
 HOLD stops the loop with the judge's reason, including when the task also
 has failing CI. The following stop-handling task adds the one automatic
-return.
+return. Ordinary CI returns skip run tasks and run hand-offs, even after
+withdrawal. For a run CI return, the trusted loop checks that both targets
+still match its run and rereads status for the current run and judge after
+confirming the GitHub failure.
 
 Once the task is judged MERGE, the loop checks the open PR's exact head,
 base and target before publishing it. It waits for CI and requests a new

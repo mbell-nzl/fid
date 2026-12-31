@@ -20,6 +20,7 @@ class EpicLoopTest(unittest.TestCase):
         self.target = {"run_id": "EPR-run", "branch": "epic/FID-epic"}
         self.handoff = {"id": "HOF-task", "pr": "https://github.com/test/project/pull/7",
                         "head": "b"*40, "base": "a"*40}
+        self.handoff["target"] = self.target
         self.task = {"id": "FID-task", "epic_id": "FID-epic", "status": "in_review",
                      "judge_rounds": [{"current": True, "handoff_id": "HOF-task", "verdict": "MERGE", "reason": "Ready"}]}
         self.status = {"epic_run": self.epic, "in_progress": {"tasks": [], "epics": [{"tasks": [self.task]}]},
@@ -219,7 +220,10 @@ class EpicLoopTest(unittest.TestCase):
                     self.assertFalse(any(kind == "fid" and args[:2] == ("rework", "ci-failure")
                                          for kind, args in self.calls))
                     self.quality = "failure"
-                    self.assertTrue(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
+                    try:
+                        self.assertTrue(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
+                    except RuntimeError as error:
+                        self.fail(f"confirmed quality failure should return the run task: {error}")
                     backup.assert_called_once_with("/practice")
                     self.assertFalse(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
                 self.assertEqual(sum(kind == "fid" and args[:2] == ("rework", "ci-failure")
@@ -282,6 +286,112 @@ class EpicLoopTest(unittest.TestCase):
         self.assertFalse(any(kind == "fid" and args[:2] in (("rework", "ci-failure"), ("merge", "epic-record"))
                              for kind, args in self.calls))
         self.assertEqual(self.sent(), [])
+
+    def test_ordinary_ci_return_skips_run_targets(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        # The task's current route and the recorded hand-off target are
+        # independent. Either identifying a run excludes ordinary returns.
+        cases = ((self.target, self.target), (self.target, None), (None, self.target))
+        for current, handed in cases:
+            with self.subTest(current=current, handed=handed):
+                self.calls.clear()
+                status = {"ci_candidates": [copy.deepcopy(self.status["ci_candidates"][0])],
+                          "needs_you": []}
+                shown = {"target": current, "handoff": {**self.handoff, "target": handed}}
+                def fid_reply(cwd, *args):
+                    if args == ("show", "FID-task"):
+                        return shown
+                    if args[:2] == ("rework", "ci-failure"):
+                        self.fail("ordinary CI return touched run work")
+                    return self.fid(cwd, *args)
+                with mock.patch.object(loop, "fid", side_effect=fid_reply), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"):
+                    self.assertFalse(loop.done("/practice", "agent:loop", status))
+
+    def test_epic_ci_return_requires_matching_hand_off_target(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        for target in (None, {**self.target, "run_id": "EPR-earlier"},
+                       {**self.target, "branch": "epic/other"}):
+            with self.subTest(target=target):
+                self.handoff["target"] = target
+                candidate = copy.deepcopy(self.status["ci_candidates"][0])
+                def fid_reply(cwd, *args):
+                    if args[:2] == ("rework", "ci-failure"):
+                        self.fail("CI return touched a hand-off outside the current run")
+                    return self.fid(cwd, *args)
+                with mock.patch.object(loop, "fid", side_effect=fid_reply), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"), \
+                        mock.patch.object(loop, "backup_after_step") as backup:
+                    _, _, again = loop.epic_step("/practice", "agent:loop", self.epic["id"])
+                    self.assertFalse(again)
+                    backup.assert_not_called()
+                self.assertEqual(self.status["ci_candidates"], [candidate])
+
+    def test_ci_return_rechecks_handoff_identity(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        ordinary = {**self.handoff, "target": None}
+        for handoff in (None, {**ordinary, "id": "HOF-new"}, {**ordinary, "head": "c"*40}):
+            with self.subTest(handoff=handoff):
+                shown = {"handoff": handoff}
+                def fid_reply(cwd, *args):
+                    if args == ("show", "FID-task"):
+                        return shown
+                    if args[:2] == ("rework", "ci-failure"):
+                        self.fail("CI return touched a replaced hand-off")
+                    return self.fid(cwd, *args)
+                with mock.patch.object(loop, "fid", side_effect=fid_reply), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"):
+                    self.assertEqual(loop.return_failed_ci("/practice", "agent:loop", self.status), set())
+
+    def test_epic_ci_return_rechecks_current_run_after_ci_observation(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        original = loop.required_ci_failures
+        for changed in (None, {**self.epic, "state": "paused"}, {**self.epic, "id": "EPR-new"},
+                        {**self.epic, "branch": "epic/other"}):
+            with self.subTest(changed=changed):
+                self.status["epic_run"] = self.epic
+                def observe(*args):
+                    result = original(*args)
+                    self.status["epic_run"] = changed
+                    return result
+                def fid_reply(cwd, *args):
+                    if args[:2] == ("rework", "ci-failure"):
+                        self.fail("CI return proceeded after the run changed")
+                    return self.fid(cwd, *args)
+                with mock.patch.object(loop, "fid", side_effect=fid_reply), \
+                        mock.patch.object(loop, "run", side_effect=self.run_command), \
+                        mock.patch.object(loop, "REPO", "test/project"), \
+                        mock.patch.object(loop, "required_ci_failures", side_effect=observe), \
+                        mock.patch.object(loop, "backup_after_step") as backup:
+                    with self.assertRaisesRegex(RuntimeError, "epic run EPR-run changed"):
+                        loop.epic_step("/practice", "agent:loop", self.epic["id"])
+                    backup.assert_not_called()
+
+    def test_epic_ci_return_rechecks_judge_after_ci_observation(self):
+        self.pr["isDraft"] = False
+        self.quality = "failure"
+        original = loop.required_ci_failures
+        def observe(*args):
+            result = original(*args)
+            self.task["judge_rounds"][0].update(verdict="HOLD", reason="Judge finished during CI observation")
+            return result
+        with mock.patch.object(loop, "fid", side_effect=self.fid), \
+                mock.patch.object(loop, "run", side_effect=self.run_command), \
+                mock.patch.object(loop, "REPO", "test/project"), \
+                mock.patch.object(loop, "required_ci_failures", side_effect=observe), \
+                mock.patch.object(loop, "backup_after_step") as backup:
+            with self.assertRaisesRegex(RuntimeError, "FID-task: judge HOLD: Judge finished during CI observation"):
+                loop.epic_step("/practice", "agent:loop", self.epic["id"])
+            backup.assert_not_called()
+        self.assertFalse(any(kind == "fid" and args[:2] == ("rework", "ci-failure")
+                             for kind, args in self.calls))
 
     def test_epic_merge_observes_even_a_lost_reply(self):
         self.assertEqual(self.merge(), "merged")
