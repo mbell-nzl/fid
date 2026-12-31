@@ -21,8 +21,12 @@ type recordedChange struct {
 
 // historyChanges reads the delta against each commit's first parent, even for
 // commits reached through other parents of a merge. A root has no such delta.
-func historyChanges(root, base, head string) ([]historyChange, error) {
-	list, err := historyGit(root, "rev-list", "--reverse", "--parents", base+".."+head)
+func historyChanges(root, base, head string, exclude ...string) ([]historyChange, error) {
+	args := []string{"rev-list", "--reverse", "--parents", base + ".." + head}
+	for _, commit := range exclude {
+		args = append(args, "^"+commit)
+	}
+	list, err := historyGit(root, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -65,14 +69,23 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		mergedHeads[merge.Parents[1]] = true
 	}
 	var changes []recordedChange
-	handedOff := map[taskHead]bool{}
+	handedOff := map[recordedChange]bool{}
 	for _, record := range h.Handoffs {
 		if newOnMain[record.Head] {
 			return nil, fmt.Errorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, record.Head, h.Default.Ref)
 		}
-		handedOff[taskHead{TaskID: record.TaskID, Commit: record.Head}] = true
-		comparison := historyChange{Base: record.Base, Head: record.Head}
-		changes = append(changes, recordedChange{historyChange: comparison, Subject: "task " + record.TaskID})
+		singles, err := h.singleTaskChanges(root, record.TaskID, record.Base, record.Head, newOnMain)
+		if err != nil {
+			return nil, err
+		}
+		// A hand-off whose entire history was on main at the run base
+		// contributes no task delta or explicit cherry-pick source.
+		if len(singles) == 0 {
+			continue
+		}
+		comparison := recordedChange{historyChange: historyChange{Base: record.Base, Head: record.Head}, Subject: "task " + record.TaskID}
+		handedOff[comparison] = true
+		changes = append(changes, comparison)
 		// The pending branch's net change can survive even when later
 		// changes undo part of the earlier tasks. Once merged, the epic's
 		// cumulative comparison accounts for that branch instead.
@@ -80,19 +93,15 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 			cumulative := historyChange{Base: h.Start, Head: record.Head}
 			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + record.TaskID})
 		}
-		singles, err := h.singleTaskChanges(root, record.TaskID, record.Base, record.Head, newOnMain)
-		if err != nil {
-			return nil, err
-		}
 		changes = append(changes, singles...)
 	}
 	// A check start records a head but no comparison base. Use the full
-	// comparison from the latest accounted ancestor, including after the
-	// checked version becomes part of the epic, and each single commit since it.
+	// comparison from the latest accounted ancestor, or from where the
+	// old task branch left main before the run. Keep that comparison even
+	// after the checked version becomes part of the epic.
+	// An equal hand-off head can have a different recorded base, so
+	// deduplicate the actual comparisons rather than the head IDs.
 	for _, checked := range h.CheckedHeads {
-		if handedOff[checked] {
-			continue
-		}
 		common, err := h.checkedComparisonBase(root, checked.Commit, accountedBases)
 		if err != nil {
 			return nil, fmt.Errorf("cannot account for checked commit %s of task %s: %w", checked.Commit, checked.TaskID, err)
@@ -100,13 +109,14 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		if common == checked.Commit {
 			continue
 		}
-		if accountedBases[common] {
-			change := historyChange{Base: common, Head: checked.Commit}
-			changes = append(changes, recordedChange{historyChange: change, Subject: "task " + checked.TaskID})
-			if common != h.Start {
-				cumulative := historyChange{Base: h.Start, Head: checked.Commit}
-				changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + checked.TaskID})
-			}
+		change := recordedChange{historyChange: historyChange{Base: common, Head: checked.Commit}, Subject: "task " + checked.TaskID}
+		if handedOff[change] {
+			continue
+		}
+		changes = append(changes, change)
+		if common != h.Start && accountedBases[common] {
+			cumulative := historyChange{Base: h.Start, Head: checked.Commit}
+			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + checked.TaskID})
 		}
 		singles, err := h.singleTaskChanges(root, checked.TaskID, common, checked.Commit, newOnMain)
 		if err != nil {
@@ -139,7 +149,9 @@ func (h BranchHistory) checkedComparisonBase(root, head string, accountedBases m
 // A merge's first-parent delta can contain main's work, so only its
 // identity contributes evidence from the individual commit.
 func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMain map[string]bool) ([]recordedChange, error) {
-	commits, err := historyChanges(root, base, head)
+	// Earlier work already reachable from the run's original main tip
+	// is exempt, even for a hand-off with a still older comparison base.
+	commits, err := historyChanges(root, base, head, h.Start)
 	if err != nil {
 		return nil, fmt.Errorf("cannot account for task %s history at %s: %w", task, head, err)
 	}

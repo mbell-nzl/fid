@@ -89,10 +89,19 @@ head, including another task's PR and a retarget after the merge attempt was
 recorded. Journal admission refuses an
 attempt whose base precedes an already recorded merge. An earlier ordinary
 PR that gains another file and edits the task's own lines after hand-off
-is still caught if GitHub reports its squash merge during the run. An
-ordinary PR merged before the run,
+is still caught if GitHub reports its squash merge during the run. The
+recorded-version rehearsal exercises checks and hand-offs made before the
+run, in a withdrawn earlier run and during the current run, including when
+later checks or distinct replacement PRs supersede them. Each is tested
+against exact commit history, source markers, a single-commit replay and
+a replay of the net complete change with independent additions. Known
+PRs are also independently retargeted and reported merged into main while
+their replacement stays open against the epic. Earlier checked branches
+can start at an older main commit. Work already on main when the run
+starts, records of tasks outside the plan, and an earlier open PR aimed at
+another branch preserve permission. An ordinary PR merged before the run,
 independently advancing the default branch, renewing the plan and rebuilding
-the ledger preserve permission for fully accounted history.
+the ledger also preserve permission for fully accounted history.
 
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit

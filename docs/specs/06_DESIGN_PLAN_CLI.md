@@ -3439,13 +3439,21 @@ introduce their own merge receipts.
 The fetched default tip must descend from the run's starting commit. fid
 checks all commits newly reachable from the default tip for epic merge
 commits, checked heads and task commits, including those reached through a
-second parent. It refuses shallow history. To account for replays under new
-commit IDs, fid uses the complete recorded hand-off comparisons (including
-superseded hand-offs), the checked heads' comparisons from their latest
-accounted first-parent ancestor when one exists, and individual single-parent
-commits in these task histories. fid recovers that comparison base even after
-an intermediate checked head becomes part of a recorded epic merge. A check
-at the accounted base itself introduces no task change. A task-branch
+second parent. It refuses shallow history. Every hand-off and checked head
+of a task in the approved plan counts, including records from before the run,
+from a withdrawn earlier run, and those superseded by later work. To account
+for replays under new commit IDs, fid uses the complete recorded hand-off
+comparisons, the checked heads' comparisons from their latest accounted
+first-parent ancestor and individual single-parent commits in these task
+histories. For a checked branch that left main before the run, the complete
+comparison starts at its common ancestor with the run's starting commit.
+fid recovers the comparison base even after an intermediate checked head
+becomes part of a recorded epic merge. A checked and handed-off head may
+have two different comparison bases; both comparisons count. A check at
+the accounted base itself introduces no task change. Commits already
+reachable from main at the run's starting commit are excluded from individual
+task comparisons and source checks. A hand-off whose whole history was
+already reachable there supplies no replay comparison. A task-branch
 merge's first-parent change is excluded from individual replay
 comparisons because it can contain main's own work. Exact commit identity
 still counts. A commit on main whose Git cherry-pick source line names any

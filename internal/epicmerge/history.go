@@ -69,10 +69,14 @@ func CaptureBranchHistory(q reviewrecord.Queryer, root string, run epicrun.Permi
 	if err := h.accountEpic(root); err != nil {
 		return h, err
 	}
-	if err := h.readHandoffs(q, run); err != nil {
+	members, err := coveredTaskIDs(run)
+	if err != nil {
 		return h, err
 	}
-	if err := h.readCheckedHeads(q, run); err != nil {
+	if err := h.readHandoffs(q, run, members); err != nil {
+		return h, err
+	}
+	if err := h.readCheckedHeads(q, run, members); err != nil {
 		return h, err
 	}
 	return h, nil
@@ -161,9 +165,9 @@ func (h BranchHistory) accountEpic(root string) error {
 	return nil
 }
 
-func (h *BranchHistory) readHandoffs(q reviewrecord.Queryer, run epicrun.Permission) error {
-	// Include earlier hand-offs of a covered task: an old open PR can be
-	// merged on main even after a builder hands off replacement work.
+// Use the same approved membership for both histories, including all
+// records written before this run and those superseded by later work.
+func coveredTaskIDs(run epicrun.Permission) (string, error) {
 	var tasks []string
 	for _, task := range run.Plan.Snapshot.Tasks {
 		if task.Kind == "task" {
@@ -171,10 +175,11 @@ func (h *BranchHistory) readHandoffs(q reviewrecord.Queryer, run epicrun.Permiss
 		}
 	}
 	members, err := json.Marshal(tasks)
-	if err != nil {
-		return err
-	}
-	rows, err := q.Query(`SELECT task_id,record_json FROM handoffs WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`, string(members))
+	return string(members), err
+}
+
+func (h *BranchHistory) readHandoffs(q reviewrecord.Queryer, run epicrun.Permission, members string) error {
+	rows, err := q.Query(`SELECT task_id,record_json FROM handoffs WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`, members)
 	if err != nil {
 		return err
 	}
@@ -197,10 +202,11 @@ func (h *BranchHistory) readHandoffs(q reviewrecord.Queryer, run epicrun.Permiss
 }
 
 // A task can have been checked but not yet handed off when its commit
-// reaches main. Use the captured heads tied to this run as evidence too.
-func (h *BranchHistory) readCheckedHeads(q reviewrecord.Queryer, run epicrun.Permission) error {
+// reaches main. Checks of every covered task count, even before approval
+// and after a newer check or hand-off has been recorded.
+func (h *BranchHistory) readCheckedHeads(q reviewrecord.Queryer, run epicrun.Permission, members string) error {
 	rows, err := q.Query(`SELECT DISTINCT task_id,json_extract(start_json,'$.tree.head') AS head FROM check_starts
- WHERE json_extract(start_json,'$.target.run_id')=? ORDER BY task_id,head`, run.ID)
+ WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY task_id,head`, members)
 	if err != nil {
 		return err
 	}
