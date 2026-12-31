@@ -157,6 +157,15 @@ func VisibleRound(conn Queryer, r Round) (RoundView, error) {
 	if r.Stream != "judge" {
 		return v, nil
 	}
+	// The hand-off's immutable target determines visibility. A later
+	// withdrawal or ordinary hand-off cannot change the published call.
+	var runTask bool
+	if err := conn.QueryRow(`SELECT json_extract(record_json,'$.target.run_id') IS NOT NULL FROM handoffs WHERE id=? AND task_id=?`, r.HandoffID, r.TaskID).Scan(&runTask); err != nil {
+		return v, fmt.Errorf("read judge hand-off target: %w", err)
+	}
+	if runTask {
+		return v, nil
+	}
 	call, err := firstJudgeCall(conn, r)
 	if err != nil {
 		return v, err
@@ -175,6 +184,13 @@ func VisibleRound(conn Queryer, r Round) (RoundView, error) {
 func (v RoundView) JudgeText() string {
 	if v.Sealed {
 		return "Judge call recorded and sealed"
+	}
+	if v.PersonCall == nil {
+		message := fmt.Sprintf("Judge %s: %s", v.Verdict, v.Reason)
+		if v.LaneRaise != nil {
+			message += "; recommended lane " + v.LaneRaise.Lane + ": " + v.LaneRaise.Reason
+		}
+		return message
 	}
 	comparison := "disagree"
 	if v.Agrees != nil && *v.Agrees {
@@ -232,8 +248,8 @@ func RoundSealed(conn Queryer, id string) (bool, error) {
 	if r.Stream != "judge" {
 		return false, nil
 	}
-	c, err := firstJudgeCall(conn, r)
-	return c == nil, err
+	v, err := VisibleRound(conn, r)
+	return v.Sealed, err
 }
 
 // LatestHold drives waiting display independently of the first-call comparison.

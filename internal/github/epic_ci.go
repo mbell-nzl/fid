@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+// EpicCIWaiting reports an unsettled PR CI observation before any merge
+// permission or attempt can be recorded. A failed or mismatching completed
+// observation remains a refusal.
+type EpicCIWaiting struct{ Message string }
+
+func (e *EpicCIWaiting) Error() string { return e.Message }
+
 // EpicCI identifies the current workflow attempt and its tested merge tree.
 // The six job receipts belong to that attempt and to the exact PR head.
 type EpicCI struct {
@@ -64,7 +71,10 @@ func (client *Client) epicWorkflow(ctx context.Context, pr PullRequest) (Workflo
 			current = run
 		}
 	}
-	if current.ID == 0 || current.Status != "completed" || current.Conclusion != "success" {
+	if current.ID == 0 || current.Status != "completed" {
+		return WorkflowRun{}, &EpicCIWaiting{Message: "latest pull request CI workflow has no successful completion"}
+	}
+	if current.Conclusion != "success" {
 		return WorkflowRun{}, fmt.Errorf("latest pull request CI workflow has no successful completion")
 	}
 	if err := client.requireWorkflowPR(ctx, current, pr); err != nil {

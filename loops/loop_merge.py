@@ -9,6 +9,10 @@ class RequiredCheckFailed(RuntimeError):
     """A required check run failed; the return path must confirm it afresh."""
 
 
+class ChecksPending(RuntimeError):
+    """GitHub has not yet reported a complete set of current checks."""
+
+
 def github_checks(cwd, head, required, run, repo):
     endpoint = f"repos/{repo}/commits/{head}"
     # The hand-off URL is on github.com; GH_HOST must not redirect CI or merging.
@@ -37,13 +41,15 @@ def github_checks(cwd, head, required, run, repo):
             raise RequiredCheckFailed(f"GitHub check {name}: {conclusion}")
     if unfinished:
         name, status = next(iter(unfinished.items()))
-        raise RuntimeError(f"GitHub check {name}: unfinished ({status})")
+        raise ChecksPending(f"GitHub check {name}: unfinished ({status})")
     passed = set()
     for name, (_, conclusion) in latest.items():
         # A skipped draft matrix can have a different name from its ready
         # shards. Required checks must still supply explicit success.
         if conclusion == "skipped" and name not in required:
             continue
+        if conclusion == "skipped":
+            raise ChecksPending(f"GitHub check {name}: {conclusion}")
         if conclusion != "success":
             raise RuntimeError(f"GitHub check {name}: {conclusion}")
         passed.add(name)
@@ -54,12 +60,14 @@ def github_checks(cwd, head, required, run, repo):
             raise RuntimeError("GitHub status head differs from ready head")
         # The combined-status endpoint returns the latest status per context.
         for status in page["statuses"]:
+            if status["state"] in ("pending", "expected"):
+                raise ChecksPending(f"GitHub check {status['context']}: {status['state']}")
             if status["state"] != "success":
                 raise RuntimeError(f"GitHub check {status['context']}: {status['state']}")
             passed.add(status["context"])
     missing = sorted(set(required) - passed)
     if missing:
-        raise RuntimeError("GitHub checks missing: " + ", ".join(missing))
+        raise ChecksPending("GitHub checks missing: " + ", ".join(missing))
 
 
 def required_ci_failures(cwd, candidate, run, repo):
@@ -176,6 +184,8 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
     task = shown["issue"]["id"]
     try:
         handoff = shown["handoff"]
+        if shown.get("target"):
+            raise RuntimeError("epic run work requires epic merge permission")
         if shown["issue"].get("lane") not in ("routine", "standard"):
             raise RuntimeError("assured-lane or unknown lane requires Mark")
         readiness = shown.get("merge_readiness")

@@ -17,6 +17,7 @@ import io
 import loop
 from loop_merge import attempt_merge, github_checks, required_ci_failures
 from selftest_leftovers import LeftoversTest
+from selftest_epic import EpicLoopTest
 from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
                             HEARTBEAT_SCENARIOS, JUDGE_PR, MERGE_MISSING, READY_TASKS, reviewer_input)
@@ -3328,6 +3329,7 @@ os.statvfs = statvfs
                      mock.patch.object(loop, "REPO", "test/project"), \
                      mock.patch.object(loop, "ACTIVE", None), \
                      mock.patch.object(loop, "fid", side_effect=fid_reply), \
+                     mock.patch.object(loop, "pin_fid"), \
                      mock.patch.object(loop, "run", side_effect=run_reply), \
                      mock.patch.object(loop, "agent_settings", return_value=(["stub-agent"], "codex")), \
                      mock.patch.object(loop, "instruction_checkout", return_value=contextlib.nullcontext((root, "trusted", env, [root]))), \

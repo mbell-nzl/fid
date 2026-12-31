@@ -35,6 +35,8 @@
     "rework_allowance?.reason": null,
     "rework_allowance?.rounds": null,
     "rework_fingerprint_unchanged?": null,
+    "target?.branch": null,
+    "target?.run_id": null,
     "task.id": null,
     "waiting.kind": null
   }

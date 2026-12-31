@@ -60,8 +60,8 @@ func assertEveryProjectCommandRefuses(t *testing.T, start string, want repositor
 	t.Helper()
 	inputs := t.TempDir()
 	cases := projectCommandRefusalCases(t, start, inputs)
-	if len(cases) != 63 {
-		t.Fatalf("project commands = %d, want every project-opening leaf (63)", len(cases))
+	if len(cases) != 66 {
+		t.Fatalf("project commands = %d, want every project-opening leaf (66)", len(cases))
 	}
 	before := make([]map[string]workspaceSnapshotEntry, len(watched))
 	for index, directory := range watched {
@@ -165,6 +165,8 @@ func projectCommandPositionals(key, inputs string, count int) []string {
 // projectCommandFlags supplies the required flags of leaves without --input.
 func projectCommandFlags(key, outside string) []string {
 	switch key {
+	case "merge epic-record":
+		return []string{"--head", strings.Repeat("a", 40), "--base", strings.Repeat("b", 40), "--handoff", "HOF-aaaaaa", "--pr", "https://github.com/owner/repo/pull/1", "--run-id", "EPR-aaaaaa", "--branch", "epic/FID-aaaaaa"}
 	case "merge record":
 		return []string{"--head", strings.Repeat("a", 40), "--handoff", "HOF-aaaaaa", "--attempt", "attempt"}
 	case "merge finish":

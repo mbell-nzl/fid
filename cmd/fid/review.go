@@ -160,6 +160,12 @@ func reviewFailure(cmd *cobra.Command, operation string, cause error, actor stri
 		argument, allowed = "epic", "a sequential epic with a before-landing validation, green default-branch CI, protected paths and a person on input and error terminals"
 	case "epic.withdraw":
 		argument, allowed = "epic", "an open epic run and a person withdrawing its approval"
+	case "merge.epic-record":
+		argument, allowed = "task", "a permitted epic task merge at the exact hand-off and run target"
+	case "merge.epic-observe":
+		argument, allowed = "attempt", "a recorded epic task merge with a verified GitHub outcome"
+	case "merge.epic-verify":
+		argument, allowed = "run", "a current pre-approved run with accounted, fetched branches"
 	case "merge.record":
 		argument, allowed = "task", "an agent recording a ready hand-off at its exact head"
 	case "merge.finish":

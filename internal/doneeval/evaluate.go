@@ -141,14 +141,14 @@ func evaluateReviews(o *Outcome, s Snapshot) {
 			}
 		}
 	}
-	if s.EffectiveLane() == "assured" {
+	if s.reviewHandoff().Lane == "assured" {
 		evaluateAssured(o, s, profiles, profilesKnown)
 	}
 }
 
 func evaluateAssured(o *Outcome, s Snapshot, profiles []string, profilesKnown bool) {
 	o.NoOtherModelReview = reviewrecord.NoOtherModelReview(s.Task.ID, s.Rounds)
-	if s.Policy == nil || s.Policy.Lanes["assured"].SeparateReviewRequired() {
+	if s.Handoff.Target != nil || s.Policy == nil || s.Policy.Lanes["assured"].SeparateReviewRequired() {
 		evaluateSeparate(o, s, profiles, profilesKnown)
 	}
 	switch s.Approval.State {
@@ -226,6 +226,10 @@ func (s Snapshot) EffectiveLane() string {
 
 func (s Snapshot) reviewHandoff() handoffrecord.Record {
 	h := *s.Handoff
-	h.Lane = s.EffectiveLane()
+	// An epic merge requires reviews for the actual lane even when a
+	// person's waiver lowers the check lane.
+	if h.Target == nil {
+		h.Lane = s.EffectiveLane()
+	}
 	return h
 }

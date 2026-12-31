@@ -3511,6 +3511,42 @@ The run-level gate returns a refusal to stop the caller. The task that builds
 the epic loop will use it between tasks. Normal builds cannot use the gate.
 No new journal record or output field is needed.
 
+### Loop-facing epic task operations (FID-4f6628)
+
+The loop uses these commands with its work actor and the accepted executable.
+Permission and writing are enabled only in a rehearsal build.
+
+```text
+fid merge epic-verify <epic> <run> --actor <actor>
+fid merge epic-record <task> --actor <actor> --handoff <id> --head <sha> --base <sha>
+  --pr <url> --run-id <id> --branch <branch>
+fid merge epic-observe <task> <attempt> --actor <actor>
+```
+
+The branch verification command invokes `VerifyEpicRunBranches` and returns
+the epic and run IDs. The record command calls `PrepareEpicMerge` followed
+by `RecordEpicMergeAttempt` for the exact request. Its success result is
+the new immutable attempt with its permit. Unsettled PR CI returns
+`done-ci-waiting` without recording an attempt. All other permission refusals
+also prevent a send. The caller may only send once following a newly
+recorded attempt. The observe command calls `ObserveEpicMerge` and returns
+the verified observation. An unknown result remains pending, including
+after a lost reply. A confirmed mismatch or unmerged closure is durably
+recorded and refused. These operations reuse the existing attempt and
+observation event families.
+
+`status` includes `epic_run` while a run is open, containing its original
+ID, epic ID, branch, starting base ref and commit, repository, current state
+and any change reasons. The full approval remains on epic show.
+
+The recorded run target on a task hand-off makes its judge round visible
+immediately in JSON, text and PR delivery, with no synthetic person call.
+A later withdrawal, rework or rebuild preserves that visibility. Ordinary
+task judges retain their sealed shadow comparison. The whole-epic judge
+continues to use its own sealing rule. The loop schedules both Assured
+review sessions for a run, including when ordinary policy disables the
+separate review or an individual waiver lowers the check lane.
+
 ### Whole-epic review evidence (FID-43beae)
 
 In a rehearsal build, the internal writers

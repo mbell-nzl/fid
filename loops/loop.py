@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, sys, tempfile, threading, time, unicodedata, uuid
+import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, shutil, sys, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
 from loop_disk import builder_fid, check_disk_space, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
+from loop_epic import active_run, fetch_default, merge_run_task, reconcile_pending, refresh_run, target_for
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -124,7 +125,7 @@ def task_branch(task):
     stem = task_stem(task)
     title = task["title"].removeprefix(stem)
     return "reset-" + stem + "-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
-def pr_title(cwd, task, target=None):
+def task_base(cwd, target):
     if target is None:
         base = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD")
     else:
@@ -141,6 +142,10 @@ def pr_title(cwd, task, target=None):
             break
         else:
             raise RuntimeError(f"task target {ref} is unavailable")
+    return base
+
+def pr_title(cwd, task, target=None):
+    base = task_base(cwd, target)
     subjects = run(cwd, "git", "log", "--reverse", "--format=%s", base + "..HEAD").splitlines()
     if not subjects: raise RuntimeError("PR title requires a commit on the task branch")
     subject = next((s for s in subjects if re.match(r"^feat(?:\([^)]+\))?!?:", s)), subjects[0])
@@ -452,17 +457,24 @@ def return_failed_ci(cwd, actor, status):
     return returned
 
 
-def done(cwd, actor):
+def done_batch(cwd, actor):
     for outcome in fid(cwd, "done", "--actor", actor)["outcomes"]:
         if outcome["status"] not in ("completed", "waiting", "refused", "github-unavailable"): raise RuntimeError(f"unknown done outcome: {outcome!r}")
         print("done:", json.dumps(outcome), flush=True)
-    status = print_pending(cwd)
+
+
+def done(cwd, actor, status=None):
+    if status is None:
+        done_batch(cwd, actor)
+        status = print_pending(cwd)
     returned = return_failed_ci(cwd, actor, status)
     verify_epics(cwd, actor, status)
     for item in status["needs_you"]:
         if item["kind"] in ("merge", "approval") and item["subject"]["id"] not in returned:
             shown = fid(cwd, "show", item["subject"]["id"])
             if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
+            if shown.get("target"):
+                continue
             pr = shown["handoff"]["pr"]
             try:
                 draft = json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]
@@ -898,7 +910,79 @@ def stop_if_head_returned(cwd, previous_head, validated_head, output):
     if previous_head and previous_head != validated_head and run(cwd, "git", "rev-parse", "HEAD") == previous_head:
         raise builder_stop(output, "unchanged hand-off: HEAD returned to the preceding hand-off after the builder session")
 
-def main():
+def pin_fid():
+    # Resolve the operator's accepted executable before any working-directory
+    # changes. All fid calls and agent exports use this same absolute path.
+    executable = shutil.which(os.getenv("LOOP_FID", "fid"))
+    if executable is None:
+        raise RuntimeError("the configured LOOP_FID executable is unavailable")
+    os.environ["LOOP_FID"] = str(Path(executable).resolve())
+
+
+def launch_epic_loop(cwd, epic):
+    # The operator invokes the accepted loop launcher. Run the epic itself
+    # from the freshly fetched default commit, including all Python imports.
+    # This private checkout survives the child process, irrespective of which
+    # branch the build and review worktrees switch to.
+    if epic["state"] == "disabled":
+        raise RuntimeError(f"epic run {epic['id']} is disabled in this build; inspect fid status")
+    fetch_default(cwd, epic, run=run, repo=REPO)
+    with instruction_checkout(cwd) as (launch, commit, env, _):
+        print(f"epic run {epic['id']}: loop code from default branch {commit}", flush=True)
+        script = launch / "loops/loop.py"
+        if not script.is_file():
+            raise RuntimeError("the default branch has no loop code for the epic run")
+        # Ignore Python module overrides from the invoking environment. The
+        # script directory is the private default-branch checkout.
+        child = sp.run([sys.executable, "-E", "-s", str(script), "--epic-run", epic["id"]], cwd=cwd, env=env)
+        if child.returncode:
+            raise RuntimeError(f"pre-approved epic loop exited with status {child.returncode}")
+
+
+def require_trusted_runtime(cwd):
+    # The child invocation is internal. Confirm that its source checkout is
+    # the exact fetched default commit before doing any work in the run.
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
+    default = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD", env=env)
+    commit = run(cwd, "git", "show-ref", "--verify", "--hash", default, env=env)
+    if (run(HERE.parent, "git", "rev-parse", "HEAD", env=env) != commit or
+            run(HERE.parent, "git", "status", "--porcelain", "--untracked-files=no", "--",
+                "loops", "docs/specs/LOOP_CONTRACT.md", env=env)):
+        raise RuntimeError("the epic loop's source differs from the fetched default branch; restart the accepted launcher")
+
+
+def epic_step(cwd, actor, run_id):
+    if reconcile_pending(cwd, actor, fid(cwd, "status"), fid=fid):
+        backup_after_step(cwd)
+    epic = refresh_run(cwd, actor, run_id, fid=fid, run=run, repo=REPO)
+    status = print_pending(cwd)
+    current = active_run(status)
+    if not current or current["id"] != run_id or current["state"] != "current":
+        raise RuntimeError(f"epic run {run_id} changed after branch verification; inspect fid status")
+    if return_failed_ci(cwd, actor, status):
+        backup_after_step(cwd)
+        return epic, status, True
+    return epic, status, False
+
+
+def advance_epic(cwd, actor, epic, status):
+    try:
+        outcome = merge_run_task(cwd, actor, epic, status, fid=fid, run=run, repo=REPO)
+    except RequiredCheckFailed:
+        if return_failed_ci(cwd, actor, fid(cwd, "status")):
+            backup_after_step(cwd)
+            return True
+        raise
+    if outcome == "merged":
+        backup_after_step(cwd)
+        return True
+    if outcome == "waiting":
+        time.sleep(15)
+        return True
+    return False
+
+
+def main(run_id=None):
     global ACTIVE
     for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
     build = run(Path.cwd(), "git", "rev-parse", "--show-toplevel")
@@ -909,11 +993,33 @@ def main():
     if len(set(actors)) != 3: raise ValueError("builder, reviewer and judge actors must differ")
     if separate_actor in (actors[0], actors[2]): raise ValueError("separate reviewer actor must differ from builder and judge actors")
     check_disk_space()
+    pin_fid()
+    if run_id is not None:
+        require_trusted_runtime(build)
     next_work(build, actors[0], models[0])
-    done(build, actors[0])
+    if run_id is None:
+        done_batch(build, actors[0])
+    initial_status = print_pending(build)
+    epic = active_run(initial_status)
+    if run_id is None and epic:
+        launch_epic_loop(build, epic)
+        return
+    if run_id is not None:
+        if not epic or epic["id"] != run_id:
+            raise RuntimeError(f"epic run {run_id} changed before the trusted loop started")
+        os.environ["LOOP_EPIC"] = epic["epic_id"]
+    else:
+        if reconcile_pending(build, actors[0], initial_status, fid=fid):
+            backup_after_step(build)
+            initial_status = print_pending(build)
+        done(build, actors[0], initial_status)
     review = os.getenv("LOOP_REVIEW_WORKTREE", build + "-review")
     if not Path(review).exists(): run(build, "git", "worktree", "add", "--detach", review, "HEAD")
     while True:
+        if run_id is not None:
+            epic, status, again = epic_step(build, actors[0], run_id)
+            if again:
+                continue
         peek = next_work(review, actors[1], models[1])
         if peek["kind"] == "none" and (peek.get("waiting") or {}).get("kind") == "review" and separate_actor != actors[1]:
             # A live hold here is only served to its actor after a restart.
@@ -923,13 +1029,23 @@ def main():
             judge_peek = next_work(review, actors[2], models[2])
             if judge_peek["kind"] == "judge": peek = judge_peek
         is_review = peek["kind"] in ("review", "judge")
+        # Give fid's scheduled reviews priority over a merge proposal. A
+        # judge recorded early under an ordinary one-review policy cannot
+        # bypass the separate review of an Assured run task.
+        if run_id is not None and not is_review and advance_epic(build, actors[0], epic, status):
+            continue
         role_index = 2 if peek["kind"] == "judge" else 1 if is_review else 0
         role = ("builder", "reviewer", "judge")[role_index]
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
         if role == "reviewer" and peek["review"]["stream"] == "separate": actor, model = separate_actor, separate_model
+        expected_target = target_for(epic) if run_id is not None else None
+        if peek.get("target") and peek["target"] != expected_target:
+            raise RuntimeError("selected work belongs to a different epic run; restart the loop from its accepted source")
         work = next_work(cwd, actor, model, True)
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
+            if run_id is not None:
+                return
             if done(build, actors[0]):
                 continue
             # Another observer may have returned this builder's work while
@@ -947,6 +1063,8 @@ def main():
             raise RuntimeError(f"review hold {work['hold']['id']} uses model {work['hold']['model']!r}, but {model_setting} selects {model!r}; restart with {model_setting}={work['hold']['model']!r} or let the hold lapse before retrying with the selected model")
         hold = ["--hold", work["hold"]["id"], "--actor", actor]
         ACTIVE = (cwd, hold, is_review)
+        if work.get("target") != expected_target:
+            raise RuntimeError("claimed work target changed; restart the loop from its accepted source")
         output = Path(run(build, "git", "rev-parse", "--absolute-git-dir")) / "fid-loop/runs" / uuid.uuid4().hex
         output.mkdir(parents=True)
         print(f"{work['kind']}: {work['task']['id']} ({output})", flush=True)
@@ -954,14 +1072,18 @@ def main():
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError("review worktree has uncommitted changes")
             run(cwd, "git", "checkout", "--detach", work["review"]["handoff"]["head"])
         else:
-            fid(cwd, "start", *hold, "--idempotency-key", output.name + "-start")
+            started = fid(cwd, "start", *hold, "--idempotency-key", output.name + "-start")
+            if started.get("target") != expected_target:
+                raise RuntimeError("started work target changed; inspect fid status and restart the loop")
             if work["kind"] == "new":
                 if run(cwd, "git", "status", "--porcelain"): raise RuntimeError("new work needs a clean worktree")
                 task = fid(cwd, "show", work["task"]["id"])["issue"]
-                run(cwd, "git", "switch", "-c", task_branch(task), run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD"))
+                run(cwd, "git", "switch", "-c", task_branch(task), task_base(cwd, expected_target))
             branch = run(cwd, "git", "branch", "--show-current")
-            if branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
+            if branch.startswith("epic/") or branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
             cause = work.get("rework", {}).get("cause")
+            if expected_target is not None and cause in ("default-behind", "default-conflict"):
+                raise RuntimeError("run task cannot enter the ordinary default-update path")
             if cause == "default-behind":
                 if clean_default_update(cwd, actor, model, work, hold, output, branch):
                     ACTIVE = None
@@ -978,7 +1100,12 @@ def main():
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
                 raise RuntimeError("review agent changed the head or left uncommitted changes")
-            record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
+            recorded = record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
+            if run_id is not None and role == "judge":
+                judge = recorded["round"]
+                if judge.get("sealed") or judge["verdict"] not in ("MERGE", "HOLD"):
+                    raise RuntimeError("fid returned no visible judge call for the epic task")
+                print(f"epic judge: {work['task']['id']}: {judge['verdict']}: {judge['reason']}", flush=True)
         elif next_work(cwd, actor, model)["kind"] != "none":
             if run(cwd, "git", "status", "--porcelain"): raise builder_stop(output, "agent left uncommitted changes")
             shown = fid(cwd, "show", work["task"]["id"])
@@ -1002,18 +1129,37 @@ def main():
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
             stop_if_head_returned(cwd, previous_head, head, output)
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
+            list_prs = ("gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url")
+            if expected_target:
+                prs = json.loads(run(cwd, *list_prs))
+                if len(prs) > 1:
+                    raise RuntimeError("task branch has more than one open PR; reconcile the run")
+                if prs:
+                    existing = json.loads(run(cwd, "gh", "pr", "view", prs[0]["url"], "--repo", REPO, "--json", "baseRefName"))
+                    if existing["baseRefName"] != expected_target["branch"]:
+                        raise RuntimeError("existing task PR targets another branch; reconcile the run")
             run(cwd, "git", "push", "-u", "origin", branch)
-            prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
-            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"], work.get("target")), "--body-file", str(body))
-            if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+            if not expected_target:
+                prs = json.loads(run(cwd, *list_prs))
+            target_args = ["--base", expected_target["branch"]] if expected_target else []
+            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, *target_args, "--title", pr_title(cwd, context["task"], expected_target), "--body-file", str(body))
+            if prs:
+                run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
             stop_if_head_returned(cwd, previous_head, head, output)
             fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
         ACTIVE = None
-        return_failed_ci(build, actors[0], fid(build, "status"))
+        if run_id is None:
+            return_failed_ci(build, actors[0], fid(build, "status"))
         backup_after_step(cwd)
 
 if __name__ == "__main__":
-    try: main()
+    try:
+        if len(sys.argv) == 1:
+            main()
+        elif len(sys.argv) == 3 and sys.argv[1] == "--epic-run":
+            main(sys.argv[2])
+        else:
+            raise RuntimeError("unexpected loop arguments")
     except (Exception, KeyboardInterrupt) as error:
         print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
         if ACTIVE:

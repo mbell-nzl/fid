@@ -93,6 +93,7 @@ func TestRepositoryLaneFloors(t *testing.T) {
 		{"loops/loop.py", "assured"},
 		{"loops/loop_merge.py", "assured"},
 		{"loops/loop_disk.py", "assured"},
+		{"loops/loop_epic.py", "assured"},
 		{"loops/prompts/builder.md", "assured"},
 		{"internal/epicplan/record.go", "assured"},
 		{"internal/epicrun/record.go", "assured"},

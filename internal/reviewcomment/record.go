@@ -138,6 +138,14 @@ func RenderRoundV1(r reviewrecord.Round, number int) string {
 
 func renderJudge(v reviewrecord.RoundView, body string) string {
 	r, c := v.Round, v.PersonCall
+	if c == nil {
+		body = strings.Replace(body, "## Review:", "## Merge judge:", 1)
+		body += fmt.Sprintf("\n**Judge's reason** %s\n", r.Reason)
+		if r.LaneRaise != nil {
+			body += fmt.Sprintf("\nRecommended lane: %s: %s\n", codeSpan(r.LaneRaise.Lane), r.LaneRaise.Reason)
+		}
+		return body
+	}
 	agreement := "disagree"
 	if v.Agrees != nil && *v.Agrees {
 		agreement = "agree"

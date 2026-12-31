@@ -30,6 +30,7 @@ configuration to every fixture command and descendant, starting with `git init`.
 This prevents background maintenance from racing fixture cleanup over
 `.git/objects/maintenance.lock`.
 
+Invoke the loop launcher from your accepted copy of the default-branch code.
 Before starting, initialise fid, configure a backup target and git identity, authenticate gh,
 and refresh `origin/<default>` yourself (`git fetch origin`). The loop reads
 that local policy and base. It fetches the default branch only immediately
@@ -298,7 +299,7 @@ belong to `LOOP_EPIC` when set, and have Routine or Standard lane and
 `show.merge_readiness.ready: true`. fid owns the required reviews, current
 MERGE judge call, holds, delegation, project stop and locally known base
 conditions. The loop prints the missing conditions and leaves the PR for
-Mark when permission is absent; it never merges Assured work.
+Mark when permission is absent. This ordinary route never merges Assured work.
 
 The loop reads the PR head and its paginated check runs and commit statuses
 from GitHub. The head must equal the ready hand-off head and the PR must target
@@ -348,6 +349,44 @@ A refused record, failed fetch, unavailable evidence or failed merge prints
 its reason and leaves the PR for Mark. Subsequent `done` reconciliation
 observes the merge and CI. Red default-branch CI after an automatic or unclear
 merge stops automatic merges until a person clears the stop.
+
+### Pre-approved epic tasks (rehearsal only)
+
+A matching `status.epic_run` selects the pre-approved route, scoped to that
+epic. The accepted launcher fetches the recorded default branch and runs
+the loop from a private checkout of that commit, with all its imported
+modules and contract. Builder, reviewer and judge instructions continue to
+come from the default branch through the private instruction checkout
+used for ordinary work. The launcher pins the configured accepted fid
+executable to an absolute path before changing directories, and every role
+uses it through the same export and storage guard. The loop performs no
+build installation or acceptance.
+
+The loop reconciles pending attempts before verifying the branch history.
+It creates the initial `epic/<ID>` branch at its recorded starting commit
+using GitHub's create-ref operation, fetches both branches, and calls
+`fid merge epic-verify`. It starts a new task from the fetched epic tip and
+opens its draft PR with that epic base. A current judge call is visible
+immediately and printed by the loop. Assured tasks get both approving
+reviews, even if the ordinary separate-review policy is off. For now a
+HOLD stops the loop with the judge's reason. The following stop-handling
+task adds the one automatic return.
+
+Once the task is judged MERGE, the loop checks the open PR's exact head,
+base and target before publishing it. It waits for CI and requests a new
+`fid merge epic-record` attempt. fid establishes permission, including
+the tested merge tree, active branch protections, green default CI, reviews,
+checks, current pre-approval and absence of stops. The loop compares the
+new attempt's exact request, sends one merge request and calls
+`fid merge epic-observe` even when GitHub's reply was lost. It never sends
+again from an existing attempt. Only a verified observation releases the
+task, which is now in the epic and still open. Another branch verification
+precedes selection of the next task. When CI is incomplete the loop polls
+every 15 seconds, and an unsettled workflow in fid's final gate uses the
+usual bounded retry. Other gate refusals stop with their reason.
+
+No task is completed on the epic branch, and the loop does not land the
+epic. An unrelated Assured task follows the ordinary person-approval route.
 
 Agent failure (including a usage limit) and Ctrl-C stop the agent's process
 group, even after its leader has exited, park the build hold as interrupted,

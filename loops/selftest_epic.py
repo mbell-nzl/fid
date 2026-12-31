@@ -1,0 +1,197 @@
+"""Focused process-boundary tests for the pre-approved task merge route."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import loop
+from loop_epic import active_run, merge_run_task, reconcile_pending, refresh_run
+
+
+class EpicLoopTest(unittest.TestCase):
+    def setUp(self):
+        self.epic = {"id": "EPR-run", "epic_id": "FID-epic", "state": "current", "branch": "epic/FID-epic",
+                     "base": {"ref": "origin/trunk", "commit": "a"*40}, "repository": "test/project"}
+        self.target = {"run_id": "EPR-run", "branch": "epic/FID-epic"}
+        self.handoff = {"id": "HOF-task", "pr": "https://github.com/test/project/pull/7",
+                        "head": "b"*40, "base": "a"*40}
+        self.task = {"id": "FID-task", "epic_id": "FID-epic", "status": "in_review",
+                     "judge_rounds": [{"current": True, "handoff_id": "HOF-task", "verdict": "MERGE", "reason": "Ready"}]}
+        self.status = {"epic_run": self.epic, "in_progress": {"tasks": [], "epics": [{"tasks": [self.task]}]},
+                       "ci_candidates": [{"task_id": "FID-task", "handoff_id": "HOF-task", "head": "b"*40,
+                                          "required_checks": ["quality"]}]}
+        self.pr = {"number": 7, "state": "OPEN", "isDraft": True, "headRefOid": "b"*40,
+                   "baseRefName": "epic/FID-epic", "baseRefOid": "a"*40}
+        self.calls = []
+        self.refuse = None
+        self.pending_ci = False
+        env = mock.patch.dict(os.environ, {"LOOP_EPIC": "FID-epic"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def fid(self, cwd, *args):
+        self.calls.append(("fid", args))
+        if args == ("show", "FID-task"):
+            return {"target": self.target, "handoff": self.handoff}
+        if args[:2] == ("merge", "epic-record"):
+            expected = ("merge", "epic-record", "FID-task", "--actor", "agent:loop",
+                        "--handoff", "HOF-task", "--head", "b"*40, "--base", "a"*40,
+                        "--pr", self.handoff["pr"], "--run-id", "EPR-run", "--branch", "epic/FID-epic")
+            self.assertEqual(args, expected)
+            if self.refuse == "permission":
+                raise RuntimeError("fid refused the tested tree")
+            request = {"handoff_id": "HOF-task", "head": "b"*40, "base": "a"*40,
+                       "pr": self.handoff["pr"], "target": self.target}
+            if self.refuse == "receipt":
+                request["head"] = "c"*40
+            return {"id": "EMA-task", "method": "merge", "attribution": "epic-pre-approval",
+                    "permit": {"request": request, "task_id": "FID-task", "repository": "test/project", "actor": "agent:loop"}}
+        if args == ("merge", "epic-observe", "FID-task", "EMA-task", "--actor", "agent:loop"):
+            if self.refuse == "observe":
+                raise RuntimeError("GitHub has not confirmed the attempt")
+            return {"attempt_id": "EMA-task", "in_epic": True, "commit": {"sha": "c"*40}}
+        if args == ("status",):
+            return self.status
+        if args == ("merge", "epic-verify", "FID-epic", "EPR-run", "--actor", "agent:loop"):
+            return {"epic_id": "FID-epic", "run_id": "EPR-run"}
+        self.fail(f"unexpected fid call: {args}")
+
+    def run_command(self, cwd, *args, allowed=(0,)):
+        self.calls.append(("run", args))
+        if args[:3] == ("gh", "pr", "view"):
+            return json.dumps(self.pr)
+        if args[:3] == ("gh", "pr", "ready"):
+            self.assertEqual(args[3], self.handoff["pr"])
+            self.assertTrue(self.pr["isDraft"])
+            self.pr["isDraft"] = False
+            return ""
+        if args[:2] == ("gh", "api"):
+            endpoint = args[2]
+            if "/check-runs?" in endpoint:
+                self.assertFalse(self.pr["isDraft"], "CI checked before publishing the task PR")
+                names = ("checks", "quality", "tests (0)", "tests (1)", "tests (2)", "tests (3)")
+                checks = [{"name": n, "head_sha": "b"*40, "status": "completed", "conclusion": "success",
+                           "completed_at": "2026-12-25T10:00:00Z", "id": i} for i, n in enumerate(names, 1)]
+                if self.pending_ci:
+                    checks.pop()
+                return json.dumps([{"check_runs": checks}])
+            if "/status?" in endpoint:
+                return json.dumps([{"sha": "b"*40, "statuses": []}])
+            if endpoint.endswith("/merge"):
+                self.assertIn(("fid", ("merge", "epic-record", "FID-task", "--actor", "agent:loop",
+                                       "--handoff", "HOF-task", "--head", "b"*40, "--base", "a"*40,
+                                       "--pr", self.handoff["pr"], "--run-id", "EPR-run", "--branch", "epic/FID-epic")), self.calls)
+                self.assertEqual(endpoint, "repos/test/project/pulls/7/merge")
+                self.assertIn("sha="+"b"*40, args)
+                self.assertIn("merge_method=merge", args)
+                raise RuntimeError("reply lost")
+            if endpoint.endswith("/git/refs"):
+                self.assertIn("ref=refs/heads/epic/FID-epic", args)
+                self.assertIn("sha="+"a"*40, args)
+                return "{}"
+        if args == ("git", "symbolic-ref", "refs/remotes/origin/HEAD"):
+            return "refs/remotes/origin/trunk"
+        if args[:2] == ("git", "ls-remote"):
+            return ""  # The remote branch has not been created.
+        if args[:2] == ("git", "fetch"):
+            return ""
+        self.fail(f"unexpected command: {args}")
+
+    def merge(self):
+        return merge_run_task("/practice", "agent:loop", self.epic, self.status,
+                              fid=self.fid, run=self.run_command, repo="test/project")
+
+    def sent(self):
+        return [args for kind, args in self.calls if kind == "run" and "--method" in args and "PUT" in args]
+
+    def test_epic_merge_requires_a_new_exact_permission(self):
+        for refusal, diagnostic in (("permission", "refused the tested tree"), ("receipt", "differs from the exact reviewed request")):
+            with self.subTest(refusal=refusal):
+                self.calls.clear()
+                self.refuse = refusal
+                self.pr["isDraft"] = True
+                with self.assertRaisesRegex(RuntimeError, diagnostic):
+                    self.merge()
+                self.assertEqual(self.sent(), [])
+
+    def test_epic_merge_waits_for_all_checks(self):
+        self.pending_ci = True
+        try:
+            outcome = self.merge()
+        except RuntimeError as error:
+            self.fail(f"incomplete CI should wait, got refusal: {error}")
+        self.assertEqual(outcome, "waiting")
+        self.assertFalse(any(kind == "fid" and args[:2] == ("merge", "epic-record") for kind, args in self.calls))
+        self.assertEqual(self.sent(), [])
+        self.pending_ci = False
+        self.assertEqual(self.merge(), "merged")
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_epic_merge_observes_even_a_lost_reply(self):
+        self.assertEqual(self.merge(), "merged")
+        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual(self.calls[-1], ("fid", ("merge", "epic-observe", "FID-task", "EMA-task", "--actor", "agent:loop")))
+
+    def test_pending_attempt_is_only_observed_on_restart(self):
+        self.task["epic_merge"] = {"attempt": {"id": "EMA-task"}, "observation": None}
+        # Withdrawal removes the open run but must preserve the attempt.
+        del self.status["epic_run"]
+        self.assertTrue(reconcile_pending("/practice", "agent:loop", self.status, fid=self.fid))
+        self.assertEqual(self.calls, [("fid", ("merge", "epic-observe", "FID-task", "EMA-task", "--actor", "agent:loop"))])
+        self.refuse = "observe"
+        with self.assertRaisesRegex(RuntimeError, "not confirmed"):
+            reconcile_pending("/practice", "agent:loop", self.status, fid=self.fid)
+        self.assertEqual(self.sent(), [])
+
+    def test_epic_branch_created_at_approved_commit_and_verified(self):
+        actual = refresh_run("/practice", "agent:loop", "EPR-run", fid=self.fid, run=self.run_command, repo="test/project")
+        self.assertEqual(actual, self.epic)
+        calls = self.calls
+        creation = next(i for i, (kind, args) in enumerate(calls) if kind == "run" and "POST" in args)
+        fetched = calls.index(("run", ("git", "fetch", "--no-tags", "origin",
+                                      "refs/heads/epic/FID-epic:refs/remotes/origin/epic/FID-epic")))
+        verify_call = ("fid", ("merge", "epic-verify", "FID-epic", "EPR-run", "--actor", "agent:loop"))
+        self.assertIn(verify_call, calls)
+        verification = calls.index(verify_call)
+        self.assertLess(creation, fetched)
+        self.assertLess(fetched, verification)
+
+    def test_epic_branch_with_attempt_cannot_be_recreated(self):
+        self.task["epic_merge"] = {"attempt": {"id": "EMA-task", "permit": {"request": {"target": self.target}}},
+                                   "observation": {"in_epic": True}}
+        with self.assertRaisesRegex(RuntimeError, "missing after a recorded attempt"):
+            refresh_run("/practice", "agent:loop", "EPR-run", fid=self.fid, run=self.run_command, repo="test/project")
+        self.assertFalse(any(kind == "run" and "POST" in args for kind, args in self.calls))
+
+    def test_epic_scope_does_not_take_other_run(self):
+        with mock.patch.dict(os.environ, {"LOOP_EPIC": "FID-other"}):
+            self.assertIsNone(active_run(self.status))
+            self.task["epic_merge"] = {"attempt": {"id": "EMA-task"}, "observation": None}
+            self.assertFalse(reconcile_pending("/practice", "agent:loop", self.status, fid=self.fid))
+            self.assertEqual(self.calls, [])
+
+    def test_accepted_executable_is_pinned_before_switching_directories(self):
+        with tempfile.TemporaryDirectory(prefix="fid-accepted-loop-") as tmp:
+            root = Path(tmp)
+            launch = root / "launch"
+            launch.mkdir()
+            accepted = launch / "accepted-fid"
+            accepted.write_text("#!/bin/sh\nprintf accepted")
+            accepted.chmod(0o700)
+            other = root / "review"
+            other.mkdir()
+            previous = Path.cwd()
+            try:
+                os.chdir(launch)
+                with mock.patch.dict(os.environ, {"LOOP_FID": "./accepted-fid"}):
+                    loop.pin_fid()
+                    try:
+                        output = subprocess.check_output([os.environ["LOOP_FID"]], cwd=other, text=True)
+                    except OSError as error:
+                        self.fail(f"accepted executable unavailable from review directory: {error}")
+                    self.assertEqual(output, "accepted")
+            finally:
+                os.chdir(previous)

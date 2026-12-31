@@ -36,6 +36,8 @@
     "rework_allowance?.reason": "Cover both retry edges",
     "rework_allowance?.rounds": 2,
     "rework_fingerprint_unchanged?": null,
+    "target?.branch": null,
+    "target?.run_id": null,
     "task.id": "\u003cFID\u003e",
     "waiting.kind": null
   }

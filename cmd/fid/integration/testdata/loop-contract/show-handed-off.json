@@ -47,6 +47,8 @@
       "judge-not-merge"
     ],
     "merge_readiness?.ready": false,
-    "merge_readiness?.required_github_checks[]": []
+    "merge_readiness?.required_github_checks[]": [],
+    "target?.branch": null,
+    "target?.run_id": null
   }
 }
