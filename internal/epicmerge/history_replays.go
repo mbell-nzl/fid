@@ -135,9 +135,9 @@ func (h BranchHistory) checkedComparisonBase(root, head string, accountedBases m
 	return common, nil
 }
 
-// A merge's first-parent delta can contain main's work. Keep exact commit
-// checks for merges, but use only single-parent commits as replay evidence
-// alongside the complete task comparison.
+// Keep every task commit for exact identity and explicit source checks.
+// A merge's first-parent delta can contain main's work, so only its
+// identity contributes evidence from the individual commit.
 func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMain map[string]bool) ([]recordedChange, error) {
 	commits, err := historyChanges(root, base, head)
 	if err != nil {
@@ -148,9 +148,7 @@ func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMai
 		if newOnMain[commit.Head] {
 			return nil, fmt.Errorf("task %s commit %s already reached %s; reconcile the run", task, commit.Head, h.Default.Ref)
 		}
-		if commit.Base != "" && !commit.Merge {
-			changes = append(changes, recordedChange{historyChange: commit, Subject: "task " + task})
-		}
+		changes = append(changes, recordedChange{historyChange: commit, Subject: "task " + task})
 	}
 	return changes, nil
 }
@@ -168,16 +166,20 @@ func accountReplayedChanges(root, ref string, main []historyChange, changes []re
 			continue
 		}
 		seen[change] = true
+		// Explicit provenance is evidence even for a merge or empty commit.
+		sources[change.Head] = append(sources[change.Head], change)
+		if change.Merge || change.Base == "" {
+			continue
+		}
 		paths, err := policy.ChangedPaths(root, change.Base, change.Head)
 		if err != nil {
 			return fmt.Errorf("cannot account for %s change %s: %w", change.Subject, change.Head, err)
 		}
 		if len(paths) > 0 {
 			replayable = append(replayable, change)
-			sources[change.Head] = append(sources[change.Head], change)
 		}
 	}
-	if len(replayable) == 0 {
+	if len(sources) == 0 {
 		return nil
 	}
 	for _, commit := range main {

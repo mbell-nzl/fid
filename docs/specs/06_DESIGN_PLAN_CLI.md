@@ -3448,9 +3448,9 @@ an intermediate checked head becomes part of a recorded epic merge. A check
 at the accounted base itself introduces no task change. A task-branch
 merge's first-parent change is excluded from individual replay
 comparisons because it can contain main's own work. Exact commit identity
-still counts. A commit that names a recorded change's commit in Git's
-cherry-pick source marker requires reconciliation even if its patch has
-changed.
+still counts. A commit on main whose Git cherry-pick source line names any
+commit of a task requires reconciliation, including intermediate merges and
+empty commits, even if the copied patch has changed.
 
 For replay matching, fid applies each nonempty recorded change using Git's
 three-way merge in a private object store, first to the candidate commit and
@@ -3463,11 +3463,16 @@ run base to the recorded epic merges, pending hand-off heads and checked
 heads based on those merges, since a later task can undo part of an earlier
 one. A matched epic merge names the run and the latest matching merge. For exact commit
 identity, fid names the run, the latest reachable recorded epic merge and
-all tasks whose recorded merges reached main. A copy whose own changed lines
-were also edited is not caught by this replay comparison, though exact
-commit IDs, source markers, known PRs or intact individual task changes can
-still stop the run. The default-branch replay scan runs
-outside the ledger write lock against the captured commit IDs. Before
+all tasks whose recorded merges reached main. Main takes changes through
+pull requests. Content matching requires the whole unedited change of a
+recorded hand-off, checked version, individual non-merge commit or cumulative
+recorded epic comparison. Manual copies that match none of those complete
+changes fall outside content matching, including copies that edit the task's
+own changed lines, copy only part of a change, or copy a merge commit's own
+first-parent delta without a source line. Exact commit IDs, cherry-pick source
+lines and known PRs are independent reasons for refusal. The default-branch
+replay scan runs outside the ledger write lock against the captured commit
+IDs. Before
 granting permission or recording an attempt, fid revalidates the captured
 history and reuses the scan only while the snapshot is identical. fid also
 reads the tasks' known pull requests, including old PRs superseded by a

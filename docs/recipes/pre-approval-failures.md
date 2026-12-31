@@ -56,15 +56,18 @@ GitHub responses. They refuse a direct commit and a merge made without a
 recorded attempt, identify the first unaccounted commit after a verified
 merge, and check the exact fetched tips, parents and trees, including a
 tracking tip that changes during GitHub observation and a fetched merge with
-an incorrect second parent. They catch a checked task commit, part of a
+an incorrect second parent. They refuse a default tip with the same tree
+as the run's starting commit but divergent ancestry, and allow an independent
+descendant. They catch a checked task commit, a whole individual commit of a
 handed-off or checked task, a task reached through a merge's second parent
 and an entire epic merge that reach the default branch before landing. A
 shallow history hiding the task behind that second parent is refused before
-the task can be missed. They also refuse cherry-picks with or without source
-markers, including an amended cherry-pick that retains its source marker, a
-clean cherry-pick after a nearby context edit or a file rename, manual
-squashes with independent additions, partial task replays and copies of
-checked work before hand-off. An intermediate checked version is also
+the task can be missed. They also refuse marked cherry-picks and matching
+unmarked replays, including an amended cherry-pick that retains its source marker, a
+marked pick of an intermediate task merge, a marked pick of an empty checked
+commit, a clean cherry-pick after a nearby context edit or a file rename,
+manual squashes with independent additions, and copies of checked work
+before hand-off. An intermediate checked version is also
 caught after its task has merged into the epic, including work checked from
 a later recorded merge. The independent context edit, rename and isolated
 task-branch merge delta preserve permission. When a copied commit
@@ -73,11 +76,15 @@ recorded epic is present, the run and its latest merge. The exact-history
 journey reaches one, then both recorded epic merges through a second parent
 and names the run, latest reachable merge and affected tasks. Cumulative
 branch comparisons also catch a squash where a later task undid part of an
-earlier one. Replay matching does not catch a copy whose own changed lines
-were also edited. Exact commit IDs,
-source markers, known PRs and intact individual task changes can still
-cause refusal. The known PRs stay open in the hand-off cases. A retargeted
-PR is also detected when its squash merge has a different SHA from the task
+earlier one. Main takes changes through pull requests. For other manual
+copies, replay matching covers the whole unedited change of a recorded
+hand-off, checked version, individual non-merge commit or cumulative
+recorded epic comparison. Manual copies that match none of those complete
+changes fall outside content matching, including copies with edits to the
+task's own changed lines, partial copies of a change, or copies of a merge
+commit's own delta without a source line. Exact commit IDs, cherry-pick
+source lines and known PRs are independent reasons for refusal. The
+known PRs stay open in the hand-off cases. A retargeted PR is also detected when its squash merge has a different SHA from the task
 head, including another task's PR and a retarget after the merge attempt was
 recorded. Journal admission refuses an
 attempt whose base precedes an already recorded merge. An earlier ordinary
