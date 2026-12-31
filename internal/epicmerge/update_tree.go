@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/lockguard"
 )
 
@@ -76,4 +77,22 @@ func VerifyCleanUpdate(root, base, main, head string, expected UpdateTree) error
 func UpdateNeeded(root, base, main string) (bool, error) {
 	common, err := historyGit(root, "merge-base", base, main)
 	return common != main, err
+}
+
+// RecreateRepairTree materializes the recorded comparison tree in a clone
+// where it may be missing or pruned. Recheck the pinned result before any
+// path comparison. A merge driver may run, so callers must be outside the
+// journal lock.
+func RecreateRepairTree(root string, repair *epicrun.Repair) error {
+	if repair == nil {
+		return nil
+	}
+	tree, err := InspectUpdateTree(root, repair.Base, repair.Main.Commit)
+	if err != nil {
+		return err
+	}
+	if tree.Tree != repair.Tree || !slices.Equal(tree.Conflicts, repair.Conflicts) {
+		return fmt.Errorf("git merge tree has changed since repair %s was created", repair.RepairID)
+	}
+	return nil
 }

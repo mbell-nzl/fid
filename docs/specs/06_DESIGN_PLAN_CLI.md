@@ -3580,7 +3580,15 @@ checks, hand-off, separate reviews, judge and ordinary rework cap. No
 ordinary task can overtake it. The update receipt records the repair paths
 and PR report describing its resolution. The comparison with Git's merge
 tree and the conflict paths identifies repair edits for the protected-path
-gate; approved plan documents are protected too. Report and replay use the
+gate. Approved plan documents are protected too. Those edits also count in the
+committed path comparison against the epic base for check selection, lane
+floor and both review profiles. Automatic repair checks retain this expanded
+set in `changed_path_bytes`. The hand-off records the exact edits in
+`repair_path_bytes` (base64 path bytes) alongside its full policy path set.
+A missing automatic tree is recreated from the pinned tips outside the journal
+lock. Merge admission checks both path sets against Git. Replay requires the
+permit's repair paths to agree with the hand-off and the check and review
+receipts to satisfy policy on the recorded path set. Report and replay use the
 recorded update receipts. The repair can merge only into the epic branch.
 
 The new update receipt fields and repair event require migration 63. Stop
@@ -3997,7 +4005,9 @@ When a floor raises the selected lane, the check start and stored retry
 response retain the comparison's `changed_path_bytes` as base64 bytes, so journal
 admission can recompute that selection even for unsupported Git names. The
 same rule admits a configured higher lane when the planned lane is not set
-up. Explicitly named checks keep the existing lane and need no comparison.
+up. Automatic update-repair checks also retain their expanded policy path set
+when the lane stays Assured. Explicitly named checks keep the existing lane and
+need no comparison.
 Before recording each start, fid takes one of the ledger's check slots,
 controlled by user config `[checks] max_parallel` (default 1; config spec
 section 2.2). Task checks and `epic validation verify` share these slots.

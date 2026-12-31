@@ -107,7 +107,14 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, preview handoffObservati
 	if observation.Dirty {
 		return record, &checkrecord.Refusal{Code: "tree-dirty", TaskID: hold.TaskID, Message: hold.TaskID + " has uncommitted changes; commit them before hand-off", Details: map[string]any{"worktree": ctx.options.WorkspaceRoot}}
 	}
-	comparison, err := policy.Compare(ctx.options.WorkspaceRoot, hold.TaskID, preview.target)
+	var repair *epicrun.Repair
+	if run != nil {
+		repair, err = epicrun.ReadRepair(ctx.conn, hold.TaskID)
+		if err != nil {
+			return record, err
+		}
+	}
+	comparison, edited, err := epicrun.CompareTask(ctx.options.WorkspaceRoot, hold.TaskID, preview.target, repair)
 	if err != nil {
 		return record, err
 	}
@@ -116,6 +123,9 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, preview handoffObservati
 	}
 	if comparison.Head != observation.HeadOID {
 		return record, fmt.Errorf("repository changed during hand-off")
+	}
+	if err := epicrun.ValidateRepairEvidence(repair, edited, comparison.Paths); err != nil {
+		return record, err
 	}
 	floor, err := policy.ComputeFloor(loaded.Effective, comparison.Paths)
 	if err != nil {
@@ -171,6 +181,9 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, preview handoffObservati
 	}
 	record.DefinitionDigests = map[string]string{}
 	record.SetPaths(comparison.Paths)
+	if repair != nil {
+		record.RepairPathBytes = policy.PathBytes(edited)
+	}
 	for _, name := range required {
 		record.DefinitionDigests[name] = checkrecord.Digest(checkrecord.DefinitionFor(loaded.Effective.Checks[name]))
 		record.ResultIDs = append(record.ResultIDs, evaluation.LatestResultIDs[name])

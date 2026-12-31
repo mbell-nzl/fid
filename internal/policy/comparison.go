@@ -79,7 +79,7 @@ func Compare(root, task string, target *epicrecord.TaskTarget) (Comparison, erro
 }
 
 // ChangedPaths compares the supplied committed endpoints, independently of HEAD.
-// Callers must supply resolved commit IDs.
+// Callers must supply resolved commit or tree IDs.
 func ChangedPaths(root, base, head string) ([]string, error) {
 	// This is evidence, so local display settings must not filter, rewrite or
 	// replace paths. In particular, include committed gitlinks even when git

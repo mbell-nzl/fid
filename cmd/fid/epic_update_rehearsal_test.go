@@ -131,6 +131,10 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 		t.Parallel()
 		testEpicUpdateRepair(t, "take-epic")
 	})
+	t.Run("take-epic-binary", func(t *testing.T) {
+		t.Parallel()
+		testEpicUpdateRepair(t, "take-epic-binary")
+	})
 	t.Run("take-main", func(t *testing.T) {
 		t.Parallel()
 		testEpicUpdateRepair(t, "take-main")
@@ -150,12 +154,43 @@ func TestPreApprovalRehearsalTreeNeutralSemanticRepair(t *testing.T) {
 	testEpicUpdateRepair(t, "semantic")
 }
 
+func TestPreApprovalRehearsalSemanticRepairRetainsIncomingPaths(t *testing.T) {
+	t.Parallel()
+	testEpicUpdateRepair(t, "semantic-with-main")
+}
+
 func testEpicUpdateRepair(t *testing.T, scenario string) {
 	t.Helper()
 	ctx := context.Background()
-	takeEpic := scenario == "take-epic"
+	binaryConflict := scenario == "take-epic-binary"
+	takeEpic := scenario == "take-epic" || binaryConflict
 	takeMain := scenario == "take-main"
-	semantic := scenario == "semantic"
+	mixed := scenario == "semantic-with-main"
+	semantic := scenario == "semantic" || mixed
+	// The neutral repairs change a Go path relative to Git's automatic
+	// merge even though the base-to-head diff is empty.
+	neutral := takeEpic || scenario == "semantic"
+	pathChecks := neutral || mixed
+	var marker, path string
+	var edits []func(string) string
+	if pathChecks {
+		marker = filepath.Join(t.TempDir(), "allow-path-check")
+		writeBackupTestFile(t, marker, "pass")
+		path = "work.go"
+		if semantic {
+			path = "duplicate.go"
+		}
+		edits = append(edits, func(policy string) string {
+			return strings.ReplaceAll(policy, "checks = ['unit']", "checks = ['unit', 'repair-path']") +
+				fmt.Sprintf("\n[checks.repair-path]\nrun = ['test', '-f', '%s']\ntimeout = '1m'\nwhen_changed = ['**/%s']\n", marker, path)
+		})
+		if mixed {
+			edits = append(edits, func(policy string) string {
+				return strings.ReplaceAll(policy, "checks = ['unit', 'repair-path']", "checks = ['unit', 'repair-path', 'incoming-path']") +
+					"\n[checks.incoming-path]\nrun = ['true']\ntimeout = '1m'\nwhen_changed = ['**/incoming.go']\n"
+			})
+		}
+	}
 	const helper = "package practice\n\nfunc helper() int { return 1 }\n"
 	m, nextTask := epicMergePairWithWork(t, func(f *statusFixture) string {
 		if semantic {
@@ -164,14 +199,27 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 			runGitForTest(t, f.workspace, "commit", "-qm", "Add epic helper")
 			return strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
 		}
+		if binaryConflict {
+			writeBackupTestFile(t, filepath.Join(f.workspace, "work.go"), "epic\x00binary\n")
+			writeBackupTestFile(t, filepath.Join(f.workspace, "other.go"), "Task work\n")
+			runGitForTest(t, f.workspace, "add", "work.go", "other.go")
+			runGitForTest(t, f.workspace, "commit", "-qm", "Add binary conflict candidate")
+			return strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
+		}
 		return reportCommit(t, f, "work.go", "other.go")
-	})
+	}, edits...)
 	mainBase := m.request.Base
 	base := recordEpicHistoryMerge(t, m)
 	identityGit(t, m.f.workspace, "checkout", "--detach", mainBase)
 	mainPath, mainContent := "work.go", "main's version\n"
 	if semantic {
 		mainPath, mainContent = "duplicate.go", helper
+	} else if binaryConflict {
+		mainContent = "main\x00binary\n"
+	}
+	if mixed {
+		writeBackupTestFile(t, filepath.Join(m.f.workspace, "incoming.go"), "package practice\n\nconst incoming = 1\n")
+		identityGit(t, m.f.workspace, "add", "incoming.go")
 	}
 	writeBackupTestFile(t, filepath.Join(m.f.workspace, mainPath), mainContent)
 	identityGit(t, m.f.workspace, "add", mainPath)
@@ -234,13 +282,39 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 		head = practiceHistoryCommit(t, m, tree, "Resolve work.go", parents...)
 		identityGit(t, m.f.workspace, "reset", "--hard", head)
 	}
-	if (takeEpic || semantic) && tree != strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}")) {
+	if neutral && tree != strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}")) {
 		t.Fatal("resolution should preserve the epic's entire tree")
+	}
+	if binaryConflict && plan.Update.Tree != tree {
+		t.Fatal("binary conflict should have no automatic-tree delta")
 	}
 	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: resolution + "\n\n## Rollback\nRevert the update."}
 	m.facts = doneeval.GitHubFacts{PR: pr}
-	lifecycleResult(t, m.f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-check"), "check.execute")
+	prunable := plan.Update.Tree
+	if binaryConflict {
+		prunable = "" // the recorded tree is reachable from both the base and the head
+	}
+	if neutral {
+		assertNeutralRepairChecks(t, m, hold, repair, marker, pr.URL, prunable, path)
+	}
+	wantChecks := []any{"unit"}
+	if pathChecks {
+		wantChecks = []any{"repair-path", "unit"}
+	}
+	if mixed {
+		wantChecks = []any{"incoming-path", "repair-path", "unit"}
+	}
+	checked, _ := lifecycleResult(t, m.f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-check"), "check.execute")
+	if len(checked["checks"].([]any)) != len(wantChecks) {
+		t.Fatalf("repair did not run the required checks: %v", checked)
+	}
+	if neutral {
+		pruneRepairTree(t, m.f.workspace, prunable)
+	}
 	h, _ := lifecycleResult(t, runEpicTargetHandoff(t, m.f, doneRunner(t, m.facts, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-handoff", "--pr", pr.URL), "task.handoff")
+	if !reflect.DeepEqual(h["required_checks"], wantChecks) {
+		t.Fatalf("repair hand-off did not require the edited path's check: %v", h)
+	}
 	reviewRoot := gittest.AddWorktree(t, m.f.workspace)
 	identityGit(t, reviewRoot, "checkout", "--detach", head)
 	claim := func(actor, kind, stream string) {
@@ -248,6 +322,9 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 		review, _ := lifecycleResult(t, executeCommandForTest(reviewRoot, "--json", "next", "--claim", "--epic", m.epic, "--actor", actor, "--model", "claude/opus-5.5"), "next.claim")
 		if review["kind"] != kind || review["hold"] == nil || review["task"].(map[string]any)["id"] != repair || review["review"].(map[string]any)["stream"] != stream {
 			t.Fatalf("repair did not enter the run's %s queue: %v", stream, review)
+		}
+		if pathChecks && kind == "review" && !reflect.DeepEqual(review["review"].(map[string]any)["required_profiles"], []any{"code", "test-adequacy"}) {
+			t.Fatalf("repair %s claim omits test adequacy: %v", stream, review)
 		}
 	}
 	claim("agent:reviewer", "review", "primary")
@@ -261,12 +338,18 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	if scenario != "missing-pin-in-head" && (err == nil || !strings.Contains(err.Error(), "primary review")) {
 		t.Fatalf("repair without reviews: %v", err)
 	}
+	if pathChecks {
+		assertNeutralRepairReviewRefused(t, m, repair, "primary")
+	}
 	lifecycleResult(t, recordReviewTask(t, m.f, reviewInput(), "repair-primary", "agent:reviewer", repair), "review.record")
 	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
 	if scenario != "missing-pin-in-head" && (err == nil || !strings.Contains(err.Error(), "separate review")) {
 		t.Fatalf("repair without separate review: %v", err)
 	}
 	claim("agent:reviewer", "review", "separate")
+	if pathChecks {
+		assertNeutralRepairReviewRefused(t, m, repair, "separate")
+	}
 	in := reviewInput()
 	in["stream"] = "separate"
 	in["reviewer"].(map[string]any)["session_id"] = "repair-separate"
@@ -319,6 +402,9 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 		t.Fatal("red pinned main was allowed into the repair")
 	}
 	sourceCI[0].Conclusion = "success"
+	if neutral {
+		assertRepairCurrentPathCheck(t, m, advanced, path)
+	}
 	permit := m.permit(t)
 	if permit.Default.Commit != advanced || len(permit.UpdateCI) != 1 || permit.UpdateCI[0].HeadSHA != main {
 		t.Fatalf("repair lost exact source CI: %+v", permit)
@@ -326,10 +412,16 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	if permit.Update == nil || permit.Update.RepairID != repair || len(permit.ReviewIDs) != 3 || len(permit.CheckIDs) == 0 {
 		t.Fatalf("repair permit = %+v", permit)
 	}
+	if len(permit.CheckIDs) != len(wantChecks) {
+		t.Fatalf("repair permit omits the path-specific check: %+v", permit)
+	}
 	if semantic && !reflect.DeepEqual(permit.RepairPaths, []string{"duplicate.go"}) {
 		t.Fatalf("semantic repair did not bind the edited path: %+v", permit.RepairPaths)
 	}
-	if takeEpic || semantic {
+	if mixed {
+		assertRepairMergePathAdmission(t, m, permit)
+	}
+	if neutral {
 		const algorithm = "epic-repair-commits-v1"
 		want := fmt.Sprintf("%x", sha256.Sum256([]byte(algorithm+"\n"+base+"\n"+main+"\n"+head+"\n")))
 		if permit.Binding.Algorithm != algorithm || permit.Binding.Fingerprint != want || permit.Binding.Base != base || permit.Binding.Head != head {
@@ -378,13 +470,16 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	if next["task"].(map[string]any)["id"] != nextTask {
 		t.Fatalf("repair did not release next planned task: %v", next)
 	}
-	assertUpdateRecovery(t, m)
+	imported := assertUpdateRecovery(t, m)
+	if mixed || binaryConflict {
+		assertRepairHandoffReplay(t, imported, repair, binaryConflict)
+	}
 	if scenario == "combined" {
 		refuseReplay()
 	}
 }
 
-func assertUpdateRecovery(t *testing.T, m *epicPermitFixture) {
+func assertUpdateRecovery(t *testing.T, m *epicPermitFixture) string {
 	t.Helper()
 	before, _ := lifecycleResult(t, m.f.run("--json", "epic", "report", m.epic), "epic.report")
 	archive := filepath.Join(t.TempDir(), "updates.zip")
@@ -408,6 +503,7 @@ func assertUpdateRecovery(t *testing.T, m *epicPermitFixture) {
 			t.Fatalf("portable recovery changed update receipts: %v", after)
 		}
 	}
+	return imported
 }
 
 func updateReportFacts(report map[string]any) []string {

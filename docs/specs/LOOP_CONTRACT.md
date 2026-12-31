@@ -767,9 +767,13 @@ CI fails can also require edits, using `merge epic-update --repair --early <reas
 ordinary Assured run work, with the pinned main merge prepared on its own
 task branch. `show.epic_repair` gives the original update and conflicts.
 The builder describes the resolution in its report. Both reviewing
-sessions, the judge and checks must pass for the exact hand-off. If a
-conflict resolution keeps the epic's entire tree, the review fingerprint
-uses `epic-repair-commits-v1` instead of a patch ID. It hashes the algorithm
+sessions, the judge and checks must pass for the exact hand-off. Check
+selection and both review streams use the committed paths against the epic
+base plus edits against Git's automatic merge tree and every conflict path.
+The hand-off freezes that path set and the exact repair edits. Merge
+admission recomputes both sets. Journal replay checks the recorded scope, paths,
+checks and review profiles together. If a repair keeps the epic's entire
+tree, the review fingerprint uses `epic-repair-commits-v1` instead of a patch ID. It hashes the algorithm
 name, pinned epic base, pinned main commit and reviewed head in that order,
 each followed by LF, using SHA-256. A different head needs new reviews.
 The repair's source is still checked against both the head and current main

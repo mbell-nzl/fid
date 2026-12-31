@@ -39,16 +39,17 @@ func verifyRepairUpdate(root string, run epicrun.Permission, repair epicrun.Repa
 			return nil, nil, fmt.Errorf("repair must include the pinned main commit %s", repair.Main.Commit)
 		}
 	}
-	// Only the edits beyond Git's own combination count as repair work.
-	// Conflicting paths always count, even when a resolution takes one
-	// side verbatim. The ordinary hand-off still binds all committed paths.
-	paths, err := policy.ChangedPaths(root, repair.Tree, h.Head)
+	paths, err := repair.EditedPaths(root, h.Head)
 	if err != nil {
 		return nil, nil, err
 	}
-	paths = append(paths, repair.Conflicts...)
-	slices.Sort(paths)
-	paths = slices.Compact(paths)
+	committed, err := policy.ChangedPaths(root, h.Base, h.Head)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !slices.Equal(paths, policy.PathsFromBytes(h.RepairPathBytes)) || !slices.Equal(epicrun.RepairEvidencePaths(committed, paths), h.Paths()) {
+		return nil, nil, fmt.Errorf("repair paths differ from the hand-off")
+	}
 	if err := epicmerge.VerifyRepairPaths(run, repair, paths); err != nil {
 		return nil, nil, err
 	}
@@ -69,15 +70,8 @@ func recreateRepairTree(o Options) error {
 		repair, err = epicrun.ReadRepair(w.conn, o.TaskID)
 		return journal.Event{}, err
 	})
-	if err != nil || repair == nil {
-		return err
-	}
-	tree, err := epicmerge.InspectUpdateTree(o.WorkspaceRoot, repair.Base, repair.Main.Commit)
 	if err != nil {
 		return err
 	}
-	if tree.Tree != repair.Tree || !slices.Equal(tree.Conflicts, repair.Conflicts) {
-		return fmt.Errorf("git merge tree has changed since repair %s was created", repair.RepairID)
-	}
-	return nil
+	return epicmerge.RecreateRepairTree(o.WorkspaceRoot, repair)
 }

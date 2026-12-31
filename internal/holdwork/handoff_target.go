@@ -11,6 +11,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/github"
@@ -67,6 +68,13 @@ func prepareHandoffObservation(o Options) (handoffObservation, error) {
 		return observation, err
 	}
 	observation.target = run.Target()
+	repair, err := epicrun.ReadRepair(conn, hold.TaskID)
+	if err != nil {
+		return observation, err
+	}
+	if err := epicmerge.RecreateRepairTree(o.WorkspaceRoot, repair); err != nil {
+		return observation, err
+	}
 	pr, err := observeRunPR(o, run.Record)
 	if err != nil {
 		return observation, handoffTargetRefusal(hold.TaskID, fmt.Sprintf("PR must target %s: %v", run.Branch, err))

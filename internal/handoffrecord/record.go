@@ -50,6 +50,10 @@ type Record struct {
 	DefinitionDigests map[string]string   `json:"definition_digests"`
 	ChangedPathBytes  [][]byte            `json:"changed_path_bytes,omitempty"`
 	ChangedPaths      []string            `json:"changed_paths"`
+	// RepairPathBytes records the subset edited against Git's automatic
+	// merge tree, including conflicts. ChangedPaths also covers the ordinary
+	// epic-base comparison used for policy selection.
+	RepairPathBytes [][]byte `json:"repair_path_bytes,omitempty"`
 }
 
 func (record Record) Validate() error {
