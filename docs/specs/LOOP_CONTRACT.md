@@ -62,6 +62,9 @@ is exit 0. A nonzero exit never means that there is no work.
 | `status` | `project.status` | 0, 2, 3, 4, 6, 7 |
 | `review list <task>` | `review.list` | 0, 2, 3, 4, 6, 7 |
 | `backup` | `project.backup` | 0, 2, 3, 4, 6, 7 |
+| `merge epic-verify <epic> <run>` | `merge.epic-verify` | 0, 2, 3, 4, 5, 6, 7 |
+| `merge epic-record <task>` | `merge.epic-record` | 0, 2, 3, 4, 5, 6, 7 |
+| `merge epic-observe <task> <attempt>` | `merge.epic-observe` | 0, 2, 3, 4, 5, 6, 7 |
 
 Parser failures for `next` name `next.get`; once parsed, a claiming request
 names `next.claim`. Failure codes identify the refusal; their category and
@@ -249,7 +252,10 @@ merge request prevents the return. One immutable receipt atomically moves
 the task to `in_progress` and returns the original kept worktree to rework.
 The reply is `{task_id, id, returned}`; `returned: false` reports an already
 recorded failure with its original receipt ID. A stale hand-off is refused
-even on retry. No additional review round is created.
+even on retry. A run hand-off must belong to the current run and its
+recorded branch, with a current plan and no current judge HOLD. fid checks
+these conditions under the same writer lock on every attempted return.
+No additional review round is created.
 
 Both forms of `next` provide optional `ci_failure` with
 `{handoff_id, head, check, run_id, attempt, url}` for rework and resumptions
@@ -538,7 +544,10 @@ is restored. Unscoped selection is unchanged.
   counts and exact medians per task. The result shape and empty-report behavior
   are specified in `06_DESIGN_PLAN_CLI.md`, "Token usage report". It emits no
   Event and counts no person's ledger calls.
-- `review record`: `round` with `id`, `task_id`, `handoff_id`, `stream`,
+- `review record`: pass `--handoff <id>` from the claimed review work.
+  The writer checks that exact hand-off and its route before recording a
+  new round. The binding is part of the retry key's request. `round` has
+  `id`, `task_id`, `handoff_id`, `stream`,
   `profiles`, `verdict` (`APPROVE` or `CHANGES`, or `MERGE`/`HOLD` for `judge`) and `findings[]` with
   `id`, `profile`, `severity`, `summary`, `location`, `evidence`, `fix`. Pass
   findings to the fixing agent and resolved finding IDs to the next review. CHANGES returns the task
@@ -631,6 +640,114 @@ except when a clean `default-behind` update retains its current call;
 completed tasks receive none. No CI wait or judge call is required by `done`.
 Judge usage has `role: judge` and `stream: judge`.
 
+## Pre-approved epic task loop (rehearsal only)
+
+An ordinary judge call keeps the sealing and comparison rules above. A
+judge round on a hand-off with a recorded run target is visible immediately,
+including its verdict and reason in `review record`, `review list`, `show`,
+`status` and its PR comment. It has no person-call comparison. Its visibility
+follows that hand-off through rework, withdrawal and replay.
+The loop prints the call. A judge for a whole epic has its own sealed record.
+
+`status.epic_run` identifies the one open run (even with no selectable task)
+and is omitted when there is none. Its starting `base`, branch, repository and
+ID come from the original pre-approval. Its `state` is `current`, `paused`
+or `disabled`, with optional `changes` explaining the latter two. Run work
+also carries `target` on selected `next` results, `start` and `show`.
+
+The loop reads the started tasks in `status.in_progress.tasks` and
+`status.in_progress.epics[].tasks`. For each, `id`, `epic_id`, `status`,
+optional `judge_rounds` (including `current`, `handoff_id`, `verdict`,
+`reason` and optional `sealed`) and optional `epic_merge` identify a task
+ready for consideration or an attempt awaiting reconciliation.
+`epic_merge.attempt` includes its `id` and
+`permit.request.target.run_id`. `epic_merge.observation` is null while
+the GitHub result is unknown. These fields are additive. The loop also uses
+the current `ci_candidates` for configured checks. Before recording a
+confirmed CI failure, the loop reads `show` for the same hand-off ID and
+head. Ordinary CI returns require both the task's `target` and its
+`handoff.target` to be absent, including after withdrawal. The trusted
+epic loop requires both to match its run, then rereads `status` to confirm
+that run is current and check for a current judge HOLD. After a CI return,
+`next` and `next --claim` include the current hand-off's `ci_failure` for
+run rework and resume as well as ordinary work.
+
+With a matching scope, the accepted launcher fetches the default branch
+and runs the epic loop in a private checkout of that commit. All loop
+modules and role prompts come from default-branch code. Start the executable
+launcher directly or use `python3 -E -s`. The private child and the agents'
+fid helper also ignore Python environment overrides and user site packages
+from interpreter startup. The configured executable (`LOOP_FID`, default
+`fid`) is copied at launch into a private temporary directory outside
+worktrees. Before its first fid invocation, each launcher verifies the copy's digest against the current
+or rollback digest in the user's `accepted-build.json`. A restart repeats
+the verification. A missing record prevents using an executable from a
+worktree or `/tmp/fid`. A configured executable outside those locations can
+run only after the launcher reads the project's canonical journal from Git's
+common directory and establishes that it has no pre-approval history.
+Any recorded pre-approval, even one withdrawn, or unreadable journal history
+requires an accepted executable before the first fid command. Read the
+journal again before each fallback command, including retries and commands
+through every agent's exported executable. For ordinary history, read
+`status` before `next` or `done` and refuse an open `epic_run` or pending
+`epic_merge` anywhere in the project. Recheck the subsequent status before
+reconciliation.
+The copy is passed by absolute path to the loop and agents, through the
+guard for ordinary fallback or configured disk-space checks, and
+retained through interruption cleanup. A checkout or `make build` can
+replace the original path without changing the running loop's executable.
+No loop step installs or accepts a build.
+
+Before selecting work, reconcile pending attempts via
+`merge epic-observe <task> <attempt> --actor <actor>`. This reads GitHub and
+returns the independently verified observation. A closed unmerged PR, a
+mismatched merge or an open PR refuses. Never resend a recorded attempt.
+The loop creates a missing initial branch at the signed starting commit
+with GitHub's create-ref operation, then fetches both branches. It does not
+recreate a missing branch with recorded attempts. Call
+`merge epic-verify <epic> <run> --actor <actor>` after the fetches to account
+for the branch histories and confirm the current run. The result identifies
+the verified epic and run and writes no event.
+
+Build new run tasks from their fetched epic branch and open drafts with that
+explicit PR base. Before pushing a task branch, creating or editing its PR,
+and handing it off, check the current run, task target, hand-off and builder
+reservation again. The loop passes `handoff --run-id <id>` so the writer
+also checks the selected run under its lock, including on retries. Ordinary
+work supplies an explicit empty `--run-id` and default updates recheck the
+ordinary hand-off before pushing and handing off. Reviews
+and judges use their recorded hand-off. Assured run
+tasks require both approving review sessions even when the ordinary
+separate-review switch is off or a waiver changes the check lane.
+For now, a current task judge HOLD stops the run with the task and reason,
+including before any return for failed CI.
+
+For a current task judge MERGE, publish the exact matching draft and wait
+for the configured checks and all six required Actions jobs. Check the
+hand-off's recorded target as well as the task's target, and after reading
+the PR recheck its current run, hand-off and visible judge before making
+it ready. A review reservation, review record or return for earlier CHANGES
+also requires a matching current run hand-off with no current judge HOLD.
+The ordinary draft and merge routes exclude run hand-offs. A failure in
+an additional job while the configured `quality` gate is unsettled keeps
+polling, so a confirmed failure of the configured gate can return the task
+to its builder. Then call `merge epic-record <task> --actor <actor> --handoff <id> --head <sha> --base <sha>
+--pr <url> --run-id <id> --branch <branch>`. The command obtains the permit
+and rechecks all its conditions before writing the attempt. An unsettled PR
+CI workflow or unfinished check returns retryable `done-ci-waiting` before
+writing any attempt. A successful new receipt identifies the exact proposal
+and authorizes one synchronous exact-head merge request using the merge
+method `merge`. The caller compares the receipt to its proposal before
+sending. Regardless of the immediate GitHub reply, the caller observes the
+recorded attempt via `merge epic-observe`. Only a verified observation
+counts the task in the epic. The next selection follows another branch
+verification. A restart observes a pending attempt before considering a
+new send.
+
+All three operations refuse in a normal build. The ordinary merge and
+completion routes retain their existing gates, including a person's approval
+of Assured work.
+
 ## Executable declaration
 
 The loop files builder report leftovers before publishing the PR body and
@@ -669,6 +786,9 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "default-behind-cap"
   ],
   "fields": {
+    "merge.epic-verify": ["epic_id", "run_id"],
+    "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch"],
+    "merge.epic-observe": ["id", "attempt_id", "in_epic", "commit.sha"],
     "merge.record": ["id", "task_id", "handoff_id", "head", "actor", "at", "source_ref", "default_commit", "policy", "binding", "attempt_key"],
     "merge.finish": ["id", "intent_id", "outcome", "merge_commit", "actor", "at"],
     "merge.clear": ["id", "stop_id", "actor", "reason", "at"],
@@ -677,6 +797,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "link.add": ["link.from_type", "link.from_id", "link.relation", "link.to_type", "link.to_id"],
     "issue.show": [
       "issue.id",
+      "target?.run_id",
+      "target?.branch",
       "issue.parent_id",
       "issue.title",
       "issue.spec_md_path",
@@ -705,6 +827,13 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "judge_rounds?[].agrees?"
     ],
     "project.status": [
+      "epic_run?.id",
+      "epic_run?.epic_id",
+      "epic_run?.branch",
+      "epic_run?.base.ref",
+      "epic_run?.base.commit",
+      "epic_run?.repository",
+      "epic_run?.state",
       "backup.consecutive_failures",
       "backup.record_error",
       "backup.latest.outcome",
@@ -755,6 +884,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "backup.outcome"
     ],
     "next.get": [
+      "target?.run_id",
+      "target?.branch",
       "kind",
       "task.id",
       "hold.id",
@@ -790,6 +921,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "review?.required_profiles"
     ],
     "next.claim": [
+      "target?.run_id",
+      "target?.branch",
       "kind",
       "task.id",
       "hold.id",
@@ -831,6 +964,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "returned"
     ],
     "task.start": [
+      "target?.branch",
+      "target?.run_id",
       "task_id",
       "hold_id",
       "status"

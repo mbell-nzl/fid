@@ -22,7 +22,10 @@ backoff = False
 
 def execute(argv, *args, **kwargs):
     global refused
-    if argv[:4] == [fid, "--json", "finding", "defer"] and not refused:
+    # The loop snapshots the configured executable at launch. Inject into
+    # its active fid command while keeping the operator's original path for
+    # the independent person's actions during backoff.
+    if argv[:4] == [os.environ["LOOP_FID"], "--json", "finding", "defer"] and not refused:
         refused = True
         error = {"contract_version": "fid-cli.v2", "operation": "finding.defer",
                  "ok": False, "error": {"code": "lock-unavailable", "retryable": True}}

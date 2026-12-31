@@ -169,7 +169,9 @@ func (r *reportReader) missingReviews(t taskReport, rounds []reviewrecord.Round)
 		return nil
 	}
 	h := *t.handoff
-	h.Lane = t.effectiveLane
+	if h.Target == nil {
+		h.Lane = t.effectiveLane
+	}
 	profiles, err := reviewrecord.RequiredProfiles(h, *t.frozen)
 	if err != nil {
 		r.add(reportReviews, t.ID, "review requirements missing: %s", err)
@@ -179,7 +181,7 @@ func (r *reportReader) missingReviews(t taskReport, rounds []reviewrecord.Round)
 	if len(profiles) > 0 {
 		streams = append(streams, "primary")
 	}
-	if h.Lane == "assured" && t.frozen.Lanes["assured"].SeparateReviewRequired() {
+	if h.Lane == "assured" && (h.Target != nil || t.frozen.Lanes["assured"].SeparateReviewRequired()) {
 		streams = append(streams, "separate")
 	}
 	for _, stream := range streams {

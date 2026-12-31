@@ -29,7 +29,7 @@ func newReviewCommand() *cobra.Command {
 }
 
 func newReviewRecordCommand() *cobra.Command {
-	var input, actor, key string
+	var input, actor, key, handoff string
 	cmd := &cobra.Command{Use: "record <task>", Short: "Record a review session and its findings", Args: canonicalExactArgs("review.record", 1), RunE: func(cmd *cobra.Command, args []string) error {
 		for _, flag := range []string{"input", "actor", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "review.record", flag); err != nil {
@@ -47,7 +47,7 @@ func newReviewRecordCommand() *cobra.Command {
 		if err != nil {
 			return reviewFailure(cmd, "review.record", err, "")
 		}
-		result, err := reviewwork.Record(reviewwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, TaskID: args[0], Actor: actor, IdempotencyKey: key, Input: in, Clock: commandDisplayEnvironment(cmd).now})
+		result, err := reviewwork.Record(reviewwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, TaskID: args[0], Actor: actor, IdempotencyKey: key, ExpectedHandoff: handoff, Input: in, Clock: commandDisplayEnvironment(cmd).now})
 		if err != nil {
 			return reviewFailure(cmd, "review.record", err, "")
 		}
@@ -80,6 +80,7 @@ func newReviewRecordCommand() *cobra.Command {
 	cmd.Flags().StringVar(&input, "input", "", "Read review JSON input")
 	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the review record to this actor")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
+	cmd.Flags().StringVar(&handoff, "handoff", "", "Require this exact current hand-off")
 	installInputDescriptor(cmd, inputDescriptorRegistry["review record"])
 	return cmd
 }
@@ -160,6 +161,12 @@ func reviewFailure(cmd *cobra.Command, operation string, cause error, actor stri
 		argument, allowed = "epic", "a sequential epic with a before-landing validation, green default-branch CI, protected paths and a person on input and error terminals"
 	case "epic.withdraw":
 		argument, allowed = "epic", "an open epic run and a person withdrawing its approval"
+	case "merge.epic-record":
+		argument, allowed = "task", "a permitted epic task merge at the exact hand-off and run target"
+	case "merge.epic-observe":
+		argument, allowed = "attempt", "a recorded epic task merge with a verified GitHub outcome"
+	case "merge.epic-verify":
+		argument, allowed = "run", "a current pre-approved run with accounted, fetched branches"
 	case "merge.record":
 		argument, allowed = "task", "an agent recording a ready hand-off at its exact head"
 	case "merge.finish":

@@ -6,6 +6,8 @@
   "result": {
     "hold_id": "\u003cHLD\u003e",
     "status": "in_progress",
+    "target?.branch": null,
+    "target?.run_id": null,
     "task_id": "\u003cFID\u003e"
   }
 }

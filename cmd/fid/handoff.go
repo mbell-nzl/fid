@@ -14,7 +14,7 @@ import (
 func init() { rootFlagCapabilities["handoff"] = rootFlagCapability{Project: true, JSON: true} }
 
 func newHandoffCommand(runner github.Runner) *cobra.Command {
-	var hold, actor, pr, key string
+	var hold, actor, pr, key, runID string
 	cmd := &cobra.Command{Use: "handoff", Short: "Hand the held task to review with its recorded checks", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		for _, flag := range []string{"hold", "actor", "pr", "idempotency-key"} {
 			if err := requireCanonicalFlag(cmd, "task.handoff", flag); err != nil {
@@ -28,7 +28,11 @@ func newHandoffCommand(runner github.Runner) *cobra.Command {
 		if err != nil {
 			return renderCheckOperationFailure(cmd, "task.handoff", err)
 		}
-		result, err := holdwork.Handoff(holdwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, HoldID: hold, Actor: actor, PR: pr, IdempotencyKey: key, Clock: commandDisplayEnvironment(cmd).now, Context: cmd.Context(), Runner: runner})
+		var expectedRunID *string
+		if cmd.Flags().Changed("run-id") {
+			expectedRunID = &runID
+		}
+		result, err := holdwork.Handoff(holdwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, HoldID: hold, Actor: actor, PR: pr, IdempotencyKey: key, ExpectedRunID: expectedRunID, Clock: commandDisplayEnvironment(cmd).now, Context: cmd.Context(), Runner: runner})
 		if err != nil {
 			return renderCheckOperationFailure(cmd, "task.handoff", err)
 		}
@@ -56,5 +60,6 @@ func newHandoffCommand(runner github.Runner) *cobra.Command {
 	cmd.Flags().StringVar(&actor, "actor", "", "Attribute the action to this actor")
 	cmd.Flags().StringVar(&pr, "pr", "", "Use this GitHub pull request URL")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Use this retry key")
+	cmd.Flags().StringVar(&runID, "run-id", "", "Require the selected epic run ID (empty for ordinary work)")
 	return cmd
 }

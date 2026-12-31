@@ -50,6 +50,23 @@ while outside work remains blocked. The journeys check the state, attribution,
 exact Event Effects and portable recovery. They use the same rehearsal tag
 and stub GitHub reader as the preceding journeys.
 
+The loop journey (`TestPreApprovalRehearsalLoopBuildsTwoTasks`) runs the
+actual loop against a throwaway ledger and a stateful GitHub stub backed by
+local Git objects. It accepts one independently built, VCS-stamped rehearsal
+executable before launching, and verifies that the acceptance record never
+changes. It builds an Assured task followed by a Standard task, both into
+the recorded epic branch, even though the first task changes loop code,
+role prompts, instructions, settings and fid source. The actual loop code
+comes from the default commit, every role uses the accepted executable,
+and no build installation occurs. The Assured task receives two reviews
+despite the ordinary policy switch being off. The stub loses the first
+successful merge reply and the ledger still counts it exactly once before
+the second task begins. Both tasks remain in the epic and the default branch
+is unchanged. The command and judge journeys check immediate task-judge
+visibility, unsettled CI, refusal without permission, and exact reconciliation.
+The normal-build command test checks that the loop-facing operations remain
+disabled.
+
 The branch-accounting journeys (`TestPreApprovalRehearsalUnaccountedEpicHistory`
 and `TestPreApprovalRehearsalEpicHistory`) use real commit graphs and stubbed
 GitHub responses. They refuse a direct commit and a merge made without a

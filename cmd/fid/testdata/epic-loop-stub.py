@@ -1,0 +1,372 @@
+"""Rehearse the actual fid and loop against local Git and a stateful GitHub stub."""
+import datetime
+import io
+import json
+import os
+import signal
+from pathlib import Path
+import subprocess
+import sys
+import time
+import urllib.parse
+import zipfile
+
+STATE = Path(os.environ["STUB_STATE"])
+REMOTE = os.environ["STUB_REMOTE"]
+ROOT = os.environ["STUB_WORKSPACE"]
+REPO = "example/practice"
+EPIC = "epic/" + os.environ["STUB_EPIC"]
+CHECKS = ["checks", "quality", "tests (0)", "tests (1)", "tests (2)", "tests (3)"]
+STARTED = "2026-12-25T10:00:00Z"
+FINISHED = "2026-12-25T10:10:00Z"
+NAME, ARGS = sys.argv[1], sys.argv[2:]
+
+
+def log(kind, **fields):
+    with (STATE / "calls.jsonl").open("a") as out:
+        out.write(json.dumps({"kind": kind, **fields}) + "\n")
+
+
+def arg(name):
+    return ARGS[ARGS.index(name) + 1]
+
+
+def git(*args, cwd=ROOT):
+    return subprocess.check_output([os.environ["STUB_GIT"], *args], cwd=cwd, text=True).strip()
+
+
+def remote(*args):
+    return git("--git-dir=" + REMOTE, *args)
+
+
+def tip(branch):
+    return remote("rev-parse", "refs/heads/" + branch)
+
+
+def pr_file(number):
+    return STATE / f"pr-{number}.json"
+
+
+def read_pr(number):
+    return json.loads(pr_file(number).read_text())
+
+
+def save_pr(pr):
+    pr_file(pr["number"]).write_text(json.dumps(pr))
+
+
+def all_prs():
+    return [json.loads(path.read_text()) for path in sorted(STATE.glob("pr-*.json"))]
+
+
+def get_pr(value):
+    return read_pr(int(value.rsplit("/", 1)[-1]))
+
+
+def emit(value):
+    print(json.dumps(value))
+
+
+def commit_facts(sha):
+    parts = remote("show", "-s", "--format=%H %T %P", sha).split()
+    return {"sha": parts[0], "tree": parts[1], "parents": parts[2:]}
+
+
+def merge_commit(pr, message):
+    return remote("commit-tree", commit_facts(pr["headRefOid"])["tree"],
+                  "-p", pr["baseRefOid"], "-p", pr["headRefOid"], "-m", message)
+
+
+def run_url(run_id):
+    return f"https://github.com/{REPO}/actions/runs/{run_id}"
+
+
+def workflow(pr):
+    number = pr["number"]
+    return {"id": 100 + number, "run_attempt": 1, "workflow_id": 8, "name": "ci",
+            "path": ".github/workflows/ci.yml", "event": "pull_request",
+            "head_sha": pr["headRefOid"], "head_branch": pr["headRefName"],
+            "status": "completed", "conclusion": "failure" if os.getenv("STUB_FAIL_QUALITY") else "success",
+            "html_url": run_url(100 + number),
+            "pull_requests": [{"number": number, "head": {"ref": pr["headRefName"], "sha": pr["headRefOid"]},
+                               "base": {"ref": pr["baseRefName"], "sha": pr["baseRefOid"]}}]}
+
+
+def collection(field, items, **extra):
+    return [{"total_count": len(items), field: items, **extra}]
+
+
+def checks(pr):
+    if pr["isDraft"]:
+        return []
+    runs = [{"name": name, "id": pr["number"] * 1000 + i, "head_sha": pr["headRefOid"],
+             "status": "completed", "conclusion": "success", "completed_at": FINISHED,
+             "app": {"id": 15368}} for i, name in enumerate(CHECKS, 1)]
+    if os.getenv("STUB_FAIL_QUALITY"):
+        quality = next(check for check in runs if check["name"] == "quality")
+        quality.update(conclusion="failure", details_url=run_url(100 + pr["number"]) + f"/job/{quality['id']+10000}")
+    return runs
+
+
+def github_api():
+    prefix = "repos/" + REPO
+    endpoint = next(a for a in ARGS if a.startswith("repos/"))
+    assert endpoint == prefix or endpoint.startswith(prefix + "/"), ARGS
+    assert arg("--hostname") == "github.com", ARGS
+    endpoint = endpoint[len(prefix):].lstrip("/")
+    path, _, query = endpoint.partition("?")
+    params = urllib.parse.parse_qs(query)
+    method = arg("--method") if "--method" in ARGS else "GET"
+    parts = path.split("/")
+    if method == "POST":
+        assert path == "git/refs", ARGS
+        fields = dict(a.split("=", 1) for i, a in enumerate(ARGS) if i and ARGS[i-1] == "--raw-field")
+        assert fields == {"ref": "refs/heads/" + EPIC, "sha": os.environ["STUB_BASE"]}, fields
+        remote("update-ref", fields["ref"], fields["sha"], "0"*40)
+        log("create-branch", branch=EPIC, base=fields["sha"])
+        emit({"ref": fields["ref"], "object": {"type": "commit", "sha": fields["sha"]}})
+    elif method == "PUT":
+        assert parts[0] == "pulls" and parts[2] == "merge", ARGS
+        pr = read_pr(int(parts[1]))
+        fields = dict(a.split("=", 1) for i, a in enumerate(ARGS) if i and ARGS[i-1] == "--raw-field")
+        assert fields == {"sha": pr["headRefOid"], "merge_method": "merge"}, fields
+        assert pr["baseRefName"] == EPIC and not pr["isDraft"] and pr["state"] == "OPEN", pr
+        assert tip(EPIC) == pr["baseRefOid"], pr
+        # Check the real ledger through the configured test executable before
+        # acting like GitHub. The intent must precede every actual send.
+        accepted = os.environ["STUB_FID"]
+        shown = json.loads(subprocess.check_output([accepted, "--json", "show", pr["task"]], cwd=ROOT, text=True))["result"]
+        receipt = shown["epic_merge"]
+        assert receipt["observation"] is None and receipt["attempt"]["permit"]["request"]["head"] == fields["sha"], receipt
+        sha = merge_commit(pr, "Verified task merge")
+        remote("update-ref", "refs/heads/" + EPIC, sha, pr["baseRefOid"])
+        pr.update(state="MERGED", mergedAt=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  mergeCommit={"oid": sha})
+        save_pr(pr)
+        log("merge", task=pr["task"], branch=pr["baseRefName"], head=fields["sha"], base=pr["baseRefOid"], commit=sha)
+        if pr["task"] == os.environ["STUB_FIRST"]:
+            # This request succeeded at GitHub, but its reply was lost.
+            sys.exit(1)
+        print("HTTP/2 200 OK\n")
+        emit({"merged": True, "sha": sha, "message": "Pull Request successfully merged"})
+    elif path == "":
+        emit({"full_name": REPO, "default_branch": "trunk"})
+    elif path.startswith("git/ref/heads/"):
+        branch = urllib.parse.unquote(path.removeprefix("git/ref/heads/"))
+        emit({"ref": "refs/heads/" + branch, "object": {"type": "commit", "sha": tip(branch)}})
+    elif path.startswith("git/commits/"):
+        emit(commit_facts(parts[-1]))
+    elif path.startswith("rules/branches/"):
+        branch = urllib.parse.unquote(path.removeprefix("rules/branches/"))
+        assert branch in ("trunk", EPIC), branch
+        rules = [{"type": kind, "ruleset_id": 1} for kind in ("pull_request", "non_fast_forward", "deletion")]
+        rules.append({"type": "required_status_checks", "ruleset_id": 1, "parameters": {
+            "strict_required_status_checks_policy": True,
+            "required_status_checks": [{"context": name, "integration_id": 15368} for name in CHECKS]}})
+        emit([rules])
+    elif path == "rulesets/1":
+        emit({"id": 1, "target": "branch", "enforcement": "active", "bypass_actors": []})
+    elif path == "actions/runs":
+        head = params["head_sha"][0]
+        if params.get("event") == ["push"]:
+            assert head == tip("trunk"), params
+            runs = [{"id": 1, "run_attempt": 1, "workflow_id": 8, "name": "ci",
+                     "path": ".github/workflows/ci.yml", "event": "push", "head_sha": head, "head_branch": "trunk",
+                     "status": "completed", "conclusion": "success", "html_url": run_url(1)}]
+        else:
+            pr = next(pr for pr in all_prs() if pr["headRefOid"] == head)
+            runs = [workflow(pr)] if not pr["isDraft"] else []
+        emit({"total_count": len(runs), "runs": runs})
+    elif path.startswith("actions/runs/"):
+        pr = read_pr(int(parts[2]) - 100)
+        if len(parts) == 3:
+            emit(workflow(pr))
+        elif parts[-1] == "jobs":
+            emit(collection("jobs", [
+                {"id": c["id"]+10000, "run_id": 100+pr["number"], "name": c["name"],
+                 "head_sha": pr["headRefOid"], "status": "completed", "conclusion": c["conclusion"],
+                 "check_run_url": f"https://api.github.com/repos/{REPO}/check-runs/{c['id']}",
+                 "started_at": STARTED, "completed_at": FINISHED} for c in checks(pr)]))
+        elif parts[-1] == "artifacts":
+            emit(collection("artifacts", [{"id": 200+pr["number"], "name": "ci-tree-"+commit_facts(pr["tested"])["tree"],
+                                            "expired": False, "created_at": FINISHED}]))
+        else:
+            raise AssertionError(ARGS)
+    elif path.startswith("actions/artifacts/") and parts[-1] == "zip":
+        pr = read_pr(int(parts[2])-200)
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("ci-tree.json", json.dumps({"tree": commit_facts(pr["tested"])["tree"], "commit": pr["tested"], "run": run_url(100+pr["number"])}))
+        sys.stdout.buffer.write(archive.getvalue())
+    elif path.startswith("commits/"):
+        head = parts[1]
+        pr = next(pr for pr in all_prs() if pr["headRefOid"] == head)
+        if parts[-1] == "check-runs":
+            emit(collection("check_runs", checks(pr)))
+        elif parts[-1] == "status":
+            emit(collection("statuses", [], sha=head))
+        else:
+            raise AssertionError(ARGS)
+    elif path.startswith("pulls/"):
+        pr = read_pr(int(parts[1]))
+        emit({"number": pr["number"], "state": pr["state"].lower(), "head": {"sha": pr["headRefOid"]}, "html_url": pr["url"]})
+    elif path.startswith("issues/") and parts[-1] == "comments":
+        emit(read_pr(int(parts[1]))["comments"])
+    else:
+        raise AssertionError(ARGS)
+
+
+def github_pr():
+    action = ARGS[1]
+    assert arg("--repo") == REPO, ARGS
+    if action == "list":
+        emit([{"url": p["url"]} for p in all_prs() if p["headRefName"] == arg("--head") and p["state"] == "OPEN"])
+    elif action == "create":
+        branch = arg("--base") if "--base" in ARGS else "trunk"
+        assert branch == EPIC, f"run PR targeted {branch}"
+        head = arg("--head")
+        number = len(all_prs()) + 1
+        task = os.environ["STUB_FIRST"] if number == 1 else os.environ["STUB_SECOND"]
+        pr = {"number": number, "url": f"https://github.com/{REPO}/pull/{number}", "state": "OPEN",
+              "headRefOid": tip(head), "headRefName": head, "baseRefName": branch, "baseRefOid": tip(branch),
+              "isCrossRepository": False, "isDraft": True, "mergedAt": None, "mergeCommit": None,
+              "body": Path(arg("--body-file")).read_text(), "title": arg("--title"), "comments": [], "reviews": [], "task": task}
+        save_pr(pr)
+        print(pr["url"])
+    elif action == "view":
+        pr = get_pr(ARGS[2])
+        emit({name: pr[name] for name in arg("--json").split(",")})
+    elif action == "ready":
+        pr = get_pr(ARGS[2])
+        assert pr["baseRefName"] == EPIC and pr["state"] == "OPEN" and pr["isDraft"], pr
+        pr["isDraft"] = False
+        pr["tested"] = merge_commit(pr, "CI test merge")
+        save_pr(pr)
+        log("ready", task=pr["task"], base=pr["baseRefOid"])
+        if os.getenv("STUB_STOP_AFTER_READY"):
+            raise SystemExit("fixture stopped after publishing epic task PR")
+    elif action == "comment":
+        pr = get_pr(ARGS[2])
+        body = Path(arg("--body-file")).read_text()
+        comment = {"body": body, "html_url": pr["url"] + "#issuecomment-" + str(len(pr["comments"])+1)}
+        pr["comments"].append(comment)
+        save_pr(pr)
+        print(comment["html_url"])
+    else:
+        raise AssertionError(ARGS)
+
+
+def agent():
+    if ARGS == ["--version"]:
+        print("fixture agent")
+        return
+    ctx = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
+    work, issue = ctx["work"], ctx["task"]
+    role = work["review"]["stream"] if work["kind"] in ("review", "judge") else "builder"
+    task = issue["id"]
+    trusted = Path(os.environ["LOOP_INSTRUCTIONS"])
+    assert Path.cwd() == trusted
+    assert (trusted / "AGENTS.md").read_text() == "Trusted instructions\n"
+    assert (trusted / ".codex/config.toml").read_text() == "model_verbosity = 'low'\n"
+    assert (trusted / ".agents/skills/example/SKILL.md").read_text() == "Trusted skill\n"
+    prompt_role = "reviewer" if role in ("primary", "separate") else role
+    assert "Trusted " + prompt_role + " prompt" in sys.stdin.read()
+    # Every role gets the accepted executable, directly or through the
+    # loop's disk-space wrapper. Exercise it from the role's launch cwd.
+    executable = os.environ["LOOP_FID"]
+    cwd = os.environ["LOOP_WORKTREE"]
+    shown = json.loads(subprocess.check_output([executable, "--json", "show", task], cwd=cwd, text=True))["result"]
+    assert shown["issue"]["id"] == task
+    # The accepted executable logs each invocation. A successful call
+    # through the builder's storage guard must reach that executable.
+    called = json.loads((STATE / "calls.jsonl").read_text().splitlines()[-1])
+    assert called["kind"] == "fid" and called["args"] == ["--json", "show", task] and called["cwd"] == cwd, called
+    log("agent", task=task, role=role, base=git("rev-parse", "HEAD", cwd=cwd), executable=executable,
+        handoff_id=work["review"]["handoff"]["id"] if role != "builder" else None)
+    if role == "builder":
+        if os.getenv("STUB_INTERRUPT_BUILDER"):
+            (STATE / "builder-pids").write_text(json.dumps([os.getppid(), os.getpid()]))
+            (STATE / "builder-ready").touch()
+            signal.pause()
+            raise AssertionError("the interrupted builder should be stopped")
+        first = task == os.environ["STUB_FIRST"]
+        assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
+        if first:
+            # These edits are legitimate rehearsal material, even though
+            # the final protected-path policy will prevent changing them.
+            for path in Path(cwd, "loops").glob("loop*.py"):
+                path.write_text("raise RuntimeError('epic code must never be executed')\n")
+            for path in Path(cwd, "loops/prompts").glob("*.md"):
+                path.write_text("Unaccepted prompt\n")
+            for name in ("AGENTS.md", ".codex/config.toml", ".agents/skills/example/SKILL.md"):
+                Path(cwd, name).write_text("Unaccepted instructions\n")
+            source = Path(cwd, "cmd/fid/main.go")
+            source.parent.mkdir(parents=True)
+            source.write_text('package main\nfunc main() { panic("unaccepted fid") }\n')
+            # The next task and a restart can see this module on the epic's
+            # branch. It would shadow the loop's standard-library import if
+            # either entry point honoured PYTHONPATH=.
+            Path(cwd, "uuid.py").write_text("raise RuntimeError('loaded the epic module')\n")
+            replacement = Path(cwd, "build/fid")
+            replacement.parent.mkdir(exist_ok=True)
+            replacement.write_bytes((STATE / "bin/fid").read_bytes())
+            replacement.chmod(0o700)
+            git("add", "-f", "build/fid", cwd=cwd)
+        else:
+            assert Path(cwd, "AGENTS.md").read_text() == "Unaccepted instructions\n"
+        Path(cwd, task+".txt").write_text(task + "\n")
+        git("add", ".", cwd=cwd)
+        git("commit", "-qm", "feat: build "+task, cwd=cwd)
+        Path(os.environ["LOOP_REPORT"]).write_text("What to read first: `"+task+".txt`\n\n## Rollback\nRevert the task merge.\n\n## Left over\nNone.\n")
+        # Exercise the builder's direct check through the exported executable.
+        subprocess.run([executable, "--json", "check", "--hold", os.environ["LOOP_HOLD"],
+                        "--actor", os.environ["LOOP_ACTOR"], "--idempotency-key", os.environ["LOOP_SESSION"]+"-check"],
+                       cwd=cwd, env={**os.environ, "PYTHONPATH": "."}, check=True)
+    else:
+        result = {"stream": role, "profiles": work["review"]["required_profiles"],
+                  "reviewer": {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"],
+                               "session_id": os.environ["LOOP_SESSION"]},
+                  "verdict": "MERGE" if role == "judge" else "APPROVE",
+                  "purpose": "Rehearse the task", "verification": "Fixture observed the committed change", "findings": []}
+        if role == "judge":
+            result["reason"] = "The fixture found sufficient evidence."
+        Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(result))
+
+
+def git_command():
+    if ARGS[:1] == ["push"] and "origin" in ARGS:
+        # No push outside this fixture. Simulate task-branch pushes by
+        # fetching their objects into the local bare remote.
+        origin = ARGS.index("origin")
+        assert ARGS[:origin] == ["push", "-u"], ARGS
+        branch = ARGS[origin+1]
+        assert branch.startswith("reset-") and len(ARGS) == origin+2, ARGS
+        remote("fetch", "-q", str(Path.cwd()), "refs/heads/"+branch+":refs/heads/"+branch)
+        git("update-ref", "refs/remotes/origin/"+branch, "refs/heads/"+branch, cwd=Path.cwd())
+        return
+    if os.getenv("STUB_STOP_REVIEW_CHECKOUT") and ARGS[:2] == ["checkout", "--detach"]:
+        # The real review checkout displaces the ignored configured fid.
+        subprocess.run([os.environ["STUB_GIT"], *ARGS], check=True)
+        log("review-checkout")
+        raise SystemExit("fixture stopped immediately after review checkout")
+    if ARGS[:1] in (["fetch"], ["ls-remote"]) and "origin" in ARGS:
+        ARGS[ARGS.index("origin")] = REMOTE
+    # GIT_ALLOW_PROTOCOL=file also constrains the local backup fixture.
+    os.execv(os.environ["STUB_GIT"], [os.environ["STUB_GIT"], *ARGS])
+
+
+if NAME == "git":
+    git_command()
+elif NAME == "gh":
+    log("gh", args=ARGS)
+    if ARGS[0] == "api":
+        github_api()
+    elif ARGS[0] == "pr":
+        github_pr()
+    else:
+        raise AssertionError(ARGS)
+elif NAME == "agent":
+    agent()
+else:
+    log("forbidden", args=[NAME, *ARGS])
+    raise AssertionError("unaccepted executable: "+NAME)

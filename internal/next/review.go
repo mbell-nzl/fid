@@ -102,6 +102,18 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			reviews[task.ID] = candidate
 			continue
 		}
+		if task.Target != nil {
+			for _, round := range s.Rounds {
+				if round.Current && round.Stream == "judge" && round.Verdict == "HOLD" {
+					candidate.unavailable = "judge HOLD: " + round.Reason
+					break
+				}
+			}
+			if candidate.unavailable != "" {
+				reviews[task.ID] = candidate
+				continue
+			}
+		}
 		candidate.work = doneeval.DueReview(s)
 		followup, err := doneeval.ReadReviewFollowup(conn, s)
 		if err != nil {

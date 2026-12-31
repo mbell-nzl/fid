@@ -25,6 +25,7 @@ type Options struct {
 	MigrationsFS                                  fs.FS
 	HoldID, TaskID, Actor, Reason, IdempotencyKey string
 	PR, Question, Answer, Model, FindingID        string
+	ExpectedRunID                                 *string
 	Rounds                                        int64
 	Clock                                         func() time.Time
 	Context                                       context.Context
@@ -206,6 +207,9 @@ func idempotencyRequest(options Options, operation string) (journal.IdempotencyR
 	}
 	if operation == "task.handoff" {
 		request["pr"], names["pr"] = options.PR, "--pr"
+		if options.ExpectedRunID != nil {
+			request["run_id"], names["run_id"] = *options.ExpectedRunID, "--run-id"
+		}
 	}
 	digest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": options.Actor, "operation": operation, "project_id": cfg.ProjectID, "request": request}, options.Actor, names)
 	return journal.IdempotencyRequest{OperationScope: operation + ":" + cfg.ProjectID, IdempotencyKey: options.IdempotencyKey, RequestDigest: digest, RequestFieldDigests: fields}, err

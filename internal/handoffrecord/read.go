@@ -27,7 +27,7 @@ func (h Record) SeparateReviewRequired(conn Queryer) (bool, error) {
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return false, fmt.Errorf("decode hand-off review policy: %w", err)
 	}
-	return p.Lanes["assured"].SeparateReviewRequired(), nil
+	return h.Target != nil || p.Lanes["assured"].SeparateReviewRequired(), nil
 }
 
 func Latest(conn Queryer, task string) (Record, error) {

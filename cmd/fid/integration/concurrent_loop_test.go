@@ -46,7 +46,7 @@ func concurrentLoopDecisionJourney(t *testing.T, action string) {
 	epic := w.create("epic", "Future work", "")
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "python3", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
+	cmd := exec.CommandContext(ctx, "python3", "-E", "-s", filepath.Join(integrationRepositoryRoot(), "loops/loop.py"))
 	cmd.Dir, cmd.Env = j.root, j.env
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output

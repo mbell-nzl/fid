@@ -42,6 +42,8 @@
     "merge_readiness?.head": null,
     "merge_readiness?.missing[]": null,
     "merge_readiness?.ready": null,
-    "merge_readiness?.required_github_checks[]": null
+    "merge_readiness?.required_github_checks[]": null,
+    "target?.branch": null,
+    "target?.run_id": null
   }
 }

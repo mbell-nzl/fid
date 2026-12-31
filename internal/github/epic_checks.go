@@ -42,7 +42,7 @@ func (client *Client) epicHeadChecks(ctx context.Context, head string, required 
 		}
 		seen[run.ID] = true
 		if run.Status != "completed" || run.CompletedAt.IsZero() {
-			return nil, fmt.Errorf("GitHub check %s is unfinished", run.Name)
+			return nil, &EpicCIWaiting{Message: fmt.Sprintf("GitHub check %s is unfinished", run.Name)}
 		}
 		prior := latest[run.Name]
 		if run.CompletedAt.After(prior.CompletedAt) || run.CompletedAt.Equal(prior.CompletedAt) && run.ID > prior.ID {

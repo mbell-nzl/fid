@@ -59,8 +59,11 @@ func newStringFlagDomains() (flagDomain, map[string]map[string]flagDomain) {
 	commitSHA := patternDomain("FID-2c4cfb merge commit", mergerecord.CommitSHAPattern)
 	ciHead := commitSHA
 	ciHead.Citation = "FID-19e1f9 CI failure head"
+	epicHead := commitSHA
+	epicHead.Citation = "FID-4f6628 epic merge endpoints"
 	return actor, map[string]map[string]flagDomain{
 		"rework ci-failure": {"head": ciHead},
+		"merge epic-record": {"head": epicHead, "base": epicHead},
 		"merge record":      {"attempt": patternDomain("FID-2c4cfb merge attempt key", mergerecord.AttemptKeyPattern)},
 		"merge finish": {
 			"outcome":      enumDomain("FID-2c4cfb merge attempt outcome", mergerecord.Merged, mergerecord.Refused, mergerecord.Unknown),

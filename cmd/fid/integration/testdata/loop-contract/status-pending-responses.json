@@ -14,6 +14,13 @@
     "ci_candidates?[].pr": null,
     "ci_candidates?[].required_checks": null,
     "ci_candidates?[].task_id": null,
+    "epic_run?.base.commit": null,
+    "epic_run?.base.ref": null,
+    "epic_run?.branch": null,
+    "epic_run?.epic_id": null,
+    "epic_run?.id": null,
+    "epic_run?.repository": null,
+    "epic_run?.state": null,
     "needs_you[].kind": [
       "accept"
     ],

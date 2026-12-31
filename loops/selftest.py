@@ -17,6 +17,7 @@ import io
 import loop
 from loop_merge import attempt_merge, github_checks, required_ci_failures
 from selftest_leftovers import LeftoversTest
+from selftest_epic import EpicLoopTest
 from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
                             HEARTBEAT_SCENARIOS, JUDGE_PR, MERGE_MISSING, READY_TASKS, reviewer_input)
@@ -62,6 +63,9 @@ def install_role_prompts(root):
 
 class Selftest(unittest.TestCase):
     def setUp(self):
+        ordinary = mock.patch.object(loop, "ORDINARY_JOURNAL", None)
+        ordinary.start()
+        self.addCleanup(ordinary.stop)
         # Direct calls into the loop must also ignore the operator's settings.
         disk_settings = mock.patch.dict(os.environ, {"LOOP_DISK_SPACE": ""})
         disk_settings.start()
@@ -1436,7 +1440,9 @@ else:
     def test_judge_markdown_guidance(self):
         prompt = " ".join((SOURCE / "prompts/judge.md").read_text().split())
         for instruction in ("GitHub Markdown", "in every text field", "`backticks`", "whole diff", "MERGE", "HOLD", "shadow", "LOOP_REVIEW",
-                            "context.pr", "GitHub is not reachable from your sandbox"):
+                            "context.pr", "GitHub is not reachable from your sandbox", "`work.target`",
+                            "fid publishes your call immediately", "HOLD stops the run with your reason",
+                            "fid seals your call until the person's first call"):
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
 
@@ -1458,6 +1464,25 @@ else:
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
         self.assertNotIn("Run the repository's required checks", prompt)
+
+    def test_ordinary_fallback_stops_after_preapproval_appears(self):
+        for scenario in ("ordinary-approval-after-status", "ordinary-approval-during-retry", "ordinary-approval-during-agent",
+                         "ordinary-approval-during-review", "ordinary-approval-during-judge"):
+            with self.subTest(scenario=scenario):
+                result, calls = self.run_loop(scenario, usage="none")
+                approval = next(i for i, call in enumerate(calls) if call[0] == "approval-recorded")
+                self.assertFalse(any(call[0] == "fid" for call in calls[approval+1:]),
+                                 "an unaccepted executable ran after pre-approval")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("requires an accepted fid executable", result.stderr)
+                if scenario == "ordinary-approval-during-retry":
+                    self.assertIn("lock-unavailable; retrying", result.stderr)
+                if scenario.startswith("ordinary-approval-during-") and scenario != "ordinary-approval-during-retry":
+                    replies = [call[2] for call in calls if call[0] == "agent-fid-reply"]
+                    self.assertEqual(len(replies), 2)
+                    for reply in replies:
+                        self.assertNotEqual(reply["exit"], 0)
+                        self.assertIn("requires an accepted fid executable", reply["stderr"])
 
     def test_builder_fid_default(self):
         result, calls = self.run_loop("answer-before-check", usage="none", default_fid=True)
@@ -1542,6 +1567,9 @@ else:
             git_env = isolated_env(root)
             subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], env=git_env, check=True)
             install_role_prompts(root)
+            journal = root / ".git/fid/journal"
+            journal.mkdir(parents=True)
+            (journal / "2026-12-26.jsonl").write_text('{"event_type":"project.initialized"}\n')
             subprocess.run(["git", "-C", str(root), "add", "loops/prompts"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "-c", "user.name=fid test", "-c", "user.email=fid@example.test",
                             "commit", "-qm", "fixture"], env=git_env, check=True)
@@ -1575,7 +1603,7 @@ else:
                     subprocess.run(["git", "-C", str(root), "config", key, value], env=git_env, check=True)
             if scenario in ANSWER_SCENARIOS or scenario.startswith("unchanged-rework"):
                 (root / ".git/prior-head").write_text(subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], env=git_env, text=True).strip())
-            bin_dir = root / ".git" / "stubs"
+            bin_dir = Path(tmp) / "stubs"
             bin_dir.mkdir()
             if review_text is not None:
                 (root / ".git" / "stub-review.json").write_bytes(review_text.encode("utf-8"))
@@ -1621,14 +1649,15 @@ else:
                 (root / ".git/RCL-held").write_text(json.dumps({"actor": actor, "model": model if held_model is None else held_model, "stream": stream, "hold": "RCL-held"}))
             # The Go test/check owns the watchdog for the whole self-test.
             # A per-scenario wall-clock budget flakes when other work uses CPU.
-            command = [sys.executable, str(SOURCE / "loop.py")]
+            command = [sys.executable, "-E", "-s", str(SOURCE / "loop.py")]
             if disk_free is not None:
-                # Replace filesystem observations in the loop and its Python
-                # children. Depletion follows a real stub event independent of
-                # how many observations happened before that event.
+                # Inject observations explicitly in the loop process. The
+                # production interpreter ignores PYTHONPATH, and the builder
+                # guard asks this process to observe disk space.
                 env["STUB_DISK_FREE"] = json.dumps(disk_free)
                 env["STUB_DISK_AFTER"] = json.dumps(disk_after)
-                (bin_dir / "sitecustomize.py").write_text(r"""
+                observer = bin_dir / "disk_observer.py"
+                observer.write_text(r"""
 import errno, json, os
 from pathlib import Path
 
@@ -1673,7 +1702,11 @@ def statvfs(path):
 
 os.statvfs = statvfs
 """)
-                env["PYTHONPATH"] = str(bin_dir)
+                harness = ("import runpy, sys; observer, script, source = sys.argv[1:]; "
+                           "runpy.run_path(observer); sys.argv = [script]; sys.path.insert(0, source); "
+                           "runpy.run_path(script, run_name='__main__')")
+                command = [sys.executable, "-E", "-s", "-c", harness,
+                           str(observer), str(SOURCE / "loop.py"), str(SOURCE)]
             result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
             calls_path = root / ".git" / "calls"
             calls = [json.loads(line) for line in calls_path.read_text().splitlines()] if calls_path.exists() else []
@@ -2049,9 +2082,14 @@ os.statvfs = statvfs
                         if requests == at:
                             raise RuntimeError("HTTP 404")
                     return json.dumps(replies[args[2]])
+                record = mock.Mock(return_value={"returned": True})
+                def fid_reply(cwd, *args):
+                    if args == ("show", candidate["task_id"]):
+                        return {"handoff": {"id": candidate["handoff_id"], "head": head, "pr": pr}}
+                    return record(cwd, *args)
                 with mock.patch.dict(os.environ, {"LOOP_EPIC": ""}), mock.patch.object(loop, "REPO", repo), \
                         mock.patch.object(loop, "run", side_effect=gh), \
-                        mock.patch.object(loop, "fid", return_value={"returned": True}) as record, \
+                        mock.patch.object(loop, "fid", side_effect=fid_reply), \
                         contextlib.redirect_stdout(io.StringIO()) as output:
                     returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [{**candidate, "required_checks": required}]})
                 self.assertGreaterEqual(requests, at)
@@ -2114,6 +2152,8 @@ os.statvfs = statvfs
         }
         recorded = []
         def record(_cwd, *args):
+            if args == ("show", candidate["task_id"]):
+                return {"handoff": {"id": candidate["handoff_id"], "head": head, "pr": pr}}
             recorded.append(args[args.index("--check") + 1])
             return {"task_id": candidate["task_id"], "id": "CFR-123abc", "returned": recorded[-1] == "security"}
         with mock.patch.dict(os.environ, {"LOOP_EPIC": ""}), mock.patch.object(loop, "REPO", repo), \
@@ -2150,9 +2190,14 @@ os.statvfs = statvfs
                 {"id": 456, "run_id": 123, "head_sha": head, "name": "quality", "status": "completed",
                  "conclusion": "failure", "check_run_url": f"https://api.github.com/repos/{repo}/check-runs/42"}]}],
         }
+        record = mock.Mock(return_value={"returned": True})
+        def fid_reply(cwd, *args):
+            if args == ("show", selected["task_id"]):
+                return {"handoff": {"id": selected["handoff_id"], "head": head, "pr": pr}}
+            return record(cwd, *args)
         with mock.patch.dict(os.environ, {"LOOP_EPIC": "FID-selected"}), mock.patch.object(loop, "REPO", repo), \
                 mock.patch.object(loop, "run", side_effect=lambda _cwd, *args: json.dumps(replies[args[2]])) as gh, \
-                mock.patch.object(loop, "fid", return_value={"returned": True}) as record:
+                mock.patch.object(loop, "fid", side_effect=fid_reply):
             returned = loop.return_failed_ci(None, "agent:loop", {"ci_candidates": [unrelated, selected]})
         self.assertEqual(returned, {"FID-123abc"})
         self.assertCountEqual([call.args[3] for call in gh.call_args_list], list(replies) * 2)
@@ -3127,8 +3172,13 @@ os.statvfs = statvfs
                     self.assertGreaterEqual(sum(c[0] == "fid" and "heartbeat" in c[2] for c in calls), 2)
                 else:
                     self.assertFalse(any(c[0] == "agent" for c in calls))
-                    if scenario != "empty-done":
-                        self.assertEqual([c[2][1] for c in calls if c[0] == "fid"], ["next"])
+                    # Missing installation evidence requires a status probe
+                    # before selection. Invalid replies still stop before any
+                    # further operation, claim or agent session.
+                    expected = (["status"] if scenario in ("version", "nonzero") else
+                                ["status", "next", "done"] if scenario == "empty-done" else
+                                ["status", "next"])
+                    self.assertEqual([c[2][1] for c in calls if c[0] == "fid"], expected)
 
     def test_usage_is_attempted_after_failed_agent_before_park(self):
         result, calls = self.run_loop("slow-heartbeat")
@@ -3214,14 +3264,16 @@ os.statvfs = statvfs
                         batches[-1].append(args)
                 expected = {task for task, (kind, epic, _) in READY_TASKS.items()
                             if kind in ("merge", "approval") and (scenario == "ready-unscoped" or epic == "FID-epic")}
-                self.assertEqual(len(batches), 3, "startup and idle must both reconcile")
-                for batch in batches[1:]:
+                self.assertEqual(len(batches), 4, "acceptance probe, startup and idle status reads")
+                self.assertEqual(batches[:2], [[], []], "no GitHub calls during the acceptance probe")
+                startup, idle = batches[2:]
+                for batch in (startup, idle):
                     viewed = {args[2].rsplit("/", 1)[1] for args in batch if args[:2] == ["pr", "view"]}
                     self.assertEqual(viewed, expected)
                     self.assertTrue(all(args[3:5] == ["--repo", "test/project"] for args in batch))
-                readied = [args[2].rsplit("/", 1)[1] for args in batches[1] if args[:2] == ["pr", "ready"]]
+                readied = [args[2].rsplit("/", 1)[1] for args in startup if args[:2] == ["pr", "ready"]]
                 self.assertCountEqual(readied, expected - {"FID-already-ready"})
-                self.assertFalse(any(args[:2] == ["pr", "ready"] for args in batches[2]), "idle must leave ready PRs alone")
+                self.assertFalse(any(args[:2] == ["pr", "ready"] for args in idle), "idle must leave ready PRs alone")
 
     def test_heartbeat_finishes_before_parking(self):
         result, calls = self.run_loop("slow-heartbeat")
@@ -3338,7 +3390,7 @@ os.statvfs = statvfs
                      contextlib.redirect_stdout(io.StringIO()):
                     if renewal_fails:
                         with self.assertRaisesRegex(RuntimeError, "hold-not-current after agent exit"):
-                            loop.main()
+                            loop.main(accepted=True)
                     elif exit_code:
                         with self.assertRaisesRegex(RuntimeError, "agent failed"):
                             loop.agent(root, "builder", "agent:test", "openai/test", work, root, worktrees=(root,))

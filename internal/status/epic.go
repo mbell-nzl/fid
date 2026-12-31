@@ -7,7 +7,20 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/policy"
 )
+
+// OpenEpicRun identifies the one open run for the loop, even when no
+// task is currently selectable. The full signed plan remains on epic show.
+type OpenEpicRun struct {
+	ID         string        `json:"id"`
+	EpicID     string        `json:"epic_id"`
+	Branch     string        `json:"branch"`
+	Base       policy.Source `json:"base"`
+	Repository string        `json:"repository"`
+	State      string        `json:"state"`
+	Changes    []string      `json:"changes,omitempty"`
+}
 
 func (r *Result) addEpicPlans(q epicplan.Queryer, root string, run *epicrun.View) error {
 	rows, err := q.Query(`SELECT e.id,EXISTS(SELECT 1 FROM issues t WHERE t.parent_id=e.id AND t.kind='task' AND t.status='todo') FROM issues e WHERE e.kind='epic' AND e.status NOT IN ('done','cancelled') ORDER BY e.id`)
@@ -84,6 +97,9 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.View,
 	run, err := epicrun.Current(q, root, open.EpicID)
 	if err != nil {
 		return nil, err
+	}
+	if run != nil {
+		r.EpicRun = &OpenEpicRun{ID: open.ID, EpicID: open.EpicID, Branch: open.Branch, Base: open.Base, Repository: open.Repository, State: run.State, Changes: run.Changes}
 	}
 	if run != nil && (run.State == "paused" || run.State == "disabled") {
 		summary := open.EpicID + " pre-approval is " + run.State + ". " + strings.Join(run.Changes, ". ")

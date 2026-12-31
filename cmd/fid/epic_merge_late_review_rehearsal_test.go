@@ -5,11 +5,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/mergework"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -92,11 +94,18 @@ func lateReviewEvent(t *testing.T, m *epicPermitFixture, input map[string]any) j
 		t.Fatal(err)
 	}
 	defer closeCommandDB(t, conn)
+	fp, err := fingerprint.Compute(m.f.workspace, m.request.Base, m.request.Head)
+	if err != nil {
+		t.Fatal(err)
+	}
 	at := m.f.clock().UTC().Truncate(time.Second)
 	round := reviewrecord.Round{ID: "RND-dry-run", TaskID: m.task, HandoffID: m.request.HandoffID,
 		Reviewer: in.Reviewer, Stream: in.Stream, Profiles: in.Profiles, Verdict: in.Verdict, Purpose: in.Purpose, Verification: in.Verification, Provenance: in.Provenance,
-		RecordedBy: "agent:reviewer", At: at.Format(time.RFC3339), Binding: m.permit(t).Binding,
-		Findings: []reviewrecord.Finding{{ID: "RND-dry-run-1", FindingInput: in.Findings[0]}}}
+		RecordedBy: "agent:reviewer", At: at.Format(time.RFC3339), Binding: reviewrecord.Bind(fp),
+		Findings: []reviewrecord.Finding{}}
+	for i, f := range in.Findings {
+		round.Findings = append(round.Findings, reviewrecord.Finding{ID: fmt.Sprintf("RND-dry-run-%d", i+1), FindingInput: f})
+	}
 	effects, err := reviewwork.Effects(round)
 	if err != nil {
 		t.Fatal(err)

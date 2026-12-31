@@ -59,6 +59,9 @@ func ReturnCIFailure(options Options, failure mergerecord.CIFailure) (Result, er
 		if err != nil {
 			return journal.Event{}, nil, err
 		}
+		if err := journal.RequireLiveRunHandoff(ctx.conn, options.WorkspaceRoot, h); err != nil {
+			return refuse(err.Error())
+		}
 		if err := record.Validate(h); err != nil {
 			return refuse(err.Error())
 		}

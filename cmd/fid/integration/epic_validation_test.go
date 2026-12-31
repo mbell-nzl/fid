@@ -54,7 +54,7 @@ func TestEpicValidationLoopCompletionJourney(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "python3", loop)
+	cmd := exec.CommandContext(t.Context(), "python3", "-E", "-s", loop)
 	cmd.Dir = j.root
 	cmd.Env = append(os.Environ(), "PATH="+j.bin+string(os.PathListSeparator)+os.Getenv("PATH"), "LOOP_FID="+j.binary, "LOOP_DISK_SPACE=", "LOOP_EPIC="+j.epic, "LOOP_BUILDER_COMMAND="+stub, "LOOP_REVIEWER_COMMAND="+stub, "LOOP_JUDGE_COMMAND="+stub, "LOOP_BUILDER_USAGE=none", "LOOP_REVIEWER_USAGE=none", "LOOP_JUDGE_USAGE=none", "LOOP_REVIEW_WORKTREE="+filepath.Join(t.TempDir(), "review"), "XDG_CONFIG_HOME="+t.TempDir())
 	raw, err := cmd.CombinedOutput()

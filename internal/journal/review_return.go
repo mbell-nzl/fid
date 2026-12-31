@@ -58,6 +58,9 @@ func validateReviewReturn(tx *sql.Tx, event Event) error {
 	if !available {
 		return fmt.Errorf("review return requires the kept hand-off with no review or merge under way")
 	}
+	if err := requireRecordedRunHandoff(tx, h); err != nil {
+		return err
+	}
 	// The relation to the named round attests the fingerprint observed by
 	// next. Older hand-offs may lack their own binding. When one is present,
 	// admission verifies agreement without Git objects.

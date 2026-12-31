@@ -24,6 +24,7 @@ type Options struct {
 	WorkspaceRoot                 string
 	MigrationsFS                  fs.FS
 	TaskID, Actor, IdempotencyKey string
+	ExpectedHandoff               string
 	Input                         reviewrecord.Input
 	Clock                         func() time.Time
 }
@@ -71,6 +72,9 @@ func Record(o Options) (Result, error) {
 		if err != nil {
 			return err
 		}
+		if o.ExpectedHandoff != "" && h.ID != o.ExpectedHandoff {
+			return fmt.Errorf("review requires the latest hand-off %s, not %s", h.ID, o.ExpectedHandoff)
+		}
 		binding, err := fingerprint.Compute(o.WorkspaceRoot, h.Base, h.Head)
 		if err != nil {
 			return err
@@ -103,6 +107,14 @@ func Record(o Options) (Result, error) {
 		rework, err := journal.ReviewReworkEffects(conn, r)
 		if err != nil {
 			return err
+		}
+		// A loop recording its selected hand-off must still be on that route.
+		// Direct historical evidence for an ordinary hand-off may be recorded,
+		// but a CHANGES round cannot return work that now belongs to a run.
+		if o.ExpectedHandoff != "" || h.Target != nil || r.Verdict == "CHANGES" {
+			if err := journal.RequireLiveRunHandoff(conn, o.WorkspaceRoot, h); err != nil {
+				return err
+			}
 		}
 		effects = append(effects, rework...)
 		ends, err := journal.ReviewClaimEndEffects(conn, r.TaskID, r.Stream, r.At)
@@ -170,7 +182,10 @@ func requestFor(o Options) (journal.IdempotencyRequest, error) {
 		return journal.IdempotencyRequest{}, err
 	}
 	request["task"] = o.TaskID
-	digest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": o.Actor, "operation": "review.record", "project_id": cfg.ProjectID, "request": request}, o.Actor, map[string]string{"task": "task"})
+	if o.ExpectedHandoff != "" {
+		request["handoff"] = o.ExpectedHandoff
+	}
+	digest, fields, err := journal.ComputeRequestDigest(map[string]any{"actor": o.Actor, "operation": "review.record", "project_id": cfg.ProjectID, "request": request}, o.Actor, map[string]string{"task": "task", "handoff": "--handoff"})
 	return journal.IdempotencyRequest{OperationScope: "review.record:" + cfg.ProjectID, IdempotencyKey: o.IdempotencyKey, RequestDigest: digest, RequestFieldDigests: fields}, err
 }
 

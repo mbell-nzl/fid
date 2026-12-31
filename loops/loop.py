@@ -1,13 +1,22 @@
-#!/usr/bin/env python3
-import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, sys, tempfile, threading, time, unicodedata, uuid
+#!/usr/bin/env -S python3 -E -s
+import sys
+
+# The executable shebang and documented invocation set these before Python
+# starts. Refuse a manual invocation without them before our other imports.
+if __name__ == "__main__" and not (sys.flags.ignore_environment and sys.flags.no_user_site):
+    sys.exit("start the trusted loop with python3 -E -s or invoke the executable script directly")
+
+import contextlib, glob, hashlib, json, os, posixpath, re, shlex, signal, shutil, tempfile, threading, time, unicodedata, uuid
 from pathlib import Path
 import subprocess as sp
-from loop_disk import builder_fid, check_disk_space, disk_space_settings
+from loop_disk import builder_fid, check_disk_space, check_ordinary_history, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
+from loop_epic import active_run, current_judge, fetch_default, judged_run_tasks, merge_run_task, pending_attempts, reconcile_pending, refresh_run, require_current_target, require_handoff, target_for
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
 VERIFIED_EPICS = set()
+ORDINARY_JOURNAL = None
 ACTIVE, REPO = None, os.getenv("LOOP_GH_REPO", "mbell-nzl/fid")
 OPERATIONS = dict(next="next.get", start="task.start", heartbeat="hold.heartbeat", park="hold.park", show="issue.show", status="project.status", backup="project.backup", done="task.done", check="check.execute", handoff="task.handoff", usage="usage.record")
 def run(cwd, *args, allowed=(0,), env=None):
@@ -41,6 +50,8 @@ def fid(cwd, *args, before_attempt=None, deadline=None):
         if ((args[0] == "next" and "--claim" in args) or args[0] == "check"
                 or args[:3] == ("epic", "validation", "verify")):
             check_disk_space()
+        if ORDINARY_JOURNAL is not None:
+            check_ordinary_history(ORDINARY_JOURNAL)
         p = sp.run([os.getenv("LOOP_FID", "fid"), "--json", *args], cwd=cwd, capture_output=True, text=True)
         raw = p.stdout if p.returncode == 0 else p.stderr
         try:
@@ -124,7 +135,7 @@ def task_branch(task):
     stem = task_stem(task)
     title = task["title"].removeprefix(stem)
     return "reset-" + stem + "-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
-def pr_title(cwd, task, target=None):
+def task_base(cwd, target):
     if target is None:
         base = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD")
     else:
@@ -141,6 +152,10 @@ def pr_title(cwd, task, target=None):
             break
         else:
             raise RuntimeError(f"task target {ref} is unavailable")
+    return base
+
+def pr_title(cwd, task, target=None):
+    base = task_base(cwd, target)
     subjects = run(cwd, "git", "log", "--reverse", "--format=%s", base + "..HEAD").splitlines()
     if not subjects: raise RuntimeError("PR title requires a commit on the task branch")
     subject = next((s for s in subjects if re.match(r"^feat(?:\([^)]+\))?!?:", s)), subjects[0])
@@ -372,7 +387,7 @@ def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handof
             response = fid(cwd, "finding", "answer", finding_id, "--actor", actor, "--text", text)
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)
-def record_review(cwd, actor, model, task_id, path, stream, key):
+def record_review(cwd, actor, model, task_id, path, stream, key, handoff_id):
     def unique_fields(pairs):
         fields = {}
         for name, value in pairs:
@@ -408,7 +423,8 @@ def record_review(cwd, actor, model, task_id, path, stream, key):
     input_path.unlink(missing_ok=True)
     with input_path.open("x", encoding="utf-8") as prepared:
         prepared.write(json.dumps(review_input, ensure_ascii=False, separators=(",", ":")))
-    return fid(cwd, "review", "record", task_id, "--input", str(input_path), "--actor", actor, "--idempotency-key", key)
+    return fid(cwd, "review", "record", task_id, "--input", str(input_path), "--actor", actor,
+               "--idempotency-key", key, "--handoff", handoff_id)
 def verify_epics(cwd, actor, status):
     for item in status["needs_you"]:
         if item["kind"] != "epic-validation-verify": continue
@@ -419,11 +435,28 @@ def verify_epics(cwd, actor, status):
         result = fid(cwd, "epic", "validation", "verify", epic, "--actor", actor, "--idempotency-key", "loop-validation-" + uuid.uuid4().hex)
         print("epic validation:", json.dumps(result), flush=True)
 
-def return_failed_ci(cwd, actor, status):
+def ci_return_matches_route(cwd, candidate, epic):
+    expected = target_for(epic) if epic is not None else None
+    shown = fid(cwd, "show", candidate["task_id"])
+    handoff = shown["handoff"]
+    if (not handoff or (handoff["id"], handoff["head"]) != (candidate["handoff_id"], candidate["head"])
+            or shown.get("target") != expected or handoff.get("target") != expected):
+        return False
+    if epic is not None:
+        # CI observation takes network round trips. Recheck the run and
+        # judge immediately before recording the return.
+        latest = fid(cwd, "status")
+        current = require_current_target(latest, expected)
+        judged_run_tasks(current, latest)
+    return True
+
+
+def return_failed_ci(cwd, actor, status, *, epic=None):
     returned = set()
+    scope = epic["epic_id"] if epic is not None else os.getenv("LOOP_EPIC")
     for candidate in status.get("ci_candidates", []):
         task = candidate["task_id"]
-        if os.getenv("LOOP_EPIC") and candidate["epic_id"] != os.environ["LOOP_EPIC"]:
+        if scope and candidate["epic_id"] != scope:
             continue
         try:
             failures = required_ci_failures(cwd, candidate, run, REPO)
@@ -431,6 +464,8 @@ def return_failed_ci(cwd, actor, status):
             print(f"CI observation: {task}: {error}", flush=True)
             continue
         for failure in failures:
+            if not ci_return_matches_route(cwd, candidate, epic):
+                break
             try:
                 receipt = fid(cwd, "rework", "ci-failure", task, "--actor", actor,
                               "--handoff", candidate["handoff_id"], "--head", candidate["head"],
@@ -441,6 +476,10 @@ def return_failed_ci(cwd, actor, status):
                 # since observation. Re-selection reads the current ledger.
                 if error.code != "transition-not-permitted":
                     raise
+                if epic is not None:
+                    latest = fid(cwd, "status")
+                    current = require_current_target(latest, target_for(epic))
+                    judged_run_tasks(current, latest)
                 print(f"CI return: {task}: {error}", flush=True)
                 break
             if type(receipt["returned"]) is not bool:
@@ -452,17 +491,24 @@ def return_failed_ci(cwd, actor, status):
     return returned
 
 
-def done(cwd, actor):
+def done_batch(cwd, actor):
     for outcome in fid(cwd, "done", "--actor", actor)["outcomes"]:
         if outcome["status"] not in ("completed", "waiting", "refused", "github-unavailable"): raise RuntimeError(f"unknown done outcome: {outcome!r}")
         print("done:", json.dumps(outcome), flush=True)
-    status = print_pending(cwd)
+
+
+def done(cwd, actor, status=None):
+    if status is None:
+        done_batch(cwd, actor)
+        status = print_pending(cwd)
     returned = return_failed_ci(cwd, actor, status)
     verify_epics(cwd, actor, status)
     for item in status["needs_you"]:
         if item["kind"] in ("merge", "approval") and item["subject"]["id"] not in returned:
             shown = fid(cwd, "show", item["subject"]["id"])
             if os.getenv("LOOP_EPIC") and shown["issue"]["parent_id"] != os.environ["LOOP_EPIC"]: continue
+            if shown.get("target") or shown["handoff"].get("target"):
+                continue
             pr = shown["handoff"]["pr"]
             try:
                 draft = json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]
@@ -471,6 +517,11 @@ def done(cwd, actor):
                 print(f"merge: {shown['issue']['id']}: left for Mark; PR read: {error}", flush=True)
                 continue
             if draft:
+                latest = fid(cwd, "show", item["subject"]["id"])
+                h = latest["handoff"]
+                if (latest.get("target") or not h or h.get("target")
+                        or h["id"] != shown["handoff"]["id"]):
+                    continue
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
             if item["kind"] == "merge":
                 try:
@@ -526,6 +577,20 @@ def task_brief(cwd, shown):
     except UnicodeDecodeError as error:
         raise RuntimeError(f"{description} is not readable as text") from error
 
+def inside_worktree(path):
+    return any((parent / ".git").is_file() or (parent / ".git/HEAD").is_file()
+               for parent in (path, *path.parents))
+
+
+def private_temp_root():
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if inside_worktree(temp_root):
+        temp_root = Path("/tmp").resolve()
+    if inside_worktree(temp_root):
+        raise RuntimeError("the loop needs a temporary directory outside repository worktrees")
+    return temp_root
+
+
 @contextlib.contextmanager
 def instruction_checkout(cwd):
     # Use a separate repository so discovery cannot walk back into the task
@@ -546,15 +611,7 @@ def instruction_checkout(cwd):
     local_vars -= {"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_NO_REPLACE_OBJECTS"}
     launch_env = {k: v for k, v in os.environ.items() if k not in local_vars}
     checkout_env = {**launch_env, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
-    def inside_worktree(path):
-        return any((parent / ".git").is_file() or (parent / ".git/HEAD").is_file()
-                   for parent in (path, *path.parents))
-    temp_root = Path(tempfile.gettempdir()).resolve()
-    if inside_worktree(temp_root):
-        temp_root = Path("/tmp").resolve()
-    if inside_worktree(temp_root):
-        raise RuntimeError("agent instruction checkout needs a temporary directory outside repository worktrees")
-    with tempfile.TemporaryDirectory(prefix="fid-agent-instructions-", dir=temp_root) as tmp:
+    with tempfile.TemporaryDirectory(prefix="fid-agent-instructions-", dir=private_temp_root()) as tmp:
         launch = Path(tmp).resolve()
         run(launch, "git", "init", "-q", "--template=", "--object-format=" + object_format, env=checkout_env)
         # Share objects locally without fetching any refs or creating a remote
@@ -775,8 +832,8 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
                    "REVIEW": output / "review.json", "ANSWERS": output / "answers.json",
                    "WORKTREE": Path(cwd).resolve(), "INSTRUCTIONS": launch}
         settings = disk_space_settings() if role == "builder" else []
-        guard = (builder_fid(launch, exports["FID"], settings, base=Path.cwd())
-                 if settings else contextlib.nullcontext(exports["FID"]))
+        guard = (builder_fid(launch, exports["FID"], settings, base=Path.cwd(), ordinary_journal=ORDINARY_JOURNAL)
+                 if settings or ORDINARY_JOURNAL is not None else contextlib.nullcontext(exports["FID"]))
         with guard as executable:
             exports["FID"] = executable
             env = {**launch_env, "PWD": str(launch), **{"LOOP_" + k: str(v) for k, v in exports.items()}}
@@ -860,9 +917,8 @@ def update_heartbeat(cwd, hold):
 
 def clean_default_update(cwd, actor, model, work, hold, output, branch):
     if run(cwd, "git", "status", "--porcelain"): return False
-    prior = fid(cwd, "show", work["task"]["id"])["handoff"]
-    if not prior or prior["id"] != work["rework"]["handoff_id"]:
-        raise RuntimeError("default update hand-off changed")
+    task = work["task"]["id"]
+    prior = require_handoff(fid(cwd, "show", task), None, work["rework"]["handoff_id"])
     with update_heartbeat(cwd, hold):
         merged = sp.run(["git", "merge", "--no-edit", work["rework"]["default_ref"]], cwd=cwd, capture_output=True, text=True)
         if merged.returncode not in (0, 1):
@@ -881,8 +937,10 @@ def clean_default_update(cwd, actor, model, work, hold, output, branch):
         if (run(cwd, "git", "status", "--porcelain") or run(cwd, "git", "rev-parse", "HEAD") != head or
                 run(cwd, "git", "branch", "--show-current") != branch):
             raise RuntimeError("default update checks changed the task branch or tree")
+        require_handoff(fid(cwd, "show", task), None, prior["id"])
         run(cwd, "git", "push", "-u", "origin", branch)
-    fid(cwd, "handoff", *hold, "--pr", prior["pr"], "--idempotency-key", output.name + "-update-handoff")
+    require_handoff(fid(cwd, "show", task), None, prior["id"])
+    fid(cwd, "handoff", *hold, "--pr", prior["pr"], "--idempotency-key", output.name + "-update-handoff", "--run-id", "")
     print(f"updated {work['task']['id']} without a builder session", flush=True)
     return True
 
@@ -898,8 +956,231 @@ def stop_if_head_returned(cwd, previous_head, validated_head, output):
     if previous_head and previous_head != validated_head and run(cwd, "git", "rev-parse", "HEAD") == previous_head:
         raise builder_stop(output, "unchanged hand-off: HEAD returned to the preceding hand-off after the builder session")
 
-def main():
-    global ACTIVE
+def verify_accepted_executable(executable):
+    # Use the same installation record and digest identity as fid itself.
+    # Ordinary projects can run without an installation record, but a
+    # pre-approved run requires positive acceptance evidence.
+    config_home, home = os.getenv("XDG_CONFIG_HOME"), os.getenv("HOME")
+    if not config_home and not home:
+        raise RuntimeError("cannot locate fid's accepted-build record: HOME is not defined")
+    config = Path(config_home) if config_home else Path(home) / ".config"
+    if not config.is_absolute():
+        raise RuntimeError("fid's user configuration directory must be absolute")
+    record_path = config / "fid/accepted-build.json"
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"cannot read fid's accepted-build record {record_path}: {error}") from error
+    if not isinstance(record, dict):
+        raise RuntimeError(f"invalid fid accepted-build record {record_path}")
+    current, previous = record.get("current_digest"), record.get("previous_digest", "")
+    valid = re.compile(r"sha256:[0-9a-f]{64}")
+    if (not isinstance(current, str) or not valid.fullmatch(current)
+            or not isinstance(previous, str) or previous and not valid.fullmatch(previous)):
+        raise RuntimeError(f"invalid executable digests in {record_path}")
+    digest = hashlib.sha256()
+    with executable.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if "sha256:" + digest.hexdigest() not in (current, previous):
+        raise RuntimeError(f"LOOP_FID does not match an accepted executable in {record_path}; "
+                           "restore the installed fid or configure LOOP_FID to name it before restarting")
+    return True
+
+
+@contextlib.contextmanager
+def pin_fid():
+    # Copy the accepted executable before any fid calls or checkout changes.
+    # An absolute path or hard link alone cannot survive an overwritten build
+    # output (including /tmp/fid) or a path displaced by git checkout.
+    configured = os.getenv("LOOP_FID")
+    executable = shutil.which(os.getenv("LOOP_FID", "fid"))
+    if executable is None:
+        raise RuntimeError("the configured LOOP_FID executable is unavailable")
+    source = Path(executable).absolute()
+    resolved = source.resolve()
+    with tempfile.TemporaryDirectory(prefix="fid-accepted-executable-", dir=private_temp_root()) as tmp:
+        private = Path(tmp) / "fid"
+        shutil.copyfile(resolved, private)
+        private.chmod(0o500)
+        accepted = verify_accepted_executable(private)
+        # Without installation evidence, keep the configured executable
+        # route for ordinary projects only where a checkout or make build
+        # cannot displace the source between loop invocations.
+        if not accepted and any(inside_worktree(path) or path == Path("/tmp/fid")
+                                for path in (source, resolved)):
+            raise RuntimeError("LOOP_FID needs an accepted-build record for an executable in a worktree or /tmp/fid; "
+                               "restore the installed fid or configure LOOP_FID to name it before restarting")
+        os.environ["LOOP_FID"] = str(private)
+        try:
+            yield accepted
+        finally:
+            if configured is None:
+                os.environ.pop("LOOP_FID", None)
+            else:
+                os.environ["LOOP_FID"] = configured
+
+
+def launch_epic_loop(cwd, epic):
+    # The operator invokes the accepted loop launcher. Run the epic itself
+    # from the freshly fetched default commit, including all Python imports.
+    # This private checkout survives the child process, irrespective of which
+    # branch the build and review worktrees switch to.
+    if epic["state"] == "disabled":
+        raise RuntimeError(f"epic run {epic['id']} is disabled in this build; inspect fid status")
+    fetch_default(cwd, epic, run=run, repo=REPO)
+    with instruction_checkout(cwd) as (launch, commit, env, _):
+        print(f"epic run {epic['id']}: loop code from default branch {commit}", flush=True)
+        script = launch / "loops/loop.py"
+        if not script.is_file():
+            raise RuntimeError("the default branch has no loop code for the epic run")
+        # Ignore Python module overrides from the invoking environment. The
+        # script directory is the private default-branch checkout.
+        child = None
+        interrupted = forwarded = False
+
+        def interrupt(*_):
+            nonlocal interrupted, forwarded
+            interrupted = True
+            if child is not None and child.returncode is None and not forwarded:
+                forwarded = True
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(child.pid, signal.SIGINT)
+
+        # The trusted child owns the active hold. Forward even a terminal
+        # process-group interrupt to it exactly once, and wait while it parks
+        # and backs up. subprocess.run would kill it after a short grace period.
+        previous = signal.signal(signal.SIGINT, interrupt)
+        try:
+            child = sp.Popen([sys.executable, "-E", "-s", str(script), "--epic-run", epic["id"]],
+                             cwd=cwd, env=env, start_new_session=True)
+            if interrupted:  # Ctrl-C arrived during process creation.
+                interrupt()
+            child.wait()
+        finally:
+            signal.signal(signal.SIGINT, previous)
+        if interrupted:
+            raise KeyboardInterrupt
+        if child.returncode:
+            raise RuntimeError(f"pre-approved epic loop exited with status {child.returncode}")
+
+
+def require_trusted_runtime(cwd):
+    # The child invocation is internal. Confirm that its source checkout is
+    # the exact fetched default commit before doing any work in the run.
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
+    default = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD", env=env)
+    commit = run(cwd, "git", "show-ref", "--verify", "--hash", default, env=env)
+    if (run(HERE.parent, "git", "rev-parse", "HEAD", env=env) != commit or
+            run(HERE.parent, "git", "status", "--porcelain", "--untracked-files=no", "--",
+                "loops", "docs/specs/LOOP_CONTRACT.md", env=env)):
+        raise RuntimeError("the epic loop's source differs from the fetched default branch; restart the accepted launcher")
+
+
+def epic_step(cwd, actor, run_id):
+    if reconcile_pending(cwd, actor, fid(cwd, "status"), fid=fid):
+        backup_after_step(cwd)
+    epic = refresh_run(cwd, actor, run_id, fid=fid, run=run, repo=REPO)
+    status = print_pending(cwd)
+    current = active_run(status)
+    if not current or current["id"] != run_id or current["state"] != "current":
+        raise RuntimeError(f"epic run {run_id} changed after branch verification; inspect fid status")
+    judged_run_tasks(epic, status)
+    if return_failed_ci(cwd, actor, status, epic=epic):
+        backup_after_step(cwd)
+        return epic, status, True
+    return epic, status, False
+
+
+def advance_epic(cwd, actor, epic, status):
+    try:
+        outcome = merge_run_task(cwd, actor, epic, status, fid=fid, run=run, repo=REPO)
+    except RequiredCheckFailed:
+        latest = fid(cwd, "status")
+        judged_run_tasks(epic, latest)
+        if return_failed_ci(cwd, actor, latest, epic=epic):
+            backup_after_step(cwd)
+            return True
+        raise
+    if outcome == "merged":
+        backup_after_step(cwd)
+        return True
+    if outcome == "waiting":
+        time.sleep(15)
+        return True
+    return False
+
+
+def require_ordinary_journal(cwd):
+    # Discover the canonical shared journal from Git, without asking the
+    # unverified executable or relying on its derived projection.
+    common = Path(run(cwd, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    journal = common / "fid/journal"
+    check_ordinary_history(journal)
+    return journal
+
+
+def require_epic_acceptance(status, accepted):
+    # A withdrawn run can still have a sent merge awaiting observation.
+    # The startup done batch is project-wide, so check the whole project
+    # even when LOOP_EPIC limits the loop's subsequent work.
+    if not accepted and (status.get("epic_run") or any(pending_attempts(status))):
+        raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
+
+
+def require_builder_publication(cwd, task, target, prior, hold):
+    # The agent, checks, and remote PR operations can each outlast a run's
+    # permission. Check the selected route before publishing any task work.
+    if target is not None:
+        require_current_target(fid(cwd, "status"), target)
+    shown = fid(cwd, "show", task["id"])
+    if shown.get("target") != target:
+        raise RuntimeError("task target changed before publication; inspect fid status")
+    if target is None:
+        return
+    working = shown.get("working")
+    if (shown["issue"]["status"] != "in_progress" or not working
+            or working["hold_id"] != hold[1] or not working["here"] or working["lapsed"]):
+        raise RuntimeError("builder's reservation changed before publication; inspect fid status")
+    if (shown["handoff"] or {}).get("id") != (prior or {}).get("id"):
+        raise RuntimeError("task hand-off changed before publication; inspect fid status")
+    if prior and prior.get("target") == target:
+        current_judge(task["id"], shown.get("judge_rounds", ()))
+
+
+def publish_task(cwd, task, expected_target, branch, prior, head, body, output, hold):
+    list_prs = ("gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url")
+    if expected_target:
+        prs = json.loads(run(cwd, *list_prs))
+        if len(prs) > 1:
+            raise RuntimeError("task branch has more than one open PR; reconcile the run")
+        if prs:
+            existing = json.loads(run(cwd, "gh", "pr", "view", prs[0]["url"], "--repo", REPO, "--json", "baseRefName"))
+            if existing["baseRefName"] != expected_target["branch"]:
+                raise RuntimeError("existing task PR targets another branch; reconcile the run")
+    require_builder_publication(cwd, task, expected_target, prior, hold)
+    run(cwd, "git", "push", "-u", "origin", branch)
+    if not expected_target:
+        prs = json.loads(run(cwd, *list_prs))
+    target_args = ["--base", expected_target["branch"]] if expected_target else []
+    if prs:
+        pr = prs[0]["url"]
+        require_builder_publication(cwd, task, expected_target, prior, hold)
+        run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
+    else:
+        title = pr_title(cwd, task, expected_target)
+        require_builder_publication(cwd, task, expected_target, prior, hold)
+        pr = run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, *target_args, "--title", title, "--body-file", str(body))
+    stop_if_head_returned(cwd, prior["head"] if prior else None, head, output)
+    require_builder_publication(cwd, task, expected_target, prior, hold)
+    run_id = expected_target["run_id"] if expected_target else ""
+    fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff", "--run-id", run_id)
+
+def main(run_id=None, *, accepted=False):
+    global ACTIVE, ORDINARY_JOURNAL
+    ORDINARY_JOURNAL = None
     for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
     build = run(Path.cwd(), "git", "rev-parse", "--show-toplevel")
     actors = [os.getenv("LOOP_" + r + "_ACTOR", "agent:sol-" + r.lower()) for r in ("BUILDER", "REVIEWER", "JUDGE")]
@@ -908,12 +1189,39 @@ def main():
     separate_model = os.getenv("LOOP_SEPARATE_REVIEWER_MODEL", models[1])
     if len(set(actors)) != 3: raise ValueError("builder, reviewer and judge actors must differ")
     if separate_actor in (actors[0], actors[2]): raise ValueError("separate reviewer actor must differ from builder and judge actors")
-    check_disk_space()
+    if run_id is not None:
+        if not accepted:
+            raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
+        require_trusted_runtime(build)
+    if not accepted:
+        ORDINARY_JOURNAL = require_ordinary_journal(build)
+        # Retain the fresh status guard in case a run was just approved.
+        require_epic_acceptance(fid(build, "status"), accepted)
     next_work(build, actors[0], models[0])
-    done(build, actors[0])
+    if run_id is None:
+        done_batch(build, actors[0])
+    initial_status = print_pending(build)
+    require_epic_acceptance(initial_status, accepted)
+    epic = active_run(initial_status)
+    if run_id is None and epic:
+        launch_epic_loop(build, epic)
+        return
+    if run_id is not None:
+        if not epic or epic["id"] != run_id:
+            raise RuntimeError(f"epic run {run_id} changed before the trusted loop started")
+        os.environ["LOOP_EPIC"] = epic["epic_id"]
+    else:
+        if reconcile_pending(build, actors[0], initial_status, fid=fid):
+            backup_after_step(build)
+            initial_status = print_pending(build)
+        done(build, actors[0], initial_status)
     review = os.getenv("LOOP_REVIEW_WORKTREE", build + "-review")
     if not Path(review).exists(): run(build, "git", "worktree", "add", "--detach", review, "HEAD")
     while True:
+        if run_id is not None:
+            epic, status, again = epic_step(build, actors[0], run_id)
+            if again:
+                continue
         peek = next_work(review, actors[1], models[1])
         if peek["kind"] == "none" and (peek.get("waiting") or {}).get("kind") == "review" and separate_actor != actors[1]:
             # A live hold here is only served to its actor after a restart.
@@ -923,13 +1231,23 @@ def main():
             judge_peek = next_work(review, actors[2], models[2])
             if judge_peek["kind"] == "judge": peek = judge_peek
         is_review = peek["kind"] in ("review", "judge")
+        # Give fid's scheduled reviews priority over a merge proposal. A
+        # judge recorded early under an ordinary one-review policy cannot
+        # bypass the separate review of an Assured run task.
+        if run_id is not None and not is_review and advance_epic(build, actors[0], epic, status):
+            continue
         role_index = 2 if peek["kind"] == "judge" else 1 if is_review else 0
         role = ("builder", "reviewer", "judge")[role_index]
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
         if role == "reviewer" and peek["review"]["stream"] == "separate": actor, model = separate_actor, separate_model
+        expected_target = target_for(epic) if run_id is not None else None
+        if peek.get("target") and peek["target"] != expected_target:
+            raise RuntimeError("selected work belongs to a different epic run; restart the loop from its accepted source")
         work = next_work(cwd, actor, model, True)
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
+            if run_id is not None:
+                return
             if done(build, actors[0]):
                 continue
             # Another observer may have returned this builder's work while
@@ -947,6 +1265,8 @@ def main():
             raise RuntimeError(f"review hold {work['hold']['id']} uses model {work['hold']['model']!r}, but {model_setting} selects {model!r}; restart with {model_setting}={work['hold']['model']!r} or let the hold lapse before retrying with the selected model")
         hold = ["--hold", work["hold"]["id"], "--actor", actor]
         ACTIVE = (cwd, hold, is_review)
+        if work.get("target") != expected_target:
+            raise RuntimeError("claimed work target changed; restart the loop from its accepted source")
         output = Path(run(build, "git", "rev-parse", "--absolute-git-dir")) / "fid-loop/runs" / uuid.uuid4().hex
         output.mkdir(parents=True)
         print(f"{work['kind']}: {work['task']['id']} ({output})", flush=True)
@@ -954,14 +1274,18 @@ def main():
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError("review worktree has uncommitted changes")
             run(cwd, "git", "checkout", "--detach", work["review"]["handoff"]["head"])
         else:
-            fid(cwd, "start", *hold, "--idempotency-key", output.name + "-start")
+            started = fid(cwd, "start", *hold, "--idempotency-key", output.name + "-start")
+            if started.get("target") != expected_target:
+                raise RuntimeError("started work target changed; inspect fid status and restart the loop")
             if work["kind"] == "new":
                 if run(cwd, "git", "status", "--porcelain"): raise RuntimeError("new work needs a clean worktree")
                 task = fid(cwd, "show", work["task"]["id"])["issue"]
-                run(cwd, "git", "switch", "-c", task_branch(task), run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD"))
+                run(cwd, "git", "switch", "-c", task_branch(task), task_base(cwd, expected_target))
             branch = run(cwd, "git", "branch", "--show-current")
-            if branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
+            if branch.startswith("epic/") or branch in ("", "main", run(cwd, "git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")): raise RuntimeError("build requires a task branch")
             cause = work.get("rework", {}).get("cause")
+            if expected_target is not None and cause in ("default-behind", "default-conflict"):
+                raise RuntimeError("run task cannot enter the ordinary default-update path")
             if cause == "default-behind":
                 if clean_default_update(cwd, actor, model, work, hold, output, branch):
                     ACTIVE = None
@@ -978,7 +1302,12 @@ def main():
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
                 raise RuntimeError("review agent changed the head or left uncommitted changes")
-            record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
+            recorded = record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name, work["review"]["handoff"]["id"])
+            if run_id is not None and role == "judge":
+                judge = recorded["round"]
+                if judge.get("sealed") or judge["verdict"] not in ("MERGE", "HOLD"):
+                    raise RuntimeError("fid returned no visible judge call for the epic task")
+                print(f"epic judge: {work['task']['id']}: {judge['verdict']}: {judge['reason']}", flush=True)
         elif next_work(cwd, actor, model)["kind"] != "none":
             if run(cwd, "git", "status", "--porcelain"): raise builder_stop(output, "agent left uncommitted changes")
             shown = fid(cwd, "show", work["task"]["id"])
@@ -1002,23 +1331,31 @@ def main():
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
             stop_if_head_returned(cwd, previous_head, head, output)
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
-            run(cwd, "git", "push", "-u", "origin", branch)
-            prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url"))
-            pr = prs[0]["url"] if prs else run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, "--title", pr_title(cwd, context["task"], work.get("target")), "--body-file", str(body))
-            if prs: run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
-            stop_if_head_returned(cwd, previous_head, head, output)
-            fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff")
+            publish_task(cwd, context["task"], expected_target, branch, prior, head, body, output, hold)
+
         ACTIVE = None
-        return_failed_ci(build, actors[0], fid(build, "status"))
+        if run_id is None:
+            return_failed_ci(build, actors[0], fid(build, "status"))
         backup_after_step(cwd)
 
 if __name__ == "__main__":
-    try: main()
-    except (Exception, KeyboardInterrupt) as error:
-        print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
-        if ACTIVE:
-            cwd, hold, reviewing = ACTIVE
-            for args in ([] if reviewing else [("park", *hold, "--interrupted", "--reason", str(error)[:500] or "Ctrl-C", "--idempotency-key", uuid.uuid4().hex)]) + [("backup",)]:
-                try: fid(cwd, *args)
-                except Exception as park_error: print(f"park/backup failed: {park_error}", file=sys.stderr)
-        sys.exit(1)
+    # Keep the snapshot alive through the trusted child's exit and this
+    # process's own interruption cleanup, including park and backup.
+    with contextlib.ExitStack() as runtime:
+        try:
+            check_disk_space()
+            accepted = runtime.enter_context(pin_fid())
+            if len(sys.argv) == 1:
+                main(accepted=accepted)
+            elif len(sys.argv) == 3 and sys.argv[1] == "--epic-run":
+                main(sys.argv[2], accepted=accepted)
+            else:
+                raise RuntimeError("unexpected loop arguments")
+        except (Exception, KeyboardInterrupt) as error:
+            print(f"loop stopped: {str(error) or 'Ctrl-C'}", file=sys.stderr)
+            if ACTIVE:
+                cwd, hold, reviewing = ACTIVE
+                for args in ([] if reviewing else [("park", *hold, "--interrupted", "--reason", str(error)[:500] or "Ctrl-C", "--idempotency-key", uuid.uuid4().hex)]) + [("backup",)]:
+                    try: fid(cwd, *args)
+                    except Exception as park_error: print(f"park/backup failed: {park_error}", file=sys.stderr)
+            sys.exit(1)

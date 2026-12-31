@@ -9,7 +9,12 @@ class RequiredCheckFailed(RuntimeError):
     """A required check run failed; the return path must confirm it afresh."""
 
 
-def github_checks(cwd, head, required, run, repo):
+class ChecksPending(RuntimeError):
+    """GitHub has not yet reported a complete set of current checks."""
+
+
+def github_checks(cwd, head, required, run, repo, *, required_jobs=()):
+    required, required_jobs = set(required), set(required_jobs)
     endpoint = f"repos/{repo}/commits/{head}"
     # The hand-off URL is on github.com; GH_HOST must not redirect CI or merging.
     pages = json.loads(run(cwd, "gh", "api", endpoint + "/check-runs?filter=all&per_page=100",
@@ -37,16 +42,30 @@ def github_checks(cwd, head, required, run, repo):
             raise RequiredCheckFailed(f"GitHub check {name}: {conclusion}")
     if unfinished:
         name, status = next(iter(unfinished.items()))
-        raise RuntimeError(f"GitHub check {name}: unfinished ({status})")
+        raise ChecksPending(f"GitHub check {name}: unfinished ({status})")
+    # A run also requires each protected Actions job. Only policy-configured
+    # failures qualify for CI return. While its configured gate is missing
+    # or skipped (e.g. after publishing a draft), wait for that gate before
+    # treating a failed shard as a terminal error.
+    pending_gates = sorted(name for name in required & required_jobs
+                           if name not in latest or latest[name][1] == "skipped")
+    if pending_gates:
+        raise ChecksPending("GitHub checks unsettled: " + ", ".join(pending_gates))
+    required |= required_jobs
     passed = set()
     for name, (_, conclusion) in latest.items():
         # A skipped draft matrix can have a different name from its ready
         # shards. Required checks must still supply explicit success.
         if conclusion == "skipped" and name not in required:
             continue
+        if conclusion == "skipped":
+            raise ChecksPending(f"GitHub check {name}: {conclusion}")
         if conclusion != "success":
             raise RuntimeError(f"GitHub check {name}: {conclusion}")
         passed.add(name)
+    missing_jobs = sorted(required_jobs - passed)
+    if missing_jobs:
+        raise ChecksPending("GitHub Actions jobs missing: " + ", ".join(missing_jobs))
     pages = json.loads(run(cwd, "gh", "api", endpoint + "/status?per_page=100",
                            "--hostname", "github.com", "--paginate", "--slurp"))
     for page in pages:
@@ -54,12 +73,14 @@ def github_checks(cwd, head, required, run, repo):
             raise RuntimeError("GitHub status head differs from ready head")
         # The combined-status endpoint returns the latest status per context.
         for status in page["statuses"]:
+            if status["state"] in ("pending", "expected"):
+                raise ChecksPending(f"GitHub check {status['context']}: {status['state']}")
             if status["state"] != "success":
                 raise RuntimeError(f"GitHub check {status['context']}: {status['state']}")
             passed.add(status["context"])
     missing = sorted(set(required) - passed)
     if missing:
-        raise RuntimeError("GitHub checks missing: " + ", ".join(missing))
+        raise ChecksPending("GitHub checks missing: " + ", ".join(missing))
 
 
 def required_ci_failures(cwd, candidate, run, repo):
@@ -176,6 +197,8 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
     task = shown["issue"]["id"]
     try:
         handoff = shown["handoff"]
+        if shown.get("target") or handoff.get("target"):
+            raise RuntimeError("epic run work requires epic merge permission")
         if shown["issue"].get("lane") not in ("routine", "standard"):
             raise RuntimeError("assured-lane or unknown lane requires Mark")
         readiness = shown.get("merge_readiness")

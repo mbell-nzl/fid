@@ -161,16 +161,19 @@ func (c *loopContract) sets() {
 func TestLoopContractDeclaration(t *testing.T) {
 	t.Parallel()
 	d := readLoopDeclaration(t)
-	if d.Version != "fid-cli.v2" || len(d.Fields) != 27 {
+	if d.Version != "fid-cli.v2" || len(d.Fields) != 30 {
 		t.Fatalf("incomplete declaration: %+v", d)
 	}
 	for operation, paths := range map[string][]string{
-		"next.claim":        {"hold.model"},
-		"project.status":    {"backup.consecutive_failures", "backup.record_error", "backup.latest.outcome", "backup.latest.failure.kind"},
-		"rework.ci-failure": {"id", "task_id", "returned"},
-		"merge.record":      {"id", "task_id", "handoff_id", "head", "actor", "at", "attempt_key"},
-		"merge.finish":      {"id", "intent_id", "outcome", "merge_commit", "actor", "at"},
-		"merge.clear":       {"id", "stop_id", "actor", "reason", "at"},
+		"next.claim":         {"hold.model", "target?.run_id", "target?.branch"},
+		"merge.epic-record":  {"id", "permit.request.target.run_id", "permit.request.target.branch", "permit.request.head", "permit.request.base"},
+		"merge.epic-observe": {"attempt_id", "in_epic", "commit.sha"},
+		"merge.epic-verify":  {"epic_id", "run_id"},
+		"project.status":     {"epic_run?.id", "epic_run?.base.commit", "backup.consecutive_failures", "backup.record_error", "backup.latest.outcome", "backup.latest.failure.kind"},
+		"rework.ci-failure":  {"id", "task_id", "returned"},
+		"merge.record":       {"id", "task_id", "handoff_id", "head", "actor", "at", "attempt_key"},
+		"merge.finish":       {"id", "intent_id", "outcome", "merge_commit", "actor", "at"},
+		"merge.clear":        {"id", "stop_id", "actor", "reason", "at"},
 	} {
 		for _, path := range paths {
 			if !slices.Contains(d.Fields[operation], path) {

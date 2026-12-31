@@ -66,6 +66,13 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, preview handoffObservati
 		}
 		return record, err
 	}
+	currentRunID := ""
+	if run != nil {
+		currentRunID = run.ID
+	}
+	if expected := ctx.options.ExpectedRunID; expected != nil && *expected != currentRunID {
+		return record, handoffTargetRefusal(hold.TaskID, "task target changed before hand-off; inspect fid status")
+	}
 	loaded, err := policy.Load(ctx.options.WorkspaceRoot)
 	if err != nil {
 		return record, err

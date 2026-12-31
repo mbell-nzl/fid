@@ -26,6 +26,7 @@ func pendingPostDB(t *testing.T, rounds int) (*sql.DB, []string) {
 		`CREATE TABLE round_findings(id TEXT PRIMARY KEY,round_id TEXT)`,
 		`CREATE TABLE finding_responses(id TEXT PRIMARY KEY,finding_id TEXT)`,
 		`CREATE TABLE merge_calls(handoff_id TEXT,verdict TEXT,actor TEXT,reason TEXT,source_id TEXT,at TEXT)`,
+		`CREATE TABLE handoffs(id TEXT PRIMARY KEY,task_id TEXT,record_json TEXT)`,
 	} {
 		mergedExec(t, conn, statement)
 	}
@@ -47,6 +48,7 @@ func TestPendingReviewPostWarnings(t *testing.T) {
 		postOld  bool
 		response bool
 		sealed   bool
+		runJudge bool
 	}{
 		{name: "none"},
 		{name: "single", rounds: 1},
@@ -57,6 +59,7 @@ func TestPendingReviewPostWarnings(t *testing.T) {
 		{name: "pending response only", rounds: 2, postOld: true, response: true},
 		{name: "round and response count once", rounds: 2, response: true},
 		{name: "sealed oldest excluded", rounds: 3, sealed: true},
+		{name: "run judge pending immediately", rounds: 3, runJudge: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -76,9 +79,14 @@ func TestPendingReviewPostWarnings(t *testing.T) {
 					want[ids[0]] = append(want[ids[0]], id)
 				}
 			}
-			if tc.sealed {
-				mergedExec(t, conn, `UPDATE review_rounds SET record_json='{"stream":"judge","handoff_id":"HOF-aaaaaa"}' WHERE id=?`, ids[0])
-				delete(want, ids[0])
+			if tc.sealed || tc.runJudge {
+				mergedExec(t, conn, `INSERT INTO handoffs VALUES(?,?,?)`, "HOF-aaaaaa", "FID-aaaaaa", `{}`)
+				mergedExec(t, conn, `UPDATE review_rounds SET record_json='{"stream":"judge","handoff_id":"HOF-aaaaaa","task_id":"FID-aaaaaa"}' WHERE id=?`, ids[0])
+				if tc.sealed {
+					delete(want, ids[0])
+				} else {
+					mergedExec(t, conn, `UPDATE handoffs SET record_json='{"target":{"run_id":"EPR-aaaaaa","branch":"epic/FID-aaaaaa"}}' WHERE id='HOF-aaaaaa'`)
+				}
 			}
 			result := Result{GeneratedAt: testAt, Backup: Backup{State: "needs-you"}, Warnings: []Warning{
 				NewWarning("policy-unavailable", "Policy unavailable", "fix policy", nil),

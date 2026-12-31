@@ -42,6 +42,9 @@ func CIFailureTarget(conn reviewrecord.Queryer, task string, f mergerecord.CIFai
 	if err != nil {
 		return state, "", err
 	}
+	if err := requireRecordedRunHandoff(conn, h); err != nil {
+		return state, "", &CIReturnRefusal{err.Error()}
+	}
 	if state == "in_review" && kept {
 		hold = h.HoldID
 	}
