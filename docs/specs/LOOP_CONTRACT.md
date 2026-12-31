@@ -767,7 +767,13 @@ CI fails can also require edits, using `merge epic-update --repair --early <reas
 ordinary Assured run work, with the pinned main merge prepared on its own
 task branch. `show.epic_repair` gives the original update and conflicts.
 The builder describes the resolution in its report. Both reviewing
-sessions, the judge and checks must pass for the exact hand-off. Repair
+sessions, the judge and checks must pass for the exact hand-off. If a
+conflict resolution keeps the epic's entire tree, the review fingerprint
+uses `epic-repair-commits-v1` instead of a patch ID. It hashes the algorithm
+name, pinned epic base, pinned main commit and reviewed head in that order,
+each followed by LF, using SHA-256. A different head needs new reviews.
+The repair's source is still checked against both the head and current main
+before a merge attempt. Repair
 edits to protected paths or the approved plan documents refuse. The
 verified repair counts as an update receipt and releases its reservation.
 It stays outside the signed plan and task progress. The run's facts page
@@ -816,8 +822,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
   ],
   "fields": {
     "merge.epic-verify": ["epic_id", "run_id", "update_needed"],
-    "merge.epic-update": ["state", "update?.epic_id", "update?.base", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason", "required_checks?"],
-    "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch"],
+    "merge.epic-update": ["state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason", "required_checks?"],
+    "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"],
     "merge.epic-observe": ["id", "attempt_id", "in_epic", "commit.sha"],
     "merge.record": ["id", "task_id", "handoff_id", "head", "actor", "at", "source_ref", "default_commit", "policy", "binding", "attempt_key"],
     "merge.finish": ["id", "intent_id", "outcome", "merge_commit", "actor", "at"],

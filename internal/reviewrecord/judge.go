@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -225,7 +226,7 @@ func JudgeViews(root string, conn Queryer, task string) ([]RoundView, error) {
 		}
 		var fp fingerprint.Result
 		if r.HandoffID != h.ID {
-			fp, _ = fingerprint.Compute(root, h.Base, h.Head)
+			fp, _ = epicrun.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
 		}
 		v.Current, err = JudgeCurrent(conn, r, h, Bind(fp))
 		if err != nil {

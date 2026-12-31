@@ -1,10 +1,14 @@
 """Process-boundary tests for bringing main into an epic."""
 import json
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
-from loop_epic import advance_run_update, pending_attempts
+import loop
+from loop_epic import advance_run_update, pending_attempts, prepare_update_repair
+from selftest_epic import startup_env
 
 
 class EpicUpdateTest(unittest.TestCase):
@@ -107,6 +111,49 @@ class EpicUpdateTest(unittest.TestCase):
             self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=self.fid,
                                                 run=self.run_command, repo="test/project"), "repair")
         self.assertEqual(self.calls, [])
+
+    def test_pinned_conflict_merge_is_prepared_and_resumed(self):
+        with tempfile.TemporaryDirectory(prefix="fid-update-repair-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            env = startup_env(Path(tmp))
+            env.update(GIT_AUTHOR_NAME="fid test", GIT_AUTHOR_EMAIL="fid@example.test",
+                       GIT_COMMITTER_NAME="fid test", GIT_COMMITTER_EMAIL="fid@example.test",
+                       GIT_CEILING_DIRECTORIES=str(root.parent), GIT_ALLOW_PROTOCOL="file")
+
+            def run(cwd, *args, allowed=(0,)):
+                self.assertEqual(args[0], "git")
+                return loop.run(cwd, *args, allowed=allowed, env=env)
+
+            def git(*args):
+                return run(root, "git", *args)
+
+            def commit(content):
+                (root / "conflict.txt").write_text(content)
+                git("add", "conflict.txt")
+                git("commit", "-qm", content)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q", "--template=", "-b", "trunk")
+            start = commit("original")
+            main = commit("main")
+            issue = {"id": "FID-repair", "title": "Repair the update", "spec_md_path": None}
+            branch = loop.task_branch(issue)
+            git("switch", "-c", branch, start)
+            base = commit("epic")
+            repair = {"base": base, "main": {"commit": main}}
+            prepare_update_repair(root, repair, run=run)
+            self.assertEqual(git("rev-parse", "HEAD"), base)
+            self.assertEqual(git("rev-parse", "--verify", "MERGE_HEAD"), main)
+            self.assertTrue(git("ls-files", "-u", "--", "conflict.txt"))
+            (root / "conflict.txt").write_text("partial resolution")
+            loop.resume_update_repair(root, {"issue": issue, "epic_repair": repair}, run=run)
+            self.assertEqual(git("branch", "--show-current"), branch)
+            self.assertEqual(git("rev-parse", "--verify", "MERGE_HEAD"), main)
+            self.assertEqual((root / "conflict.txt").read_text(), "partial resolution")
+            git("add", "conflict.txt")
+            git("commit", "-qm", "resolve")
+            self.assertEqual(git("show", "-s", "--format=%P", "HEAD").split(), [base, main])
 
     def test_pending_update_is_reconciled_even_after_withdrawal(self):
         self.status.pop("epic_run")

@@ -28,7 +28,7 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 	if p.CleanUpdate() {
 		return admitCleanUpdate(q, p)
 	}
-	if p.Binding.Base != r.Base || p.Binding.Head != r.Head || p.Binding.Algorithm != fingerprint.Algorithm || !digest.MatchString("sha256:"+p.Binding.Fingerprint) || !digest.MatchString(p.RollbackDigest) {
+	if p.Binding.Base != r.Base || p.Binding.Head != r.Head || !digest.MatchString("sha256:"+p.Binding.Fingerprint) || !digest.MatchString(p.RollbackDigest) {
 		return fmt.Errorf("invalid epic task merge comparison or rollback evidence")
 	}
 	run, err := epicrun.ValidateTaskTarget(q, p.TaskID, &r.Target)
@@ -58,6 +58,9 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 		return err
 	}
 	fp := fingerprint.Result{Algorithm: p.Binding.Algorithm, Fingerprint: p.Binding.Fingerprint, Base: r.Base, Head: r.Head}
+	if err := epicrun.ValidateReviewFingerprint(q, p.TaskID, fp); err != nil {
+		return err
+	}
 	s, err := doneeval.GatherReviews("", q, p.TaskID, &fp)
 	if err != nil {
 		return err

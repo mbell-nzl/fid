@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicwork"
@@ -43,6 +46,11 @@ func TestPreApprovalRehearsalCleanEpicUpdateReceipt(t *testing.T) {
 	if err != nil || plan.State != "clean" || plan.Update.Main.Commit != main || plan.Update.Base != base {
 		t.Fatalf("clean update plan = %+v, %v", plan, err)
 	}
+	preview, _ := lifecycleResult(t, runEpicLoopCommand(m, newEpicUpdateCommand(m.runner(t)), m.epic, m.request.Target.RunID, "--actor", "agent:loop"), "merge.epic-update")
+	update := preview["update"].(map[string]any)
+	if update["main"].(map[string]any)["ref"] != "origin/trunk" || update["main"].(map[string]any)["commit"] != main {
+		t.Fatalf("update proposal missing pinned source: %v", update)
+	}
 	head := practiceHistoryCommit(t, m, plan.Update.Tree, "Bring main in", base, main)
 	m.request.Base, m.request.Head, m.request.HandoffID = base, head, ""
 	m.request.PR = "https://github.com/example/practice/pull/64"
@@ -68,8 +76,17 @@ func TestPreApprovalRehearsalCleanEpicUpdateReceipt(t *testing.T) {
 		t.Fatalf("red main got clean update permission: %v", err)
 	}
 	m.greenDefault(t, main)
-	attempt, err := mergework.RecordCleanEpicUpdate(ctx, m.options, m.request, "", m.runner(t))
-	if err != nil || !attempt.Permit.CleanUpdate() || len(attempt.Permit.ReviewIDs) != 0 {
+	recorded, _ := lifecycleResult(t, runEpicLoopCommand(m, newEpicMergeRecordCommand(m.runner(t)), m.epic, "--actor", "agent:loop",
+		"--handoff", "", "--head", head, "--base", base, "--pr", m.request.PR, "--run-id", m.request.Target.RunID, "--branch", m.request.Target.Branch), "merge.epic-record")
+	if got := recorded["permit"].(map[string]any)["update"]; !reflect.DeepEqual(got, update) {
+		t.Fatalf("update receipt differs from the entire proposal: got %v, want %v", got, update)
+	}
+	raw, err := json.Marshal(recorded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attempt epicmerge.Attempt
+	if err := json.Unmarshal(raw, &attempt); err != nil || !attempt.Permit.CleanUpdate() || len(attempt.Permit.ReviewIDs) != 0 {
 		t.Fatalf("clean update attempt = %+v, %v", attempt, err)
 	}
 	if _, err := mergework.RecordCleanEpicUpdate(ctx, m.options, m.request, "", m.runner(t)); err == nil {
@@ -106,14 +123,37 @@ func TestPreApprovalRehearsalCleanEpicUpdateReceipt(t *testing.T) {
 
 func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 	t.Parallel()
+	t.Run("combined", func(t *testing.T) {
+		t.Parallel()
+		testConflictingEpicUpdateRepair(t, "combined")
+	})
+	t.Run("take-epic", func(t *testing.T) {
+		t.Parallel()
+		testConflictingEpicUpdateRepair(t, "take-epic")
+	})
+	t.Run("missing-pin-in-head", func(t *testing.T) {
+		t.Parallel()
+		testConflictingEpicUpdateRepair(t, "missing-pin-in-head")
+	})
+	t.Run("missing-pin-on-main", func(t *testing.T) {
+		t.Parallel()
+		testConflictingEpicUpdateRepair(t, "missing-pin-on-main")
+	})
+}
+
+func testConflictingEpicUpdateRepair(t *testing.T, scenario string) {
+	t.Helper()
 	ctx := context.Background()
-	m, nextTask := epicMergePair(t)
+	takeEpic := scenario == "take-epic"
+	m, nextTask := epicMergePairWithWork(t, func(f *statusFixture) string {
+		return reportCommit(t, f, "work.go", "other.go")
+	})
 	mainBase := m.request.Base
 	base := recordEpicHistoryMerge(t, m)
 	identityGit(t, m.f.workspace, "checkout", "--detach", mainBase)
 	writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "main's version\n")
 	identityGit(t, m.f.workspace, "add", "work.go")
-	identityGit(t, m.f.workspace, "commit", "-m", "Independent main work")
+	runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Independent main work")
 	main := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
 	setHistoricalMain(t, m, main)
 	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t))
@@ -134,21 +174,38 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 	identityGit(t, m.f.workspace, "checkout", "--detach", base)
 	// The two pinned parents include the original epic work and green main.
 	// Construct the resolved result locally, preserving both parents.
-	writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "combined epic and main work\n")
+	if !takeEpic {
+		writeBackupTestFile(t, filepath.Join(m.f.workspace, "work.go"), "combined epic and main work\n")
+	}
 	identityGit(t, m.f.workspace, "add", "work.go")
 	tree := strings.TrimSpace(identityGit(t, m.f.workspace, "write-tree"))
-	head := practiceHistoryCommit(t, m, tree, "Resolve work.go", base, main)
+	if takeEpic && tree != strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}")) {
+		t.Fatal("taking the epic side should preserve its entire tree")
+	}
+	parents := []string{base, main}
+	if scenario == "missing-pin-in-head" {
+		parents = []string{base}
+	}
+	head := practiceHistoryCommit(t, m, tree, "Resolve work.go", parents...)
 	identityGit(t, m.f.workspace, "reset", "--hard", head)
-	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: "Combined both changes in work.go.\n\n## Rollback\nRevert the update."}
+	resolution := "Combined both changes in work.go."
+	if takeEpic {
+		resolution = "Resolved work.go by keeping the epic side."
+	}
+	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: resolution + "\n\n## Rollback\nRevert the update."}
 	m.facts = doneeval.GitHubFacts{PR: pr}
 	lifecycleResult(t, m.f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-check"), "check.execute")
 	h, _ := lifecycleResult(t, runEpicTargetHandoff(t, m.f, doneRunner(t, m.facts, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-handoff", "--pr", pr.URL), "task.handoff")
 	reviewRoot := gittest.AddWorktree(t, m.f.workspace)
 	identityGit(t, reviewRoot, "checkout", "--detach", head)
-	review, _ := lifecycleResult(t, executeCommandForTest(reviewRoot, "--json", "next", "--epic", m.epic, "--actor", "agent:reviewer"), "next.get")
-	if review["kind"] != "review" || review["task"].(map[string]any)["id"] != repair {
-		t.Fatalf("repair did not enter the run's review queue: %v", review)
+	claim := func(actor, kind, stream string) {
+		t.Helper()
+		review, _ := lifecycleResult(t, executeCommandForTest(reviewRoot, "--json", "next", "--claim", "--epic", m.epic, "--actor", actor, "--model", "claude/opus-5.5"), "next.claim")
+		if review["kind"] != kind || review["hold"] == nil || review["task"].(map[string]any)["id"] != repair || review["review"].(map[string]any)["stream"] != stream {
+			t.Fatalf("repair did not enter the run's %s queue: %v", stream, review)
+		}
 	}
+	claim("agent:reviewer", "review", "primary")
 	m.options.TaskID = repair
 	m.request.Head, m.request.Base, m.request.PR, m.request.HandoffID = head, base, pr.URL, h["handoff_id"].(string)
 	m.tree = tree
@@ -156,29 +213,51 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 	m.greenDefault(t, main)
 	m.remote["pr"].(map[string]any)["body"] = pr.Body
 	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
-	if err == nil || !strings.Contains(err.Error(), "primary review") {
+	if scenario != "missing-pin-in-head" && (err == nil || !strings.Contains(err.Error(), "primary review")) {
 		t.Fatalf("repair without reviews: %v", err)
 	}
 	lifecycleResult(t, recordReviewTask(t, m.f, reviewInput(), "repair-primary", "agent:reviewer", repair), "review.record")
 	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
-	if err == nil || !strings.Contains(err.Error(), "separate review") {
+	if scenario != "missing-pin-in-head" && (err == nil || !strings.Contains(err.Error(), "separate review")) {
 		t.Fatalf("repair without separate review: %v", err)
 	}
+	claim("agent:reviewer", "review", "separate")
 	in := reviewInput()
 	in["stream"] = "separate"
 	in["reviewer"].(map[string]any)["session_id"] = "repair-separate"
 	lifecycleResult(t, recordReviewTask(t, m.f, in, "repair-separate", "agent:reviewer", repair), "review.record")
 	_, err = mergework.PrepareEpicMerge(ctx, m.options, m.request, m.runner(t))
-	if err == nil || !strings.Contains(err.Error(), "judge's MERGE") {
+	if scenario != "missing-pin-in-head" && (err == nil || !strings.Contains(err.Error(), "judge's MERGE")) {
 		t.Fatalf("repair without judge: %v", err)
 	}
+	claim("agent:sol-judge", "judge", "judge")
 	in = judgeInput("MERGE")
 	delete(in, "lane_raise")
 	in["reviewer"].(map[string]any)["session_id"] = "repair-judge"
 	lifecycleResult(t, recordReviewTask(t, m.f, in, "repair-judge", "agent:sol-judge", repair), "review.record")
+	if scenario == "missing-pin-in-head" || scenario == "missing-pin-on-main" {
+		if scenario == "missing-pin-on-main" {
+			// Current main still descends from the original run base,
+			// but its green tip no longer contains the recorded pin.
+			rewritten := practiceHistoryCommit(t, m, mainBase+"^{tree}", "Rewritten main", mainBase)
+			setHistoricalMain(t, m, rewritten)
+		}
+		before := startEventCount(t, m.f.workspace)
+		// The repair is checked and has all three approving rounds.
+		// The real record command must refuse before writing an attempt.
+		recorded := runEpicLoopCommand(m, newEpicMergeRecordCommand(m.runner(t)), repair, "--actor", "agent:loop",
+			"--handoff", m.request.HandoffID, "--head", head, "--base", base, "--pr", pr.URL,
+			"--run-id", m.request.Target.RunID, "--branch", m.request.Target.Branch)
+		if recorded.err == nil || !strings.Contains(recorded.stderr, "repair must include the pinned main commit") || startEventCount(t, m.f.workspace) != before {
+			t.Fatalf("repair lacking pinned main was not refused before an attempt: %+v", recorded)
+		}
+		return
+	}
 	// Main can advance while the repair is being reviewed. Both the
 	// current main and the pin used in the repair must still have green CI.
-	advanced := practiceHistoryCommit(t, m, main+"^{tree}", "Main advanced while repairing", main)
+	identityGit(t, m.f.workspace, "checkout", "--detach", main)
+	advanced := reportCommit(t, m.f, "independent-main.md")
+	identityGit(t, m.f.workspace, "checkout", "--detach", head)
 	setHistoricalMain(t, m, advanced)
 	sourcePath := "actions/runs?head_sha=" + main + "&per_page=100&page=1&branch=trunk&event=push"
 	sourceCI := m.remote[sourcePath].(map[string]any)["runs"].([]github.WorkflowRun)
@@ -191,8 +270,32 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 	if permit.Default.Commit != advanced || len(permit.UpdateCI) != 1 || permit.UpdateCI[0].HeadSHA != main {
 		t.Fatalf("repair lost exact source CI: %+v", permit)
 	}
-	if permit.Update == nil || permit.Update.RepairID != repair || len(permit.ReviewIDs) != 3 {
+	if permit.Update == nil || permit.Update.RepairID != repair || len(permit.ReviewIDs) != 3 || len(permit.CheckIDs) == 0 {
 		t.Fatalf("repair permit = %+v", permit)
+	}
+	if takeEpic {
+		const algorithm = "epic-repair-commits-v1"
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte(algorithm+"\n"+base+"\n"+main+"\n"+head+"\n")))
+		if permit.Binding.Algorithm != algorithm || permit.Binding.Fingerprint != want || permit.Binding.Base != base || permit.Binding.Head != head {
+			t.Fatalf("tree-neutral repair failed to bind its exact commits: %+v", permit.Binding)
+		}
+	}
+	var replayed string
+	refuseReplay := func() {
+		t.Helper()
+		setHistoricalMain(t, m, replayed)
+		if err := mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t)); err == nil || !strings.Contains(err.Error(), repair) {
+			t.Fatalf("main was allowed to contain the repair resolution before landing: %v", err)
+		}
+	}
+	if !takeEpic {
+		identityGit(t, m.f.workspace, "checkout", "--detach", advanced)
+		identityGit(t, m.f.workspace, "checkout", head, "--", "work.go")
+		runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "commit", "-m", "Replay only the repair resolution")
+		replayed = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+		refuseReplay()
+		setHistoricalMain(t, m, advanced)
+		identityGit(t, m.f.workspace, "checkout", "--detach", head)
 	}
 	merged := recordEpicHistoryMerge(t, m)
 	if err := mergework.VerifyEpicRunBranches(ctx, m.options, m.epic, m.request.Target.RunID, m.runner(t)); err != nil {
@@ -202,7 +305,7 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 		t.Fatalf("rebuild repair: %#v", rebuilt)
 	}
 	report := m.f.run("epic", "report", m.epic)
-	if report.err != nil || !strings.Contains(strings.Join(strings.Fields(report.stdout), " "), "Combined both changes in work.go") || !strings.Contains(report.stdout, "reviewed update repair") || !strings.Contains(report.stdout, merged[:8]) {
+	if report.err != nil || !strings.Contains(strings.Join(strings.Fields(report.stdout), " "), resolution) || !strings.Contains(report.stdout, "reviewed update repair") || !strings.Contains(report.stdout, merged[:8]) {
 		t.Fatalf("report did not preserve repair: %#v", report)
 	}
 	shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.epic), "issue.show")
@@ -220,6 +323,9 @@ func TestPreApprovalRehearsalConflictingEpicUpdateRepair(t *testing.T) {
 		t.Fatalf("repair did not release next planned task: %v", next)
 	}
 	assertUpdateRecovery(t, m)
+	if !takeEpic {
+		refuseReplay()
+	}
 }
 
 func assertUpdateRecovery(t *testing.T, m *epicPermitFixture) {
@@ -308,7 +414,7 @@ func TestPreApprovalRehearsalEarlyUpdateOnlyWhenNeeded(t *testing.T) {
 	hold := claimReportTask(t, m.f, m.epic, repair)
 	lifecycleResult(t, m.f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-start"), "task.start")
 	identityGit(t, m.f.workspace, "checkout", "--detach", base)
-	identityGit(t, m.f.workspace, "merge", "--no-ff", "--no-edit", main)
+	runGitForTest(t, m.f.workspace, "-c", "commit.gpgsign=false", "merge", "--no-ff", "--no-edit", main)
 	head := reportCommit(t, m.f, "protected/unsafe.md")
 	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: "## Rollback\nRevert."}
 	m.facts = doneeval.GitHubFacts{PR: pr}

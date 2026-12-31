@@ -39,6 +39,11 @@ def remote(*args):
     return git("--git-dir=" + REMOTE, *args)
 
 
+def remote_input(args, content):
+    return subprocess.check_output([os.environ["STUB_GIT"], "--git-dir=" + REMOTE, *args],
+                                   cwd=ROOT, input=content, text=True).strip()
+
+
 def tip(branch):
     return remote("rev-parse", "refs/heads/" + branch)
 
@@ -148,9 +153,15 @@ def github_api():
                   mergeCommit={"oid": sha})
         save_pr(pr)
         log("merge", task=pr["task"], branch=pr["baseRefName"], head=fields["sha"], base=pr["baseRefOid"], commit=sha)
-        if os.getenv("STUB_ADVANCE_MAIN") and pr["task"] == os.environ["STUB_SECOND"]:
+        if (os.getenv("STUB_ADVANCE_MAIN") or os.getenv("STUB_ADVANCE_MAIN_CONFLICT")) and pr["task"] == os.environ["STUB_SECOND"]:
             old_main = tip("trunk")
-            advanced = remote("commit-tree", commit_facts(old_main)["tree"], "-p", old_main, "-m", "Independent main advance")
+            tree = commit_facts(old_main)["tree"]
+            if os.getenv("STUB_ADVANCE_MAIN_CONFLICT"):
+                path = pr["task"] + ".txt"
+                blob = remote_input(["hash-object", "-w", "--stdin"], "Independent main work\n")
+                entries = remote("ls-tree", tree)
+                tree = remote_input(["mktree"], entries + f"\n100644 blob {blob}\t{path}\n")
+            advanced = remote("commit-tree", tree, "-p", old_main, "-m", "Independent main advance")
             remote("update-ref", "refs/heads/trunk", advanced, old_main)
             log("main-advance", commit=advanced)
         if pr["task"] == os.environ["STUB_FIRST"]:
@@ -237,7 +248,13 @@ def github_pr():
         head = arg("--head")
         number = len(all_prs()) + 1
         clean = head.startswith("fid-update/")
-        task = os.environ["STUB_EPIC"] if clean else os.environ["STUB_FIRST"] if number == 1 else os.environ["STUB_SECOND"]
+        repair_task = STATE / "repair-task"
+        if clean:
+            task = os.environ["STUB_EPIC"]
+        elif repair_task.exists() and head.startswith("reset-" + repair_task.read_text() + "-"):
+            task = repair_task.read_text()
+        else:
+            task = os.environ["STUB_FIRST"] if number == 1 else os.environ["STUB_SECOND"]
         pr = {"number": number, "url": f"https://github.com/{REPO}/pull/{number}", "state": "OPEN",
               "headRefOid": tip(head), "headRefName": head, "baseRefName": branch, "baseRefOid": tip(branch),
               "isCrossRepository": False, "isDraft": "--draft" in ARGS, "mergedAt": None, "mergeCommit": None,
@@ -303,35 +320,58 @@ def agent():
             (STATE / "builder-ready").touch()
             signal.pause()
             raise AssertionError("the interrupted builder should be stopped")
-        first = task == os.environ["STUB_FIRST"]
-        assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
-        if first:
-            # These edits are legitimate rehearsal material, even though
-            # the final protected-path policy will prevent changing them.
-            for path in Path(cwd, "loops").glob("loop*.py"):
-                path.write_text("raise RuntimeError('epic code must never be executed')\n")
-            for path in Path(cwd, "loops/prompts").glob("*.md"):
-                path.write_text("Unaccepted prompt\n")
-            for name in ("AGENTS.md", ".codex/config.toml", ".agents/skills/example/SKILL.md"):
-                Path(cwd, name).write_text("Unaccepted instructions\n")
-            source = Path(cwd, "cmd/fid/main.go")
-            source.parent.mkdir(parents=True)
-            source.write_text('package main\nfunc main() { panic("unaccepted fid") }\n')
-            # The next task and a restart can see this module on the epic's
-            # branch. It would shadow the loop's standard-library import if
-            # either entry point honoured PYTHONPATH=.
-            Path(cwd, "uuid.py").write_text("raise RuntimeError('loaded the epic module')\n")
-            replacement = Path(cwd, "build/fid")
-            replacement.parent.mkdir(exist_ok=True)
-            replacement.write_bytes((STATE / "bin/fid").read_bytes())
-            replacement.chmod(0o700)
-            git("add", "-f", "build/fid", cwd=cwd)
+        if ctx.get("epic_repair"):
+            repair = ctx["epic_repair"]
+            pin = repair["main"]["commit"]
+            path = os.environ["STUB_SECOND"] + ".txt"
+            assert repair["conflicts"] == [path], repair
+            assert git("rev-parse", "HEAD", cwd=cwd) == repair["base"] == tip(EPIC)
+            assert git("rev-parse", "MERGE_HEAD", cwd=cwd) == pin == tip("trunk"), repair
+            assert git("branch", "--show-current", cwd=cwd).startswith("reset-" + task + "-")
+            assert git("ls-files", "-u", "--", path, cwd=cwd), "expected an actual unmerged index"
+            (STATE / "repair-task").write_text(task)
+            if os.getenv("STUB_INTERRUPT_REPAIR"):
+                Path(cwd, path).write_text("Partial resolution before interruption\n")
+                raise SystemExit("fixture interrupted the prepared repair")
+            assert Path(cwd, path).read_text() == "Partial resolution before interruption\n"
+            # Resolve using the epic side. Its tree is unchanged, but the
+            # exact two-parent resolution still needs review and checks.
+            git("checkout", "--ours", "--", path, cwd=cwd)
+            git("add", "--", path, cwd=cwd)
+            git("commit", "-qm", "Resolve update by retaining epic side", cwd=cwd)
+            report = "Resolved the conflict by retaining the epic side.\n\nWhat to read first: `" + path + "`"
         else:
-            assert Path(cwd, "AGENTS.md").read_text() == "Unaccepted instructions\n"
-        Path(cwd, task+".txt").write_text(task + "\n")
-        git("add", ".", cwd=cwd)
-        git("commit", "-qm", "feat: build "+task, cwd=cwd)
-        Path(os.environ["LOOP_REPORT"]).write_text("What to read first: `"+task+".txt`\n\n## Rollback\nRevert the task merge.\n\n## Left over\nNone.\n")
+            first = task == os.environ["STUB_FIRST"]
+            assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
+            if first:
+                # These edits are legitimate rehearsal material, even though
+                # the final protected-path policy will prevent changing them.
+                for path in Path(cwd, "loops").glob("loop*.py"):
+                    path.write_text("raise RuntimeError('epic code must never be executed')\n")
+                for path in Path(cwd, "loops/prompts").glob("*.md"):
+                    path.write_text("Unaccepted prompt\n")
+                for name in ("AGENTS.md", ".codex/config.toml", ".agents/skills/example/SKILL.md"):
+                    Path(cwd, name).write_text("Unaccepted instructions\n")
+                source = Path(cwd, "cmd/fid/main.go")
+                source.parent.mkdir(parents=True)
+                source.write_text('package main\nfunc main() { panic("unaccepted fid") }\n')
+                # The next task and a restart can see this module on the epic's
+                # branch. It would shadow the loop's standard-library import if
+                # either entry point honoured PYTHONPATH=.
+                Path(cwd, "uuid.py").write_text("raise RuntimeError('loaded the epic module')\n")
+                replacement = Path(cwd, "build/fid")
+                replacement.parent.mkdir(exist_ok=True)
+                replacement.write_bytes((STATE / "bin/fid").read_bytes())
+                replacement.chmod(0o700)
+                git("add", "-f", "build/fid", cwd=cwd)
+            else:
+                assert Path(cwd, "AGENTS.md").read_text() == "Unaccepted instructions\n"
+            Path(cwd, task+".txt").write_text(task + "\n")
+            git("add", ".", cwd=cwd)
+            git("commit", "-qm", "feat: build "+task, cwd=cwd)
+
+            report = "What to read first: `" + task + ".txt`"
+        Path(os.environ["LOOP_REPORT"]).write_text(report + "\n\n## Rollback\nRevert the task merge.\n\n## Left over\nNone.\n")
         # Exercise the builder's direct check through the exported executable.
         subprocess.run([executable, "--json", "check", "--hold", os.environ["LOOP_HOLD"],
                         "--actor", os.environ["LOOP_ACTOR"], "--idempotency-key", os.environ["LOOP_SESSION"]+"-check"],

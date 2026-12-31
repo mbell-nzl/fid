@@ -109,6 +109,11 @@ func validateHandoff(tx *sql.Tx, event Event) error {
 			return fmt.Errorf("hand-off for run %s requires a PR targeting %s in %s", run.ID, run.Branch, run.Repository)
 		}
 	}
+	if record.JudgeBinding != nil {
+		if err := epicrun.ValidateReviewFingerprint(tx, record.TaskID, *record.JudgeBinding); err != nil {
+			return err
+		}
+	}
 	if err := validateHandoffEvidence(tx, record); err != nil {
 		return err
 	}

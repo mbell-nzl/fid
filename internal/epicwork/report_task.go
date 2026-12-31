@@ -126,7 +126,7 @@ func (r *reportReader) readHandoff(t *taskReport) error {
 	if t.binding.Fingerprint == "" {
 		// Older hand-offs predate recorded fingerprints. Their exact comparison
 		// may still be available locally. A missing object remains a gap.
-		fp, err := fingerprint.Compute(r.root, h.Base, h.Head)
+		fp, err := epicrun.ReviewFingerprint(r.root, r.conn, h.TaskID, h.Base, h.Head)
 		if err == nil {
 			t.binding = fp
 		}

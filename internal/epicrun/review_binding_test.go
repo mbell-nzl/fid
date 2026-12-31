@@ -1,0 +1,60 @@
+package epicrun
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/mbell-nzl/fid/internal/fingerprint"
+	"github.com/mbell-nzl/fid/internal/policy"
+	_ "modernc.org/sqlite"
+)
+
+func TestRepairReviewBindingIsScopedAndExact(t *testing.T) {
+	t.Parallel()
+	conn, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.Exec(`CREATE TABLE epic_run_repairs(id TEXT PRIMARY KEY, record_json TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	base, pin, head := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	repair := Repair{Update: Update{RepairID: "FID-repair", Base: base, Main: policy.Source{Ref: "origin/main", Commit: pin}, Conflicts: []string{"conflict.go"}}}
+	for _, r := range []Repair{repair, {Update: Update{RepairID: "FID-clean", Base: base, Main: repair.Main, Conflicts: []string{}}}} {
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(`INSERT INTO epic_run_repairs VALUES (?, ?)`, r.RepairID, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const algorithm = "epic-repair-commits-v1"
+	digest := func(base, pin, head string) string {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(algorithm+"\n"+base+"\n"+pin+"\n"+head+"\n")))
+	}
+	good := fingerprint.Result{Algorithm: algorithm, Fingerprint: digest(base, pin, head), Base: base, Head: head}
+	if err := ValidateReviewFingerprint(conn, repair.RepairID, good); err != nil {
+		t.Fatalf("valid repair binding refused: %v", err)
+	}
+	for _, task := range []string{"FID-ordinary", "FID-clean"} {
+		if err := ValidateReviewFingerprint(conn, task, good); err == nil {
+			t.Errorf("exact conflict binding accepted for %s", task)
+		}
+	}
+	for _, wrong := range []fingerprint.Result{
+		{Algorithm: algorithm, Fingerprint: digest(base, base, head), Base: base, Head: head},
+		{Algorithm: algorithm, Fingerprint: good.Fingerprint, Base: base, Head: strings.Repeat("d", 40)},
+		{Algorithm: algorithm, Fingerprint: good.Fingerprint, Base: strings.Repeat("d", 40), Head: head},
+		{Algorithm: algorithm, Fingerprint: digest(base, pin, base), Base: base, Head: base},
+	} {
+		if err := ValidateReviewFingerprint(conn, repair.RepairID, wrong); err == nil {
+			t.Errorf("invalid exact repair binding accepted: %+v", wrong)
+		}
+	}
+}

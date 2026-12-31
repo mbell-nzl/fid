@@ -66,7 +66,8 @@ func (record Record) Validate() error {
 		return fmt.Errorf("hand-off time: %w", err)
 	}
 	if b := record.JudgeBinding; b != nil {
-		if b.Algorithm != fingerprint.Algorithm || !fingerprintPattern.MatchString(b.Fingerprint) || b.Base != record.Base || b.Head != record.Head {
+		validAlgorithm := b.Algorithm == fingerprint.Algorithm || b.Algorithm == fingerprint.RepairAlgorithm && record.Target != nil
+		if !validAlgorithm || !fingerprintPattern.MatchString(b.Fingerprint) || b.Base != record.Base || b.Head != record.Head {
 			return fmt.Errorf("invalid hand-off judge fingerprint binding")
 		}
 	}

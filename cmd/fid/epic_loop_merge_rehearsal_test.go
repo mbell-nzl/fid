@@ -34,6 +34,9 @@ func TestPreApprovalRehearsalLoopMergeCommands(t *testing.T) {
 	}
 	workflow["status"], workflow["conclusion"] = "completed", "success"
 	attempt, _ := lifecycleResult(t, record(), "merge.epic-record")
+	if _, found := attempt["permit"].(map[string]any)["update"]; found {
+		t.Fatalf("ordinary task receipt contains an update: %v", attempt)
+	}
 	if attempt["attribution"] != "epic-pre-approval" || startEventCount(t, m.f.workspace) != before+1 {
 		t.Fatalf("missing permitted attempt: %v", attempt)
 	}

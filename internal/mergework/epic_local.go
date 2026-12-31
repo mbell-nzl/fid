@@ -7,7 +7,6 @@ import (
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrun"
-	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -96,7 +95,7 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 	if tree != h.Tree {
 		return snapshot, fmt.Errorf("hand-off tree differs from proposed merge tree")
 	}
-	fp, err := fingerprint.Compute(o.WorkspaceRoot, h.Base, h.Head)
+	fp, err := epicrun.ReviewFingerprint(o.WorkspaceRoot, q, o.TaskID, h.Base, h.Head)
 	if err != nil {
 		return snapshot, err
 	}
