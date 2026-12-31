@@ -77,6 +77,13 @@ func newEpicPermitFixtureWithMainMove(t *testing.T, lane, path string, primary, 
 
 func newEpicPermitFixtureWithSetup(t *testing.T, taskActor, lane, path string, primary, separate, judge bool, mainMove func(*statusFixture, string), setup func(*statusFixture, string, string), policyEdits ...func(string) string) *epicPermitFixture {
 	t.Helper()
+	return newEpicPermitFixtureWithWork(t, taskActor, lane, primary, separate, judge, mainMove, setup, func(f *statusFixture) string {
+		return reportCommit(t, f, path)
+	}, policyEdits...)
+}
+
+func newEpicPermitFixtureWithWork(t *testing.T, taskActor, lane string, primary, separate, judge bool, mainMove func(*statusFixture, string), setup func(*statusFixture, string, string), work func(*statusFixture) string, policyEdits ...func(string) string) *epicPermitFixture {
+	t.Helper()
 	f, epic, task := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml", "protected/**"]`, "", taskActor, lane)
 	policyPath := filepath.Join(f.workspace, ".fid.toml")
 	original, err := os.ReadFile(policyPath)
@@ -100,7 +107,7 @@ func newEpicPermitFixtureWithSetup(t *testing.T, taskActor, lane, path string, p
 	}
 	run := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)
 	hold := reportStart(t, f, epic, task)
-	head := reportCommit(t, f, path)
+	head := work(f)
 	base := run["base"].(map[string]any)["commit"].(string)
 	if mainMove != nil {
 		mainMove(f, base)

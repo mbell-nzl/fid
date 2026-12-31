@@ -21,30 +21,32 @@ import (
 // read the attempt and ObserveEpicMerge; never resend from a retry receipt.
 func RecordEpicMergeAttempt(ctx context.Context, o Options, permit EpicMergePermit, runner github.Runner) (epicmerge.Attempt, error) {
 	var result epicmerge.Attempt
-	err := RecheckEpicMerge(ctx, o, permit, runner, func(fresh EpicMergePermit) error {
-		return withWrite(o, func(w writeContext) (journal.Event, error) {
-			local, err := epicLocal(o, w.conn, fresh.Request)
-			if err != nil {
-				return journal.Event{}, err
-			}
-			local.CI, local.RollbackDigest, local.DefaultCI = fresh.CI, fresh.RollbackDigest, fresh.DefaultCI
-			if !reflect.DeepEqual(local, fresh) {
-				return journal.Event{}, fmt.Errorf("epic merge permission changed before attempt")
-			}
-			if err := ctx.Err(); err != nil {
-				return journal.Event{}, err
-			}
-			id, err := w.id("EMA", "epic_task_merge_attempts")
-			if err != nil {
-				return journal.Event{}, err
-			}
-			result = epicmerge.Attempt{ID: id, Attribution: epicmerge.Attribution, Method: "merge", At: w.at, Permit: fresh}
-			effect, err := journal.EpicMergeAttemptEffect(result)
-			if err != nil {
-				return journal.Event{}, err
-			}
-			return journal.Event{EventType: journal.EpicMergeAttemptFamily, CommandName: journal.EpicMergeAttemptFamily, Aggregate: journal.Aggregate{ID: id, Type: "epic-merge-attempt"}, Effects: []journal.Effect{effect}}, nil
-		})
+	fresh, err := recheckEpicMerge(ctx, o, permit, runner)
+	if err != nil {
+		return result, err
+	}
+	err = withWrite(o, func(w writeContext) (journal.Event, error) {
+		local, err := epicLocalSnapshot(o, w.conn, fresh.Permit.Request)
+		if err != nil {
+			return journal.Event{}, err
+		}
+		local.Permit.CI, local.Permit.RollbackDigest, local.Permit.DefaultCI = fresh.Permit.CI, fresh.Permit.RollbackDigest, fresh.Permit.DefaultCI
+		if !reflect.DeepEqual(local, fresh) {
+			return journal.Event{}, fmt.Errorf("epic merge permission changed before attempt")
+		}
+		if err := ctx.Err(); err != nil {
+			return journal.Event{}, err
+		}
+		id, err := w.id("EMA", "epic_task_merge_attempts")
+		if err != nil {
+			return journal.Event{}, err
+		}
+		result = epicmerge.Attempt{ID: id, Attribution: epicmerge.Attribution, Method: "merge", At: w.at, Permit: fresh.Permit}
+		effect, err := journal.EpicMergeAttemptEffect(result)
+		if err != nil {
+			return journal.Event{}, err
+		}
+		return journal.Event{EventType: journal.EpicMergeAttemptFamily, CommandName: journal.EpicMergeAttemptFamily, Aggregate: journal.Aggregate{ID: id, Type: "epic-merge-attempt"}, Effects: []journal.Effect{effect}}, nil
 	})
 	if err != nil {
 		return epicmerge.Attempt{}, fmt.Errorf("record epic merge attempt: %w", err)

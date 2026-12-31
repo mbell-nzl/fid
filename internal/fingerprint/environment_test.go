@@ -106,6 +106,7 @@ for arg do
   case "$arg:$FID_TEST_GIT_MODE" in
     diff:fixture-diff) cat "$FID_TEST_DIFF"; exit 0 ;;
     diff:producer-failed) "$FID_TEST_REAL_GIT" "$@"; exit 17 ;;
+    merge-tree:replay-failed) printf 'replay merge unavailable\n' >&2; exit 2 ;;
     patch-id:consumer-failed) "$FID_TEST_REAL_GIT" "$@" || exit $?; exit 18 ;;
     patch-id:no-id) cat >/dev/null; exit 0 ;;
     patch-id:two-ids) cat >/dev/null; printf '%040d %040d\n%040d %040d\n' 1 0 2 0; exit 0 ;;

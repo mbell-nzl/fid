@@ -3423,6 +3423,94 @@ These records attribute the merge to the sending agent under the pre-approval. T
 no person decision or ordinary task completion. The normal build can read
 and recover these rehearsal records.
 
+### Epic branch accounting (FID-3ce354)
+
+The run's original recorded starting commit anchors its branch history, even
+when the plan is re-approved. From that commit to the fetched epic tip,
+fid accounts for every first-parent commit in order using a verified merge
+observation, including its ordered parents and tree. Missing recorded merges
+and unaccounted commits refuse further merge permission with the commit named.
+Journal admission also requires a new attempt's base to continue the verified
+receipt chain, including during replay. A pending or mismatching attempt
+requires reconciliation first. The first version of this reader uses task
+merge receipts. The main-update and whole-epic fix tasks extend it as they
+introduce their own merge receipts.
+
+The fetched default tip must descend from the run's starting commit. fid
+checks all commits newly reachable from the default tip for epic merge
+commits, checked heads and task commits, including those reached through a
+second parent. It refuses shallow history. Every hand-off and checked head
+of a task in the approved plan counts, including records from before the run,
+from a withdrawn earlier run, and those superseded by later work. To account
+for replays under new commit IDs, fid uses the complete recorded hand-off
+comparisons, the checked heads' comparisons from their latest accounted
+first-parent ancestor and individual single-parent commits in these task
+histories. For a checked branch that left main before the run, the complete
+comparison starts at its common ancestor with the run's starting commit.
+fid recovers the comparison base even after an intermediate checked head
+becomes part of a recorded epic merge. A checked and handed-off head may
+have two different comparison bases; both comparisons count. A check at
+the accounted base itself introduces no task change. Commits already
+reachable from main at the run's starting commit are excluded from individual
+task comparisons and source checks. A hand-off whose whole history was
+already reachable there supplies no replay comparison. A task-branch
+merge's first-parent change is excluded from individual replay
+comparisons because it can contain main's own work. Exact commit identity
+still counts. A commit on main whose Git cherry-pick source line names any
+commit of a task requires reconciliation, including intermediate merges and
+empty commits, even if the copied patch has changed.
+
+For replay matching, fid applies each nonempty recorded change using Git's
+three-way merge in a private object store, first to the candidate commit and
+then (if its tree is unchanged by the application) to the candidate's first
+parent. The candidate must already contain the change and its first parent
+must not. This catches a cherry-pick after a nearby edit or rename, and a
+squash or other copy together with independent work. fid names every matching
+task for the offending commit. It also compares cumulative deltas from the
+run base to the recorded epic merges, pending hand-off heads and checked
+heads based on those merges, since a later task can undo part of an earlier
+one. A matched epic merge names the run and the latest matching merge. For exact commit
+identity, fid names the run, the latest reachable recorded epic merge and
+all tasks whose recorded merges reached main. Main takes changes through
+pull requests. Content matching requires the whole unedited change of a
+recorded hand-off, checked version, individual non-merge commit or cumulative
+recorded epic comparison to apply cleanly to the candidate without changing
+its tree, while its first parent did not already contain that change. A
+conflict applying the change to the candidate is outside content matching,
+even when the task's own changed lines are identical. For example, an
+independent edit to the line immediately before a task's change on main can
+make a later manual copy of that change conflict. Mark accepted this limit
+on 2026-12-31 (PDN-b040fd). Other manual copies that match none of those
+complete changes also fall outside content matching, including copies that
+edit the task's own changed lines, copy only part of a change, or copy a
+merge commit's own first-parent delta without a source line. Exact commit
+IDs, cherry-pick source lines and known PRs are independent reasons for
+refusal. The default-branch replay scan runs outside the ledger write lock
+against the captured commit IDs. Before granting permission or recording an
+attempt, fid revalidates the captured
+history and reuses the scan only while the snapshot is identical. fid also
+reads the tasks' known pull requests, including old PRs superseded by a
+later hand-off, to catch an early merge made with a different commit identity
+(such as a squash merge). Any known open PR of a covered task that targets the
+default branch stops the run, including PRs handed off before the run. An
+open PR handed off in the current run must still target its epic branch.
+Earlier work already on the default branch when the run started does not
+count as an early merge. A PR already counted by a verified merge receipt
+needs no further PR lookup.
+
+`mergework.VerifyEpicRunBranches` is a read-only run gate for the loop and
+landing caller. Call it after fetching both branches and reconciling any
+outstanding merge attempt, before selecting more work or landing. It requires
+the current run and complete local Git history, and confirms GitHub's branch
+identities and tips against those exact local commits. It refuses a mismatch
+with the observed commit and asks the caller to fetch and recheck. The task
+merge permission gate performs this accounting too, and rereads the ledger
+and local evidence after GitHub observation and under the attempt's append
+lock. Changes to the history snapshot during observation invalidate permission.
+The run-level gate returns a refusal to stop the caller. The task that builds
+the epic loop will use it between tasks. Normal builds cannot use the gate.
+No new journal record or output field is needed.
+
 ### Whole-epic review evidence (FID-43beae)
 
 In a rehearsal build, the internal writers

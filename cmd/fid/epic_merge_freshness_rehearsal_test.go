@@ -12,6 +12,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/mergework"
 )
 
@@ -45,6 +46,78 @@ func TestPreApprovalRehearsalEpicMergeDuringFinalObservation(t *testing.T) {
 			}
 			assertEpicMergeRefusal(t, err, "withdrawn", "pull request changed")
 		})
+	}
+}
+
+func TestPreApprovalRehearsalEpicMergeOtherTaskRetargetedDuringCI(t *testing.T) {
+	t.Parallel()
+	first, task := epicMergePair(t)
+	second := secondEpicMergeFixture(t, first, task, first.request.Base, true)
+	permit := second.permit(t)
+	ctx := context.Background()
+	before := startEventCount(t, second.f.workspace)
+	runner := second.runner(t)
+	moved := false
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, second.options, permit, func(ctx context.Context, args, env []string) github.Result {
+		if len(args) > 5 && strings.HasSuffix(args[5], practiceZip) {
+			// The other task's PR is retargeted after the first PR
+			// observation, while final CI evidence is being read.
+			first.remote["pr"].(map[string]any)["baseRefName"] = "trunk"
+			moved = true
+		}
+		return runner(ctx, args, env)
+	})
+	if !moved {
+		t.Fatal("final recheck did not read CI tree artifact")
+	}
+	if err == nil || !strings.Contains(err.Error(), first.task) || !strings.Contains(err.Error(), first.request.PR) || !strings.Contains(err.Error(), "base-branch mismatch") || !strings.Contains(err.Error(), "got trunk") {
+		t.Errorf("retargeted PR %s for task %s escaped detection during CI: %v", first.request.PR, first.task, err)
+	}
+	if attempt.ID != "" || startEventCount(t, second.f.workspace) != before {
+		t.Fatalf("retargeting during CI allowed attempt %s to be written", attempt.ID)
+	}
+}
+
+func TestPreApprovalRehearsalEpicMergeCheckedHeadRecordedDuringCI(t *testing.T) {
+	t.Parallel()
+	first, task := epicMergePair(t)
+	f := *first.f
+	f.workspace = gittest.AddWorktree(t, first.f.workspace)
+	identityGit(t, f.workspace, "checkout", "--detach", first.request.Base)
+	// A person can take over another task while the first is in review.
+	taken, _ := lifecycleResult(t, f.run("--json", "takeover", task, "--actor", "human:mark", "--model", "codex/gpt-6.1-sol", "--reason", "Prepare task for history freshness rehearsal"), "task.takeover")
+	hold := taken["hold_id"].(string)
+	lifecycleResult(t, f.run("--json", "start", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "second-start"), "task.start")
+	head := reportCommit(t, &f, "second.go")
+	replayed := practiceHistoryCommit(t, first, head+"^{tree}", "Squash unchecked task onto main", first.request.Base)
+	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/trunk", replayed)
+	first.greenDefault(t, replayed)
+
+	// The second head is not recorded yet, so the available evidence still
+	// permits the first task. The new check changes only the history snapshot.
+	permit := first.permit(t)
+	runner := first.runner(t)
+	afterCheck := 0
+	ctx := context.Background()
+	attempt, err := mergework.RecordEpicMergeAttempt(ctx, first.options, permit, func(ctx context.Context, args, env []string) github.Result {
+		if afterCheck == 0 && len(args) > 5 && strings.HasSuffix(args[5], practiceZip) {
+			lifecycleResult(t, f.run("--json", "check", "--hold", hold, "--actor", "human:mark", "--idempotency-key", "second-check"), "check.execute")
+			afterCheck = startEventCount(t, f.workspace)
+		}
+		return runner(ctx, args, env)
+	})
+	if afterCheck == 0 {
+		t.Fatal("final recheck did not observe CI artifact")
+	}
+	if err == nil || !strings.Contains(err.Error(), "epic merge evidence changed during GitHub observation") {
+		t.Errorf("new checked head %s did not invalidate the history snapshot: %v", head, err)
+	}
+	if attempt.ID != "" || startEventCount(t, f.workspace) != afterCheck {
+		t.Fatalf("newly recorded checked head allowed attempt %s to be written", attempt.ID)
+	}
+	err = mergework.VerifyEpicRunBranches(ctx, first.options, first.epic, first.request.Target.RunID, first.runner(t))
+	if err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
+		t.Fatalf("fresh history did not identify task %s replayed as %s: %v", task, replayed, err)
 	}
 }
 

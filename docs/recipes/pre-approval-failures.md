@@ -50,6 +50,70 @@ while outside work remains blocked. The journeys check the state, attribution,
 exact Event Effects and portable recovery. They use the same rehearsal tag
 and stub GitHub reader as the preceding journeys.
 
+The branch-accounting journeys (`TestPreApprovalRehearsalUnaccountedEpicHistory`
+and `TestPreApprovalRehearsalEpicHistory`) use real commit graphs and stubbed
+GitHub responses. They refuse a direct commit and a merge made without a
+recorded attempt, identify the first unaccounted commit after a verified
+merge, and check the exact fetched tips, parents and trees, including a
+tracking tip that changes during GitHub observation and a fetched merge with
+an incorrect second parent. They refuse a default tip with the same tree
+as the run's starting commit but divergent ancestry, and allow an independent
+descendant. They catch a checked task commit, a whole individual commit of a
+handed-off or checked task, a task reached through a merge's second parent
+and an entire epic merge that reach the default branch before landing. A
+shallow history hiding the task behind that second parent is refused before
+the task can be missed. They also refuse marked cherry-picks and matching
+unmarked replays, including an amended cherry-pick that retains its source marker, a
+marked pick of an intermediate task merge, a marked pick of an empty checked
+commit, a clean cherry-pick after a nearby context edit or a file rename,
+manual squashes with independent additions, and copies of checked work
+before hand-off. An intermediate checked version is also
+caught after its task has merged into the epic, including work checked from
+a later recorded merge. The independent context edit, rename and isolated
+task-branch merge delta preserve permission. When a copied commit
+contains several tasks, the refusal names each task and, if the entire
+recorded epic is present, the run and its latest merge. The exact-history
+journey reaches one, then both recorded epic merges through a second parent
+and names the run, latest reachable merge and affected tasks. Cumulative
+branch comparisons also catch a squash where a later task undid part of an
+earlier one. Main takes changes through pull requests. For other manual
+copies, replay matching covers the whole unedited change of a recorded
+hand-off, checked version, individual non-merge commit or cumulative
+recorded epic comparison when Git can apply it cleanly to the candidate
+without changing its tree and the first parent did not already contain it.
+A conflict applying the change to the candidate falls outside content
+matching even if the task's own lines are identical (Mark, 2026-12-31,
+PDN-b040fd). The adjacent-line copy rehearsal
+(`TestPreApprovalRehearsalEpicHistoryAdjacentLineCopy`) edits the comment
+immediately preceding the task's changed line on the default branch, then
+copies that line unchanged in a separate commit without a source marker.
+It confirms that Git reports a conflict applying the task change to the
+copied commit and that the run gate, merge permit and attempt writer allow
+the work with the known PR still open against the epic. Other manual copies
+that match none of the complete changes also fall outside content matching,
+including copies with edits to the task's own changed lines, partial copies
+of a change, or copies of a merge commit's own delta without a source line.
+Exact commit IDs, cherry-pick source lines and known PRs are independent
+reasons for refusal. The known PRs stay open in the hand-off cases. A
+retargeted PR is also detected when its squash merge has a different SHA
+from the task head, including another task's PR and a retarget after the
+merge attempt was recorded. Journal admission refuses an attempt whose base
+precedes an already recorded merge. An earlier ordinary
+PR that gains another file and edits the task's own lines after hand-off
+is still caught if GitHub reports its squash merge during the run. The
+recorded-version rehearsal exercises checks and hand-offs made before the
+run, in a withdrawn earlier run and during the current run, including when
+later checks or distinct replacement PRs supersede them. Each is tested
+against exact commit history, source markers, a single-commit replay and
+a replay of the net complete change with independent additions. Known
+PRs are also independently retargeted and reported merged into main while
+their replacement stays open against the epic. Earlier checked branches
+can start at an older main commit. Work already on main when the run
+starts, records of tasks outside the plan, and an earlier open PR aimed at
+another branch preserve permission. An ordinary PR merged before the run,
+independently advancing the default branch, renewing the plan and rebuilding
+the ledger also preserve permission for fully accounted history.
+
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
 failure below, push the commit straight to the local repository's epic branch.

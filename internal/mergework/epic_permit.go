@@ -22,28 +22,36 @@ type EpicMergePermit = epicmerge.Permit
 // The ledger is checked again after network I/O, without holding its write
 // lock over any remote observation.
 func PrepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, runner github.Runner) (EpicMergePermit, error) {
+	snapshot, err := prepareEpicMerge(ctx, o, request, runner)
+	return snapshot.Permit, err
+}
+
+func prepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, runner github.Runner) (epicMergeSnapshot, error) {
 	if err := epicrun.RequireEnabled(); err != nil {
-		return EpicMergePermit{}, err
+		return epicMergeSnapshot{}, err
 	}
 	if !strings.HasPrefix(o.Actor, "agent:") || !policy.Allows(o.Actor, policy.WorkSet) {
-		return EpicMergePermit{}, fmt.Errorf("epic merge permission requires an agent work actor")
+		return epicMergeSnapshot{}, fmt.Errorf("epic merge permission requires an agent work actor")
 	}
 	local, err := readEpicMerge(o, request)
 	if err != nil {
-		return EpicMergePermit{}, err
+		return epicMergeSnapshot{}, err
 	}
-	remote, err := observeEpicMerge(ctx, local, runner)
+	if err := local.History.AccountMain(o.WorkspaceRoot); err != nil {
+		return epicMergeSnapshot{}, err
+	}
+	remote, err := observeEpicMerge(ctx, o.WorkspaceRoot, local, runner)
 	if err != nil {
-		return EpicMergePermit{}, err
+		return epicMergeSnapshot{}, err
 	}
 	fresh, err := readEpicMerge(o, request)
 	if err != nil {
-		return EpicMergePermit{}, err
+		return epicMergeSnapshot{}, err
 	}
 	if !reflect.DeepEqual(local, fresh) {
-		return EpicMergePermit{}, fmt.Errorf("epic merge evidence changed during GitHub observation")
+		return epicMergeSnapshot{}, fmt.Errorf("epic merge evidence changed during GitHub observation")
 	}
-	fresh.CI, fresh.RollbackDigest, fresh.DefaultCI = remote.CI, remote.RollbackDigest, remote.DefaultCI
+	fresh.Permit.CI, fresh.Permit.RollbackDigest, fresh.Permit.DefaultCI = remote.CI, remote.RollbackDigest, remote.DefaultCI
 	return fresh, nil
 }
 
@@ -55,23 +63,32 @@ func PrepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, 
 // subsequent observation of parents and tree remain
 // necessary because no GitHub read is atomic with its merge API.
 func RecheckEpicMerge(ctx context.Context, o Options, permit EpicMergePermit, runner github.Runner, attempt func(EpicMergePermit) error) error {
-	fresh, err := PrepareEpicMerge(ctx, o, permit.Request, runner)
+	fresh, err := recheckEpicMerge(ctx, o, permit, runner)
 	if err != nil {
-		return err
-	}
-	if !reflect.DeepEqual(permit, fresh) {
-		return fmt.Errorf("epic merge permission changed; obtain a new permit")
-	}
-	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if attempt == nil {
 		return fmt.Errorf("epic merge requires an attempt operation")
 	}
-	return attempt(fresh)
+	return attempt(fresh.Permit)
 }
 
-func observeEpicMerge(ctx context.Context, p EpicMergePermit, runner github.Runner) (EpicMergePermit, error) {
+func recheckEpicMerge(ctx context.Context, o Options, permit EpicMergePermit, runner github.Runner) (epicMergeSnapshot, error) {
+	fresh, err := prepareEpicMerge(ctx, o, permit.Request, runner)
+	if err != nil {
+		return epicMergeSnapshot{}, err
+	}
+	if !reflect.DeepEqual(permit, fresh.Permit) {
+		return epicMergeSnapshot{}, fmt.Errorf("epic merge permission changed; obtain a new permit")
+	}
+	if err := ctx.Err(); err != nil {
+		return epicMergeSnapshot{}, err
+	}
+	return fresh, nil
+}
+
+func observeEpicMerge(ctx context.Context, root string, local epicMergeSnapshot, runner github.Runner) (EpicMergePermit, error) {
+	p := local.Permit
 	repository, err := github.ParseOrigin("https://github.com/" + p.Repository)
 	if err != nil {
 		return EpicMergePermit{}, err
@@ -86,6 +103,9 @@ func observeEpicMerge(ctx context.Context, p EpicMergePermit, runner github.Runn
 		return EpicMergePermit{}, err
 	}
 	if err := main.RequireDefaultBranch(ctx, defaultBranch); err != nil {
+		return EpicMergePermit{}, err
+	}
+	if err := local.History.CheckPRs(ctx, root, main); err != nil {
 		return EpicMergePermit{}, err
 	}
 	pr, err := target.EpicPR(ctx, p.Request.PR)
@@ -111,30 +131,20 @@ func observeEpicMerge(ctx context.Context, p EpicMergePermit, runner github.Runn
 	if err != nil {
 		return EpicMergePermit{}, err
 	}
-	if err := confirmEpicEndpoints(ctx, main, target, p, pr); err != nil {
+	if err := confirmEpicEndpoints(ctx, root, main, target, local, pr); err != nil {
 		return EpicMergePermit{}, err
 	}
 	p.CI, p.RollbackDigest, p.DefaultCI = ci, checkrecord.BytesDigest([]byte(pr.Body)), mainCI.Runs
 	return p, nil
 }
 
-func confirmEpicEndpoints(ctx context.Context, main, target *github.Client, p EpicMergePermit, pr github.PullRequest) error {
-	if err := main.RequireDefaultBranch(ctx, strings.TrimPrefix(p.Default.Ref, "origin/")); err != nil {
+func confirmEpicEndpoints(ctx context.Context, root string, main, target *github.Client, local epicMergeSnapshot, pr github.PullRequest) error {
+	p := local.Permit
+	if err := local.History.CheckPRs(ctx, root, main); err != nil {
 		return err
 	}
-	mainTip, err := main.DefaultTip(ctx)
-	if err != nil {
+	if err := confirmBranchTips(ctx, main, target, local.History); err != nil {
 		return err
-	}
-	if mainTip != p.Default.Commit {
-		return fmt.Errorf("default branch tip changed; fetch and recheck epic merge")
-	}
-	tip, err := target.DefaultTip(ctx)
-	if err != nil {
-		return err
-	}
-	if tip != p.Request.Base {
-		return fmt.Errorf("epic branch tip changed; fetch and recheck epic merge")
 	}
 	fresh, err := target.EpicPR(ctx, p.Request.PR)
 	if err != nil {
