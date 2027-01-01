@@ -15,6 +15,17 @@ import (
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
+// RecordEpicTaskMerge is the loop-facing operation, recording definite stop
+// observations from either permission read before recording any merge intent.
+func RecordEpicTaskMerge(ctx context.Context, o Options, request EpicMergeRequest, runner github.Runner) (epicmerge.Attempt, error) {
+	o.recordRunStops = true
+	permit, err := PrepareEpicMerge(ctx, o, request, runner)
+	if err != nil {
+		return epicmerge.Attempt{}, err
+	}
+	return RecordEpicMergeAttempt(ctx, o, permit, runner)
+}
+
 // RecordEpicMergeAttempt rechecks remote permission, then rechecks the local
 // gates under the same lock as the durable intent. Only a successful new
 // receipt authorizes sending the exact-head merge once. After interruption,
@@ -25,9 +36,11 @@ func RecordEpicMergeAttempt(ctx context.Context, o Options, permit EpicMergePerm
 	if err != nil {
 		return result, err
 	}
+	var failedHistory epicmerge.BranchHistory
 	err = withWrite(o, func(w writeContext) (journal.Event, error) {
 		local, err := epicLocalSnapshot(o, w.conn, fresh.Permit.Request)
 		if err != nil {
+			failedHistory = local.History
 			return journal.Event{}, err
 		}
 		local.Permit.CI, local.Permit.RollbackDigest, local.Permit.DefaultCI = fresh.Permit.CI, fresh.Permit.RollbackDigest, fresh.Permit.DefaultCI
@@ -49,7 +62,7 @@ func RecordEpicMergeAttempt(ctx context.Context, o Options, permit EpicMergePerm
 		return journal.Event{EventType: journal.EpicMergeAttemptFamily, CommandName: journal.EpicMergeAttemptFamily, Aggregate: journal.Aggregate{ID: id, Type: "epic-merge-attempt"}, Effects: []journal.Effect{effect}}, nil
 	})
 	if err != nil {
-		return epicmerge.Attempt{}, fmt.Errorf("record epic merge attempt: %w", err)
+		return epicmerge.Attempt{}, fmt.Errorf("record epic merge attempt: %w", recordLocalEpicStop(ctx, o, failedHistory, err, "merge.epic-record", runner))
 	}
 	return result, nil
 }

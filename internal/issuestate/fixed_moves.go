@@ -94,5 +94,5 @@ const FinishedWorkMessage = "finished work stays done; undoing merged work is a 
 // OwnsMove includes each admitted cause returning a task for rework.
 func OwnsMove(family, kind, from, to string) bool {
 	owner, ok := MoveOwner(kind, from, to)
-	return ok && (owner == FamilyEpicDone && family == "epic.validated-close" || owner == family || owner == FamilyRework && (family == "task.default-conflict" || family == "task.ci-failed" || family == "task.review-returned"))
+	return ok && (owner == FamilyEpicDone && family == "epic.validated-close" || owner == family || owner == FamilyRework && (family == "task.default-conflict" || family == "task.ci-failed" || family == "task.review-returned" || family == "task.epic-check-returned"))
 }

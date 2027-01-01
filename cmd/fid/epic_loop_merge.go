@@ -28,11 +28,7 @@ func newEpicMergeRecordCommand(runner github.Runner) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		permit, err := mergework.PrepareEpicMerge(cmd.Context(), o, request, runner)
-		if err != nil {
-			return epicMergeRecordFailure(cmd, op, o.TaskID, err)
-		}
-		attempt, err := mergework.RecordEpicMergeAttempt(cmd.Context(), o, permit, runner)
+		attempt, err := mergework.RecordEpicTaskMerge(cmd.Context(), o, request, runner)
 		if err != nil {
 			return epicMergeRecordFailure(cmd, op, o.TaskID, err)
 		}
@@ -87,8 +83,8 @@ func newEpicMergeVerifyCommand(runner github.Runner) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := mergework.VerifyEpicRunBranches(cmd.Context(), o, args[0], args[1], runner); err != nil {
-			return reviewFailure(cmd, op, err, "")
+		if err := mergework.VerifyEpicRunForWork(cmd.Context(), o, args[0], args[1], runner); err != nil {
+			return epicMergeRecordFailure(cmd, op, args[0], err)
 		}
 		return writeAutomaticReceipt(cmd, op, map[string]string{"epic_id": args[0], "run_id": args[1]}, fmt.Sprintf("Verified branches of %s (%s)", args[0], args[1]))
 	}}

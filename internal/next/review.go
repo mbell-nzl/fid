@@ -11,24 +11,26 @@ import (
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
-	"github.com/mbell-nzl/fid/internal/workrecord"
+	"github.com/mbell-nzl/fid/internal/reworkrecord"
 )
 
 type reviewCandidate struct {
-	observation ReviewObservation
-	conflict    *defaultconflict.Record
-	returnRound string
-	unavailable string
-	work        *doneeval.ReviewWork
-	claim       *reviewrecord.Claim
-	built       bool
-	capped      bool
+	observation     ReviewObservation
+	conflict        *defaultconflict.Record
+	returnRound     string
+	checkPathReturn *epicrun.CheckPathReturn
+	unavailable     string
+	work            *doneeval.ReviewWork
+	claim           *reviewrecord.Claim
+	built           bool
+	capped          bool
 }
 
 // ReviewObservation retains the local observations made while selecting work.
@@ -102,6 +104,33 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 			reviews[task.ID] = candidate
 			continue
 		}
+		if task.Target != nil && task.RunState == "current" {
+			run, err := epicrun.ForTask(conn, task.ID)
+			if err != nil {
+				return nil, err
+			}
+			if run == nil || !run.Target().Equal(task.Target) {
+				return nil, fmt.Errorf("task %s has no matching epic run", task.ID)
+			}
+			problem, hard, err := epicrun.ReadPathProblem(conn, options.WorkspaceRoot, *run, *s.Handoff)
+			if err != nil {
+				candidate.unavailable = err.Error()
+				reviews[task.ID] = candidate
+				continue
+			}
+			if problem != nil {
+				candidate.unavailable = problem.Reason
+				available, err := journal.ReviewReturnAvailable(conn, *s.Handoff, now)
+				if err != nil {
+					return nil, err
+				}
+				if available && !hard {
+					candidate.checkPathReturn = problem
+				}
+				reviews[task.ID] = candidate
+				continue
+			}
+		}
 		if task.Target != nil {
 			for _, round := range s.Rounds {
 				if round.Current && round.Stream == "judge" && round.Verdict == "HOLD" {
@@ -170,7 +199,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 				if limitErr != nil {
 					return nil, limitErr
 				}
-				cap, _, limitErr := workrecord.Allowances(conn, task.ID, candidate.conflict.Policy.BehindUpdateCap())
+				cap, _, limitErr := reworkrecord.Allowances(conn, task.ID, candidate.conflict.Policy.BehindUpdateCap())
 				if limitErr != nil {
 					return nil, limitErr
 				}
@@ -272,11 +301,18 @@ func (c *reviewCandidate) selectFollowup(conn reviewrecord.Queryer, followup *do
 }
 
 func (c reviewCandidate) returnsToBuilder() bool {
-	return c.conflict != nil || c.returnRound != ""
+	return c.conflict != nil || c.returnRound != "" || c.checkPathReturn != nil
 }
 
 func returnReview(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result, candidate reviewCandidate) error {
-	event, err := journal.ReviewReturnEvent(conn, *candidate.observation.Snapshot.Handoff, candidate.returnRound, options.Actor, result.Now)
+	var event journal.Event
+	var err error
+	h := *candidate.observation.Snapshot.Handoff
+	if candidate.checkPathReturn != nil {
+		event, err = journal.EpicCheckReturnEvent(conn, h, *candidate.checkPathReturn, options.Actor, result.Now)
+	} else {
+		event, err = journal.ReviewReturnEvent(conn, h, candidate.returnRound, options.Actor, result.Now)
+	}
 	if err != nil {
 		return err
 	}

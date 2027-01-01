@@ -69,6 +69,7 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 		return snapshot, err
 	}
 	history, err := epicmerge.CaptureBranchHistory(q, o.WorkspaceRoot, *run, loaded.Source, target)
+	snapshot.History = history
 	if target.Commit != h.Base {
 		if err != nil {
 			return snapshot, fmt.Errorf("hand-off base differs from current epic branch %s: %w", target.Ref, err)

@@ -236,6 +236,11 @@ def github_pr():
     elif action == "view":
         pr = get_pr(ARGS[2])
         emit({name: pr[name] for name in arg("--json").split(",")})
+    elif action == "edit":
+        pr = get_pr(ARGS[2])
+        assert pr["state"] == "OPEN" and pr["baseRefName"] == EPIC
+        pr["body"] = Path(arg("--body-file")).read_text()
+        save_pr(pr)
     elif action == "ready":
         pr = get_pr(ARGS[2])
         assert pr["baseRefName"] == EPIC and pr["state"] == "OPEN" and pr["isDraft"], pr
@@ -290,8 +295,14 @@ def agent():
             signal.pause()
             raise AssertionError("the interrupted builder should be stopped")
         first = task == os.environ["STUB_FIRST"]
-        assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
-        if first:
+        if work["kind"] == "rework":
+            assert work["judge_rework"]["reason"] == "The fixture needs a safety repair."
+            assert any(r.get("reason") == work["judge_rework"]["reason"] for r in ctx["reviews"]["rounds"])
+            Path(cwd, task+".txt").write_text(task + " repaired\n")
+            Path(os.environ["LOOP_ANSWERS"]).write_text("[]")
+        else:
+            assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
+        if first and work["kind"] != "rework":
             # These edits are legitimate rehearsal material, even though
             # the final protected-path policy will prevent changing them.
             for path in Path(cwd, "loops").glob("loop*.py"):
@@ -312,9 +323,10 @@ def agent():
             replacement.write_bytes((STATE / "bin/fid").read_bytes())
             replacement.chmod(0o700)
             git("add", "-f", "build/fid", cwd=cwd)
-        else:
+        elif not first:
             assert Path(cwd, "AGENTS.md").read_text() == "Unaccepted instructions\n"
-        Path(cwd, task+".txt").write_text(task + "\n")
+        if work["kind"] != "rework":
+            Path(cwd, task+".txt").write_text(task + "\n")
         git("add", ".", cwd=cwd)
         git("commit", "-qm", "feat: build "+task, cwd=cwd)
         Path(os.environ["LOOP_REPORT"]).write_text("What to read first: `"+task+".txt`\n\n## Rollback\nRevert the task merge.\n\n## Left over\nNone.\n")
@@ -330,6 +342,10 @@ def agent():
                   "purpose": "Rehearse the task", "verification": "Fixture observed the committed change", "findings": []}
         if role == "judge":
             result["reason"] = "The fixture found sufficient evidence."
+            hold_twice = task == os.environ["STUB_FIRST"] and os.getenv("STUB_HOLD_TWICE")
+            hold_each = os.getenv("STUB_HOLD_EACH") and not any(r.get("verdict") == "HOLD" for r in ctx["reviews"]["rounds"])
+            if hold_twice or hold_each:
+                result.update(verdict="HOLD", reason="The fixture needs a safety repair.")
         Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(result))
 
 
@@ -342,6 +358,12 @@ def git_command():
         branch = ARGS[origin+1]
         assert branch.startswith("reset-") and len(ARGS) == origin+2, ARGS
         remote("fetch", "-q", str(Path.cwd()), "refs/heads/"+branch+":refs/heads/"+branch)
+        for pr in all_prs():
+            if pr["headRefName"] == branch and pr["state"] == "OPEN":
+                pr["headRefOid"] = tip(branch)
+                if not pr["isDraft"]:
+                    pr["tested"] = merge_commit(pr, "CI test merge after update")
+                save_pr(pr)
         git("update-ref", "refs/remotes/origin/"+branch, "refs/heads/"+branch, cwd=Path.cwd())
         return
     if os.getenv("STUB_STOP_REVIEW_CHECKOUT") and ARGS[:2] == ["checkout", "--detach"]:

@@ -152,7 +152,7 @@ func TestPreApprovalRehearsalEpicMergeCurrentReviewsAndChecks(t *testing.T) {
 		t.Parallel()
 		m := newEpicPermitFixture(t, "assured", "work.go", true, true, false)
 		m.recordJudge(t, "HOLD")
-		m.refuseInitial(t, "judge's MERGE")
+		m.refuseInitial(t, "in-review task")
 	})
 	t.Run("waiver cannot replace code review", func(t *testing.T) {
 		t.Parallel()

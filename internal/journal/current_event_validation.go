@@ -137,6 +137,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if event.EventType == "finding.answered" || event.EventType == "finding.deferred" {
 		return validateFindingResponse(tx, event)
 	}
+	if event.EventType == "task.epic-check-returned" {
+		return validateEpicCheckReturn(tx, event)
+	}
 	if event.EventType == "task.review-returned" {
 		return validateReviewReturn(tx, event)
 	}
@@ -162,6 +165,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	}
 	if event.EventType == EpicMergeAttemptFamily || event.EventType == EpicMergeObservationFamily {
 		return validateEpicTaskMerge(tx, event)
+	}
+	if event.EventType == "epic.run-stopped" || event.EventType == "epic.run-stop-cleared" {
+		return validateEpicRunStop(tx, event)
 	}
 	if event.EventType == "epic.pre-approve" || event.EventType == "epic.reapprove" || event.EventType == "epic.withdraw" {
 		return validateEpicRun(tx, event)

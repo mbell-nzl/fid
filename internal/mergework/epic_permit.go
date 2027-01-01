@@ -35,18 +35,18 @@ func prepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, 
 	}
 	local, err := readEpicMerge(o, request)
 	if err != nil {
-		return epicMergeSnapshot{}, err
+		return epicMergeSnapshot{}, recordLocalEpicStop(ctx, o, local.History, err, "merge.epic-record", runner)
 	}
 	if err := local.History.AccountMain(o.WorkspaceRoot); err != nil {
-		return epicMergeSnapshot{}, err
+		return epicMergeSnapshot{}, recordLocalEpicStop(ctx, o, local.History, err, "merge.epic-record", runner)
 	}
 	remote, err := observeEpicMerge(ctx, o.WorkspaceRoot, local, runner)
 	if err != nil {
-		return epicMergeSnapshot{}, err
+		return epicMergeSnapshot{}, recordEpicStop(o, local.History, err, "merge.epic-record")
 	}
 	fresh, err := readEpicMerge(o, request)
 	if err != nil {
-		return epicMergeSnapshot{}, err
+		return epicMergeSnapshot{}, recordLocalEpicStop(ctx, o, fresh.History, err, "merge.epic-record", runner)
 	}
 	if !reflect.DeepEqual(local, fresh) {
 		return epicMergeSnapshot{}, fmt.Errorf("epic merge evidence changed during GitHub observation")
@@ -122,6 +122,13 @@ func observeEpicMerge(ctx context.Context, root string, local epicMergeSnapshot,
 		if err := branch.RequireEpicRules(ctx); err != nil {
 			return EpicMergePermit{}, err
 		}
+	}
+	mainTip, err := main.DefaultTip(ctx)
+	if err != nil {
+		return EpicMergePermit{}, err
+	}
+	if mainTip != p.Default.Commit {
+		return EpicMergePermit{}, fmt.Errorf("default branch tip changed to %s; fetch and recheck epic merge history", mainTip)
 	}
 	mainCI, err := main.DefaultCommitCI(ctx, p.Default.Commit)
 	if err != nil {

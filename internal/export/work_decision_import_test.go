@@ -12,6 +12,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
+	"github.com/mbell-nzl/fid/internal/reworkrecord"
 	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
@@ -59,7 +60,7 @@ func TestWorkDecisionsSurviveExportImport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cap, latest, err := workrecord.Allowances(conn, accepted, 3)
+			cap, latest, err := reworkrecord.Allowances(conn, accepted, 3)
 			if err := conn.Close(); err != nil {
 				t.Fatal(err)
 			}

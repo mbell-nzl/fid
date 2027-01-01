@@ -92,7 +92,9 @@ func ClearAutomatic(o Options, reason string) (map[string]any, error) {
 			return journal.Event{}, err
 		}
 		if stop == "" {
-			return journal.Event{}, fmt.Errorf("automatic merges are not stopped")
+			var event journal.Event
+			event, result, err = clearEpicCIStop(ctx, o, reason)
+			return event, err
 		}
 		id, err := ctx.id("AMC", "automatic_merge_clears")
 		if err != nil {

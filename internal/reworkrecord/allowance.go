@@ -1,9 +1,11 @@
-package workrecord
+package reworkrecord
 
 import (
 	"encoding/json"
 	"fmt"
 	"math"
+
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
 type Allowance struct {
@@ -27,7 +29,7 @@ func AllowanceRounds(raw string) (int64, error) {
 
 // Allowances adds every allowance and retains the last decision in journal
 // order as guidance. Saturation is sufficient: a count cannot exceed MaxInt64.
-func Allowances(conn Queryer, task string, cap int64) (int64, *Allowance, error) {
+func Allowances(conn reviewrecord.Queryer, task string, cap int64) (int64, *Allowance, error) {
 	rows, err := conn.Query(`SELECT id,binding_json,reason,actor,decided_at FROM person_decisions WHERE kind='rework-allowance' AND subject_id=? ORDER BY rowid`, task)
 	if err != nil {
 		return 0, nil, err

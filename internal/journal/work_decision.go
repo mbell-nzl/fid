@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/reworkrecord"
 	"github.com/mbell-nzl/fid/internal/workrecord"
 )
 
@@ -43,7 +44,7 @@ func validateWorkDecision(event Event, conn *sql.Tx) error {
 	if allowance {
 		// The shared decision column is nullable for other kinds.
 		raw, _ := d["binding_json"].(string)
-		_, err := workrecord.AllowanceRounds(raw)
+		_, err := reworkrecord.AllowanceRounds(raw)
 		return err
 	}
 	var n int

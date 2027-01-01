@@ -96,8 +96,32 @@ func EvaluateCI(sha string, observed []WorkflowRun) CI {
 // ValidateGreenCI checks a recorded observation without consulting GitHub.
 // Replay can validate its identity and verdict, but does not repeat the read.
 func ValidateGreenCI(repo Repository, branch, sha string, runs []WorkflowRun) error {
+	ci, err := ValidateDefaultCI(repo, branch, sha, runs)
+	if err != nil {
+		return err
+	}
+	if ci.Verdict == NotGreen {
+		return &DefaultCIRed{CI: ci}
+	}
+	if ci.Verdict != Green {
+		return &EpicCIWaiting{Message: fmt.Sprintf("default branch CI is not green at %s", sha)}
+	}
+	return nil
+}
+
+// DefaultCIRed carries a validated completed failure; waiting and malformed
+// observations cannot produce a durable stop.
+type DefaultCIRed struct{ CI CI }
+
+func (e *DefaultCIRed) Error() string {
+	return fmt.Sprintf("default branch CI is not green at %s", e.CI.Commit)
+}
+
+// ValidateDefaultCI validates the complete default-push observation before
+// distinguishing green, red and waiting results.
+func ValidateDefaultCI(repo Repository, branch, sha string, runs []WorkflowRun) (CI, error) {
 	if branch == "" || !oidPattern.MatchString(sha) {
-		return fmt.Errorf("invalid CI commit")
+		return CI{}, fmt.Errorf("invalid CI commit")
 	}
 	seen := map[[2]int64]bool{}
 	identities := map[int64]WorkflowRun{}
@@ -105,12 +129,9 @@ func ValidateGreenCI(repo Repository, branch, sha string, runs []WorkflowRun) er
 		key := [2]int64{run.ID, run.Attempt}
 		prior, found := identities[run.ID]
 		if !validWorkflow(run) || run.HeadSHA != sha || run.HeadBranch != branch || run.Event != "push" || !strings.EqualFold(run.URL, "https://github.com/"+repo.String()+"/actions/runs/"+strconv.FormatInt(run.ID, 10)) || seen[key] || found && (prior.WorkflowID != run.WorkflowID || prior.HeadSHA != run.HeadSHA || prior.Event != run.Event) {
-			return fmt.Errorf("invalid or duplicate CI run")
+			return CI{}, fmt.Errorf("invalid or duplicate CI run")
 		}
 		seen[key], identities[run.ID] = true, run
 	}
-	if EvaluateCI(sha, runs).Verdict != Green {
-		return fmt.Errorf("default branch CI is not green at %s", sha)
-	}
-	return nil
+	return EvaluateCI(sha, runs), nil
 }

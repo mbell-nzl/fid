@@ -4713,3 +4713,34 @@ their existing codes.
 and any subsequent outcome for its attempt. Token totals and medians still
 include all completed tasks with usage. These are additive `fid-cli.v2`
 fields.
+
+
+### Stops in a pre-approved run (FID-1bb7e4)
+
+The first judge HOLD on a run task returns the task to its builder in the
+judge's Event. `next` returns the judge's reason under `judge_rework` and
+`review list` retains the visible call. The second HOLD on the same task in
+the same run stops work, even if the loop restarted or the plan was confirmed
+again. An ordinary shadow judge round retains its existing behaviour.
+
+A task that changes a protected path stops the run. The first version also
+returns a task that changes a file defining a check, using `check_path_rework`
+with the restricted path and the returned hand-off. A second such hand-off
+stops the run. The frozen check policy and both branch policies supply the
+restrictions.
+
+The loop's `merge epic-verify` checks the default branch's push CI before
+selecting work. `merge epic-record` repeats this check before recording the
+merge attempt. A completed non-green observation stops the run until a
+person records `fid merge clear --actor human:<name> --reason <why>`. A green
+rerun or changed tip cannot clear a recorded failure. Missing, pending or
+malformed observations cannot become failed-CI receipts. A retry still needs
+green CI before sending any merge. A positively identified unaccounted commit,
+merge or retargeted PR is recorded as a history stop. A person's withdrawal
+ends the run's permission, including while a stop is open.
+
+`fid status` includes the run's stop and the action needed to resolve it in
+`needs_you` and in the optional `epic_run.stop` object. Questions can be
+answered with the existing answer command and caps raised with `rework allow`.
+A plan edit still requires the plan confirmation. A second judge HOLD or
+unaccounted history requires a person's resolution and withdrawal of the run.

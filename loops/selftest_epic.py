@@ -360,6 +360,40 @@ class EpicLoopTest(unittest.TestCase):
             self.merge()
         self.assert_no_publication_or_merge()
 
+    def test_epic_pending_ci_waits_without_stopping(self):
+        for verb in ("epic-verify", "epic-record"):
+            reply = {"contract_version": "fid-cli.v2", "operation": "merge." + verb, "ok": False,
+                     "error": {"code": "done-ci-waiting", "retryable": True}}
+            with mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 3, "", json.dumps(reply))) as called, \
+                    mock.patch.object(loop.time, "sleep") as sleep:
+                with self.assertRaises(loop.FidFailure):
+                    loop.fid("/practice", "merge", verb, deadline=loop.time.monotonic())
+                called.assert_called_once()
+                sleep.assert_not_called()
+        fault = loop.FidFailure(("merge", "epic-verify"), {"error": {"code": "done-ci-waiting", "retryable": True}}, "pending main CI")
+        with mock.patch.object(loop, "reconcile_pending", return_value=False), \
+                mock.patch.object(loop, "fid", return_value=self.status), \
+                mock.patch.object(loop, "refresh_run", side_effect=fault), \
+                mock.patch.object(loop.time, "sleep") as sleep:
+            self.assertEqual(loop.epic_step("/practice", "agent:loop", self.epic["id"]), (None, None, True))
+            sleep.assert_called_once_with(15)
+        with mock.patch.object(loop, "merge_run_task", side_effect=fault), \
+                mock.patch.object(loop.time, "sleep") as sleep:
+            self.assertTrue(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
+            sleep.assert_called_once_with(15)
+
+    def test_epic_first_judge_hold_allows_returned_builder_to_publish(self):
+        returned = {"id": "RND-first", "handoff_id": self.handoff["id"], "reason": "Fix the safety check"}
+        shown = {"target": self.target, "handoff": self.handoff, "issue": {"status": "in_progress"},
+                 "working": {"hold_id": "HLD-build", "here": True, "lapsed": False},
+                 "judge_rounds": [{**returned, "current": True, "verdict": "HOLD"}]}
+        with mock.patch.object(loop, "fid", side_effect=lambda cwd, *args: self.status if args == ("status",) else shown):
+            hold = ["--hold", "HLD-build", "--actor", "agent:loop"]
+            loop.require_builder_publication("/practice", self.task, self.target, self.handoff, hold, returned)
+            self.epic["state"] = "paused"
+            with self.assertRaisesRegex(RuntimeError, "epic run EPR-run changed"):
+                loop.require_builder_publication("/practice", self.task, self.target, self.handoff, hold, returned)
+
     def test_epic_builder_publication_rechecks_run_and_reservation(self):
         # Drive the builder's draft creation/update and hand-off path. A run
         # can change while the agent checks work, lists PRs or pushes a branch.

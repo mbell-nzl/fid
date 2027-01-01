@@ -18,6 +18,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/defaultconflict"
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -28,7 +29,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/mbell-nzl/fid/internal/questions"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
-	"github.com/mbell-nzl/fid/internal/workrecord"
+	"github.com/mbell-nzl/fid/internal/reworkrecord"
 )
 
 type Options struct {
@@ -64,6 +65,8 @@ type Result struct {
 	// LatestQuestions includes tasks without a current or kept hold.
 	// Status reuses the planner's read of this history.
 	LatestQuestions map[string]questions.Question
+	JudgeRework     *epicrun.JudgeReturn
+	CheckPathRework *epicrun.CheckPathReturn
 	CIFailure       *mergerecord.CIFailure
 	Rework          *defaultconflict.Evidence
 	ReworkUnchanged *bool
@@ -72,7 +75,7 @@ type Result struct {
 	Questions       []questions.Question
 	Waiting         *Waiting
 	Answer          *questions.Answer
-	ReworkAllowance *workrecord.Allowance
+	ReworkAllowance *reworkrecord.Allowance
 	Kind            string
 	Worktree        string
 	Hold            *holds.Hold
@@ -243,6 +246,9 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 		task := result.Queue[result.Served].OverviewTask
 		result.Task = &task
 		result.Target = result.Queue[result.Served].Target
+		if planned.kind == KindRework {
+			result.CheckPathRework = reviews[task.ID].checkPathReturn
+		}
 		if c := reviews[task.ID].conflict; planned.kind == KindRework && c != nil {
 			result.Rework = &c.Evidence
 		} else if planned.kind == KindRework && result.Target == nil {
@@ -256,7 +262,15 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 			if err != nil {
 				return Result{}, order{}, err
 			}
-			if result.Target == nil {
+			if result.Target != nil {
+				result.JudgeRework, err = epicrun.ReturnedJudge(conn, task.ID, *result.Target)
+				if err == nil {
+					result.CheckPathRework, err = epicrun.ReturnedCheckPath(conn, task.ID, *result.Target)
+				}
+				if err != nil {
+					return Result{}, order{}, err
+				}
+			} else {
 				var update *defaultconflict.Evidence
 				update, result.ReworkUnchanged, err = observeDefaultUpdate(options.WorkspaceRoot, conn, task.ID)
 				if err != nil {
@@ -270,7 +284,7 @@ func assemble(conn reviewrecord.Queryer, options Options, now time.Time) (Result
 		if planned.kind == KindReview || planned.kind == KindJudge {
 			result.Review = reviews[task.ID].work
 		}
-		_, result.ReworkAllowance, err = workrecord.Allowances(conn, task.ID, 0)
+		_, result.ReworkAllowance, err = reworkrecord.Allowances(conn, task.ID, 0)
 		if err != nil {
 			return Result{}, order{}, err
 		}
@@ -314,7 +328,7 @@ func take(lock *journal.WriteLock, conn *sql.DB, options Options, result *Result
 		return bindClaimTarget(lock, conn, options, result)
 	}
 	if planned.kind == KindRework && planned.own.InReview() {
-		if candidate := planned.reviews[result.Task.ID]; candidate.returnRound != "" {
+		if candidate := planned.reviews[result.Task.ID]; candidate.returnRound != "" || candidate.checkPathReturn != nil {
 			if err := returnReview(lock, conn, options, result, candidate); err != nil {
 				return err
 			}
@@ -395,6 +409,12 @@ func (result Result) Fields() map[string]any {
 	}
 	if result.ReworkUnchanged != nil {
 		fields["rework_fingerprint_unchanged"] = *result.ReworkUnchanged
+	}
+	if result.CheckPathRework != nil {
+		fields["check_path_rework"] = result.CheckPathRework
+	}
+	if result.JudgeRework != nil {
+		fields["judge_rework"] = result.JudgeRework
 	}
 	if result.CIFailure != nil {
 		fields["ci_failure"] = result.CIFailure

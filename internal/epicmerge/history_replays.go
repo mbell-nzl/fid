@@ -72,7 +72,7 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 	handedOff := map[recordedChange]bool{}
 	for _, record := range h.Handoffs {
 		if newOnMain[record.Head] {
-			return nil, fmt.Errorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, record.Head, h.Default.Ref)
+			return nil, historyErrorf("task %s commit %s already reached %s; reconcile the run", record.TaskID, record.Head, h.Default.Ref)
 		}
 		singles, err := h.singleTaskChanges(root, record.TaskID, record.Base, record.Head, newOnMain)
 		if err != nil {
@@ -158,7 +158,7 @@ func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMai
 	var changes []recordedChange
 	for _, commit := range commits {
 		if newOnMain[commit.Head] {
-			return nil, fmt.Errorf("task %s commit %s already reached %s; reconcile the run", task, commit.Head, h.Default.Ref)
+			return nil, historyErrorf("task %s commit %s already reached %s; reconcile the run", task, commit.Head, h.Default.Ref)
 		}
 		changes = append(changes, recordedChange{historyChange: commit, Subject: "task " + task})
 	}
@@ -200,7 +200,7 @@ func accountReplayedChanges(root, ref string, main []historyChange, changes []re
 			return fmt.Errorf("cannot account for %s commit %s: %w", ref, commit.Head, err)
 		}
 		if len(matches) > 0 {
-			return fmt.Errorf("%s in %s commit %s; reconcile the run", strings.Join(matches, ", "), ref, commit.Head)
+			return historyErrorf("%s in %s commit %s; reconcile the run", strings.Join(matches, ", "), ref, commit.Head)
 		}
 	}
 	return nil

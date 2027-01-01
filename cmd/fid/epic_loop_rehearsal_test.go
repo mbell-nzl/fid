@@ -59,6 +59,69 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	assertEpicLoopCalls(t, state, first, second, base, branch, r.fixture.run, string(out))
 }
 
+func TestPreApprovalRehearsalLoopJudgeHoldsTwice(t *testing.T) {
+	t.Parallel()
+	r := newEpicLoopRehearsal(t)
+	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
+	cmd.Dir, cmd.Env = r.ledger.workspace, append(r.env, "STUB_HOLD_TWICE=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "second judge HOLD") || strings.Count(string(out), "epic judge: "+r.fixture.first+": HOLD:") != 2 {
+		for _, path := range agentStderrFiles(t, r.ledger.workspace) {
+			t.Logf("%s:\n%s", path, mustReadCommandFile(t, path))
+		}
+		t.Fatalf("loop did not stop after returning once: %v\n%s", err, out)
+	}
+	var builders, judges int
+	for _, line := range strings.Split(strings.TrimSpace(string(mustReadCommandFile(t, filepath.Join(r.state, "calls.jsonl")))), "\n") {
+		var row struct{ Kind, Task, Role string }
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Kind == "merge" || row.Kind == "agent" && row.Task != r.fixture.first {
+			t.Fatalf("run advanced after HOLD: %s", line)
+		}
+		if row.Kind == "agent" && row.Role == "builder" {
+			builders++
+		}
+		if row.Kind == "agent" && row.Role == "judge" {
+			judges++
+		}
+	}
+	if builders != 2 || judges != 2 {
+		t.Fatalf("builder/judge sessions = %d/%d, want 2/2", builders, judges)
+	}
+	status, _ := lifecycleResult(t, r.ledger.run("--json", "status"), "project.status")
+	if status["epic_run"].(map[string]any)["state"] != "paused" {
+		t.Fatalf("second HOLD not durable: %v", status)
+	}
+	if tip := strings.TrimSpace(identityGit(t, r.fixture.remote, "rev-parse", "refs/heads/epic/"+r.fixture.epic)); tip != r.fixture.base {
+		t.Fatalf("held work reached epic branch: %s", tip)
+	}
+}
+
+func TestPreApprovalRehearsalLoopJudgeHoldBudgetPerTask(t *testing.T) {
+	t.Parallel()
+	r := newEpicLoopRehearsal(t)
+	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
+	cmd.Dir, cmd.Env = r.ledger.workspace, append(r.env, "STUB_HOLD_EACH=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		for _, path := range agentStderrFiles(t, r.ledger.workspace) {
+			t.Logf("%s:\n%s", path, mustReadCommandFile(t, path))
+		}
+		t.Fatalf("one HOLD per task should allow repair and merge: %v\n%s", err, out)
+	}
+	for _, task := range []string{r.fixture.first, r.fixture.second} {
+		if strings.Count(string(out), "epic judge: "+task+": HOLD:") != 1 || strings.Count(string(out), "epic judge: "+task+": MERGE:") != 1 {
+			t.Fatalf("task %s did not receive both calls:\n%s", task, out)
+		}
+		shown, _ := lifecycleResult(t, r.ledger.run("--json", "show", task), "issue.show")
+		if shown["issue"].(map[string]any)["status"] != "in_epic" {
+			t.Fatalf("repaired task %s did not count: %v", task, shown)
+		}
+	}
+}
+
 func TestPreApprovalRehearsalLoopRestartRefusesReplacedExecutable(t *testing.T) {
 	t.Parallel()
 	r := newEpicLoopRehearsal(t)

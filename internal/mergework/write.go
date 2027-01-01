@@ -15,12 +15,13 @@ import (
 )
 
 type Options struct {
-	lock          *journal.WriteLock
-	conn          *sql.DB
-	WorkspaceRoot string
-	MigrationsFS  fs.FS
-	TaskID, Actor string
-	Clock         func() time.Time
+	recordRunStops bool
+	lock           *journal.WriteLock
+	conn           *sql.DB
+	WorkspaceRoot  string
+	MigrationsFS   fs.FS
+	TaskID, Actor  string
+	Clock          func() time.Time
 }
 
 type writeContext struct {

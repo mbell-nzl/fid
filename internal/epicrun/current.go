@@ -51,6 +51,20 @@ func Current(q epicplan.Queryer, root, epic string) (*View, error) {
 	v.IdentityError = identityErr
 	v.Changes = append(v.Changes, changes...)
 	v.Changes = append(v.Changes, PlanChanges(approved, binding, CancelledTasks(p), approved.ProtectedPaths)...)
+	stop, err := RecordedStop(q, approved)
+	if err != nil {
+		return nil, err
+	}
+	if stop == nil {
+		stop, err = LivePathStop(q, root, approved)
+		if err != nil {
+			return nil, err
+		}
+	}
+	v.Stop = stop
+	if stop != nil {
+		v.Changes = append(v.Changes, stop.Summary)
+	}
 	if len(v.Changes) == 0 {
 		v.State = "current"
 	}
