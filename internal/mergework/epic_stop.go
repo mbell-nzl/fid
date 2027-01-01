@@ -75,18 +75,24 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 			return journal.Event{}, err
 		}
 		run := epicrun.Approved(*open, approvals)
-		// Do not attach an observation from a different approval or moving refs
-		// to this run. Once recorded it persists even as those refs move.
-		main, err := policy.DefaultSource(o.WorkspaceRoot)
-		if err != nil {
-			return journal.Event{}, err
+		if run.ApprovalID != stop.ApprovalID {
+			return journal.Event{}, fmt.Errorf("epic run approval changed before recording the stop")
 		}
-		target, err := policy.ComparisonSource(o.WorkspaceRoot, run.Target())
-		if err != nil {
-			return journal.Event{}, err
-		}
-		if main != stop.Default || target != stop.Epic || run.ApprovalID != stop.ApprovalID {
-			return journal.Event{}, fmt.Errorf("epic run or branch tips changed before recording the stop")
+		// History accounting depends on the captured branch and ledger state.
+		// Red CI is evidence about an exact, remotely confirmed commit. It
+		// must stop the run even if another fetch has since advanced the refs.
+		if stop.Kind == epicrun.HistoryViolation {
+			main, err := policy.DefaultSource(o.WorkspaceRoot)
+			if err != nil {
+				return journal.Event{}, err
+			}
+			target, err := policy.ComparisonSource(o.WorkspaceRoot, run.Target())
+			if err != nil {
+				return journal.Event{}, err
+			}
+			if main != stop.Default || target != stop.Epic {
+				return journal.Event{}, fmt.Errorf("epic branch tips changed before recording the stop")
+			}
 		}
 		stop.ID, err = w.id("ERS", "epic_run_stops")
 		if err != nil {

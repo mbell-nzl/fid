@@ -3,6 +3,7 @@ package epicmerge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -238,7 +239,12 @@ func (h *BranchHistory) readCheckedHeads(q reviewrecord.Queryer, run epicrun.Per
 func (h BranchHistory) AccountMain(root string) error {
 	common, err := historyGit(root, "merge-base", h.Start, h.Default.Commit)
 	if err != nil {
-		return fmt.Errorf("cannot establish %s history at %s from run base %s: %w", h.Default.Ref, h.Default.Commit, h.Start, err)
+		// CaptureBranchHistory requires complete history. Git's merge-base
+		// exit status 1 means the two commits have no common ancestor.
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return fmt.Errorf("cannot establish %s history at %s from run base %s: %w", h.Default.Ref, h.Default.Commit, h.Start, err)
+		}
 	}
 	if common != h.Start {
 		return historyErrorf("%s at %s no longer descends from run base %s; reconcile the run", h.Default.Ref, h.Default.Commit, h.Start)
