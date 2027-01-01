@@ -55,6 +55,47 @@ func TestPreApprovalRehearsalLandingValidationAdmission(t *testing.T) {
 	assertLandingPassAdmission(t, passProjection, pass, m.request.Head, oldApproval)
 }
 
+func TestPreApprovalRehearsalLandingValidationRequiresAllTasks(t *testing.T) {
+	t.Parallel()
+	var secondTask string
+	m := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {
+		created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Second work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "second-task"), "issue.create")
+		secondTask = created["issue"].(map[string]any)["id"].(string)
+		lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Check the combined work", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "landing-check"), "epic.validation.add")
+	})
+	firstHead := recordEpicHistoryMerge(t, m)
+	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", secondTask), "issue.show")
+	if shown["issue"].(map[string]any)["status"] != "todo" {
+		t.Fatalf("second planned task should still be unstarted: %v", shown)
+	}
+	verify := []string{"--json", "epic", "validation", "verify", m.epic, "--actor", "agent:loop", "--idempotency-key", "verify-whole-epic"}
+	pass := []string{"--json", "epic", "validation", "pass", m.epic, "V1", "--actor", "human:mark", "--reason", "Reviewed the combined work", "--idempotency-key", "pass-whole-epic"}
+	for _, args := range [][]string{verify, pass} {
+		before := startEventCount(t, m.f.workspace)
+		result := m.f.runWithEpicTerminals(args...)
+		if result.err == nil || !strings.Contains(result.stderr, "landing evidence requires all planned tasks in the epic") ||
+			startEventCount(t, m.f.workspace) != before {
+			t.Errorf("%s admitted evidence with an unstarted planned task: %+v", args[3], result)
+		}
+	}
+	// Once both tasks are in the epic, the very same requests can record
+	// evidence for the new tip. The refusals did not consume their keys.
+	second := secondEpicMergeFixture(t, m, secondTask, firstHead, false)
+	head := recordEpicHistoryMerge(t, second)
+	assertEpicTaskState(t, m.f.workspace, secondTask, "in_epic")
+	verified, _ := lifecycleResult(t, m.f.runWithEpicTerminals(verify...), "epic.validation.verify")
+	checks := verified["checks"].([]any)
+	if verified["landing"].(map[string]any)["head"] != head || len(checks) != 1 ||
+		checks[0].(map[string]any)["commit"] != head || checks[0].(map[string]any)["outcome"] != "passed" {
+		t.Fatalf("whole-epic check did not pass on the new tip: %v", verified)
+	}
+	passed, _ := lifecycleResult(t, m.f.runWithEpicTerminals(pass...), "epic.validation.pass")
+	if passed["landing"].(map[string]any)["head"] != head {
+		t.Fatalf("person pass did not name the new tip: %v", passed)
+	}
+}
+
 // Dry-run the actual event against the projection immediately before the
 // original write. The unaltered event must be admissible on that same copy.
 func landingValidationProjection(t *testing.T, m *epicPermitFixture) *sql.DB {

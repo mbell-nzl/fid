@@ -176,7 +176,7 @@ func TestPreApprovalRehearsalLandingCIRegistration(t *testing.T) {
 		m.remote[statusPath] = []any{map[string]any{"sha": head, "total_count": len(statuses), "statuses": statuses}}
 	}
 	external := map[string]any{"context": "external", "state": "pending"}
-	setStatuses(external)
+	setStatuses([]map[string]any{}...)
 	checks := greenChecks.([]any)[0].(map[string]any)["check_runs"].([]map[string]any)
 	workflow := m.remote["actions/runs/23"].(map[string]any)
 	before := startEventCount(t, m.f.workspace)
@@ -219,7 +219,8 @@ func TestPreApprovalRehearsalLandingCIRegistration(t *testing.T) {
 	checks[0]["app"] = map[string]any{"id": 15368}
 
 	// Pending statuses may settle later, but must not hide malformed or
-	// terminal results from the same observation.
+	// terminal results from the same observation. Keep the registration
+	// cases above independent of this source of waiting.
 	for _, status := range []map[string]any{
 		{"context": "external", "state": "success"}, // duplicate context
 		{"context": "", "state": "pending"},
@@ -235,12 +236,14 @@ func TestPreApprovalRehearsalLandingCIRegistration(t *testing.T) {
 	assertWaiting()
 
 	// A completed workflow is decisive, even with missing head checks.
+	setStatuses([]map[string]any{}...)
 	workflow["status"], workflow["conclusion"] = "completed", "failure"
 	assertRefused("no successful completion")
 	workflow["conclusion"] = "success"
 	assertRefused("missing successful GitHub Actions check quality")
 	m.remote[checkPath] = greenChecks
 	// An external status can still be unsettled after Actions completes.
+	setStatuses(external)
 	for _, state := range []string{"pending", "expected"} {
 		external["state"] = state
 		assertWaiting()
@@ -277,6 +280,17 @@ func TestPreApprovalRehearsalLandingChecksCIAndCurrency(t *testing.T) {
 		return epicwork.CollectLanding(context.Background(), o, runID, head, base, pr, m.runner(t))
 	}
 	before := startEventCount(t, m.f.workspace)
+	for _, tips := range []struct{ head, base string }{
+		{m.request.Head, base}, // stale caller head
+		{head, m.request.Head}, // stale caller base
+	} {
+		result := runEpicLoopCommand(m, newEpicLandingCommand(m.runner(t)), m.epic, runID,
+			"--actor", "agent:loop", "--pr", pr, "--head", tips.head, "--base", tips.base)
+		if result.err == nil || !strings.Contains(result.stderr, "landing draft requires the current epic and default branch tips") ||
+			startEventCount(t, m.f.workspace) != before {
+			t.Fatalf("stale caller endpoints %+v admitted: %+v", tips, result)
+		}
+	}
 	facts := m.remote["pr"].(map[string]any)
 	for _, mismatch := range []struct {
 		field string
@@ -379,6 +393,12 @@ func advanceLandingTestMain(t *testing.T, m *epicPermitFixture, head, base strin
 	identityGit(t, m.f.workspace, "commit", "--allow-empty", "-qm", "New main commit with the same tree")
 	main := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
 	setHistoricalMain(t, m, main)
+	before := startEventCount(t, m.f.workspace)
+	landing, err := epicwork.LandingPlan(reviewRunOptions(m.f, m.epic), m.request.Target.RunID)
+	if err != nil || landing.State != "not-due" || landing.Binding != nil || landing.CICurrent ||
+		startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("landing must wait for the new default commit to enter the epic: %+v %v", landing, err)
+	}
 	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t))
 	if err != nil || plan.State != "clean" || plan.Update.Tree != m.tree {
 		t.Fatalf("same-tree update: %+v %v", plan, err)
@@ -541,6 +561,20 @@ func assertLandingAdmission(t *testing.T, m *epicPermitFixture, evidence epiclan
 		} else {
 			changes["untrusted CI tree"] = func(r *epiclanding.Record) { r.CI.Result.Tree = strings.Repeat("d", 40) }
 			changes["missing job"] = func(r *epiclanding.Record) { r.CI.Result.CheckIDs = r.CI.Result.CheckIDs[:5] }
+			changes["failed default CI"] = func(r *epiclanding.Record) {
+				r.CI.DefaultCI = []github.WorkflowRun{r.CI.DefaultCI[0]}
+				r.CI.DefaultCI[0].Conclusion = "failure"
+			}
+		}
+		// A well-formed additional artifact row is inadmissible when the
+		// receipt has no reference to it, even if all its evidence is valid.
+		unrelated := makeEvent(func(*epiclanding.Record) {})
+		artifact := journal.Effect{Op: "insert", Table: "referenced_artifacts", PK: map[string]any{"id": "ART-a1b2c3"},
+			Values: map[string]any{"digest": "sha256:" + strings.Repeat("c", 64), "media_type": "text/plain", "size_bytes": int64(1),
+				"retention_class": "evidence", "availability": "available", "location_policy": "content-addressed", "created_at": recorded.At, "expires_at": nil}}
+		unrelated.Effects = append([]journal.Effect{artifact}, unrelated.Effects...)
+		if err := journal.DryRunProjectEvent(q, unrelated); err == nil || !strings.Contains(err.Error(), "landing evidence cannot change unrelated artifacts") {
+			t.Errorf("journal did not refuse unrelated artifact: %v", err)
 		}
 		for name, change := range changes {
 			if err := journal.DryRunProjectEvent(q, makeEvent(change)); err == nil {

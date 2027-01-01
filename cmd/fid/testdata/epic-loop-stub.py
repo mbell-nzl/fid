@@ -249,7 +249,13 @@ def github_api():
         elif parts[-1] == "status":
             statuses = []
             if os.getenv("STUB_DELAY_LANDING_CI") and landing(pr):
-                statuses = [{"context": "external", "state": "pending" if landing_registration_pending(pr, "statuses") else "success"}]
+                # First observe missing Actions registration with no commit
+                # statuses. Only later does an independent status appear.
+                empty = STATE / f"landing-{pr['number']}-empty-statuses-observed"
+                if not empty.exists():
+                    empty.touch()
+                else:
+                    statuses = [{"context": "external", "state": "pending" if landing_registration_pending(pr, "statuses") else "success"}]
             emit(collection("statuses", statuses, sha=head))
         else:
             raise AssertionError(ARGS)
