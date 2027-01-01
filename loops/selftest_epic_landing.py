@@ -2,6 +2,8 @@
 import contextlib
 import io
 import json
+import tempfile
+from pathlib import Path
 import unittest
 from unittest import mock
 
@@ -110,13 +112,13 @@ class EpicLandingTest(unittest.TestCase):
                 return json.dumps(pr)
             self.fail(f"unexpected GitHub call {args}")
 
-        self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=run, repo="test/project", backup=backups.append))
+        self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=run, repo="test/project", backup=backups.append, review_step=mock.Mock()))
         self.assertEqual(len(verified), 1)
         self.assertEqual(verified[0][3:6], (epic["epic_id"], "--actor", "agent:loop"))
         self.assertEqual(backups, [".", "."])
-        result.update(state="complete", missing_validations=[], ci_current=True)
+        result.update(state="complete", missing_validations=[], ci_current=True, whole_review={"next": "complete"})
         plan.update(result)
-        self.assertFalse(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=run, repo="test/project", backup=backups.append))
+        self.assertFalse(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=run, repo="test/project", backup=backups.append, review_step=mock.Mock()))
         self.assertEqual(len(verified), 1)
 
         # Main advanced while collection was waiting for draft CI. There
@@ -126,9 +128,91 @@ class EpicLandingTest(unittest.TestCase):
         result.update(state="not-due", records=[], ci_current=False,
                       missing_checks=[], missing_validations=[])
         self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=run,
-                                                  repo="test/project", backup=backups.append))
+                                                  repo="test/project", backup=backups.append, review_step=mock.Mock()))
         self.assertEqual(len(verified), 1)
         self.assertEqual(backups, [".", ".", "."])
+
+    def test_whole_review_runs_only_after_current_checks_and_ci(self):
+        epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
+                "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}
+        binding = {"epic_id": epic["epic_id"], "run_id": epic["id"], "approval_id": epic["id"],
+                   "head": "b" * 40, "base": "a" * 40, "tree": "c" * 40}
+        url = "https://github.com/test/project/pull/17"
+        page = {"next": "primary", "commits": [binding["head"]], "records": []}
+        plan = {"binding": binding, "state": "collect", "records": [], "missing_checks": [],
+                "missing_validations": [{"id": "V1", "verifier": "human", "state": "missing"}],
+                "ci_current": False, "whole_review": page}
+        result = {**plan, "state": "waiting-ci"}
+        review_step = mock.Mock(return_value=True)
+
+        def fid(cwd, *args):
+            if args == ("status",):
+                return {"epic_run": epic}
+            return result if "--pr" in args else plan
+
+        with mock.patch.dict("os.environ", {"LOOP_EPIC": epic["epic_id"]}), \
+                mock.patch.object(loop_epic, "landing_pull_request", return_value=url):
+            self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                            repo="test/project", backup=mock.Mock(), review_step=review_step))
+            review_step.assert_not_called()
+            result.update(state="collect", ci_current=True)
+            self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                            repo="test/project", backup=mock.Mock(), review_step=review_step))
+            review_step.assert_called_once_with(binding, page, url)
+            review_step.reset_mock()
+            page["next"] = "complete"
+            self.assertFalse(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                             repo="test/project", backup=mock.Mock(), review_step=review_step))
+            review_step.assert_not_called()
+            page["next"] = "changes"
+            with self.assertRaisesRegex(RuntimeError, "requests changes"):
+                loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                            repo="test/project", backup=mock.Mock(), review_step=review_step)
+            review_step.assert_not_called()
+
+    def test_whole_review_discards_a_session_when_the_binding_or_stage_moves(self):
+        import loop
+
+        epic = {"id": "EPR-run", "epic_id": "FID-epic"}
+        binding = {"head": "b" * 40, "base": "a" * 40}
+        page = {"next": "primary"}
+        roles = {"primary": ("agent:reviewer", "openai/gpt-test")}
+        submission = {"review": {"stream": "primary"}, "binding": binding}
+        recorded = {"binding": binding, "whole_review": {"next": "rollback", "records": [{"kind": "primary", "current": True}]}}
+        for fresh, update_needed in (({"binding": {**binding, "head": "c" * 40}, "whole_review": {"next": "primary"}}, False),
+                                     ({"binding": binding, "whole_review": {"next": "rollback"}}, False),
+                                     ({"binding": None}, True)):
+            with self.subTest(fresh=fresh), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.object(loop, "run", return_value=directory), \
+                    mock.patch.object(loop, "landing_review_session", return_value=submission) as session, \
+                    mock.patch.object(loop, "refresh_run", return_value={"update_needed": update_needed}), \
+                    mock.patch.object(loop, "fid", side_effect=[fresh, recorded]) as fid, \
+                    mock.patch.object(loop, "backup_after_step") as backup:
+                self.assertTrue(loop.landing_review_step("build", "review", "agent:loop", epic, binding,
+                                page, "draft", roles))
+                session.assert_called_once()
+                fid.assert_called_once_with("build", "merge", "epic-landing", "FID-epic", "EPR-run", "--actor", "agent:loop")
+                backup.assert_not_called()
+                self.assertEqual(list(Path(directory).rglob("review-input.json")), [])
+
+    def test_whole_review_waits_for_default_ci_after_a_session(self):
+        import loop
+
+        epic = {"id": "EPR-run", "epic_id": "FID-epic"}
+        binding = {"head": "b" * 40}
+        failure = loop.FidFailure(("merge", "epic-verify"), {"error": {"code": "done-ci-waiting", "retryable": True}}, "wait")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(loop, "run", return_value=directory), \
+                mock.patch.object(loop, "landing_review_session", return_value={"binding": binding}), \
+                mock.patch.object(loop, "refresh_run", side_effect=failure), \
+                mock.patch.object(loop, "fid") as fid:
+            try:
+                waiting = loop.landing_review_step("build", "review", "agent:loop", epic, binding,
+                            {"next": "primary"}, "draft", {"primary": ("agent:reviewer", "openai/gpt-test")})
+            except loop.FidFailure as error:
+                self.fail(f"retryable default CI should keep the loop waiting: {error}")
+            self.assertTrue(waiting)
+            fid.assert_not_called()
 
     def test_collection_refuses_incomplete_or_changed_evidence(self):
         epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
@@ -170,7 +254,7 @@ class EpicLandingTest(unittest.TestCase):
                         mock.patch.object(loop_epic, "landing_pull_request", return_value=url):
                     with self.assertRaisesRegex(RuntimeError, reason):
                         loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
-                                                  repo="test/project", backup=mock.Mock())
+                                                  repo="test/project", backup=mock.Mock(), review_step=mock.Mock())
                 if collection_change.get("missing_checks") or "binding" in collection_change:
                     self.assertFalse(any(c[:3] == ("epic", "validation", "verify") for c in calls))
 

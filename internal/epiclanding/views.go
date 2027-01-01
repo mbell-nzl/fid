@@ -9,8 +9,11 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
 type View struct {
@@ -32,6 +35,7 @@ type Evidence struct {
 	MissingValidations []ValidationNeed           `json:"missing_validations"`
 	CICurrent          bool                       `json:"ci_current"`
 	Records            []View                     `json:"records"`
+	WholeReview        *epicreview.Page           `json:"whole_review,omitempty"`
 }
 
 func notDue() Evidence {
@@ -167,7 +171,7 @@ func Read(q epicplan.Queryer, root, runID string, binding *epicrecord.LandingBin
 	if err != nil {
 		return e, err
 	}
-	if err := applyValidationCurrency(views, binding, loaded.Effective, root); err != nil {
+	if err := ApplyValidationCurrency(views, binding, loaded.Effective, root); err != nil {
 		return e, err
 	}
 	for _, v := range views {
@@ -175,6 +179,15 @@ func Read(q epicplan.Queryer, root, runID string, binding *epicrecord.LandingBin
 			e.MissingValidations = append(e.MissingValidations, ValidationNeed{ID: v.ID, Verifier: v.Verifier, State: v.State})
 		}
 	}
+	profiles, err := reviewrecord.RequiredProfiles(handoffrecord.Record{Lane: "assured", ChangedPaths: paths}, loaded.Effective)
+	if err != nil {
+		return e, err
+	}
+	page, err := epicreview.ReadPage(q, root, *binding, profiles)
+	if err != nil {
+		return e, err
+	}
+	e.WholeReview = &page
 	e.State = "collect"
 	if len(e.MissingChecks) == 0 && len(e.MissingValidations) == 0 && e.CICurrent {
 		e.State = "complete"

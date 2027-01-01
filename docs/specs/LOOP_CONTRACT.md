@@ -62,6 +62,7 @@ is exit 0. A nonzero exit never means that there is no work.
 | `status` | `project.status` | 0, 2, 3, 4, 6, 7 |
 | `review list <task>` | `review.list` | 0, 2, 3, 4, 6, 7 |
 | `backup` | `project.backup` | 0, 2, 3, 4, 6, 7 |
+| `epic report <epic>` | `epic.report` | 0, 2, 3, 4, 6, 7 |
 | `merge epic-landing <epic> <run>` | `merge.epic-landing` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-update <epic> <run>` | `merge.epic-update` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-verify <epic> <run>` | `merge.epic-verify` | 0, 2, 3, 4, 5, 6, 7 |
@@ -812,8 +813,25 @@ missing before-landing check validations, requires the returned `landing`
 binding and passing results, waits for pending draft CI and reports failed
 checks or CI. Human and review validations use the person-pass route against
 the same binding. Later validations wait until landing. The loop never marks
-the draft ready or sends a landing merge. Whole-epic review and decision
-scheduling follows in the subsequent landing work.
+the draft ready or sends a landing merge.
+
+When collection is due, `whole_review` in `merge.epic-landing` gives the
+exact head's approved plan, commit list, required profiles, current review
+receipts and `next` stage (`primary`, `rollback`, `separate`, `judge`,
+`changes` or `complete`). Once checks, check validations and draft CI are
+current, the whole-epic sessions come from the trusted default checkout with a detached review worktree at the binding's
+head. They receive `epic report` facts and may run focused probes. The loop
+records one receipt per stage with `merge epic-landing <epic> <run> --actor
+<actor> --review-input <file>`. The JSON contains the exact `binding` and
+`review` input, with a primary `assessment` naming every epic-only commit,
+every approved later validation, the check effect and rollback plan. The
+rollback stage records the primary reviewer's text in its own receipt. The
+loop refreshes both tips before recording each session, and fid rechecks
+currency and evidence under lock. Restart picks the next missing stage.
+A review requesting changes leaves the recorded findings for repair. When
+`next` is `complete`, `epic report` presents the page with fid's facts and
+attributed reviewer opinion. Missing person validation passes remain visible,
+and the judge stays sealed. The landing decision follows separately.
 
 A conflict creates one Assured run-owned repair. A clean PR whose required
 CI fails can also require edits, using `merge epic-update --repair --early <reason> --base <sha> --main <sha>`. The pinned tips must still match.
@@ -886,7 +904,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
   ],
   "fields": {
     "merge.epic-verify": ["epic_id", "run_id", "update_needed"],
-    "merge.epic-landing": ["state", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current"],
+    "epic.report": ["epic_id", "title", "sections[].heading", "sections[].facts[].text"],
+    "merge.epic-landing": ["state", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current", "whole_review?.next", "whole_review?.commits[]", "whole_review?.approved_plan", "whole_review?.required_profiles[]", "whole_review?.records[].id", "whole_review?.records[].kind", "whole_review?.records[].current"],
     "merge.epic-update": ["state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason", "required_checks?"],
     "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"],
     "merge.epic-observe": ["id", "attempt_id", "in_epic", "commit.sha"],

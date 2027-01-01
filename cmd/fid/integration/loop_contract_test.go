@@ -161,7 +161,7 @@ func (c *loopContract) sets() {
 func TestLoopContractDeclaration(t *testing.T) {
 	t.Parallel()
 	d := readLoopDeclaration(t)
-	if d.Version != "fid-cli.v2" || len(d.Fields) != 32 {
+	if d.Version != "fid-cli.v2" || len(d.Fields) != 33 {
 		t.Fatalf("incomplete declaration: %+v", d)
 	}
 	for operation, paths := range map[string][]string{
@@ -169,7 +169,8 @@ func TestLoopContractDeclaration(t *testing.T) {
 		"merge.epic-record":  {"id", "permit.request.target.run_id", "permit.request.target.branch", "permit.request.head", "permit.request.base", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"},
 		"merge.epic-observe": {"attempt_id", "in_epic", "commit.sha"},
 		"merge.epic-verify":  {"epic_id", "run_id", "update_needed"},
-		"merge.epic-landing": {"state", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current"},
+		"epic.report":        {"epic_id", "title", "sections[].heading", "sections[].facts[].text"},
+		"merge.epic-landing": {"state", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current", "whole_review?.next", "whole_review?.commits[]", "whole_review?.approved_plan", "whole_review?.required_profiles[]", "whole_review?.records[].id", "whole_review?.records[].kind", "whole_review?.records[].current"},
 		"merge.epic-update":  {"state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason"},
 		"project.status":     {"epic_run?.id", "epic_run?.base.commit", "backup.consecutive_failures", "backup.record_error", "backup.latest.outcome", "backup.latest.failure.kind"},
 		"rework.ci-failure":  {"id", "task_id", "returned"},

@@ -95,6 +95,7 @@ func (r *reportReader) readPreApproval() error {
 	if err != nil || run == nil {
 		return err
 	}
+	r.landingRun = run
 	r.add(reportPlanChanges, "", "pre-approval %s (%s) · %s · %s · %s", run.Run.ID, run.State, run.Run.Actor, run.Run.At, run.Run.Reason)
 	r.add(reportPlanChanges, "", "epic branch %s · starting %s %s · green push CI recorded", run.Run.Branch, run.Run.Base.Ref, run.Run.Base.Commit)
 	approved := epicrun.Approved(run.Run, run.Reapprovals)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -23,13 +24,15 @@ type Binding struct {
 }
 
 type Record struct {
-	ID         string              `json:"id"`
-	Kind       string              `json:"kind"`
-	Binding    Binding             `json:"binding"`
-	Review     *reviewrecord.Input `json:"review,omitempty"`
-	Rollback   string              `json:"rollback,omitempty"`
-	RecordedBy string              `json:"recorded_by"`
-	At         string              `json:"at"`
+	ID         string                     `json:"id"`
+	Kind       string                     `json:"kind"`
+	Binding    Binding                    `json:"binding"`
+	Landing    *epicrecord.LandingBinding `json:"landing,omitempty"`
+	Assessment *Assessment                `json:"assessment,omitempty"`
+	Review     *reviewrecord.Input        `json:"review,omitempty"`
+	Rollback   string                     `json:"rollback,omitempty"`
+	RecordedBy string                     `json:"recorded_by"`
+	At         string                     `json:"at"`
 }
 
 const (
@@ -48,6 +51,19 @@ func (b Binding) Valid() bool {
 func (r Record) Validate() error {
 	if !strings.HasPrefix(r.ID, "ELR-") || len(r.ID) <= len("ELR-") || !r.Binding.Valid() || !policy.Allows(r.RecordedBy, policy.WorkSet) || !validTime(r.At) {
 		return fmt.Errorf("invalid epic landing review identity")
+	}
+	if r.Landing != nil && (!r.Landing.Valid() || ReviewBinding(*r.Landing) != r.Binding) {
+		return fmt.Errorf("whole-epic review differs from its landing binding")
+	}
+	if r.Landing != nil && r.Kind == Primary {
+		if r.Assessment == nil || r.Review == nil {
+			return fmt.Errorf("primary epic review requires its assessment")
+		}
+		if err := r.Assessment.validate(r.Review.Verdict); err != nil {
+			return err
+		}
+	} else if r.Assessment != nil {
+		return fmt.Errorf("assessment requires an exact primary landing review")
 	}
 	if r.Kind == Rollback {
 		if r.Review != nil || strings.TrimSpace(r.Rollback) == "" {

@@ -339,11 +339,45 @@ def github_pr():
         raise AssertionError(ARGS)
 
 
+def landing_agent(ctx):
+    binding, role = ctx["landing"], ctx["stream"]
+    trusted, cwd = Path(os.environ["LOOP_INSTRUCTIONS"]), os.environ["LOOP_WORKTREE"]
+    assert Path.cwd() == trusted
+    assert (trusted / "AGENTS.md").read_text() == "Trusted instructions\n"
+    assert (trusted / ".codex/config.toml").read_text() == "model_verbosity = 'low'\n"
+    assert "Trusted epic-review prompt" in sys.stdin.read()
+    assert git("rev-parse", "HEAD", cwd=cwd) == binding["head"] == tip(EPIC)
+    assert git("rev-parse", "HEAD", cwd=trusted) == binding["base"] == tip("trunk")
+    assert not git("status", "--porcelain", cwd=cwd)
+    commits = git("rev-list", "--reverse", "--topo-order", binding["base"] + ".." + binding["head"], cwd=cwd).splitlines()
+    assert ctx["commits"] == commits
+    if role == "judge":
+        assert ctx["required_profiles"] == ["merge"]
+    else:
+        assert "code" in ctx["required_profiles"]
+    log("landing-agent", role=role, head=binding["head"], base=binding["base"], session=os.environ["LOOP_SESSION"])
+    review = {"reviewer": {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"], "session_id": os.environ["LOOP_SESSION"]},
+              "stream": role, "profiles": ["code", "test-adequacy"], "verdict": "APPROVE",
+              "purpose": "Fixture reviewed the combined epic", "verification": "Read exact epic commits", "findings": []}
+    submission = {"review": review}
+    if role == "primary":
+        later = {v["id"]: {"confirmed": True, "reason": "Needs the installed result"}
+                 for v in ctx["approved_plan"]["validations"] if v.get("after_landing")}
+        submission["assessment"] = {"commits": {c: "Reviewed epic change" for c in commits}, "later_validations": later,
+                                    "check_effect": "not-weakened", "check_reason": "Fixture checks retain their effect", "rollback": "Revert the epic merge"}
+    if role == "judge":
+        assert [r["kind"] for r in ctx["reviews"]] == ["primary", "rollback", "separate"]
+        review.update(profiles=["merge"], verdict="HOLD", reason="private landing judge")
+    Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(submission))
+
+
 def agent():
     if ARGS == ["--version"]:
         print("fixture agent")
         return
     ctx = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
+    if "landing" in ctx:
+        return landing_agent(ctx)
     work, issue = ctx["work"], ctx["task"]
     role = work["review"]["stream"] if work["kind"] in ("review", "judge") else "builder"
     task = issue["id"]

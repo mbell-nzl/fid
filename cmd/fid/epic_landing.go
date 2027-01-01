@@ -2,12 +2,16 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/github"
+	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/spf13/cobra"
 )
 
@@ -17,13 +21,25 @@ func init() {
 
 func newEpicLandingCommand(runner github.Runner) *cobra.Command {
 	const op = "merge.epic-landing"
-	var actor, pr, head, base string
-	cmd := &cobra.Command{Use: "epic-landing <epic> <run>", Short: "Collect exact-head checks and CI for an epic landing draft", Args: canonicalExactArgs(op, 2), RunE: func(cmd *cobra.Command, args []string) error {
+	var actor, pr, head, base, reviewInput string
+	cmd := &cobra.Command{Use: "epic-landing <epic> <run>", Short: "Collect exact-head checks, CI and reviews for an epic landing draft", Args: canonicalExactArgs(op, 2), RunE: func(cmd *cobra.Command, args []string) error {
 		o, err := epicLoopMergeOptions(cmd, op, actor, "")
 		if err != nil {
 			return err
 		}
 		options := epicwork.Options{WorkspaceRoot: o.WorkspaceRoot, MigrationsFS: o.MigrationsFS, EpicID: args[0], Actor: actor, Clock: o.Clock}
+		if cmd.Flags().Changed("review-input") {
+			if pr != "" || head != "" || base != "" {
+				return reviewFailure(cmd, op, fmt.Errorf("--review-input cannot be combined with draft collection"), "")
+			}
+			in, err := readLandingReviewInput(reviewInput)
+			if err != nil {
+				return reviewFailure(cmd, op, err, "")
+			}
+			if _, err := epicwork.SubmitLandingReview(options, args[1], in); err != nil {
+				return reviewFailure(cmd, op, err, "")
+			}
+		}
 		if pr == "" && (head != "" || base != "") || pr != "" && (head == "" || base == "") {
 			return reviewFailure(cmd, op, fmt.Errorf("collecting landing evidence requires --pr, --head and --base together"), "")
 		}
@@ -46,5 +62,29 @@ func newEpicLandingCommand(runner github.Runner) *cobra.Command {
 	cmd.Flags().StringVar(&pr, "pr", "", "Exact open landing draft")
 	cmd.Flags().StringVar(&head, "head", "", "Exact epic branch head")
 	cmd.Flags().StringVar(&base, "base", "", "Exact default branch tip")
+	cmd.Flags().StringVar(&reviewInput, "review-input", "", "Record a whole-epic review or rollback JSON file")
 	return cmd
+}
+
+func readLandingReviewInput(path string) (epicreview.Submission, error) {
+	var in epicreview.Submission
+	if err := config.CheckBuildAccess(os.Getenv, path, ""); err != nil {
+		return in, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return in, fmt.Errorf("read landing review input: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(file, 1_048_577))
+	if err != nil {
+		return in, err
+	}
+	if len(raw) > 1_048_576 {
+		return in, fmt.Errorf("landing review input exceeds 1 MiB")
+	}
+	if err := journal.DecodeStrictRecordJSON(string(raw), &in); err != nil {
+		return in, fmt.Errorf("decode landing review input: %w", err)
+	}
+	return in, nil
 }

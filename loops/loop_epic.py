@@ -401,7 +401,7 @@ def landing_pull_request(cwd, epic, binding, *, run, repo):
     return url
 
 
-def advance_landing(cwd, actor, epic, *, fid, run, repo, backup):
+def advance_landing(cwd, actor, epic, *, fid, run, repo, backup, review_step):
     args = ("merge", "epic-landing", epic["epic_id"], epic["id"], "--actor", actor)
     plan = fid(cwd, *args)
     if plan["state"] == "not-due":
@@ -422,6 +422,8 @@ def advance_landing(cwd, actor, epic, *, fid, run, repo, backup):
         return True
     if result.get("binding") != binding:
         raise RuntimeError("epic landing binding changed during collection; fetch and retry")
+    if result["state"] not in ("collect", "waiting-ci", "complete"):
+        raise RuntimeError("fid returned unknown landing collection state")
     if len(result["records"]) != len(plan["records"]):
         backup(cwd)
     if result["missing_checks"]:
@@ -439,5 +441,14 @@ def advance_landing(cwd, actor, epic, *, fid, run, repo, backup):
         return True
     if not result["ci_current"]:
         raise RuntimeError("epic landing CI has no current receipt")
-    print(f"epic landing evidence: {binding['head']} · {pr} · inspect fid epic report {epic['epic_id']}", flush=True)
+    if missing_checks:
+        # Verification wrote new evidence; refresh the whole landing plan
+        # before a reviewer sees it or a page is declared complete.
+        return True
+    page = result["whole_review"]
+    if page["next"] == "changes":
+        raise RuntimeError(f"whole-epic review requests changes on {binding['head']}; inspect fid epic report {epic['epic_id']}")
+    if page["next"] != "complete":
+        return review_step(binding, page, pr)
+    print(f"epic decision page: {binding['head']} · {pr} · inspect fid epic report {epic['epic_id']}", flush=True)
     return False

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
@@ -20,6 +21,11 @@ func Admit(q reviewrecord.Queryer, r Record) error {
 	if err != nil {
 		return err
 	}
+	if r.Landing != nil {
+		if err := admitPage(q, run, r); err != nil {
+			return err
+		}
+	}
 	// Session independence spans every run of the epic. Only receipts for the
 	// exact binding count toward evidence for the current landing.
 	records, err := readRecords(q.Query(`SELECT r.record_json FROM epic_landing_reviews r
@@ -30,25 +36,69 @@ func Admit(q reviewrecord.Queryer, r Record) error {
 	current := map[string]Record{}
 	for _, prior := range records {
 		if prior.Binding == b {
-			current[prior.Kind] = prior
+			if prior.Kind == r.Kind {
+				return fmt.Errorf("epic %s already recorded for this approval and head", r.Kind)
+			}
+			if sameLanding(prior, r) {
+				current[prior.Kind] = prior
+			}
 		}
 		if r.Review != nil && prior.Review != nil && r.Review.Reviewer.SessionID == prior.Review.Reviewer.SessionID {
 			return fmt.Errorf("whole-epic review requires a fresh session")
 		}
-	}
-	if _, exists := current[r.Kind]; exists {
-		return fmt.Errorf("epic %s already recorded for this approval and head", r.Kind)
 	}
 	if r.Review != nil {
 		if err := independent(q, run, r.Review.Reviewer); err != nil {
 			return err
 		}
 	}
+	if r.Landing != nil && r.Kind != nextReview(current) {
+		return fmt.Errorf("whole-epic review expected %s before %s", nextReview(current), r.Kind)
+	}
+	if r.Landing != nil && r.Kind == Rollback && r.Rollback != current[Primary].Assessment.Rollback {
+		return fmt.Errorf("rollback differs from the primary reviewer's plan")
+	}
 	if r.Kind == Separate && !approved(current[Primary]) {
 		return fmt.Errorf("separate epic review requires an approving primary review of this head")
 	}
 	if r.Kind == Judge && !reviewsComplete(current) {
 		return fmt.Errorf("epic judge requires two approving reviews and rollback evidence for this head")
+	}
+	return nil
+}
+
+func sameLanding(a, b Record) bool {
+	if a.Landing == nil || b.Landing == nil {
+		return a.Landing == nil && b.Landing == nil
+	}
+	return *a.Landing == *b.Landing
+}
+
+func admitPage(q reviewrecord.Queryer, run epicrun.Permission, r Record) error {
+	if _, err := epicmerge.AdmitLanding(q, *r.Landing); err != nil {
+		return err
+	}
+	if r.Assessment == nil {
+		return nil
+	}
+	if err := r.Assessment.validateLater(run.Plan.Snapshot.Validations); err != nil {
+		return err
+	}
+	// Replay can confirm the commits named by merge receipts without Git.
+	// The live writer and current page reader check the entire Git range.
+	merges, err := epicmerge.RunReceipts(q, run.ID)
+	if err != nil {
+		return err
+	}
+	for _, receipt := range merges {
+		if receipt.Observation == nil || !receipt.Observation.InEpic {
+			continue
+		}
+		for _, commit := range []string{receipt.Observation.Commit.SHA, receipt.Attempt.Permit.Request.Head} {
+			if _, ok := r.Assessment.Commits[commit]; !ok {
+				return fmt.Errorf("primary epic review must account for every epic commit (missing recorded commit %s)", commit)
+			}
+		}
 	}
 	return nil
 }

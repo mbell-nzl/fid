@@ -3726,6 +3726,43 @@ with their recorded head, approval and locally known currency, including
 the rollback text and the judge's sealed or disclosed state. Recording and
 disclosure do not use ordinary task-review or individual approval records.
 
+### Whole-epic decision page (FID-d718d6)
+
+The loop uses the existing `merge epic-landing` operation to submit review
+and rollback evidence with `--review-input <file>`. The input identifies
+one full landing `binding` (run, approval, head, base and tree) and either
+`review` or `rollback`. Primary review input also includes an `assessment`:
+
+- `commits` maps every commit in `base..head`, including merge and repair
+  commits, to the reviewer's explanation of its role in the approved plan.
+- `later_validations` maps every approved after-landing validation ID to
+  `confirmed` and a `reason`. An unconfirmed reason requires a CHANGES review.
+- `check_effect` is `weakened` or `not-weakened` and `check_reason` explains
+  the assessment. `rollback` describes how to undo the epic.
+
+The writer refuses another binding, incomplete commit or validation
+accounting, a review out of order, or missing whole-epic checks, check
+validations or CI. The primary reviewer, separate reviewer and judge each
+use a fresh session at the exact detached epic head, with prompts and
+instructions from the default branch. The earlier review admission rules
+apply, with the required profiles selected by the default policy and the
+combined changed paths. The loop records the rollback plan from the primary review as its own
+receipt. It refreshes both branches before recording a session. The ledger
+allows restart from the next missing stage. CHANGES preserves the findings
+and stops page preparation for repair. A judge call is sealed even if HOLD.
+
+The `whole_review` result lists the exact approved plan, epic-only commits,
+current receipts and next review stage. `fid epic report` gives the binding
+and missing evidence, including before-landing validation passes, and a
+REVIEWER OPINION section for the current primary and separate reviews.
+The existing rules, plan changes, conflict resolutions, questions, checks,
+CI and validation sections retain their recorded facts. A new head or
+approval supersedes the page, even when the tree is unchanged. The page
+reader uses one observed binding for checks, reviews and validations and
+refuses if the fetched tips change while assembling it. The reports and the
+review stages grant no landing permission. The later decision
+command owns acceptance and any merge.
+
 ### Epic evidence report (FID-6b87d5)
 
 ```text
@@ -3754,8 +3791,9 @@ The sections appear in the following order.
   include their original revision and verifier, even after a retry, edit
   or removal. CI BY COMMIT lists observed merges and completed CI
   attempts with commit, run, attempt and conclusion. Earlier or ignored
-  attempts remain visible. PR-head CI is missing from the current ledger
-  format.
+  attempts remain visible. Ordinary task PR-head CI is missing from the
+  current ledger format. A run task's epic merge receipt supplies its
+  PR-head CI, tested tree and observed epic merge under the pre-approval.
 - REVIEWS lists builder and reviewer models, review streams, profiles and
   their recorded commits. Reviews from a builder's model family are marked.
   Missing model attribution stays unknown. Required review evidence gaps

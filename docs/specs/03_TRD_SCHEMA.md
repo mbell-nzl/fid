@@ -1555,6 +1555,23 @@ import. The archive schema advances to 62. Before any new records exist,
 the down migration removes both tables. After these records are written,
 fix forward from the journal.
 
+### FID-d718d6 — Whole-epic decision page
+
+The existing `epic.landing-review-recorded` family retains an additional
+`landing` field in the review record JSON for page receipts. It binds the
+same epic, run, approval and head, alongside the default tip and tested
+tree. The primary receipt also retains `assessment`, with commit notes,
+later validation confirmations and reasons, check effect and reason, and
+rollback text. Replay checks the accounted merge and proposal commits,
+approved later validation IDs, reviewer independence and receipt ordering.
+Live admission and current page reads check the full committed range.
+The sealed view retains only the judge's identity and bindings. The
+existing table and event family are sufficient and no migration is needed.
+Earlier rehearsal receipts without `landing` remain review history and do
+not count toward the decision page. Before writing the new JSON shape, the
+loop and accepted fid build must agree. After an incompatible write, fix
+forward from the journal.
+
 ### FID-1bb7e4 — Stops during a pre-approved run
 
 Migration `0064_epic_run_stops` and projection cache version 47 install three

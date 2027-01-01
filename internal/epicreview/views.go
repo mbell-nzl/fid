@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -92,7 +93,7 @@ func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
 		return v, nil
 	}
 	v.Sealed = true
-	v.Record = Record{ID: r.ID, Kind: Judge, Binding: r.Binding}
+	v.Record = Record{ID: r.ID, Kind: Judge, Binding: r.Binding, Landing: r.Landing}
 	return v, nil
 }
 
@@ -100,22 +101,32 @@ func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
 // current binding. A nil binding (for example, offline or paused) counts none.
 // Completeness is evidence presence; it does not authorize landing or expose
 // the judge's verdict.
-func Read(q reviewrecord.Queryer, runID string, current *Binding) (Evidence, error) {
+func Read(q reviewrecord.Queryer, runID string, current *Binding, landing *epicrecord.LandingBinding) (Evidence, error) {
 	result := Evidence{Binding: current, Records: []View{}}
 	records, err := read(q, runID)
 	if err != nil {
 		return Evidence{}, err
 	}
-	counting := map[string]Record{}
+	counting, legacy := map[string]Record{}, map[string]Record{}
 	for _, r := range records {
 		visible, err := Visible(q, r, current)
 		if err != nil {
 			return Evidence{}, err
 		}
+		if r.Landing != nil {
+			visible.Current = visible.Current && landing != nil && *landing == *r.Landing
+		}
 		result.Records = append(result.Records, visible)
 		if visible.Current {
-			counting[r.Kind] = r
+			if r.Landing == nil {
+				legacy[r.Kind] = r
+			} else {
+				counting[r.Kind] = r
+			}
 		}
+	}
+	if len(counting) == 0 {
+		counting = legacy
 	}
 	result.Complete = reviewsComplete(counting) && counting[Judge].ID != ""
 	return result, nil

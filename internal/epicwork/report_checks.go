@@ -8,6 +8,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -172,7 +173,11 @@ func (r *reportReader) readWaivedChecks(t taskReport, records []checkrecord.Reco
 }
 
 func (r *reportReader) readCI(t taskReport) error {
-	if t.handoff != nil {
+	prCurrent, current, err := r.readEpicTaskCI(t)
+	if err != nil {
+		return err
+	}
+	if t.handoff != nil && !prCurrent {
 		r.add(reportCI, t.ID, "PR-head CI evidence missing for %s (the ledger records merge CI)", t.handoff.Head)
 	}
 	// Preserve historical observations as well as the latest, including
@@ -182,7 +187,7 @@ func (r *reportReader) readCI(t taskReport) error {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
-	current, completionMerge := false, false
+	completionMerge := false
 	for rows.Next() {
 		var raw string
 		var merge mergerecord.Merge
@@ -210,6 +215,25 @@ func (r *reportReader) readCI(t taskReport) error {
 		r.add(reportCI, t.ID, "CI evidence missing for %s (no matching merge observation)", t.handoffDescription())
 	}
 	return nil
+}
+
+// A task counted in a run already has exact-head PR CI and a verified merge
+// observation in its epic receipt. Ordinary CI observations remain historical.
+func (r *reportReader) readEpicTaskCI(t taskReport) (prCurrent, mergeCurrent bool, err error) {
+	receipt, err := epicmerge.TaskReceipt(r.conn, t.ID)
+	if err != nil || receipt == nil {
+		return false, false, err
+	}
+	p := receipt.Attempt.Permit
+	prCurrent = t.handoff != nil && p.Request.HandoffID == t.handoff.ID && p.Request.Head == t.handoff.Head
+	mergeCurrent = prCurrent && receipt.Observation != nil && receipt.Observation.InEpic
+	state := "historical hand-off"
+	if prCurrent {
+		state = "current for recorded hand-off"
+	}
+	r.add(reportCI, t.ID, "epic task %s · %s · under pre-approval %s · %s · PR head %s · PR tested tree %s · run %d attempt %d · %s",
+		receipt.Summary(), p.Request.Target.Branch, p.ApprovalID, receipt.Attempt.ID, p.Request.Head, p.CI.Tree, p.CI.RunID, p.CI.Attempt, state)
+	return prCurrent, mergeCurrent, nil
 }
 
 func (r *reportReader) readMergeCI(t taskReport, m mergerecord.Merge) error {

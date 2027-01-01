@@ -9,6 +9,8 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -65,9 +67,12 @@ func (r *Report) add(section int, task, format string, args ...any) *ReportFact 
 }
 
 type reportReader struct {
-	root    string
-	conn    *sql.Tx
-	current *policy.Effective
+	root         string
+	conn         *sql.Tx
+	current      *policy.Effective
+	policyCommit string
+	landingRun   *epicrun.View
+	landing      *epicrecord.LandingBinding
 	Report
 }
 
@@ -115,7 +120,7 @@ func (r *reportReader) read() error {
 	if err != nil {
 		r.add(reportRules, "", "default-branch policy missing: %s", err)
 	} else {
-		r.current = &loaded.Effective
+		r.current, r.policyCommit = &loaded.Effective, loaded.Source.Commit
 		r.add(reportRules, "", "Policy %s", strings.TrimSpace(loaded.Source.Ref+" "+loaded.Source.Commit))
 	}
 	tasks := 0
@@ -132,6 +137,12 @@ func (r *reportReader) read() error {
 	}
 	if err := r.readPlan(plan.Binding); err != nil {
 		return err
+	}
+	if r.landing != nil {
+		b, err := epiclanding.Binding(r.conn, r.root, epicrun.Approved(r.landingRun.Run, r.landingRun.Reapprovals))
+		if err != nil || b != *r.landing {
+			return fmt.Errorf("landing binding changed while reading decision page")
+		}
 	}
 	for i := range r.Sections {
 		if len(r.Sections[i].Facts) == 0 {
@@ -156,9 +167,18 @@ func (r *reportReader) readPlan(binding epicplan.Binding) error {
 	if err != nil {
 		return err
 	}
-	views, err := epiclanding.ValidationViews(r.conn, r.root, r.EpicID)
+	views, err := epicplan.Views(r.conn, r.EpicID, r.root)
 	if err != nil {
 		return err
+	}
+	if r.landingRun != nil && r.landingRun.State != "withdrawn" {
+		var effective policy.Effective
+		if r.current != nil {
+			effective = *r.current
+		}
+		if err := epiclanding.ApplyValidationCurrency(views, r.landing, effective, r.root); err != nil {
+			return err
+		}
 	}
 	if err := r.readEpicChecks(views); err != nil {
 		return err
