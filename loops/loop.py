@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess as sp
 from loop_disk import builder_fid, check_disk_space, check_ordinary_history, disk_space_settings
 from loop_merge import RequiredCheckFailed, merge_if_ready, required_ci_failures
-from loop_epic import active_run, advance_run_update, prepare_update_repair, current_judge, fetch_default, judged_run_tasks, merge_run_task, pending_attempts, reconcile_pending, refresh_run, require_current_target, require_handoff, target_for
+from loop_epic import active_run, advance_landing, advance_run_update, prepare_update_repair, current_judge, fetch_default, judged_run_tasks, merge_run_task, pending_attempts, reconcile_pending, refresh_run, require_current_target, require_handoff, target_for
 
 HERE = Path(__file__).resolve().parent
 CONTRACT = json.loads((HERE.parent / "docs/specs/LOOP_CONTRACT.md").read_text().split("```json loop-contract\n")[1].split("\n```")[0])
@@ -48,7 +48,8 @@ def fid(cwd, *args, before_attempt=None, deadline=None):
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"fid {args}: retry budget exhausted after 180 seconds")
         if ((args[0] == "next" and "--claim" in args) or args[0] == "check"
-                or args[:3] == ("epic", "validation", "verify")):
+                or args[:3] == ("epic", "validation", "verify")
+                or args[:2] == ("merge", "epic-landing") and "--pr" in args):
             check_disk_space()
         if ORDINARY_JOURNAL is not None:
             check_ordinary_history(ORDINARY_JOURNAL)
@@ -535,7 +536,10 @@ def done(cwd, actor, status=None):
                 continue
             pr = shown["handoff"]["pr"]
             try:
-                draft = json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft"))["isDraft"]
+                publication = json.loads(run(cwd, "gh", "pr", "view", pr, "--repo", REPO, "--json", "isDraft,headRefName"))
+                if publication["headRefName"].startswith("epic/"):
+                    continue
+                draft = publication["isDraft"]
             except (RuntimeError, ValueError, KeyError, TypeError, OSError) as error:
                 if item["kind"] != "merge": raise
                 print(f"merge: {shown['issue']['id']}: left for Mark; PR read: {error}", flush=True)
@@ -1298,6 +1302,9 @@ def main(run_id=None, *, accepted=False):
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
             if run_id is not None:
+                if not epic["update_needed"] and advance_landing(build, actors[0], epic, fid=fid, run=run, repo=REPO, backup=backup_after_step):
+                    time.sleep(15)
+                    continue
                 return
             if done(build, actors[0]):
                 continue

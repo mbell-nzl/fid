@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import uuid
 from urllib.parse import quote
 
 from loop_merge import ChecksPending, RequiredCheckFailed, attempt_merge, github_checks, required_ci_failures
@@ -370,3 +371,65 @@ def prepare_update_repair(cwd, repair, *, run):
             raise RuntimeError("repair merge did not leave the expected main parent")
     elif run(cwd, "git", "merge-base", head, main) != main:
         raise RuntimeError("repair merge did not include the pinned main commit")
+
+
+def landing_pull_request(cwd, epic, binding, *, run, repo):
+    """Publish or recover the run's draft to the recorded default branch."""
+    branch = epic["branch"]
+    default = epic["base"]["ref"].removeprefix("origin/")
+    fields = "number,url,state,isDraft,headRefOid,baseRefOid,headRefName,baseRefName,isCrossRepository"
+    prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", repo, "--head", branch,
+                         "--state", "open", "--json", fields))
+    if len(prs) > 1:
+        raise RuntimeError("ambiguous open landing pull requests")
+    if prs:
+        url = prs[0]["url"]
+    else:
+        url = run(cwd, "gh", "pr", "create", "--repo", repo, "--base", default, "--head", branch,
+                  "--draft", "--title", "Land " + epic["epic_id"],
+                  "--body", "Pre-approved epic awaiting its whole-epic decision.")
+    pr = json.loads(run(cwd, "gh", "pr", "view", url, "--repo", repo, "--json", fields))
+    number = pr["number"]
+    if (type(number) is not int or number <= 0 or url.lower() != f"https://github.com/{repo}/pull/{number}".lower()
+            or pr["url"].lower() != url.lower() or pr["state"] != "OPEN" or pr["isDraft"] is not True
+            or pr["isCrossRepository"] is not False or pr["headRefName"] != branch or pr["baseRefName"] != default
+            or pr["headRefOid"] != binding["head"] or pr["baseRefOid"] != binding["base"]):
+        raise RuntimeError("landing PR differs from the exact open same-repository draft")
+    return url
+
+
+def advance_landing(cwd, actor, epic, *, fid, run, repo, backup):
+    args = ("merge", "epic-landing", epic["epic_id"], epic["id"], "--actor", actor)
+    plan = fid(cwd, *args)
+    if plan["state"] == "not-due":
+        return False
+    binding = plan["binding"]
+    if (plan["state"] not in ("collect", "complete")
+            or binding["epic_id"] != epic["epic_id"] or binding["run_id"] != epic["id"]
+            or not all(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", binding[k])
+                       for k in ("head", "base", "tree"))):
+        raise RuntimeError("fid returned invalid epic landing evidence binding")
+    require_current_target(fid(cwd, "status"), target_for(epic))
+    pr = landing_pull_request(cwd, epic, binding, run=run, repo=repo)
+    result = fid(cwd, *args, "--pr", pr, "--head", binding["head"], "--base", binding["base"])
+    if result["binding"] != binding:
+        raise RuntimeError("epic landing binding changed during collection; fetch and retry")
+    if len(result["records"]) != len(plan["records"]):
+        backup(cwd)
+    if result["missing_checks"]:
+        raise RuntimeError("epic landing checks need attention: " + ", ".join(result["missing_checks"]))
+    missing_checks = {v["id"] for v in result["missing_validations"] if v["verifier"].startswith("check:")}
+    if missing_checks:
+        checks = fid(cwd, "epic", "validation", "verify", epic["epic_id"], "--actor", actor,
+                     "--idempotency-key", "loop-landing-validation-" + uuid.uuid4().hex)
+        backup(cwd)
+        if (checks.get("landing") != binding or not missing_checks <= {c["validation_id"] for c in checks["checks"]}
+                or any(c["commit"] != binding["head"] or c["outcome"] != "passed" for c in checks["checks"])):
+            raise RuntimeError("epic landing validation failed or changed head; inspect fid epic report")
+    if result["state"] == "waiting-ci":
+        print(f"epic landing: waiting for draft CI on {binding['head']}", flush=True)
+        return True
+    if not result["ci_current"]:
+        raise RuntimeError("epic landing CI has no current receipt")
+    print(f"epic landing evidence: {binding['head']} · {pr} · inspect fid epic report {epic['epic_id']}", flush=True)
+    return False

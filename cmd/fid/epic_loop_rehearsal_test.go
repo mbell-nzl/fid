@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
@@ -57,6 +58,19 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 		t.Fatal("review checkout did not replace the configured executable")
 	}
 	assertEpicLoopCalls(t, state, first, second, base, branch, r.fixture.run, string(out))
+	plan, err := epicwork.LandingPlan(reviewRunOptions(f, r.fixture.epic), r.fixture.run)
+	if err != nil || plan.Binding == nil || plan.Binding.Head != tip || !plan.CICurrent || len(plan.MissingChecks) != 0 ||
+		len(plan.MissingValidations) != 1 || plan.MissingValidations[0].ID != "V1" {
+		t.Fatalf("loop did not collect full evidence for the open landing draft: %+v %v", plan, err)
+	}
+	var draft struct {
+		State, HeadRefName, BaseRefName, HeadRefOid string
+		IsDraft                                     bool
+	}
+	if err := json.Unmarshal(mustReadCommandFile(t, filepath.Join(state, "pr-3.json")), &draft); err != nil ||
+		!draft.IsDraft || draft.State != "OPEN" || draft.HeadRefName != branch || draft.BaseRefName != "trunk" || draft.HeadRefOid != tip {
+		t.Fatalf("landing PR was not left as the exact open draft: %+v %v", draft, err)
+	}
 }
 
 // The complete loop must finish a main update after the final task, without
@@ -144,6 +158,7 @@ func newEpicLoopRehearsal(t *testing.T) epicLoopRehearsal {
 	configured := strings.ReplaceAll(string(mustReadCommandFile(t, filepath.Join(f.workspace, ".fid.toml"))), "checks = []", "checks = ['unit']")
 	writeBackupTestFile(t, filepath.Join(f.workspace, ".fid.toml"), strings.Replace(configured, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1)+"\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\ndefined_by = ['Makefile']\n")
 	configureEpicTargetMerge(t, f)
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Whole epic check", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "landing-check-validation"), "epic.validation.add")
 	secondResult, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Next work", "--lane", "standard", "--actor", "human:mark", "--idempotency-key", "next"), "issue.create")
 	second := secondResult["issue"].(map[string]any)["id"].(string)
 	linkPlanBlocker(t, f, first, second)

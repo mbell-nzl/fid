@@ -19,6 +19,7 @@ from loop_merge import attempt_merge, github_checks, required_ci_failures
 from selftest_leftovers import LeftoversTest
 from selftest_epic import EpicLoopTest
 from selftest_epic_update import EpicUpdateTest
+from selftest_epic_landing import EpicLandingTest
 from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
                             HEARTBEAT_SCENARIOS, JUDGE_PR, MERGE_MISSING, READY_TASKS, reviewer_input)
@@ -2290,7 +2291,7 @@ os.statvfs = statvfs
                     expected_reads += ["failure", "success" if recovered else "failure"]
                 self.assertEqual(reads, expected_reads, result.stdout)
                 gate_reads = [i for i, c in enumerate(calls) if c[0] == "gh" and c[2][:2] == ["pr", "view"]
-                              and "headRefOid,baseRefName,isDraft,state,number" in c[2]]
+                              and "headRefOid,headRefName,baseRefName,isDraft,state,number" in c[2]]
                 third_read, fourth_read = [i for i, c in enumerate(calls) if c[0].startswith("ci-check-")][2:4]
                 self.assertEqual(len(gate_reads), 2)
                 self.assertLess(third_read, gate_reads[-1])

@@ -12,6 +12,7 @@ import (
 	migratesqlite "github.com/golang-migrate/migrate/v4/database/sqlite"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/journal"
 	_ "modernc.org/sqlite"
 )
@@ -315,6 +316,27 @@ func (validator *semanticValidator) validateEvent(event journal.Event) error {
 	}
 	if validator.profile < semanticFirstProfile[event.EventType] {
 		return fmt.Errorf("semantic archive validation: Event %q has unsupported type %q", event.EventID, event.EventType)
+	}
+	if validator.profile < 64 && (event.EventType == "epic.validation.pass" || event.EventType == "epic.validation.verify") {
+		for _, effect := range event.Effects {
+			var raw string
+			switch effect.Table {
+			case "epic_validation_results":
+				raw, _ = effect.Values["record_json"].(string)
+			case "idempotency_results":
+				raw, _ = effect.Values["result_json"].(string)
+			default:
+				continue
+			}
+			// Both Pass and Result use the same top-level landing binding.
+			var evidence epicplan.Pass
+			if err := json.Unmarshal([]byte(raw), &evidence); err != nil {
+				return err
+			}
+			if evidence.Landing != nil {
+				return fmt.Errorf("semantic archive validation: landing validation evidence requires projection schema 64")
+			}
+		}
 	}
 	return nil
 }

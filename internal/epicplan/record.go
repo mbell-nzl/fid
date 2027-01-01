@@ -74,19 +74,20 @@ type Plan struct {
 }
 
 type Pass struct {
-	ID           string                  `json:"id"`
-	EpicID       string                  `json:"epic_id"`
-	ValidationID string                  `json:"validation_id"`
-	Generation   int                     `json:"generation"`
-	Commit       string                  `json:"commit"`
-	Merges       []string                `json:"merges"`
-	Actor        string                  `json:"actor"`
-	At           string                  `json:"at"`
-	Outcome      string                  `json:"outcome"`
-	DecisionID   string                  `json:"decision_id,omitempty"`
-	RecipeDigest string                  `json:"recipe_digest,omitempty"`
-	Check        *checkrecord.Result     `json:"check,omitempty"`
-	Definition   *checkrecord.Definition `json:"definition,omitempty"`
+	Landing      *epicrecord.LandingBinding `json:"landing,omitempty"`
+	ID           string                     `json:"id"`
+	EpicID       string                     `json:"epic_id"`
+	ValidationID string                     `json:"validation_id"`
+	Generation   int                        `json:"generation"`
+	Commit       string                     `json:"commit"`
+	Merges       []string                   `json:"merges"`
+	Actor        string                     `json:"actor"`
+	At           string                     `json:"at"`
+	Outcome      string                     `json:"outcome"`
+	DecisionID   string                     `json:"decision_id,omitempty"`
+	RecipeDigest string                     `json:"recipe_digest,omitempty"`
+	Check        *checkrecord.Result        `json:"check,omitempty"`
+	Definition   *checkrecord.Definition    `json:"definition,omitempty"`
 }
 
 type View struct {
@@ -398,13 +399,14 @@ func Merges(q db.Queryer, epic string) ([]string, error) {
 }
 
 type Result struct {
-	Replayed   bool        `json:"replayed"`
-	EpicID     string      `json:"epic_id"`
-	Validation *Validation `json:"validation,omitempty"`
-	DecisionID string      `json:"decision_id,omitempty"`
-	Accepted   []string    `json:"accepted,omitempty"`
-	Checks     []Pass      `json:"checks"`
-	Warnings   []string    `json:"warnings,omitempty"`
-	At         string      `json:"occurred_at"`
-	EventID    string      `json:"-"`
+	Landing    *epicrecord.LandingBinding `json:"landing,omitempty"`
+	Replayed   bool                       `json:"replayed"`
+	EpicID     string                     `json:"epic_id"`
+	Validation *Validation                `json:"validation,omitempty"`
+	DecisionID string                     `json:"decision_id,omitempty"`
+	Accepted   []string                   `json:"accepted,omitempty"`
+	Checks     []Pass                     `json:"checks"`
+	Warnings   []string                   `json:"warnings,omitempty"`
+	At         string                     `json:"occurred_at"`
+	EventID    string                     `json:"-"`
 }

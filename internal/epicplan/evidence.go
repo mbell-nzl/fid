@@ -37,7 +37,7 @@ func Views(q Queryer, epic string, roots ...string) ([]View, error) {
 			if p.Outcome == "passed" {
 				view.State = "current"
 			}
-			if p.Generation != v.Generation || mergeErr != nil || !coversMerges(p, merges, closed, roots) || !recipeCurrent(v, p, closed, roots) {
+			if p.Landing != nil || p.Generation != v.Generation || mergeErr != nil || !coversMerges(p, merges, closed, roots) || !recipeCurrent(v, p, closed, roots) {
 				view.State = "stale"
 			}
 		} else if err != sql.ErrNoRows {

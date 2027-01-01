@@ -39,22 +39,28 @@ type prResponse struct {
 }
 
 func (client *Client) PR(ctx context.Context, value string) (PullRequest, error) {
-	return client.readPR(ctx, value, false, true)
+	return client.readPR(ctx, value, false, true, false)
 }
 
 // EpicPR requires a published, open PR in the run's own repository and target.
 // Ordinary observations also need to read closed and merged PRs.
 func (client *Client) EpicPR(ctx context.Context, value string) (PullRequest, error) {
-	return client.readPR(ctx, value, true, true)
+	return client.readPR(ctx, value, true, true, false)
 }
 
 // PRAtAnyBase reads a PR in this repository even if its base changed. Only
 // reconciliation and run history checks use this to test the actual target.
 func (client *Client) PRAtAnyBase(ctx context.Context, value string) (PullRequest, error) {
-	return client.readPR(ctx, value, false, false)
+	return client.readPR(ctx, value, false, false, false)
 }
 
-func (client *Client) readPR(ctx context.Context, value string, epic, requireTarget bool) (PullRequest, error) {
+// EpicLandingPR requires an open same-repository draft targeting the default
+// branch. It never publishes the draft.
+func (client *Client) EpicLandingPR(ctx context.Context, value string) (PullRequest, error) {
+	return client.readPR(ctx, value, true, true, true)
+}
+
+func (client *Client) readPR(ctx context.Context, value string, epic, requireTarget, requireDraft bool) (PullRequest, error) {
 	identity, err := ParsePRURL(value)
 	if err != nil {
 		return PullRequest{}, err
@@ -80,7 +86,10 @@ func (client *Client) readPR(ctx context.Context, value string, epic, requireTar
 	if err := requiredObject(data, &draft, "isDraft"); err != nil {
 		return PullRequest{}, err
 	}
-	if draft.IsDraft || pr.State != "OPEN" || pr.CrossRepository {
+	if draft.IsDraft != requireDraft || pr.State != "OPEN" || pr.CrossRepository {
+		if requireDraft {
+			return PullRequest{}, fmt.Errorf("epic landing requires an open draft pull request in the run's repository")
+		}
 		return PullRequest{}, fmt.Errorf("epic merge requires an open, ready pull request in the run's repository")
 	}
 	return pr, nil

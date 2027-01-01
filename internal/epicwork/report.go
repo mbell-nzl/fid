@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -155,7 +156,7 @@ func (r *reportReader) readPlan(binding epicplan.Binding) error {
 	if err != nil {
 		return err
 	}
-	views, err := epicplan.Views(r.conn, r.EpicID, r.root)
+	views, err := epiclanding.ValidationViews(r.conn, r.root, r.EpicID)
 	if err != nil {
 		return err
 	}

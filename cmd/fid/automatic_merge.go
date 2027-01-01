@@ -58,7 +58,7 @@ func newAutomaticMergeCommand() *cobra.Command {
 	}}
 	clear.Flags().StringVar(&person, "actor", "", "Person clearing the stop")
 	clear.Flags().StringVar(&reason, "reason", "", "Explain why automatic merges may resume")
-	parent.AddCommand(record, newMergeFinishCommand(), clear, newEpicMergeRecordCommand(nil), newEpicMergeObserveCommand(nil), newEpicMergeVerifyCommand(nil), newEpicUpdateCommand(nil))
+	parent.AddCommand(record, newMergeFinishCommand(), clear, newEpicMergeRecordCommand(nil), newEpicMergeObserveCommand(nil), newEpicMergeVerifyCommand(nil), newEpicUpdateCommand(nil), newEpicLandingCommand(nil))
 	return parent
 }
 

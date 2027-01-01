@@ -136,6 +136,7 @@
     "maintenance vacuum",
     "merge",
     "merge clear",
+    "merge epic-landing",
     "merge epic-observe",
     "merge epic-record",
     "merge epic-update",

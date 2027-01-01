@@ -131,6 +131,19 @@ another branch preserve permission. An ordinary PR merged before the run,
 independently advancing the default branch, renewing the plan and rebuilding
 the ledger also preserve permission for fully accounted history.
 
+The landing-evidence journeys (`TestPreApprovalRehearsalLanding`) admit
+before-landing check, review and human passes while tasks remain in the
+epic. They require a draft with the exact endpoints, observe pending CI and
+refuse a wrong tested tree, a ready PR or a different commit. Local checks
+run on the epic head and a check that moves HEAD without changing its tree
+does not count. The journeys retain the receipts through rebuild, export
+and import, backup and restore. They bring a new same-tree main commit into
+the epic through a recorded update and require fresh checks, CI and
+validations on the new head. The two-task loop journey also leaves a
+single landing draft open with whole-epic checks, CI and automatic
+validation evidence. The loop's publication tests refuse to make the
+landing draft ready through the ordinary path.
+
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
 failure below, push the commit straight to the local repository's epic branch.

@@ -105,8 +105,12 @@ def collection(field, items, **extra):
     return [{"total_count": len(items), field: items, **extra}]
 
 
+def landing(pr):
+    return pr["headRefName"] == EPIC and pr["baseRefName"] == "trunk"
+
+
 def checks(pr):
-    if pr["isDraft"]:
+    if pr["isDraft"] and not landing(pr):
         return []
     runs = [{"name": name, "id": pr["number"] * 1000 + i, "head_sha": pr["headRefOid"],
              "status": "completed", "conclusion": "success", "completed_at": FINISHED,
@@ -199,7 +203,7 @@ def github_api():
                      "status": "completed", "conclusion": "success", "html_url": run_url(1)}]
         else:
             pr = next(pr for pr in all_prs() if pr["headRefOid"] == head)
-            runs = [workflow(pr)] if not pr["isDraft"] else []
+            runs = [workflow(pr)] if not pr["isDraft"] or landing(pr) else []
         emit({"total_count": len(runs), "runs": runs})
     elif path.startswith("actions/runs/"):
         pr = read_pr(int(parts[2]) - 100)
@@ -254,12 +258,13 @@ def github_pr():
               if p["headRefName"] == arg("--head") and (arg("--state") == "all" or p["state"] == "OPEN")])
     elif action == "create":
         branch = arg("--base") if "--base" in ARGS else "trunk"
-        assert branch == EPIC, f"run PR targeted {branch}"
         head = arg("--head")
+        landing_draft = head == EPIC and branch == "trunk"
+        assert branch == EPIC or landing_draft and "--draft" in ARGS, f"run PR targeted {branch}"
         number = len(all_prs()) + 1
         clean = head.startswith("fid-update/")
         repair_task = STATE / "repair-task"
-        if clean:
+        if clean or landing_draft:
             task = os.environ["STUB_EPIC"]
         elif repair_task.exists() and head.startswith("reset-" + repair_task.read_text() + "-"):
             task = repair_task.read_text()
@@ -268,10 +273,12 @@ def github_pr():
         pr = {"number": number, "url": f"https://github.com/{REPO}/pull/{number}", "state": "OPEN",
               "headRefOid": tip(head), "headRefName": head, "baseRefName": branch, "baseRefOid": tip(branch),
               "isCrossRepository": False, "isDraft": "--draft" in ARGS, "mergedAt": None, "mergeCommit": None,
-              "body": arg("--body") if clean else Path(arg("--body-file")).read_text(), "title": arg("--title"), "comments": [], "reviews": [], "task": task}
-        if clean:
-            assert not pr["isDraft"], pr
-            pr["tested"] = merge_commit(pr, "CI test update merge")
+              "body": arg("--body") if clean or landing_draft else Path(arg("--body-file")).read_text(), "title": arg("--title"), "comments": [], "reviews": [], "task": task}
+        if clean or landing_draft:
+            assert pr["isDraft"] == landing_draft, pr
+            pr["tested"] = merge_commit(pr, "CI test update or landing merge")
+        if landing_draft:
+            log("landing-draft", branch=branch, head=pr["headRefOid"], base=pr["baseRefOid"])
         save_pr(pr)
         print(pr["url"])
     elif action == "view":

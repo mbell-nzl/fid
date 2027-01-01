@@ -103,7 +103,7 @@ func ValidateCloseEvidence(q Queryer, epic string, b CloseBinding) error {
 		return fmt.Errorf("epic close binding differs from current plan or merges")
 	}
 	for i, v := range views {
-		if v.Pass == nil || v.Pass.ID != b.Results[i] || v.Pass.Generation != v.Generation || v.Pass.Outcome != "passed" {
+		if v.Pass == nil || v.Pass.ID != b.Results[i] || v.Pass.Landing != nil || v.Pass.Generation != v.Generation || v.Pass.Outcome != "passed" {
 			return fmt.Errorf("epic close requires a current passing result for %s", v.ID)
 		}
 		if v.Verifier == "human" && a.Binding.Snapshot != nil && a.Binding.Snapshot.Documents != nil {

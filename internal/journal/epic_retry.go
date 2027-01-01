@@ -17,6 +17,9 @@ func validateEpicRetry(event Event) error {
 	if err := decodeCheckJSON(event.Effects[len(event.Effects)-1].Values["result_json"], &r); err != nil {
 		return err
 	}
+	if r.Landing != nil && event.EventType != "epic.validation.verify" && event.EventType != "epic.validation.pass" {
+		return fmt.Errorf("landing binding requires a validation result")
+	}
 	if r.Replayed || r.EpicID != event.Aggregate.ID || r.At != event.OccurredAt.UTC().Format(time.RFC3339) {
 		return fmt.Errorf("epic retry result differs from event")
 	}
@@ -31,11 +34,14 @@ func validateEpicRetry(event Event) error {
 			id, _ := e.PK["issue_id"].(string)
 			accepted = append(accepted, id)
 		case "epic_validation_results":
+			var p epicplan.Pass
+			if err := decodeCheckJSON(e.Values["record_json"], &p); err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(p.Landing, r.Landing) {
+				return fmt.Errorf("validation retry differs from landing binding")
+			}
 			if event.EventType == "epic.validation.verify" {
-				var p epicplan.Pass
-				if err := decodeCheckJSON(e.Values["record_json"], &p); err != nil {
-					return err
-				}
 				checks = append(checks, p)
 			}
 		case "epic_validation_changes":

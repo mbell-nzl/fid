@@ -18,9 +18,9 @@ import (
 // Epic validation receipts are immutable, even when a subsequent attempt
 // supersedes a result or the validation itself is edited or removed.
 func (r *reportReader) readEpicChecks(views []epicplan.View) error {
-	active := make(map[string]int, len(views))
+	active := make(map[string]epicplan.View, len(views))
 	for _, v := range views {
-		active[v.ID] = v.Generation
+		active[v.ID] = v
 	}
 	rows, err := r.conn.Query(`SELECT e.record_json,coalesce(c.verifier,'')
 FROM epic_validation_results e LEFT JOIN epic_validation_changes c
@@ -57,10 +57,16 @@ WHERE e.epic_id=? ORDER BY e.rowid`, r.EpicID)
 				text += " · " + strings.Join(p.Check.Reasons, ", ")
 			}
 		}
-		if generation, ok := active[p.ValidationID]; !ok {
+		if view, ok := active[p.ValidationID]; !ok {
 			text += " · validation no longer active"
-		} else if generation != p.Generation {
-			text += fmt.Sprintf(" · previous revision (active revision %d)", generation)
+		} else if view.Generation != p.Generation {
+			text += fmt.Sprintf(" · previous revision (active revision %d)", view.Generation)
+		} else if p.Landing != nil {
+			state := "stale"
+			if view.Pass != nil && view.Pass.ID == p.ID {
+				state = view.State
+			}
+			text += " · whole epic · " + state
 		}
 		r.add(reportChecks, "", "%s · %s", text, unknown(p.Actor))
 	}

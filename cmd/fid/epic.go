@@ -355,7 +355,11 @@ func writeEpicResult(cmd *cobra.Command, op string, r epicwork.Result, root stri
 		return err
 	}
 	if jsonMode {
-		return cli.WriteSuccess(cmd.OutOrStdout(), op, map[string]any{"epic_id": r.EpicID, "validation": r.Validation, "decision_id": r.DecisionID, "accepted": r.Accepted, "checks": r.Checks, "warnings": r.Warnings, "occurred_at": r.At}, &cli.Event{ID: r.EventID, OccurredAt: r.At})
+		result := map[string]any{"epic_id": r.EpicID, "validation": r.Validation, "decision_id": r.DecisionID, "accepted": r.Accepted, "checks": r.Checks, "warnings": r.Warnings, "occurred_at": r.At}
+		if r.Landing != nil {
+			result["landing"] = r.Landing
+		}
+		return cli.WriteSuccess(cmd.OutOrStdout(), op, result, &cli.Event{ID: r.EventID, OccurredAt: r.At})
 	}
 	switch op {
 	case "epic.approve":
