@@ -3,7 +3,6 @@ package reviewwork
 import (
 	"fmt"
 
-	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -80,6 +79,6 @@ func latestBinding(root string, conn reviewrecord.Queryer, h handoffrecord.Recor
 			return r.Binding, nil
 		}
 	}
-	result, err := epicrun.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
+	result, err := reviewrecord.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
 	return reviewrecord.Bind(result), err
 }

@@ -11,6 +11,13 @@ import (
 	"github.com/mbell-nzl/fid/internal/journal"
 )
 
+// RecordCleanEpicUpdateForWork records the confirmed stops observed during
+// permission for the clean update, just as for the task merge command.
+func RecordCleanEpicUpdateForWork(ctx context.Context, o Options, request EpicMergeRequest, early string, runner github.Runner) (epicmerge.Attempt, error) {
+	o.recordRunStops = true
+	return RecordCleanEpicUpdate(ctx, o, request, early, runner)
+}
+
 // RecordCleanEpicUpdate independently computes the clean result. Neither a
 // loop's preview nor the branch it publishes suffices to skip review.
 func RecordCleanEpicUpdate(ctx context.Context, o Options, request EpicMergeRequest, early string, runner github.Runner) (epicmerge.Attempt, error) {
@@ -20,7 +27,7 @@ func RecordCleanEpicUpdate(ctx context.Context, o Options, request EpicMergeRequ
 	}
 	s, err := readUpdateSnapshot(o, o.TaskID, request.Target.RunID)
 	if err != nil {
-		return result, err
+		return result, recordLocalEpicStop(ctx, o, s.History, err, "merge.epic-record", runner)
 	}
 	plan, err := inspectUpdate(o, s, early)
 	if err != nil {
@@ -37,15 +44,17 @@ func RecordCleanEpicUpdate(ctx context.Context, o Options, request EpicMergeRequ
 	p := EpicMergePermit{Request: request, Update: u, Actor: o.Actor, ApprovalID: s.Run.ApprovalID, Repository: s.Run.Repository,
 		Tree: u.Tree, Default: s.History.Default, Policy: s.Policy, PolicyDigest: s.Policy.Digest(), RequiredGitHubChecks: slices.Clone(s.Policy.RequiredGitHubChecks)}
 	if err := s.History.AccountMain(o.WorkspaceRoot); err != nil {
-		return result, err
+		return result, recordLocalEpicStop(ctx, o, s.History, err, "merge.epic-record", runner)
 	}
 	remote, err := observeEpicMerge(ctx, o.WorkspaceRoot, epicMergeSnapshot{Permit: p, History: s.History}, runner)
 	if err != nil {
-		return result, err
+		return result, recordEpicStop(o, s.History, err, "merge.epic-record")
 	}
+	var failedHistory epicmerge.BranchHistory
 	err = withWrite(o, func(w writeContext) (journal.Event, error) {
 		fresh, err := captureUpdate(o, w, o.TaskID, request.Target.RunID)
 		if err != nil {
+			failedHistory = fresh.History
 			return journal.Event{}, err
 		}
 		if !reflect.DeepEqual(s, fresh) {
@@ -66,7 +75,7 @@ func RecordCleanEpicUpdate(ctx context.Context, o Options, request EpicMergeRequ
 		return journal.Event{EventType: journal.EpicMergeAttemptFamily, CommandName: journal.EpicMergeAttemptFamily, Aggregate: journal.Aggregate{ID: id, Type: "epic-merge-attempt"}, Effects: []journal.Effect{effect}}, nil
 	})
 	if err != nil {
-		return epicmerge.Attempt{}, err
+		return epicmerge.Attempt{}, recordLocalEpicStop(ctx, o, failedHistory, err, "merge.epic-record", runner)
 	}
 	return result, nil
 }

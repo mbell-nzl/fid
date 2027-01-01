@@ -65,6 +65,10 @@ def fid(cwd, *args, before_attempt=None, deadline=None):
                     raise ValueError("error must contain a string code and boolean retryable")
             if reply["contract_version"] == "fid-cli.v2" and p.returncode != 0 and reply["ok"] is False and reply["error"]["retryable"]:
                 details = reply["error"].get("details")
+                if args[:2] in (("merge", "epic-verify"), ("merge", "epic-record")) and reply["error"]["code"] == "done-ci-waiting":
+                    # Pending CI may need longer than a command's retry budget.
+                    # The epic loop waits and refreshes both branches again.
+                    raise FidFailure(args, reply, raw)
                 if args[0] == "backup" and reply["error"]["code"] == "repository-unavailable" and isinstance(details, dict) and details.get("reason") == "backup-timeout":
                     # A timeout is already recorded. Leave the retry to the
                     # next loop step so a slow backup cannot consume this one.
@@ -349,7 +353,7 @@ def file_leftovers(cwd, actor, task_id, report_path):
     body = report_path.with_name("pr-body.md")
     body.write_text("".join(chunks))
     return body
-def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handoff=None):
+def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handoff=None, judge_return=False):
     try:
         entries = json.loads(path.read_text())
         if not isinstance(entries, list): raise ValueError("expected a JSON list")
@@ -384,7 +388,7 @@ def record_answers(cwd, actor, task_id, path, *, reviewed_epic, unchanged_handof
             pending.append((verb, finding_id, text, normalize_issue_summary(entry.get("summary"))))
         if unchanged_handoff is not None:
             majors = {f["id"] for f in findings.values() if f["open"] and f["severity"] == "major"}
-            if not majors:
+            if not majors and not judge_return:
                 raise ValueError("unchanged rework has no open major findings to answer")
             if missing := majors - fresh:
                 raise ValueError("unchanged rework needs new evidence for " + ", ".join(sorted(missing)))
@@ -1126,7 +1130,14 @@ def require_trusted_runtime(cwd):
 def epic_step(cwd, actor, run_id):
     if reconcile_pending(cwd, actor, fid(cwd, "status"), fid=fid):
         backup_after_step(cwd)
-    epic = refresh_run(cwd, actor, run_id, fid=fid, run=run, repo=REPO)
+    try:
+        epic = refresh_run(cwd, actor, run_id, fid=fid, run=run, repo=REPO)
+    except FidFailure as error:
+        if error.code != "done-ci-waiting" or not error.retryable:
+            raise
+        print(f"epic run {run_id}: waiting for default branch CI", flush=True)
+        time.sleep(15)
+        return None, None, True
     status = print_pending(cwd)
     current = active_run(status)
     if not current or current["id"] != run_id or current["state"] != "current":
@@ -1141,6 +1152,12 @@ def epic_step(cwd, actor, run_id):
 def advance_epic(cwd, actor, epic, status):
     try:
         outcome = merge_run_task(cwd, actor, epic, status, fid=fid, run=run, repo=REPO)
+    except FidFailure as error:
+        if error.code != "done-ci-waiting" or not error.retryable:
+            raise
+        print(f"epic run {epic['id']}: waiting for CI before merge permission", flush=True)
+        time.sleep(15)
+        return True
     except RequiredCheckFailed:
         latest = fid(cwd, "status")
         judged_run_tasks(epic, latest)
@@ -1154,7 +1171,13 @@ def advance_epic(cwd, actor, epic, status):
     if outcome == "waiting":
         time.sleep(15)
         return True
-    update = advance_run_update(cwd, actor, epic, status, fid=fid, run=run, repo=REPO)
+    try:
+        update = advance_run_update(cwd, actor, epic, status, fid=fid, run=run, repo=REPO)
+    except FidFailure as error:
+        if error.code != "done-ci-waiting" or not error.retryable:
+            raise
+        print(f"epic run {epic['id']}: waiting for CI before update permission", flush=True)
+        update = "waiting"
     if update in ("merged", "repair"):
         backup_after_step(cwd)
         return True
@@ -1181,7 +1204,7 @@ def require_epic_acceptance(status, accepted):
         raise RuntimeError("a pre-approved epic requires an accepted fid executable; inspect the installation record")
 
 
-def require_builder_publication(cwd, task, target, prior, hold):
+def require_builder_publication(cwd, task, target, prior, hold, judge_return=None):
     # The agent, checks, and remote PR operations can each outlast a run's
     # permission. Check the selected route before publishing any task work.
     if target is not None:
@@ -1198,10 +1221,10 @@ def require_builder_publication(cwd, task, target, prior, hold):
     if (shown["handoff"] or {}).get("id") != (prior or {}).get("id"):
         raise RuntimeError("task hand-off changed before publication; inspect fid status")
     if prior and prior.get("target") == target:
-        current_judge(task["id"], shown.get("judge_rounds", ()))
+        current_judge(task["id"], shown.get("judge_rounds", ()), judge_return)
 
 
-def publish_task(cwd, task, expected_target, branch, prior, head, body, output, hold):
+def publish_task(cwd, task, expected_target, branch, prior, head, body, output, hold, judge_return=None):
     list_prs = ("gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "open", "--json", "url")
     if expected_target:
         prs = json.loads(run(cwd, *list_prs))
@@ -1211,21 +1234,21 @@ def publish_task(cwd, task, expected_target, branch, prior, head, body, output, 
             existing = json.loads(run(cwd, "gh", "pr", "view", prs[0]["url"], "--repo", REPO, "--json", "baseRefName"))
             if existing["baseRefName"] != expected_target["branch"]:
                 raise RuntimeError("existing task PR targets another branch; reconcile the run")
-    require_builder_publication(cwd, task, expected_target, prior, hold)
+    require_builder_publication(cwd, task, expected_target, prior, hold, judge_return)
     run(cwd, "git", "push", "-u", "origin", branch)
     if not expected_target:
         prs = json.loads(run(cwd, *list_prs))
     target_args = ["--base", expected_target["branch"]] if expected_target else []
     if prs:
         pr = prs[0]["url"]
-        require_builder_publication(cwd, task, expected_target, prior, hold)
+        require_builder_publication(cwd, task, expected_target, prior, hold, judge_return)
         run(cwd, "gh", "pr", "edit", pr, "--repo", REPO, "--body-file", str(body))
     else:
         title = pr_title(cwd, task, expected_target)
-        require_builder_publication(cwd, task, expected_target, prior, hold)
+        require_builder_publication(cwd, task, expected_target, prior, hold, judge_return)
         pr = run(cwd, "gh", "pr", "create", "--repo", REPO, "--draft", "--head", branch, *target_args, "--title", title, "--body-file", str(body))
     stop_if_head_returned(cwd, prior["head"] if prior else None, head, output)
-    require_builder_publication(cwd, task, expected_target, prior, hold)
+    require_builder_publication(cwd, task, expected_target, prior, hold, judge_return)
     run_id = expected_target["run_id"] if expected_target else ""
     fid(cwd, "handoff", *hold, "--pr", pr, "--idempotency-key", output.name + "-handoff", "--run-id", run_id)
 
@@ -1285,8 +1308,13 @@ def main(run_id=None, *, accepted=False):
         # Give fid's scheduled reviews priority over a merge proposal. A
         # judge recorded early under an ordinary one-review policy cannot
         # bypass the separate review of an Assured run task.
-        if run_id is not None and not is_review and advance_epic(build, actors[0], epic, status):
-            continue
+        if run_id is not None and not is_review:
+            # A check definition can become restricted after the judge's
+            # call. Let the builder's deterministic return precede merge.
+            builder_peek = next_work(build, actors[0], models[0])
+            path_return = builder_peek["kind"] == "rework" and builder_peek.get("check_path_rework")
+            if not path_return and advance_epic(build, actors[0], epic, status):
+                continue
         role_index = 2 if peek["kind"] == "judge" else 1 if is_review else 0
         role = ("builder", "reviewer", "judge")[role_index]
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
@@ -1377,7 +1405,8 @@ def main(run_id=None, *, accepted=False):
                 try:
                     record_answers(cwd, actor, work["task"]["id"], output / "answers.json",
                                    reviewed_epic=shown["issue"]["parent_id"],
-                                   unchanged_handoff=prior["id"] if unchanged else None)
+                                   unchanged_handoff=prior["id"] if unchanged else None,
+                                   judge_return=bool(work.get("judge_rework")))
                 except RuntimeError as error:
                     if not unchanged: raise
                     raise builder_stop(output, f"unchanged hand-off: {error}") from error
@@ -1389,7 +1418,7 @@ def main(run_id=None, *, accepted=False):
             if run(cwd, "git", "branch", "--show-current") != branch: raise RuntimeError("agent changed the task branch")
             stop_if_head_returned(cwd, previous_head, head, output)
             body = file_leftovers(cwd, actor, work["task"]["id"], output / "report.md")
-            publish_task(cwd, context["task"], expected_target, branch, prior, head, body, output, hold)
+            publish_task(cwd, context["task"], expected_target, branch, prior, head, body, output, hold, work.get("judge_rework"))
 
         ACTIVE = None
         if run_id is None:

@@ -3540,9 +3540,10 @@ fid merge epic-record <task> --actor <actor> --handoff <id> --head <sha> --base 
 fid merge epic-observe <task> <attempt> --actor <actor>
 ```
 
-The branch verification command invokes `VerifyEpicRunBranches` and returns
-the epic and run IDs and whether a main update is needed. The task record command calls `PrepareEpicMerge` followed
-by `RecordEpicMergeAttempt` for the exact request. Its success result is
+The branch verification command invokes `VerifiedEpicRunForWork` and returns
+the epic and run IDs and whether a main update is needed. The task record
+command calls `RecordEpicTaskMerge`, which prepares and rechecks the exact
+request before recording the attempt. Its success result is
 the new immutable attempt with its permit. Unsettled PR CI returns
 `done-ci-waiting` without recording an attempt. All other permission refusals
 also prevent a send. The caller may only send once following a newly
@@ -4768,3 +4769,44 @@ their existing codes.
 and any subsequent outcome for its attempt. Token totals and medians still
 include all completed tasks with usage. These are additive `fid-cli.v2`
 fields.
+
+
+### Stops in a pre-approved run (FID-1bb7e4)
+
+The first judge HOLD on a run task returns the task to its builder in the
+judge's Event. `next` returns the judge's reason under `judge_rework` and
+`review list` retains the visible call. The second HOLD on the same task in
+the same run stops work, even if the loop restarted or the plan was confirmed
+again. An ordinary shadow judge round retains its existing behaviour.
+
+A task that changes a protected path stops the run. The first version also
+returns a task that changes a file defining a check, using `check_path_rework`
+with the restricted path and the returned hand-off. A second such hand-off
+stops the run. The frozen check policy and both branch policies supply the
+restrictions.
+
+The loop's `merge epic-verify` checks the default branch's push CI before
+selecting work. `merge epic-update` checks the source before creating update
+work, and `merge epic-record` repeats this check before recording either a
+task or clean update merge attempt. A completed non-green observation stops
+the run until a person records `fid merge clear --actor human:<name> --reason <why>`. A green
+rerun or changed tip cannot clear a recorded failure. Missing, pending or
+malformed observations cannot become failed-CI receipts. A retry still needs
+green CI before sending any merge. A positively identified unaccounted commit,
+merge or retargeted PR is recorded as a history stop. The history scan and
+each exact PR read apply the same rule to validated PR facts. Concurrent CI
+and history stops are retained independently, and clearing CI leaves the
+history stop in force. Run-owned repair tasks use the same stop rules, with
+protected-path checks applied to their recorded edits and conflict paths.
+A confirmed update conflict on a restricted path or an approved plan
+document records a stop with the inspected tips, automatic merge tree and
+conflict paths. A repair hand-off editing an approved plan document also
+stops the run. Both stops require a person's withdrawal.
+A person's withdrawal ends the run's permission, including while a stop is
+open.
+
+`fid status` includes the run's stop and the action needed to resolve it in
+`needs_you` and in the optional `epic_run.stop` object. Questions can be
+answered with the existing answer command and caps raised with `rework allow`.
+A plan edit still requires the plan confirmation. A second judge HOLD or
+unaccounted history requires a person's resolution and withdrawal of the run.

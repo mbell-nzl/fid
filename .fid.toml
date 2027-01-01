@@ -155,7 +155,7 @@ paths = [
   "internal/issuestate/**",
   "internal/epicplan/**", "internal/epicrun/**", "internal/epicwork/**", "cmd/fid/epic*.go",
   "internal/next/**",
-  "internal/holdwork/**", "internal/workrecord/**",
+  "internal/holdwork/**", "internal/workrecord/**", "internal/reworkrecord/**",
   "internal/epicrecord/**", "internal/completionrecord/**",
   "internal/mergehold/**", "internal/questions/**", "internal/decisionview/**",
   "internal/policysnapshot/**", "internal/config/policy_config.go",

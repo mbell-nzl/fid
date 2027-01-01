@@ -89,7 +89,8 @@ func TestPreApprovalRehearsalEpicMergeProtectedPaths(t *testing.T) {
 	for _, path := range []string{"protected/rule.go", ".fid.toml", ".github/workflows/new.yml", "Makefile", ".github/scripts/ci_tests.py", "non-text\nname"} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
-			m := newEpicPermitFixture(t, "assured", path, true, true, true)
+			hard := strings.HasPrefix(path, "protected/") || path == ".fid.toml" || strings.Contains(path, "\n")
+			m := newEpicPermitFixture(t, "assured", path, !hard, !hard, !hard)
 			want := "protected path"
 			if strings.Contains(path, "\n") {
 				want = "unsupported changed path"

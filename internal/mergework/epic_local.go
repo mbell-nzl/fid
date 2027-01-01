@@ -79,6 +79,7 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 		return snapshot, err
 	}
 	history, err := epicmerge.CaptureBranchHistory(q, o.WorkspaceRoot, *run, loaded.Source, target)
+	snapshot.History = history
 	if target.Commit != h.Base {
 		if err != nil {
 			return snapshot, fmt.Errorf("hand-off base differs from current epic branch %s: %w", target.Ref, err)
@@ -95,7 +96,7 @@ func epicLocalSnapshot(o Options, q reviewrecord.Queryer, request EpicMergeReque
 	if tree != h.Tree {
 		return snapshot, fmt.Errorf("hand-off tree differs from proposed merge tree")
 	}
-	fp, err := epicrun.ReviewFingerprint(o.WorkspaceRoot, q, o.TaskID, h.Base, h.Head)
+	fp, err := reviewrecord.ReviewFingerprint(o.WorkspaceRoot, q, o.TaskID, h.Base, h.Head)
 	if err != nil {
 		return snapshot, err
 	}

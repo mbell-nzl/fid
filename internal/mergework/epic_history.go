@@ -13,10 +13,25 @@ import (
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
+// VerifyEpicRunForWork is the loop's admission before selecting run work.
+// It checks default CI as well as branch accounting and durably records a
+// definite external failure. The history-only reader is also used to inspect
+// particular branch proposals without changing the ledger.
+func VerifyEpicRunForWork(ctx context.Context, o Options, epicID, runID string, runner github.Runner) error {
+	_, err := VerifiedEpicRunForWork(ctx, o, epicID, runID, runner)
+	return err
+}
+
+// VerifiedEpicRunForWork returns the tips validated by the loop admission gate.
+func VerifiedEpicRunForWork(ctx context.Context, o Options, epicID, runID string, runner github.Runner) (epicmerge.BranchHistory, error) {
+	o.recordRunStops = true
+	return VerifiedEpicRunBranches(ctx, o, epicID, runID, runner)
+}
+
 // VerifyEpicRunBranches is the run-level integrity gate, including when no
 // task merge is proposed. Call after fetching both branches and reconciling
 // outstanding merge attempts, before selecting further work or landing. It
-// never fetches, changes refs, or records a merge. A refusal stops the caller.
+// never fetches, changes refs, or records a merge.
 func VerifyEpicRunBranches(ctx context.Context, o Options, epicID, runID string, runner github.Runner) error {
 	_, err := VerifiedEpicRunBranches(ctx, o, epicID, runID, runner)
 	return err
@@ -29,10 +44,10 @@ func VerifiedEpicRunBranches(ctx context.Context, o Options, epicID, runID strin
 	}
 	local, err := readRunBranchHistory(o, epicID, runID)
 	if err != nil {
-		return epicmerge.BranchHistory{}, err
+		return epicmerge.BranchHistory{}, recordLocalEpicStop(ctx, o, local, err, "merge.epic-verify", runner)
 	}
 	if err := local.AccountMain(o.WorkspaceRoot); err != nil {
-		return epicmerge.BranchHistory{}, err
+		return epicmerge.BranchHistory{}, recordLocalEpicStop(ctx, o, local, err, "merge.epic-verify", runner)
 	}
 	repo, err := github.ParseOrigin("https://github.com/" + local.Repository)
 	if err != nil {
@@ -47,14 +62,22 @@ func VerifiedEpicRunBranches(ctx context.Context, o Options, epicID, runID strin
 		return epicmerge.BranchHistory{}, err
 	}
 	if err := local.CheckPRs(ctx, o.WorkspaceRoot, main); err != nil {
-		return epicmerge.BranchHistory{}, err
+		return epicmerge.BranchHistory{}, recordEpicStop(o, local, err, "merge.epic-verify")
 	}
 	if err := confirmBranchTips(ctx, main, target, local); err != nil {
 		return epicmerge.BranchHistory{}, err
 	}
+	if o.recordRunStops {
+		if _, err := main.DefaultCommitCI(ctx, local.Default.Commit); err != nil {
+			return epicmerge.BranchHistory{}, recordEpicStop(o, local, err, "merge.epic-verify")
+		}
+		if err := confirmBranchTips(ctx, main, target, local); err != nil {
+			return epicmerge.BranchHistory{}, err
+		}
+	}
 	fresh, err := readRunBranchHistory(o, epicID, runID)
 	if err != nil {
-		return epicmerge.BranchHistory{}, err
+		return epicmerge.BranchHistory{}, recordLocalEpicStop(ctx, o, fresh, err, "merge.epic-verify", runner)
 	}
 	if !reflect.DeepEqual(local, fresh) {
 		return epicmerge.BranchHistory{}, fmt.Errorf("epic branch history changed during GitHub observation; fetch and recheck the run")

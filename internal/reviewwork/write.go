@@ -14,7 +14,6 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
-	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -75,7 +74,7 @@ func Record(o Options) (Result, error) {
 		if o.ExpectedHandoff != "" && h.ID != o.ExpectedHandoff {
 			return fmt.Errorf("review requires the latest hand-off %s, not %s", h.ID, o.ExpectedHandoff)
 		}
-		binding, err := epicrun.ReviewFingerprint(o.WorkspaceRoot, conn, o.TaskID, h.Base, h.Head)
+		binding, err := reviewrecord.ReviewFingerprint(o.WorkspaceRoot, conn, o.TaskID, h.Base, h.Head)
 		if err != nil {
 			return err
 		}

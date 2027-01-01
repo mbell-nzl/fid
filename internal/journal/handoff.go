@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/epicrun"
@@ -121,7 +123,7 @@ func validateHandoff(tx *sql.Tx, event Event) error {
 		return fmt.Errorf("ordinary task has repair path evidence")
 	}
 	if record.JudgeBinding != nil {
-		if err := epicrun.ValidateReviewFingerprint(tx, record.TaskID, *record.JudgeBinding); err != nil {
+		if err := reviewrecord.ValidateReviewFingerprint(tx, record.TaskID, *record.JudgeBinding); err != nil {
 			return err
 		}
 	}

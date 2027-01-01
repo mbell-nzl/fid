@@ -9,7 +9,6 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
-	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/modelid"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -96,7 +95,7 @@ func validateReviewClaim(tx *sql.Tx, event Event) error {
 	if (fp.Algorithm != fingerprint.Algorithm && fp.Algorithm != fingerprint.RepairAlgorithm) || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(fp.Fingerprint) {
 		return fmt.Errorf("review reservation requires a fingerprint")
 	}
-	if err := epicrun.ValidateReviewFingerprint(tx, task, fp); err != nil {
+	if err := reviewrecord.ValidateReviewFingerprint(tx, task, fp); err != nil {
 		return err
 	}
 	s, err := doneeval.GatherReviews("", tx, task, &fp)

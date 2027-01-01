@@ -38,9 +38,11 @@ func TestPreApprovalRehearsalCIReturnRechecksRun(t *testing.T) {
 			if err := dryRunEpicCIReturn(t, m, failure); err != nil {
 				t.Fatalf("current hand-off cannot return: %v", err)
 			}
+			wantState := "in_review"
 			switch change {
 			case "HOLD":
 				m.recordJudge(t, "HOLD")
+				wantState = "in_progress"
 			case "withdrawn":
 				withdrawTestRun(t, m.f, m.epic)
 			case "replaced":
@@ -67,7 +69,7 @@ func TestPreApprovalRehearsalCIReturnRechecksRun(t *testing.T) {
 				t.Error("journal admitted a stale CI return")
 			}
 			assertCIReturnRefused(t, m.f, args, "transition-not-permitted", "")
-			assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
+			assertEpicTaskState(t, m.f.workspace, m.task, wantState)
 		})
 	}
 }
@@ -127,9 +129,11 @@ func TestPreApprovalRehearsalReviewRecordRechecksRun(t *testing.T) {
 			if err := epicDryRun(t, m, event); err != nil {
 				t.Fatalf("current review event should be admissible: %v", err)
 			}
+			wantState := "in_review"
 			switch change {
 			case "HOLD":
 				m.recordJudge(t, "HOLD")
+				wantState = "in_progress"
 			case "withdrawn":
 				withdrawTestRun(t, m.f, m.epic)
 			case "replaced":
@@ -157,7 +161,7 @@ func TestPreApprovalRehearsalReviewRecordRechecksRun(t *testing.T) {
 			if got.err == nil || startEventCount(t, m.f.workspace) != before {
 				t.Fatalf("stale review recorded a return after %s: %#v", change, got)
 			}
-			assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
+			assertEpicTaskState(t, m.f.workspace, m.task, wantState)
 		})
 	}
 }
@@ -260,10 +264,12 @@ func TestPreApprovalRehearsalReviewClaimStopsOnHold(t *testing.T) {
 		t.Fatalf("separate review should be admissible before HOLD: %v", err)
 	}
 	// The ordinary policy allowed a judge before the run's extra review.
-	// Even though the separate review is still due, HOLD stops the loop.
+	// Even though the separate review is still due, the first HOLD returns
+	// work to the builder and invalidates the pending review reservation.
 	m.recordJudge(t, "HOLD")
-	if err := epicDryRun(t, m, event); err == nil || !strings.Contains(err.Error(), "judge HOLD") {
-		t.Errorf("journal admitted stale review reservation: %v", err)
+	assertEpicTaskState(t, m.f.workspace, m.task, "in_progress")
+	if err := epicDryRun(t, m, event); err == nil || !strings.Contains(err.Error(), "latest in-review hand-off") {
+		t.Errorf("journal did not refuse the stale review reservation: %v", err)
 	}
 	before := startEventCount(t, m.f.workspace)
 	got, _ := lifecycleResult(t, linked.run("--json", "next", "--claim", "--epic", m.epic, "--actor", "agent:other-reviewer", "--model", "claude/opus-5.5"), "next.claim")
@@ -271,6 +277,7 @@ func TestPreApprovalRehearsalReviewClaimStopsOnHold(t *testing.T) {
 	if startEventCount(t, m.f.workspace) != before {
 		t.Fatal("HOLD allowed a new review reservation")
 	}
+	assertEpicTaskState(t, m.f.workspace, m.task, "in_progress")
 }
 
 func TestPreApprovalRehearsalUnchangedReviewReturnRechecksRun(t *testing.T) {

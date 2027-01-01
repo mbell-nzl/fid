@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/mbell-nzl/fid/internal/completionrecord"
-	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -27,7 +26,7 @@ func (w Waiver) View() View {
 
 func ReadWaivers(root string, conn reviewrecord.Queryer, h handoffrecord.Record) ([]Waiver, error) {
 	return readWaivers(conn, h, func() (fingerprint.Result, error) {
-		return epicrun.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
+		return reviewrecord.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
 	})
 }
 

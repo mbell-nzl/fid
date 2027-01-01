@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/validation"
@@ -51,20 +52,12 @@ func validCommit(value string) bool {
 }
 
 func ReadRepair(q epicplan.Queryer, task string) (*Repair, error) {
-	var installed bool
-	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='epic_run_repairs' AND type='table')`).Scan(&installed); err != nil || !installed {
-		return nil, err
-	}
-	var raw string
-	err := q.QueryRow(`SELECT record_json FROM epic_run_repairs WHERE id=?`, task).Scan(&raw)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
+	raw, err := epicrecord.ReadRepairJSON(q, task)
+	if err != nil || raw == nil {
 		return nil, err
 	}
 	var r Repair
-	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+	if err := json.Unmarshal([]byte(*raw), &r); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -122,6 +115,17 @@ func ActiveRepair(q epicplan.Queryer, run string) (*Repair, error) {
 		}
 	}
 	return nil, nil
+}
+
+// RestrictedPlanDocument finds an approved document among the repair's
+// actual edits or conflicts. Changes inherited unchanged from main are safe.
+func RestrictedPlanDocument(run Permission, paths []string) string {
+	for _, doc := range run.Plan.Snapshot.Documents.Files {
+		if slices.Contains(paths, doc.Path) {
+			return doc.Path
+		}
+	}
+	return ""
 }
 
 func (r Repair) Validate(run Permission) error {

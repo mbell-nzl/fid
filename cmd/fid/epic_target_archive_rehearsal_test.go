@@ -87,7 +87,7 @@ func TestPreApprovalRehearsalRejectsEarlierArchive(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		version any
-	}{{"unversioned", nil}, {"default-comparison", 1}} {
+	}{{"unversioned", nil}, {"default-comparison", 1}, {"before-judge-return", 2}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assertEarlierArchiveRefused(t, tc.version)

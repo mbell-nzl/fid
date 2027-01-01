@@ -2,7 +2,6 @@ package decisionview
 
 import (
 	"github.com/mbell-nzl/fid/internal/approvalrecord"
-	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
@@ -21,7 +20,7 @@ type Approval struct {
 // The caller owns the projection snapshot and refreshes it before reading.
 func ReadApproval(root string, conn reviewrecord.Queryer, h handoffrecord.Record) (Approval, error) {
 	return readApproval(conn, h, func() (fingerprint.Result, error) {
-		return epicrun.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
+		return reviewrecord.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
 	})
 }
 

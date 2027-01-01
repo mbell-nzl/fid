@@ -31,7 +31,7 @@ func newEpicMergeRecordCommand(runner github.Runner) *cobra.Command {
 			return err
 		}
 		if request.HandoffID == "" {
-			attempt, err := mergework.RecordCleanEpicUpdate(cmd.Context(), o, request, early, runner)
+			attempt, err := mergework.RecordCleanEpicUpdateForWork(cmd.Context(), o, request, early, runner)
 			if err != nil {
 				return epicMergeRecordFailure(cmd, op, o.TaskID, err)
 			}
@@ -40,11 +40,7 @@ func newEpicMergeRecordCommand(runner github.Runner) *cobra.Command {
 		if early != "" {
 			return reviewFailure(cmd, op, fmt.Errorf("early update reason requires an empty hand-off"), "")
 		}
-		permit, err := mergework.PrepareEpicMerge(cmd.Context(), o, request, runner)
-		if err != nil {
-			return epicMergeRecordFailure(cmd, op, o.TaskID, err)
-		}
-		attempt, err := mergework.RecordEpicMergeAttempt(cmd.Context(), o, permit, runner)
+		attempt, err := mergework.RecordEpicTaskMerge(cmd.Context(), o, request, runner)
 		if err != nil {
 			return epicMergeRecordFailure(cmd, op, o.TaskID, err)
 		}
@@ -100,9 +96,9 @@ func newEpicMergeVerifyCommand(runner github.Runner) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		history, err := mergework.VerifiedEpicRunBranches(cmd.Context(), o, args[0], args[1], runner)
+		history, err := mergework.VerifiedEpicRunForWork(cmd.Context(), o, args[0], args[1], runner)
 		if err != nil {
-			return reviewFailure(cmd, op, err, "")
+			return epicMergeRecordFailure(cmd, op, args[0], err)
 		}
 		needed, err := epicmerge.UpdateNeeded(o.WorkspaceRoot, history.Epic.Commit, history.Default.Commit)
 		if err != nil {
@@ -138,7 +134,7 @@ func newEpicUpdateCommand(runner github.Runner) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		plan, err := mergework.PlanEpicUpdate(cmd.Context(), o, args[0], args[1], request, runner)
+		plan, err := mergework.PlanEpicUpdateForWork(cmd.Context(), o, args[0], args[1], request, runner)
 		if err != nil {
 			return reviewFailure(cmd, op, err, "")
 		}

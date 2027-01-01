@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
 // ReviewReworkEffects is shared by the writer and admission. A CHANGES round
-// returns exactly its task's hand-off reservation; subsequent rounds on work
+// or a run task's first judge HOLD returns exactly its hand-off reservation; subsequent rounds on work
 // already returned to the builder record evidence without moving it again.
 func ReviewReworkEffects(conn reviewrecord.Queryer, r reviewrecord.Round) ([]Effect, error) {
 	var installed int
@@ -19,7 +20,22 @@ func ReviewReworkEffects(conn reviewrecord.Queryer, r reviewrecord.Round) ([]Eff
 		return nil, err
 	}
 	// Pre-rework archive profiles retain their original recording semantics.
-	if installed == 0 || r.Verdict != "CHANGES" {
+	if installed == 0 {
+		return nil, nil
+	}
+	if r.Verdict == "HOLD" && r.Stream == "judge" {
+		h, err := reviewrecord.LatestHandoff(conn, r.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if h.Target == nil {
+			return nil, nil
+		}
+		prior, err := epicrun.JudgeHolds(conn, r.TaskID, *h.Target)
+		if err != nil || len(prior) > 0 {
+			return nil, err
+		}
+	} else if r.Verdict != "CHANGES" {
 		return nil, nil
 	}
 	var kind, state string
@@ -125,7 +141,7 @@ func validReworkColumn(event Event, effect Effect, value any) bool {
 	}
 	switch effect.Op {
 	case "update":
-		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict" || event.EventType == "task.ci-failed" || event.EventType == "task.review-returned"
+		return event.EventType == "review.round-recorded" || event.EventType == "task.default-conflict" || event.EventType == "task.ci-failed" || event.EventType == "task.review-returned" || event.EventType == "task.epic-check-returned"
 	case "insert":
 		return currentEventValue(value) == nil && (event.EventType == "hold.taken" || event.EventType == "task.taken-over")
 	}

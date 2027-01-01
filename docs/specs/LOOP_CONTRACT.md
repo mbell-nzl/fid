@@ -649,11 +649,32 @@ including its verdict and reason in `review record`, `review list`, `show`,
 `status` and its PR comment. It has no person-call comparison. Its visibility
 follows that hand-off through rework, withdrawal and replay.
 The loop prints the call. A judge for a whole epic has its own sealed record.
+A task's first HOLD in the run returns its reservation in the same Event.
+`next` and `next --claim` offer rework (or resume after a new hold) with
+`judge_rework` containing `id`, `handoff_id` and `reason`. The loop carries
+that receipt to the builder and permits publication only under the current
+run and matching returned hand-off. A second HOLD on the same task in the
+same run pauses the run. A plan re-approval does not reset that count.
+
+A restricted check-definition change is returned once before review, with
+`check_path_rework` naming the hand-off, target, reason and observed path
+restrictions. This return also survives a restart. A second offending
+hand-off or a change to a protected path pauses the run.
 
 `status.epic_run` identifies the one open run (even with no selectable task)
 and is omitted when there is none. Its starting `base`, branch, repository and
 ID come from the original pre-approval. Its `state` is `current`, `paused`
-or `disabled`, with optional `changes` explaining the latter two. Run work
+or `disabled`, with optional `changes` explaining the latter two. A run-wide
+stop has an optional `stop` object with `summary` and `next_action`. A changed
+plan, unanswered question, reached rework cap, merge hold, protected change,
+second HOLD, unaccounted merge or existing project-wide merge stop prevents
+further run work. A verified history violation and red default CI are durable
+records. Only a person may clear red default CI with `merge clear`. Pending CI returns
+`done-ci-waiting`; the loop waits, then fetches and verifies both branches
+again without using up a command retry budget. A new
+approval of the plan cannot clear either recorded stop. Withdrawal removes
+the open run and status names its decision while the epic remains open.
+Run work
 also carries `target` on selected `next` results, `start` and `show`.
 
 The loop reads the started tasks in `status.in_progress.tasks` and
@@ -709,7 +730,9 @@ recreate a missing branch with recorded attempts. Call
 `merge epic-verify <epic> <run> --actor <actor>` after the fetches to account
 for the branch histories and confirm the current run. The result identifies
 the verified epic and run, with `update_needed` true when the fetched main
-tip is not included in the epic. It writes no event.
+tip is not included in the epic. Successful verification writes no event.
+A confirmed red default CI result or history violation writes a durable
+run-stop receipt.
 
 Build new run tasks from their fetched epic branch and open drafts with that
 explicit PR base. Before pushing a task branch, creating or editing its PR,
@@ -721,8 +744,9 @@ ordinary hand-off before pushing and handing off. Reviews
 and judges use their recorded hand-off. Assured run
 tasks require both approving review sessions even when the ordinary
 separate-review switch is off or a waiver changes the check lane.
-For now, a current task judge HOLD stops the run with the task and reason,
-including before any return for failed CI.
+A current task judge HOLD takes precedence over a return for failed CI.
+The first HOLD returns the task for judge rework with its reason. A second
+HOLD on that task in the same run stops the run.
 
 For a current task judge MERGE, publish the exact matching draft and wait
 for the configured checks and all six required Actions jobs. Check the
@@ -887,6 +911,8 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "epic_run?.base.commit",
       "epic_run?.repository",
       "epic_run?.state",
+      "epic_run?.stop?.summary",
+      "epic_run?.stop?.next_action",
       "epic_run?.repair?.repair_id",
       "epic_updates?[].attempt.id",
       "epic_updates?[].attempt.permit.update.epic_id",
@@ -942,6 +968,11 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "backup.outcome"
     ],
     "next.get": [
+      "judge_rework?.id",
+      "judge_rework?.handoff_id",
+      "judge_rework?.reason",
+      "check_path_rework?.handoff_id",
+      "check_path_rework?.reason",
       "target?.run_id",
       "target?.branch",
       "kind",
@@ -979,6 +1010,11 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "review?.required_profiles"
     ],
     "next.claim": [
+      "judge_rework?.id",
+      "judge_rework?.handoff_id",
+      "judge_rework?.reason",
+      "check_path_rework?.handoff_id",
+      "check_path_rework?.reason",
       "target?.run_id",
       "target?.branch",
       "kind",

@@ -81,7 +81,8 @@ def refresh_run(cwd, actor, expected, *, fid, run, repo):
     if not epic or epic["id"] != expected:
         raise RuntimeError(f"epic run {expected} is withdrawn or replaced; inspect fid status")
     if epic["state"] != "current":
-        raise RuntimeError(f"epic run {expected} is {epic['state']}: {', '.join(epic.get('changes', []))}; inspect fid status")
+        action = epic.get("stop", {}).get("next_action", "inspect fid status")
+        raise RuntimeError(f"epic run {expected} is {epic['state']}: {', '.join(epic.get('changes', []))}; {action}")
     require_run_identity(cwd, epic, run, repo)
     branch = epic["branch"]
     remote_ref = "refs/heads/" + branch
@@ -122,7 +123,7 @@ def checked_pr(cwd, handoff, target, *, run, repo):
     return pr
 
 
-def current_judge(task, rounds):
+def current_judge(task, rounds, returned=None):
     judges = [r for r in rounds if r["current"]]
     if not judges:
         return None
@@ -130,6 +131,8 @@ def current_judge(task, rounds):
     if judge.get("sealed") or judge["verdict"] not in ("MERGE", "HOLD"):
         raise RuntimeError(f"epic task {task} has no visible judge call")
     if judge["verdict"] == "HOLD":
+        if returned and all(judge.get(key) == returned[key] for key in ("id", "handoff_id", "reason")):
+            return judge
         raise RuntimeError(f"epic task {task}: judge HOLD: {judge['reason']}")
     return judge
 

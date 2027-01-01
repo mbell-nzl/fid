@@ -160,10 +160,8 @@ func VerifyRepairPaths(run epicrun.Permission, repair epicrun.Repair, paths []st
 			return fmt.Errorf("repair omits conflicting path %q", conflict)
 		}
 	}
-	for _, doc := range run.Plan.Snapshot.Documents.Files {
-		if slices.Contains(paths, doc.Path) {
-			return fmt.Errorf("epic update repair changes approved plan document %q", doc.Path)
-		}
+	if doc := epicrun.RestrictedPlanDocument(run, paths); doc != "" {
+		return fmt.Errorf("epic update repair changes approved plan document %q", doc)
 	}
 	return nil
 }

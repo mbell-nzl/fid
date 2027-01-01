@@ -21,6 +21,7 @@ type OpenEpicRun struct {
 	State      string          `json:"state"`
 	Changes    []string        `json:"changes,omitempty"`
 	Repair     *epicrun.Repair `json:"repair,omitempty"`
+	Stop       *epicrun.Stop   `json:"stop,omitempty"`
 }
 
 func (r *Result) addEpicPlans(q epicplan.Queryer, root string, run *epicrun.View) error {
@@ -50,6 +51,13 @@ func (r *Result) addEpicPlans(q epicplan.Queryer, root string, run *epicrun.View
 		id := epic.id
 		if run != nil && run.Run.EpicID == id {
 			continue // This epic uses the separate run approval and landing path.
+		}
+		withdrawn, err := epicrun.LatestWithdrawal(q, id)
+		if err != nil {
+			return err
+		}
+		if withdrawn != nil {
+			r.Warnings = append(r.Warnings, NewWarning("epic-run-withdrawn", fmt.Sprintf("%s run %s was withdrawn by %s (%s) and needs a new pre-approval after reconciliation to run again.", id, withdrawn.RunID, withdrawn.Actor, withdrawn.Reason), "fid show "+id, map[string]any{"epic_id": id, "run_id": withdrawn.RunID}))
 		}
 		a, err := epicplan.Current(q, id, root)
 		if err != nil {
@@ -100,14 +108,18 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.View,
 		return nil, err
 	}
 	if run != nil {
-		r.EpicRun = &OpenEpicRun{ID: open.ID, EpicID: open.EpicID, Branch: open.Branch, Base: open.Base, Repository: open.Repository, State: run.State, Changes: run.Changes}
+		r.EpicRun = &OpenEpicRun{ID: open.ID, EpicID: open.EpicID, Branch: open.Branch, Base: open.Base, Repository: open.Repository, State: run.State, Changes: run.Changes, Stop: run.Stop}
 		r.EpicRun.Repair, err = epicrun.ActiveRepair(q, open.ID)
 		if err != nil {
 			return nil, err
 		}
 	}
+	if run != nil && run.Stop != nil {
+		r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-run-stopped", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: run.Stop.Summary, NextAction: &run.Stop.Action})
+		return run, nil
+	}
 	if run != nil && (run.State == "paused" || run.State == "disabled") {
-		summary := open.EpicID + " pre-approval is " + run.State + ". " + strings.Join(run.Changes, ". ")
+		summary := open.EpicID + " pre-approval is " + run.State + " because " + strings.Join(run.Changes, ", ")
 		command := "withdraw"
 		var continuation error
 		if run.State == "paused" {
@@ -124,9 +136,14 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.View,
 		}
 		item := NeedsYouItem{Kind: "epic-pre-approval", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: summary}
 		if continuation != nil {
-			item.Summary += ". " + continuation.Error()
+			item.Summary += ", and " + continuation.Error()
 		} else {
 			action := fmt.Sprintf(`fid epic %s %s --actor human:<name> --reason "<why>"`, command, open.EpicID)
+			if command == "pre-approve" {
+				item.Summary += ", so confirm the plan again to resume."
+			} else {
+				item.Summary += ", so withdraw the run."
+			}
 			item.NextAction = &action
 		}
 		r.NeedsYou = append(r.NeedsYou, item)

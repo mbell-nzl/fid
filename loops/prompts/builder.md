@@ -41,6 +41,12 @@ the interruption.
 Never weaken a check or test to pass. Never merge, push, create a PR, hand
 off, record a review or complete the task: the loop owns those steps.
 
+For run rework, `work.judge_rework` carries the first judge HOLD and its
+reason. Address that reason in the work and completion report. A
+`work.check_path_rework` receipt names a changed check definition that the
+run must leave alone. Restore those paths to their epic-base versions. If
+that cannot satisfy the task, use the waiting park with the reason.
+
 For rework (also resume with open findings), write a JSON list to LOOP_ANSWERS,
 one entry per open finding you addressed: {"finding_id":"...","answer":"..."}
 explaining what changed with the commit, or why not; for a minor or nit left
