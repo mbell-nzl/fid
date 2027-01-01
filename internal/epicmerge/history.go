@@ -17,9 +17,6 @@ import (
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
-// BranchHistory binds the branch accounting to exact fetched tips and the
-// ledger snapshot that supplied its merge receipts and task PRs. The remote
-// gate must confirm both tips and inspect the remaining PRs before use.
 // HistoryError reports a positively identified unaccounted change, rather
 // than an unavailable observation. It warrants a durable run stop.
 type HistoryError struct {
@@ -34,6 +31,9 @@ func historyErrorf(format string, args ...any) error {
 	return &HistoryError{Message: fmt.Sprintf(format, args...)}
 }
 
+// BranchHistory binds the branch accounting to exact fetched tips and the
+// ledger snapshot that supplied its merge receipts and task PRs. The remote
+// gate must confirm both tips and inspect the remaining PRs before use.
 type BranchHistory struct {
 	RunID, ApprovalID, Start, Repository string
 	Default, Epic                        policy.Source

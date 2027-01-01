@@ -402,6 +402,79 @@ class EpicLoopTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "epic run EPR-run changed"):
                 loop.require_builder_publication("/practice", self.task, self.target, self.handoff, hold, returned)
 
+    def test_epic_check_definition_return_precedes_merge(self):
+        # The judge approved the hand-off before a new path restriction
+        # made it eligible for a deterministic return to the builder.
+        returned = {"kind": "rework", "task": self.task, "target": self.target,
+                    "check_path_rework": {"handoff_id": self.handoff["id"], "reason": "check definition: work.go"}}
+        claimed = {**returned, "hold": {"id": "HLD-build"}}
+
+        class ReachedBuilder(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build = str(Path(tmp) / "build")
+            review = str(Path(tmp) / "review")
+            Path(review).mkdir()
+            git_dir = Path(tmp) / "git"
+            git_dir.mkdir()
+            env = {"LOOP_EPIC": self.epic["epic_id"], "LOOP_REVIEW_WORKTREE": review}
+            def run(cwd, *args):
+                replies = {("git", "rev-parse", "--show-toplevel"): build,
+                           ("git", "rev-parse", "--absolute-git-dir"): str(git_dir),
+                           ("git", "branch", "--show-current"): "task-branch",
+                           ("git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"): "origin/trunk"}
+                return replies[args]
+
+            def fid(cwd, *args):
+                if args[0] == "start":
+                    self.assertEqual(args[1:5], ("--hold", "HLD-build", "--actor", "agent:sol-builder"))
+                    return {"target": self.target}
+                if args == ("show", self.task["id"]):
+                    return {"issue": self.task}
+                self.fail(f"unexpected fid call: {args}")
+
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(loop, "ACTIVE", None), \
+                    mock.patch.object(loop, "agent_settings"), \
+                    mock.patch.object(loop, "require_trusted_runtime"), \
+                    mock.patch.object(loop, "run", side_effect=run), \
+                    mock.patch.object(loop, "print_pending", return_value=self.status), \
+                    mock.patch.object(loop, "epic_step", return_value=(self.epic, self.status, False)), \
+                    mock.patch.object(loop, "next_work", side_effect=[returned, {"kind": "none"},
+                                                                      {"kind": "none"}, returned, claimed]) as select, \
+                    mock.patch.object(loop, "fid", side_effect=fid), \
+                    mock.patch.object(loop, "advance_epic", side_effect=AssertionError("merge attempted before path return")) as advance, \
+                    mock.patch.object(loop, "agent", side_effect=ReachedBuilder) as agent:
+                with self.assertRaises(ReachedBuilder):
+                    loop.main(self.epic["id"], accepted=True)
+                advance.assert_not_called()
+                select.assert_called_with(build, "agent:sol-builder", "openai/gpt-6.1-sol", True)
+                agent.assert_called_once()
+                self.assertEqual(agent.call_args.args[:5], (build, "builder", "agent:sol-builder",
+                                                            "openai/gpt-6.1-sol", claimed))
+
+    def test_epic_unchanged_handoff_requires_judge_return_or_open_major(self):
+        # A judge can ask for an explanation without requiring a code edit.
+        # Ordinary unchanged rework still needs fresh major-finding evidence.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "answers.json"
+            path.write_text("[]")
+            for judge_return in (True, False):
+                with self.subTest(judge_return=judge_return), \
+                        mock.patch.object(loop, "fid", return_value={"rounds": []}) as fid, \
+                        mock.patch.object(loop, "print_pending") as pending:
+                    kwargs = {"reviewed_epic": self.epic["epic_id"], "unchanged_handoff": self.handoff["id"],
+                              "judge_return": judge_return}
+                    if judge_return:
+                        loop.record_answers(tmp, "agent:builder", self.task["id"], path, **kwargs)
+                        pending.assert_called_once_with(tmp)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "unchanged rework has no open major findings"):
+                            loop.record_answers(tmp, "agent:builder", self.task["id"], path, **kwargs)
+                        pending.assert_not_called()
+                    fid.assert_called_once_with(tmp, "review", "list", self.task["id"])
+
     def test_epic_builder_publication_rechecks_run_and_reservation(self):
         # Drive the builder's draft creation/update and hand-off path. A run
         # can change while the agent checks work, lists PRs or pushes a branch.

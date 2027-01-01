@@ -71,6 +71,73 @@ func TestPreApprovalRehearsalRedMainDuringFetchStopsRun(t *testing.T) {
 	}
 }
 
+// A remote advance during green CI observation invalidates the verified
+// branch tips even if no worktree has fetched the new commit yet.
+func TestPreApprovalRehearsalVerifyRechecksTipsAfterDefaultCI(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	base := m.request.Base
+	newer := practiceHistoryCommit(t, m, base+"^{tree}", "Independent default advance", base)
+	key := "actions/runs?head_sha=" + base + "&per_page=100&page=1&branch=trunk&event=push"
+	runner := m.runner(t)
+	advanced := false
+	before := startEventCount(t, m.f.workspace)
+	err := mergework.VerifyEpicRunForWork(t.Context(), m.options, m.epic, m.request.Target.RunID, func(ctx context.Context, args, env []string) github.Result {
+		response := runner(ctx, args, env)
+		if len(args) > 5 && args[5] == "repos/"+practiceRepo+"/"+key {
+			m.greenDefault(t, newer)
+			advanced = true
+		}
+		return response
+	})
+	if !advanced || err == nil || !strings.Contains(err.Error(), "default branch tip changed to "+newer) {
+		t.Fatalf("branch verification accepted a stale tip after green CI: advanced=%v, err=%v", advanced, err)
+	}
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("an unfetched advance recorded a stop")
+	}
+	assertRunCurrent(t, m)
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", newer)
+	if err := mergework.VerifyEpicRunForWork(t.Context(), m.options, m.epic, m.request.Target.RunID, runner); err != nil {
+		t.Fatalf("verification did not resume after fetching: %v", err)
+	}
+}
+
+// Merge permission must establish the default tip before interpreting its CI.
+// A failed workflow on an already superseded commit must not latch a stop
+// from an observation that could not establish that commit as the tip.
+func TestPreApprovalRehearsalPermitChecksDefaultTipBeforeCI(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	base := m.request.Base
+	newer := practiceHistoryCommit(t, m, base+"^{tree}", "Independent green default advance", base)
+	key := "actions/runs?head_sha=" + base + "&per_page=100&page=1&branch=trunk&event=push"
+	runs := m.remote[key].(map[string]any)["runs"].([]github.WorkflowRun)
+	runs[0].Conclusion = "failure"
+	runner := m.runner(t)
+	advanced := false
+	before := startEventCount(t, m.f.workspace)
+	attempt, err := mergework.RecordEpicTaskMerge(t.Context(), m.options, m.request, func(ctx context.Context, args, env []string) github.Result {
+		response := runner(ctx, args, env)
+		if len(args) == 7 && args[0] == "pr" && args[1] == "view" && strings.Contains(args[6], "isDraft") {
+			m.greenDefault(t, newer)
+			advanced = true
+		}
+		return response
+	})
+	if !advanced || attempt.ID != "" || err == nil || !strings.Contains(err.Error(), "default branch tip changed to "+newer) {
+		t.Fatalf("merge permission used an unconfirmed default tip: advanced=%v, attempt=%s, err=%v", advanced, attempt.ID, err)
+	}
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("an unconfirmed default tip recorded a stop or merge attempt")
+	}
+	assertRunCurrent(t, m)
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", newer)
+	if err := mergework.VerifyEpicRunForWork(t.Context(), m.options, m.epic, m.request.Target.RunID, runner); err != nil {
+		t.Fatalf("verification did not resume after fetching: %v", err)
+	}
+}
+
 func TestPreApprovalRehearsalUnrelatedDefaultHistoryStopsRun(t *testing.T) {
 	t.Parallel()
 	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)

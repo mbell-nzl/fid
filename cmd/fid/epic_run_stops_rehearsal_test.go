@@ -369,4 +369,14 @@ func TestPreApprovalRehearsalCheckDefinitionRepairResumesRun(t *testing.T) {
 	if _, err := mergework.PrepareEpicMerge(context.Background(), m.options, m.request, m.runner(t)); err != nil {
 		t.Fatalf("restored check definition still blocked permission: %v", err)
 	}
+	// A new definition on main can make the second hand-off restricted
+	// even though its own recorded policy allowed it.
+	m.changeDefaultPolicy(t, func(raw string) string {
+		return strings.Replace(raw, "defined_by = ['Makefile']", "defined_by = ['Makefile', 'work.go']", 1)
+	})
+	assertRunStopped(t, m, "check definition", "work.go", "withdraw")
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild: %#v", rebuilt)
+	}
+	assertRunStopped(t, m, "check definition", "work.go", "withdraw")
 }
