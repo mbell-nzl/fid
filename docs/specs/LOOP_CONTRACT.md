@@ -730,7 +730,9 @@ recreate a missing branch with recorded attempts. Call
 `merge epic-verify <epic> <run> --actor <actor>` after the fetches to account
 for the branch histories and confirm the current run. The result identifies
 the verified epic and run, with `update_needed` true when the fetched main
-tip is not included in the epic. It writes no event.
+tip is not included in the epic. Successful verification writes no event.
+A confirmed red default CI result or history violation writes a durable
+run-stop receipt.
 
 Build new run tasks from their fetched epic branch and open drafts with that
 explicit PR base. Before pushing a task branch, creating or editing its PR,
@@ -742,8 +744,9 @@ ordinary hand-off before pushing and handing off. Reviews
 and judges use their recorded hand-off. Assured run
 tasks require both approving review sessions even when the ordinary
 separate-review switch is off or a waiver changes the check lane.
-For now, a current task judge HOLD stops the run with the task and reason,
-including before any return for failed CI.
+A current task judge HOLD takes precedence over a return for failed CI.
+The first HOLD returns the task for judge rework with its reason. A second
+HOLD on that task in the same run stops the run.
 
 For a current task judge MERGE, publish the exact matching draft and wait
 for the configured checks and all six required Actions jobs. Check the
