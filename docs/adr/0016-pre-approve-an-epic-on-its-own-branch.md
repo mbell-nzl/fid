@@ -94,6 +94,13 @@ Points marked **(Mark)** are his decisions of 24 to 26 December 2026.
 - An update whose tree equals git's own clean merge needs no review. Any other tree,
   including one with renumbered migrations, is new work with a hand-off, both reviews
   and the judge.
+- A repair is created by fid under the existing run approval, outside the
+  frozen plan. It uses its own Assured builder hold, checks, hand-off, two
+  reviews, judge and rework cap, and can merge only into the epic branch.
+  It changes only what the update needs. The epic page records the problem
+  and resolution, and the merge counts as an update. Work that changes the
+  plan or pre-approval itself stops for Mark. Whole-epic fixes may reuse
+  this kind of item **(Mark, 2026-12-31, PDN-ed404d)**.
 
 ### What stops the run
 

@@ -5,7 +5,8 @@ package journal
 var currentEventTables = map[string]currentTable{
 	"epic_landing_reviews":         currentTableColumns("id", "id:s epic_run_id:s approval_id:s head:s kind:s record_json:s"),
 	"epic_landing_review_answers":  currentTableColumns("judge_id", "judge_id:s record_json:s"),
-	"epic_task_merge_attempts":     currentTableColumns("id", "id:s epic_run_id:s task_id:s handoff_id:s record_json:s"),
+	"epic_run_repairs":             currentTableColumns("id", "id:s epic_run_id:s record_json:s"),
+	"epic_task_merge_attempts":     currentTableColumns("id", "id:s epic_run_id:s task_id:s? handoff_id:s? record_json:s"),
 	"epic_task_merge_observations": currentTableColumns("id", "id:s attempt_id:s record_json:s"),
 	"epic_run_reapprovals":         currentTableColumns("id", "id:s epic_run_id:s record_json:s"),
 	"epic_runs":                    currentTableColumns("id", "id:s epic_id:s record_json:s"),

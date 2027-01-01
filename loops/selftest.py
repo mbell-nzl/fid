@@ -18,6 +18,7 @@ import loop
 from loop_merge import attempt_merge, github_checks, required_ci_failures
 from selftest_leftovers import LeftoversTest
 from selftest_epic import EpicLoopTest
+from selftest_epic_update import EpicUpdateTest
 from selftest_runner import main
 from selftest_stubs import (ANSWER_SCENARIOS, DISPOSITION_SCENARIOS,
                             HEARTBEAT_SCENARIOS, JUDGE_PR, MERGE_MISSING, READY_TASKS, reviewer_input)

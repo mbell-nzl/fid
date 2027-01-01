@@ -11,6 +11,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/config"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epicmerge"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/holdwork"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/project"
@@ -37,6 +39,9 @@ func (options Options) writeObserved(initial bool, action func(store, func() (pr
 			_, found, observedErr = journal.ReadIdempotent(options.WorkspaceRoot, options.MigrationsFS, request)
 		}
 	}
+	if initial && !found && observedErr == nil && len(options.Names) == 0 && epicrun.RequireEnabled() == nil {
+		observedErr = options.prepareRepairTree()
+	}
 	if !found && observedErr == nil {
 		preview, observedErr = project.PrepareObservation(options.WorkspaceRoot, false)
 	}
@@ -49,6 +54,33 @@ func (options Options) writeObserved(initial bool, action func(store, func() (pr
 			return observation, captureRefusal(err)
 		})
 	})
+}
+
+// The projection was refreshed by ReadIdempotent. Recreate any repair tree
+// before acquiring the journal lock; the writer rechecks the hold and reads
+// the immutable repair record again when selecting checks.
+func (options Options) prepareRepairTree() error {
+	conn, err := fiddb.Open(filepath.Join(config.LedgerDir(options.WorkspaceRoot), config.DatabaseFileName))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	now := time.Now()
+	if options.Clock != nil {
+		now = options.Clock()
+	}
+	hold, err := holdwork.Current(conn, holdwork.Options{WorkspaceRoot: options.WorkspaceRoot, HoldID: options.HoldID, Actor: options.Actor}, now)
+	if err != nil {
+		return nil // The writer owns the current-hold refusal.
+	}
+	repair, err := epicrun.ReadRepair(conn, hold.TaskID)
+	if err != nil || repair == nil {
+		return err
+	}
+	if _, err := epicrun.CurrentForTask(conn, options.WorkspaceRoot, hold.TaskID); err != nil {
+		return nil // The writer owns the run permission refusal.
+	}
+	return epicmerge.RecreateRepairTree(options.WorkspaceRoot, repair)
 }
 
 func captureRefusal(err error) error {

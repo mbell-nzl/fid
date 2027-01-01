@@ -161,14 +161,15 @@ func (c *loopContract) sets() {
 func TestLoopContractDeclaration(t *testing.T) {
 	t.Parallel()
 	d := readLoopDeclaration(t)
-	if d.Version != "fid-cli.v2" || len(d.Fields) != 30 {
+	if d.Version != "fid-cli.v2" || len(d.Fields) != 31 {
 		t.Fatalf("incomplete declaration: %+v", d)
 	}
 	for operation, paths := range map[string][]string{
 		"next.claim":         {"hold.model", "target?.run_id", "target?.branch"},
-		"merge.epic-record":  {"id", "permit.request.target.run_id", "permit.request.target.branch", "permit.request.head", "permit.request.base"},
+		"merge.epic-record":  {"id", "permit.request.target.run_id", "permit.request.target.branch", "permit.request.head", "permit.request.base", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"},
 		"merge.epic-observe": {"attempt_id", "in_epic", "commit.sha"},
-		"merge.epic-verify":  {"epic_id", "run_id"},
+		"merge.epic-verify":  {"epic_id", "run_id", "update_needed"},
+		"merge.epic-update":  {"state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason"},
 		"project.status":     {"epic_run?.id", "epic_run?.base.commit", "backup.consecutive_failures", "backup.record_error", "backup.latest.outcome", "backup.latest.failure.kind"},
 		"rework.ci-failure":  {"id", "task_id", "returned"},
 		"merge.record":       {"id", "task_id", "handoff_id", "head", "actor", "at", "attempt_key"},

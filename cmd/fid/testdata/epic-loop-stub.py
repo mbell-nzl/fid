@@ -39,6 +39,11 @@ def remote(*args):
     return git("--git-dir=" + REMOTE, *args)
 
 
+def remote_input(args, content):
+    return subprocess.check_output([os.environ["STUB_GIT"], "--git-dir=" + REMOTE, *args],
+                                   cwd=ROOT, input=content, text=True).strip()
+
+
 def tip(branch):
     return remote("rev-parse", "refs/heads/" + branch)
 
@@ -81,12 +86,16 @@ def run_url(run_id):
     return f"https://github.com/{REPO}/actions/runs/{run_id}"
 
 
+def failed_quality(pr):
+    return os.getenv("STUB_FAIL_QUALITY") or (os.getenv("STUB_FAIL_CLEAN_UPDATE") and pr["headRefName"].startswith("fid-update/"))
+
+
 def workflow(pr):
     number = pr["number"]
     return {"id": 100 + number, "run_attempt": 1, "workflow_id": 8, "name": "ci",
             "path": ".github/workflows/ci.yml", "event": "pull_request",
             "head_sha": pr["headRefOid"], "head_branch": pr["headRefName"],
-            "status": "completed", "conclusion": "failure" if os.getenv("STUB_FAIL_QUALITY") else "success",
+            "status": "completed", "conclusion": "failure" if failed_quality(pr) else "success",
             "html_url": run_url(100 + number),
             "pull_requests": [{"number": number, "head": {"ref": pr["headRefName"], "sha": pr["headRefOid"]},
                                "base": {"ref": pr["baseRefName"], "sha": pr["baseRefOid"]}}]}
@@ -102,7 +111,7 @@ def checks(pr):
     runs = [{"name": name, "id": pr["number"] * 1000 + i, "head_sha": pr["headRefOid"],
              "status": "completed", "conclusion": "success", "completed_at": FINISHED,
              "app": {"id": 15368}} for i, name in enumerate(CHECKS, 1)]
-    if os.getenv("STUB_FAIL_QUALITY"):
+    if failed_quality(pr):
         quality = next(check for check in runs if check["name"] == "quality")
         quality.update(conclusion="failure", details_url=run_url(100 + pr["number"]) + f"/job/{quality['id']+10000}")
     return runs
@@ -135,8 +144,12 @@ def github_api():
         # Check the real ledger through the configured test executable before
         # acting like GitHub. The intent must precede every actual send.
         accepted = os.environ["STUB_FID"]
-        shown = json.loads(subprocess.check_output([accepted, "--json", "show", pr["task"]], cwd=ROOT, text=True))["result"]
-        receipt = shown["epic_merge"]
+        if pr["headRefName"].startswith("fid-update/"):
+            status = json.loads(subprocess.check_output([accepted, "--json", "status"], cwd=ROOT, text=True))["result"]
+            receipt = next(r for r in status["epic_updates"] if r["attempt"]["permit"]["request"]["pr"] == pr["url"])
+        else:
+            shown = json.loads(subprocess.check_output([accepted, "--json", "show", pr["task"]], cwd=ROOT, text=True))["result"]
+            receipt = shown["epic_merge"]
         assert receipt["observation"] is None and receipt["attempt"]["permit"]["request"]["head"] == fields["sha"], receipt
         sha = merge_commit(pr, "Verified task merge")
         remote("update-ref", "refs/heads/" + EPIC, sha, pr["baseRefOid"])
@@ -144,6 +157,17 @@ def github_api():
                   mergeCommit={"oid": sha})
         save_pr(pr)
         log("merge", task=pr["task"], branch=pr["baseRefName"], head=fields["sha"], base=pr["baseRefOid"], commit=sha)
+        if (os.getenv("STUB_ADVANCE_MAIN") or os.getenv("STUB_ADVANCE_MAIN_CONFLICT")) and pr["task"] == os.environ["STUB_SECOND"]:
+            old_main = tip("trunk")
+            tree = commit_facts(old_main)["tree"]
+            if os.getenv("STUB_ADVANCE_MAIN_CONFLICT"):
+                path = pr["task"] + ".txt"
+                blob = remote_input(["hash-object", "-w", "--stdin"], "Independent main work\n")
+                entries = remote("ls-tree", tree)
+                tree = remote_input(["mktree"], entries + f"\n100644 blob {blob}\t{path}\n")
+            advanced = remote("commit-tree", tree, "-p", old_main, "-m", "Independent main advance")
+            remote("update-ref", "refs/heads/trunk", advanced, old_main)
+            log("main-advance", commit=advanced)
         if pr["task"] == os.environ["STUB_FIRST"]:
             # This request succeeded at GitHub, but its reply was lost.
             sys.exit(1)
@@ -207,6 +231,12 @@ def github_api():
             emit(collection("statuses", [], sha=head))
         else:
             raise AssertionError(ARGS)
+    elif path == "pulls":
+        assert params == {"state": ["open"], "base": [EPIC], "per_page": ["100"]}, ARGS
+        emit([[{"number": pr["number"], "state": "open", "html_url": pr["url"],
+                "head": {"ref": pr["headRefName"], "repo": {"full_name": REPO}},
+                "base": {"ref": pr["baseRefName"], "repo": {"full_name": REPO}}}
+               for pr in all_prs() if pr["state"] == "OPEN" and pr["baseRefName"] == EPIC]])
     elif path.startswith("pulls/"):
         pr = read_pr(int(parts[1]))
         emit({"number": pr["number"], "state": pr["state"].lower(), "head": {"sha": pr["headRefOid"]}, "html_url": pr["url"]})
@@ -220,22 +250,39 @@ def github_pr():
     action = ARGS[1]
     assert arg("--repo") == REPO, ARGS
     if action == "list":
-        emit([{"url": p["url"]} for p in all_prs() if p["headRefName"] == arg("--head") and p["state"] == "OPEN"])
+        emit([{name: p[name] for name in arg("--json").split(",")} for p in all_prs()
+              if p["headRefName"] == arg("--head") and (arg("--state") == "all" or p["state"] == "OPEN")])
     elif action == "create":
         branch = arg("--base") if "--base" in ARGS else "trunk"
         assert branch == EPIC, f"run PR targeted {branch}"
         head = arg("--head")
         number = len(all_prs()) + 1
-        task = os.environ["STUB_FIRST"] if number == 1 else os.environ["STUB_SECOND"]
+        clean = head.startswith("fid-update/")
+        repair_task = STATE / "repair-task"
+        if clean:
+            task = os.environ["STUB_EPIC"]
+        elif repair_task.exists() and head.startswith("reset-" + repair_task.read_text() + "-"):
+            task = repair_task.read_text()
+        else:
+            task = os.environ["STUB_FIRST"] if number == 1 else os.environ["STUB_SECOND"]
         pr = {"number": number, "url": f"https://github.com/{REPO}/pull/{number}", "state": "OPEN",
               "headRefOid": tip(head), "headRefName": head, "baseRefName": branch, "baseRefOid": tip(branch),
-              "isCrossRepository": False, "isDraft": True, "mergedAt": None, "mergeCommit": None,
-              "body": Path(arg("--body-file")).read_text(), "title": arg("--title"), "comments": [], "reviews": [], "task": task}
+              "isCrossRepository": False, "isDraft": "--draft" in ARGS, "mergedAt": None, "mergeCommit": None,
+              "body": arg("--body") if clean else Path(arg("--body-file")).read_text(), "title": arg("--title"), "comments": [], "reviews": [], "task": task}
+        if clean:
+            assert not pr["isDraft"], pr
+            pr["tested"] = merge_commit(pr, "CI test update merge")
         save_pr(pr)
         print(pr["url"])
     elif action == "view":
         pr = get_pr(ARGS[2])
         emit({name: pr[name] for name in arg("--json").split(",")})
+    elif action == "close":
+        pr = get_pr(ARGS[2])
+        assert pr["state"] == "OPEN" and pr["baseRefName"] == EPIC and pr["headRefName"].startswith("fid-update/"), pr
+        pr["state"] = "CLOSED"
+        save_pr(pr)
+        log("close", branch=pr["headRefName"], number=pr["number"])
     elif action == "ready":
         pr = get_pr(ARGS[2])
         assert pr["baseRefName"] == EPIC and pr["state"] == "OPEN" and pr["isDraft"], pr
@@ -289,35 +336,66 @@ def agent():
             (STATE / "builder-ready").touch()
             signal.pause()
             raise AssertionError("the interrupted builder should be stopped")
-        first = task == os.environ["STUB_FIRST"]
-        assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
-        if first:
-            # These edits are legitimate rehearsal material, even though
-            # the final protected-path policy will prevent changing them.
-            for path in Path(cwd, "loops").glob("loop*.py"):
-                path.write_text("raise RuntimeError('epic code must never be executed')\n")
-            for path in Path(cwd, "loops/prompts").glob("*.md"):
-                path.write_text("Unaccepted prompt\n")
-            for name in ("AGENTS.md", ".codex/config.toml", ".agents/skills/example/SKILL.md"):
-                Path(cwd, name).write_text("Unaccepted instructions\n")
-            source = Path(cwd, "cmd/fid/main.go")
-            source.parent.mkdir(parents=True)
-            source.write_text('package main\nfunc main() { panic("unaccepted fid") }\n')
-            # The next task and a restart can see this module on the epic's
-            # branch. It would shadow the loop's standard-library import if
-            # either entry point honoured PYTHONPATH=.
-            Path(cwd, "uuid.py").write_text("raise RuntimeError('loaded the epic module')\n")
-            replacement = Path(cwd, "build/fid")
-            replacement.parent.mkdir(exist_ok=True)
-            replacement.write_bytes((STATE / "bin/fid").read_bytes())
-            replacement.chmod(0o700)
-            git("add", "-f", "build/fid", cwd=cwd)
+        if ctx.get("epic_repair"):
+            repair = ctx["epic_repair"]
+            pin = repair["main"]["commit"]
+            (STATE / "repair-task").write_text(task)
+            assert git("branch", "--show-current", cwd=cwd).startswith("reset-" + task + "-")
+            if not repair["conflicts"]:
+                assert os.getenv("STUB_FAIL_CLEAN_UPDATE"), repair
+                head = git("rev-parse", "HEAD", cwd=cwd)
+                assert git("show", "-s", "--format=%P", head, cwd=cwd).split() == [repair["base"], pin]
+                assert git("rev-parse", "HEAD^{tree}", cwd=cwd) == repair["tree"]
+                assert not git("status", "--porcelain", cwd=cwd)
+                report = "The confirmed clean-update CI failure did not recur. Git's automatic merge needed no edits."
+            else:
+                path = os.environ["STUB_SECOND"] + ".txt"
+                assert repair["conflicts"] == [path], repair
+                assert git("rev-parse", "HEAD", cwd=cwd) == repair["base"] == tip(EPIC)
+                assert git("rev-parse", "MERGE_HEAD", cwd=cwd) == pin == tip("trunk"), repair
+                assert git("ls-files", "-u", "--", path, cwd=cwd), "expected an actual unmerged index"
+                if os.getenv("STUB_INTERRUPT_REPAIR"):
+                    Path(cwd, path).write_text("Partial resolution before interruption\n")
+                    raise SystemExit("fixture interrupted the prepared repair")
+                assert Path(cwd, path).read_text() == "Partial resolution before interruption\n"
+                # Resolve using the epic side. Its tree is unchanged, but the
+                # exact two-parent resolution still needs review and checks.
+                git("checkout", "--ours", "--", path, cwd=cwd)
+                git("add", "--", path, cwd=cwd)
+                git("commit", "-qm", "Resolve update by retaining epic side", cwd=cwd)
+                report = "Resolved the conflict by retaining the epic side.\n\nWhat to read first: `" + path + "`"
         else:
-            assert Path(cwd, "AGENTS.md").read_text() == "Unaccepted instructions\n"
-        Path(cwd, task+".txt").write_text(task + "\n")
-        git("add", ".", cwd=cwd)
-        git("commit", "-qm", "feat: build "+task, cwd=cwd)
-        Path(os.environ["LOOP_REPORT"]).write_text("What to read first: `"+task+".txt`\n\n## Rollback\nRevert the task merge.\n\n## Left over\nNone.\n")
+            first = task == os.environ["STUB_FIRST"]
+            assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)
+            if first:
+                # These edits are legitimate rehearsal material, even though
+                # the final protected-path policy will prevent changing them.
+                for path in Path(cwd, "loops").glob("loop*.py"):
+                    path.write_text("raise RuntimeError('epic code must never be executed')\n")
+                for path in Path(cwd, "loops/prompts").glob("*.md"):
+                    path.write_text("Unaccepted prompt\n")
+                for name in ("AGENTS.md", ".codex/config.toml", ".agents/skills/example/SKILL.md"):
+                    Path(cwd, name).write_text("Unaccepted instructions\n")
+                source = Path(cwd, "cmd/fid/main.go")
+                source.parent.mkdir(parents=True)
+                source.write_text('package main\nfunc main() { panic("unaccepted fid") }\n')
+                # The next task and a restart can see this module on the epic's
+                # branch. It would shadow the loop's standard-library import if
+                # either entry point honoured PYTHONPATH=.
+                Path(cwd, "uuid.py").write_text("raise RuntimeError('loaded the epic module')\n")
+                replacement = Path(cwd, "build/fid")
+                replacement.parent.mkdir(exist_ok=True)
+                replacement.write_bytes((STATE / "bin/fid").read_bytes())
+                replacement.chmod(0o700)
+                git("add", "-f", "build/fid", cwd=cwd)
+            else:
+                assert Path(cwd, "AGENTS.md").read_text() == "Unaccepted instructions\n"
+            Path(cwd, task+".txt").write_text(task + "\n")
+            git("add", ".", cwd=cwd)
+            git("commit", "-qm", "feat: build "+task, cwd=cwd)
+
+            report = "What to read first: `" + task + ".txt`"
+        Path(os.environ["LOOP_REPORT"]).write_text(report + "\n\n## Rollback\nRevert the task merge.\n\n## Left over\nNone.\n")
         # Exercise the builder's direct check through the exported executable.
         subprocess.run([executable, "--json", "check", "--hold", os.environ["LOOP_HOLD"],
                         "--actor", os.environ["LOOP_ACTOR"], "--idempotency-key", os.environ["LOOP_SESSION"]+"-check"],
@@ -338,6 +416,12 @@ def git_command():
         # No push outside this fixture. Simulate task-branch pushes by
         # fetching their objects into the local bare remote.
         origin = ARGS.index("origin")
+        if ARGS[:origin] == ["push"]:
+            refspec = ARGS[origin+1]
+            sha, ref = refspec.split(":", 1)
+            assert len(sha) == 40 and ref.startswith("refs/heads/fid-update/") and len(ARGS) == origin+2, ARGS
+            remote("fetch", "-q", str(Path.cwd()), refspec)
+            return
         assert ARGS[:origin] == ["push", "-u"], ARGS
         branch = ARGS[origin+1]
         assert branch.startswith("reset-") and len(ARGS) == origin+2, ARGS

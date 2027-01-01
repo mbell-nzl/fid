@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -48,6 +49,7 @@ type WorkTask struct {
 	UnacceptedBy string
 	Target       *epicrecord.TaskTarget
 	RunState     string
+	Repair       bool
 	InCurrentRun bool // its verified task merge counts toward this run's sequence
 }
 
@@ -121,6 +123,14 @@ func ReadWork(conn epicplan.Queryer, roots ...string) (Work, error) {
 			return Work{}, err
 		}
 		if run != nil {
+			repair, err := epicrun.ReadRepair(conn, task.ID)
+			if err != nil {
+				return Work{}, err
+			}
+			if repair != nil {
+				listedTask.Repair = true
+				listedTask.EpicID = &run.EpicID
+			}
 			view, found := runViews[run.ID]
 			if !found {
 				view, err = epicrun.Current(conn, root, run.EpicID)
@@ -132,6 +142,15 @@ func ReadWork(conn epicplan.Queryer, roots ...string) (Work, error) {
 			listedTask.Target, listedTask.RunState = run.Target(), "withdrawn"
 			if view != nil && view.Run.ID == run.ID {
 				listedTask.RunState = view.State
+			}
+			if listedTask.RunState == "current" && task.Status != "in_epic" {
+				if err := epicrun.TaskSlot(conn, run.ID, task.ID); err != nil {
+					var busy *epicrun.UpdateBusy
+					if !errors.As(err, &busy) {
+						return Work{}, err
+					}
+					listedTask.RunState = "updating"
+				}
 			}
 			if listedTask.RunState == "current" {
 				listedTask.UnacceptedBy = ""
@@ -146,8 +165,12 @@ func ReadWork(conn epicplan.Queryer, roots ...string) (Work, error) {
 				}
 			}
 		}
-		if epic, found := work.Epics[epicOf(task)]; found && isOpen(epic.StatusCategory) {
-			listed[epic.ID] = append(listed[epic.ID], listedTask)
+		if epic, found := work.Epics[epicOf(listedTask.OverviewTask)]; found && isOpen(epic.StatusCategory) {
+			if listedTask.Repair && !listedTask.InCurrentRun {
+				listed[epic.ID] = append([]WorkTask{listedTask}, listed[epic.ID]...)
+			} else {
+				listed[epic.ID] = append(listed[epic.ID], listedTask)
+			}
 			continue
 		}
 		rest = append(rest, listedTask)

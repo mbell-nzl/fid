@@ -8,6 +8,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/completionrecord"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -50,14 +51,22 @@ func (r *reportReader) readTask(task epicplan.Task) error {
 	if err := r.readChecks(t); err != nil {
 		return err
 	}
-	if err := r.readCI(t); err != nil {
+	repair, err := epicrun.ReadRepair(r.conn, t.ID)
+	if err != nil {
 		return err
+	}
+	if repair == nil {
+		if err := r.readCI(t); err != nil {
+			return err
+		}
 	}
 	if err := r.readReviews(t); err != nil {
 		return err
 	}
-	if err := r.readConflicts(t.ID); err != nil {
-		return err
+	if repair == nil {
+		if err := r.readConflicts(t.ID); err != nil {
+			return err
+		}
 	}
 	return r.readQuestions(t.ID)
 }
@@ -117,7 +126,7 @@ func (r *reportReader) readHandoff(t *taskReport) error {
 	if t.binding.Fingerprint == "" {
 		// Older hand-offs predate recorded fingerprints. Their exact comparison
 		// may still be available locally. A missing object remains a gap.
-		fp, err := fingerprint.Compute(r.root, h.Base, h.Head)
+		fp, err := epicrun.ReviewFingerprint(r.root, r.conn, h.TaskID, h.Base, h.Head)
 		if err == nil {
 			t.binding = fp
 		}

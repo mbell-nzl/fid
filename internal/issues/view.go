@@ -51,6 +51,7 @@ type IssueView struct {
 	Target     *epicrecord.TaskTarget
 	Merge      *mergerecord.ReviewState
 	EpicMerge  *epicmerge.Receipt
+	Repair     *epicrun.Repair
 }
 
 // IssueReference names another issue and its state.
@@ -122,6 +123,10 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 		return IssueView{}, err
 	}
 	if issue.Kind == "task" {
+		view.Repair, err = epicrun.ReadRepair(conn, issue.ID)
+		if err != nil {
+			return IssueView{}, err
+		}
 		if isOpen(issue.StatusCategory) {
 			run, err := epicrun.ForTask(conn, issue.ID)
 			if err != nil {

@@ -23,6 +23,13 @@ func (result *Result) addUnaccepted(conn epicplan.Queryer, root string, view *ep
 	}
 	ids := make([]string, 0, len(tasks))
 	for id, need := range tasks {
+		repair, err := epicrun.ReadRepair(conn, id)
+		if err != nil {
+			return err
+		}
+		if repair != nil {
+			continue
+		}
 		if run != nil {
 			if view.State == "current" && run.Plan.Snapshot.Task(id) != nil {
 				continue // The signed plan covers tasks and subtasks.

@@ -11,6 +11,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/doneeval"
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/holds"
 	"github.com/mbell-nzl/fid/internal/issues"
@@ -127,7 +128,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 		if followup == nil && candidate.work == nil && s.Handoff != nil {
 			fp := s.Fingerprint
 			if fp.Algorithm == "" {
-				fp, err = fingerprint.Compute(options.WorkspaceRoot, s.Handoff.Base, s.Handoff.Head)
+				fp, err = epicrun.ReviewFingerprint(options.WorkspaceRoot, conn, task.ID, s.Handoff.Base, s.Handoff.Head)
 				if err != nil {
 					candidate.unavailable = err.Error()
 					reviews[task.ID] = candidate
@@ -308,7 +309,7 @@ func takeReview(lock *journal.WriteLock, conn *sql.DB, options Options, result *
 	if err != nil {
 		return err
 	}
-	fp, err := fingerprint.Compute(options.WorkspaceRoot, result.Review.Handoff.Base, result.Review.Handoff.Head)
+	fp, err := epicrun.ReviewFingerprint(options.WorkspaceRoot, conn, result.Task.ID, result.Review.Handoff.Base, result.Review.Handoff.Head)
 	if err != nil {
 		return err
 	}

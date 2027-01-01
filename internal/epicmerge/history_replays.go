@@ -17,6 +17,11 @@ type historyChange struct {
 type recordedChange struct {
 	historyChange
 	Subject string
+	TaskID  string
+	// A repair comparison can select only its resolved and edited paths.
+	PathScope  string
+	RepairMain string
+	BaseTree   bool
 }
 
 // historyChanges reads the delta against each commit's first parent, even for
@@ -55,10 +60,14 @@ func (h BranchHistory) accountRecordedChanges(root string, newOnMain map[string]
 	// Prefer the latest recorded merge in the diagnosis, and keep earlier
 	// prefixes too, since a later task can undo part of an earlier change.
 	for _, merge := range slices.Backward(h.Merges) {
-		change := historyChange{Base: h.Start, Head: merge.SHA}
+		change := historyChange{Base: h.incorporatedMain(merge.SHA), Head: merge.SHA}
 		changes = append(changes, recordedChange{historyChange: change, Subject: "epic run " + h.RunID})
 	}
-	return accountReplayedChanges(root, h.Default.Ref, main, changes)
+	changes, exempt, err := h.repairComparisons(root, changes)
+	if err != nil {
+		return err
+	}
+	return accountReplayedChanges(root, h.Default.Ref, main, changes, exempt)
 }
 
 func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]bool) ([]recordedChange, error) {
@@ -83,15 +92,15 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		if len(singles) == 0 {
 			continue
 		}
-		comparison := recordedChange{historyChange: historyChange{Base: record.Base, Head: record.Head}, Subject: "task " + record.TaskID}
+		comparison := recordedChange{historyChange: historyChange{Base: h.taskComparisonBase(record.TaskID, record.Base), Head: record.Head}, Subject: "task " + record.TaskID, TaskID: record.TaskID}
 		handedOff[comparison] = true
 		changes = append(changes, comparison)
 		// The pending branch's net change can survive even when later
 		// changes undo part of the earlier tasks. Once merged, the epic's
 		// cumulative comparison accounts for that branch instead.
 		if record.Base != h.Start && accountedBases[record.Base] && !mergedHeads[record.Head] {
-			cumulative := historyChange{Base: h.Start, Head: record.Head}
-			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + record.TaskID})
+			cumulative := historyChange{Base: h.taskComparisonBase(record.TaskID, h.incorporatedMain(record.Base)), Head: record.Head}
+			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + record.TaskID, TaskID: record.TaskID})
 		}
 		changes = append(changes, singles...)
 	}
@@ -109,14 +118,14 @@ func (h BranchHistory) recordedTaskChanges(root string, newOnMain map[string]boo
 		if common == checked.Commit {
 			continue
 		}
-		change := recordedChange{historyChange: historyChange{Base: common, Head: checked.Commit}, Subject: "task " + checked.TaskID}
+		change := recordedChange{historyChange: historyChange{Base: h.taskComparisonBase(checked.TaskID, common), Head: checked.Commit}, Subject: "task " + checked.TaskID, TaskID: checked.TaskID}
 		if handedOff[change] {
 			continue
 		}
 		changes = append(changes, change)
 		if common != h.Start && accountedBases[common] {
-			cumulative := historyChange{Base: h.Start, Head: checked.Commit}
-			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + checked.TaskID})
+			cumulative := historyChange{Base: h.taskComparisonBase(checked.TaskID, h.incorporatedMain(common)), Head: checked.Commit}
+			changes = append(changes, recordedChange{historyChange: cumulative, Subject: "task " + checked.TaskID, TaskID: checked.TaskID})
 		}
 		singles, err := h.singleTaskChanges(root, checked.TaskID, common, checked.Commit, newOnMain)
 		if err != nil {
@@ -151,7 +160,11 @@ func (h BranchHistory) checkedComparisonBase(root, head string, accountedBases m
 func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMain map[string]bool) ([]recordedChange, error) {
 	// Earlier work already reachable from the run's original main tip
 	// is exempt, even for a hand-off with a still older comparison base.
-	commits, err := historyChanges(root, base, head, h.Start)
+	exclude := []string{h.Start}
+	if repair, ok := h.Repairs[task]; ok {
+		exclude = append(exclude, repair.Main.Commit)
+	}
+	commits, err := historyChanges(root, base, head, exclude...)
 	if err != nil {
 		return nil, fmt.Errorf("cannot account for task %s history at %s: %w", task, head, err)
 	}
@@ -160,7 +173,7 @@ func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMai
 		if newOnMain[commit.Head] {
 			return nil, fmt.Errorf("task %s commit %s already reached %s; reconcile the run", task, commit.Head, h.Default.Ref)
 		}
-		changes = append(changes, recordedChange{historyChange: commit, Subject: "task " + task})
+		changes = append(changes, recordedChange{historyChange: commit, Subject: "task " + task, TaskID: task})
 	}
 	return changes, nil
 }
@@ -169,7 +182,7 @@ func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMai
 // candidate commit leaves that tree unchanged, but it was not already
 // present in the candidate's first parent. This also detects a replay that
 // contains independent edits, a rename, or other tasks' changes.
-func accountReplayedChanges(root, ref string, main []historyChange, changes []recordedChange) error {
+func accountReplayedChanges(root, ref string, main []historyChange, changes []recordedChange, exempt map[string]map[string]bool) error {
 	var replayable []recordedChange
 	sources := map[string][]recordedChange{}
 	seen := map[recordedChange]bool{}
@@ -187,15 +200,33 @@ func accountReplayedChanges(root, ref string, main []historyChange, changes []re
 		if err != nil {
 			return fmt.Errorf("cannot account for %s change %s: %w", change.Subject, change.Head, err)
 		}
-		if len(paths) > 0 {
-			replayable = append(replayable, change)
+		if change.PathScope != "" {
+			scope := strings.Split(change.PathScope, "\x00")
+			paths = slices.DeleteFunc(paths, func(path string) bool { return !slices.Contains(scope, path) })
 		}
+		if len(paths) == 0 {
+			continue
+		}
+		// A repair delta can restore content already present on pinned
+		// main, either in the resolution or in a follow-up edit. Its
+		// later restoration on main is independent of the repair. Deltas
+		// already compared against the pin have passed the nonempty check.
+		if change.RepairMain != "" && change.Base != change.RepairMain {
+			present, err := change.matchesReplay(root, change.RepairMain)
+			if err != nil {
+				return fmt.Errorf("compare %s repair delta %s with pinned main: %w", change.Subject, change.Head, err)
+			}
+			if present {
+				continue
+			}
+		}
+		replayable = append(replayable, change)
 	}
 	if len(sources) == 0 {
 		return nil
 	}
 	for _, commit := range main {
-		matches, err := replayEvidence(root, commit, replayable, sources)
+		matches, err := replayEvidence(root, commit, replayable, sources, exempt)
 		if err != nil {
 			return fmt.Errorf("cannot account for %s commit %s: %w", ref, commit.Head, err)
 		}
@@ -206,7 +237,7 @@ func accountReplayedChanges(root, ref string, main []historyChange, changes []re
 	return nil
 }
 
-func replayEvidence(root string, commit historyChange, changes []recordedChange, sources map[string][]recordedChange) ([]string, error) {
+func replayEvidence(root string, commit historyChange, changes []recordedChange, sources map[string][]recordedChange, exempt map[string]map[string]bool) ([]string, error) {
 	markers, err := cherryPickSources(root, commit.Head, sources)
 	if err != nil {
 		return nil, err
@@ -217,17 +248,17 @@ func replayEvidence(root string, commit historyChange, changes []recordedChange,
 	// epic merge cannot hide the latest matching merge.
 	if commit.Base != "" {
 		for _, change := range changes {
-			if named[change.Subject] {
+			if named[change.Subject] || exempt[change.RepairMain][commit.Head] {
 				continue
 			}
-			present, err := fingerprint.MatchesReplay(root, change.Base, change.Head, commit.Head, commit.Head)
+			present, err := change.matchesReplay(root, commit.Head)
 			if err != nil {
 				return nil, fmt.Errorf("apply %s change %s: %w", change.Subject, change.Head, err)
 			}
 			if !present {
 				continue
 			}
-			alreadyPresent, err := fingerprint.MatchesReplay(root, change.Base, change.Head, commit.Base, commit.Base)
+			alreadyPresent, err := change.matchesReplay(root, commit.Base)
 			if err != nil {
 				return nil, fmt.Errorf("apply %s change %s to first parent: %w", change.Subject, change.Head, err)
 			}
@@ -264,4 +295,37 @@ func cherryPickSources(root, commit string, sources map[string][]recordedChange)
 		}
 	}
 	return matches, nil
+}
+
+// Prefix comparisons exclude the main commits that were incorporated by
+// recorded updates. Otherwise an ordinary change on main would be mistaken
+// for a replay of the epic's work.
+func (h BranchHistory) incorporatedMain(base string) string {
+	main := h.Start
+	for _, merge := range h.Merges {
+		if merge.Main != "" {
+			main = merge.Main
+		}
+		if merge.SHA == base {
+			return main
+		}
+	}
+	return h.Start
+}
+
+func (h BranchHistory) taskComparisonBase(task, base string) string {
+	if repair, ok := h.Repairs[task]; ok {
+		return repair.Main.Commit
+	}
+	return base
+}
+
+func (change recordedChange) matchesReplay(root, candidate string) (bool, error) {
+	if change.BaseTree {
+		return fingerprint.MatchesReplayTree(root, change.Base, change.Head, candidate, candidate)
+	}
+	if change.PathScope != "" {
+		return fingerprint.MatchesReplayPaths(root, change.Base, change.Head, candidate, candidate, strings.Split(change.PathScope, "\x00"))
+	}
+	return fingerprint.MatchesReplay(root, change.Base, change.Head, candidate, candidate)
 }

@@ -18,6 +18,9 @@
     "checks[].satisfied": [
       false
     ],
+    "epic_repair?.base": null,
+    "epic_repair?.main.commit": null,
+    "epic_repair?.repair_id": null,
     "handoff.head": "\u003ccommit\u003e",
     "handoff.id": "\u003cHOF\u003e",
     "handoff.pr": "https://github.com/mbell-nzl/fid/pull/63",

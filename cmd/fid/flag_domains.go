@@ -64,6 +64,7 @@ func newStringFlagDomains() (flagDomain, map[string]map[string]flagDomain) {
 	return actor, map[string]map[string]flagDomain{
 		"rework ci-failure": {"head": ciHead},
 		"merge epic-record": {"head": epicHead, "base": epicHead},
+		"merge epic-update": {"main": epicHead, "base": epicHead},
 		"merge record":      {"attempt": patternDomain("FID-2c4cfb merge attempt key", mergerecord.AttemptKeyPattern)},
 		"merge finish": {
 			"outcome":      enumDomain("FID-2c4cfb merge attempt outcome", mergerecord.Merged, mergerecord.Refused, mergerecord.Unknown),
@@ -135,6 +136,7 @@ func validPrioritySet(value string) bool {
 
 // declaredBooleanFlags names each command's boolean flags, separated by spaces.
 var declaredBooleanFlags = map[string]string{
+	"merge epic-update": "repair",
 	"fid":               "version",
 	"issue update":      "clear-priority clear-spec-md clear-summary",
 	"maintenance check": "warn-as-error",

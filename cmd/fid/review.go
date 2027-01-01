@@ -165,6 +165,8 @@ func reviewFailure(cmd *cobra.Command, operation string, cause error, actor stri
 		argument, allowed = "task", "a permitted epic task merge at the exact hand-off and run target"
 	case "merge.epic-observe":
 		argument, allowed = "attempt", "a recorded epic task merge with a verified GitHub outcome"
+	case "merge.epic-update":
+		argument, allowed = "run", "a current idle epic run with a green main update"
 	case "merge.epic-verify":
 		argument, allowed = "run", "a current pre-approved run with accounted, fetched branches"
 	case "merge.record":

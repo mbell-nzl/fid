@@ -121,5 +121,8 @@ func (r *reportReader) readPreApproval() error {
 	if w := run.Withdrawal; w != nil {
 		r.add(reportPlanChanges, "", "withdrawn by %s · %s · %s", w.Actor, w.At, w.Reason)
 	}
+	if err := r.reportUpdates(run.Run.ID); err != nil {
+		return err
+	}
 	return r.reportLandingReviews(run)
 }

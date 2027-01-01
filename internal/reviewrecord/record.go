@@ -187,7 +187,7 @@ func (r Round) Validate() error {
 		return fmt.Errorf("invalid review time")
 	}
 	b := r.Binding
-	if b.Algorithm != fingerprint.Algorithm || !fingerprintHex.MatchString(b.Fingerprint) || !hexID.MatchString(b.Base) || !hexID.MatchString(b.Head) {
+	if (b.Algorithm != fingerprint.Algorithm && b.Algorithm != fingerprint.RepairAlgorithm) || !fingerprintHex.MatchString(b.Fingerprint) || !hexID.MatchString(b.Base) || !hexID.MatchString(b.Head) {
 		return fmt.Errorf("invalid review fingerprint")
 	}
 	ids := []string{}

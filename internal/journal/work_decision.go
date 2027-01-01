@@ -74,7 +74,7 @@ func validateWorkDecision(event Event, conn *sql.Tx) error {
 // The creation actor belongs to the Event, not its user-editable activity.
 // Rebuilding the projection backfills attribution for every existing task.
 func projectIssueCreator(tx *sql.Tx, event Event) error {
-	if !event.IsV2() || event.EventType != "issue.created" && event.EventType != "finding.deferred" {
+	if !event.IsV2() || event.EventType != "issue.created" && event.EventType != "finding.deferred" && event.EventType != EpicRepairFamily {
 		return nil
 	}
 	var installed int

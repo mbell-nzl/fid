@@ -40,6 +40,7 @@ type Options struct {
 // Result is everything fid status shows, uncapped.
 type Result struct {
 	EpicRun       *OpenEpicRun
+	EpicUpdates   []epicmerge.Receipt
 	CICandidates  []CICandidate
 	WaitingChecks []checkslots.Waiting
 	GeneratedAt   time.Time
@@ -146,6 +147,9 @@ func (result Result) Fields() map[string]any {
 	}
 	if result.EpicRun != nil {
 		fields["epic_run"] = result.EpicRun
+	}
+	if len(result.EpicUpdates) != 0 {
+		fields["epic_updates"] = result.EpicUpdates
 	}
 	if len(result.CICandidates) > 0 {
 		fields["ci_candidates"] = result.CICandidates

@@ -2422,8 +2422,12 @@ Admission examines **every** build hold of the task, including ended,
 lapsed and replaced holds. A reviewer who ever held it is refused. There
 must be a latest hand-off; the round binds to its recorded base and head
 using the local `patch-id-verbatim-per-file-v1` fingerprint, never fetching missing
-objects. Each primary or separate round must include the required profiles selected from that
-hand-off's lane, changed paths and policy snapshot: `code` for Standard and
+objects. A run-owned update repair whose head preserves the epic base tree uses
+`epic-repair-commits-v1`, the SHA-256 of the algorithm name, epic base, pinned main
+commit and reviewed head, each followed by LF. Replay verifies that binding
+against the recorded repair, including repairs of a clean automatic merge.
+Each primary or separate round must include the required profiles selected from
+that hand-off's lane, changed paths and policy snapshot: `code` for Standard and
 Assured, plus `test-adequacy` in any lane whose paths match the frozen test
 paths. Unsupported changed paths conservatively trigger test adequacy.
 Additional profiles are retained but add no gates.
@@ -3530,13 +3534,14 @@ Permission and writing are enabled only in a rehearsal build.
 
 ```text
 fid merge epic-verify <epic> <run> --actor <actor>
+fid merge epic-update <epic> <run> --actor <actor> [--early <reason>] [--repair --base <sha> --main <sha>]
 fid merge epic-record <task> --actor <actor> --handoff <id> --head <sha> --base <sha>
   --pr <url> --run-id <id> --branch <branch>
 fid merge epic-observe <task> <attempt> --actor <actor>
 ```
 
 The branch verification command invokes `VerifyEpicRunBranches` and returns
-the epic and run IDs. The record command calls `PrepareEpicMerge` followed
+the epic and run IDs and whether a main update is needed. The task record command calls `PrepareEpicMerge` followed
 by `RecordEpicMergeAttempt` for the exact request. Its success result is
 the new immutable attempt with its permit. Unsettled PR CI returns
 `done-ci-waiting` without recording an attempt. All other permission refusals
@@ -3550,6 +3555,54 @@ observation event families.
 `status` includes `epic_run` while a run is open, containing its original
 ID, epic ID, branch, starting base ref and commit, repository, current state
 and any change reasons. The full approval remains on epic show.
+
+An update from main is a separate PR into the epic branch. At an idle task
+boundary, `merge epic-update` inspects the exact fetched tips and requires
+green push CI on main. Unsettled main CI returns a waiting state, and red
+main CI stops the run. The update is due after the final task, or earlier if
+a conflict is found or a reason is supplied. The clean plan binds Git's own
+merge tree. A clean proposal has exactly the epic tip and the fetched main
+tip as its ordered parents. Recording it uses `merge epic-record <epic>`
+with an explicit empty `--handoff`; fid checks the proposal's parents and
+tree itself and requires the exact PR's green CI. A separate observation
+counts the merge only when GitHub reports the expected parents and tested
+tree at the epic tip. The same attempt ledger orders task and update
+receipts. Pending clean attempts are visible in `status.epic_updates` and
+remain recoverable after withdrawal.
+
+Git conflicts, or an update whose clean tree requires edits, create a
+durable Assured repair item under the current approval (PDN-ed404d).
+Before creating a repair for a clean update's failed CI, the loop confirms
+the same required Actions job failure twice and includes its job link and
+attempt in the repair reason. If the failure disappears on retry, the repair
+can retain the exact automatic merge tree and record no edited paths. It
+still needs its Assured checks, both reviews and judge.
+Only fid creates these items. The repair belongs to the run and keeps the
+pinned base, green main commit, conflict paths and Git merge tree. Its
+membership is excluded from the frozen plan, planned task progress and
+ordinary merge or done permission. Its sessions and actors count when checking
+whole-epic review independence. It receives its own builder hold,
+checks, hand-off, separate reviews, judge and ordinary rework cap. No
+ordinary task can overtake it. The update receipt records the repair paths
+and PR report describing its resolution. The comparison with Git's merge
+tree and the conflict paths identifies repair edits for the protected-path
+gate. Approved plan documents are protected too. Those edits also count in the
+committed path comparison against the epic base for check selection, lane
+floor and both review profiles. Automatic repair checks retain this expanded
+set in `changed_path_bytes`. The hand-off records the exact edits in
+`repair_path_bytes` (base64 path bytes) alongside its full policy path set.
+A missing automatic tree is recreated from the pinned tips outside the journal
+lock. Merge admission checks both path sets against Git. Replay requires the
+permit's repair paths to agree with the hand-off and the check and review
+receipts to satisfy policy on the recorded path set. Report and replay use the
+recorded update receipts. The repair can merge only into the epic branch.
+A person may cancel an unfinished repair after withdrawing its run, subject
+to the ordinary cancellation gates, including reconciliation of pending
+merge attempts. Its original run and repair records are retained.
+
+The new update receipt fields and repair event require migration 63. Stop
+the loops and accept a matching executable and loop before writing the
+new records. After a new record is written, fix forward.
 
 The recorded run target on a task hand-off makes its judge round visible
 immediately in JSON, text and PR delivery, with no synthetic person call.
@@ -3961,7 +4014,9 @@ When a floor raises the selected lane, the check start and stored retry
 response retain the comparison's `changed_path_bytes` as base64 bytes, so journal
 admission can recompute that selection even for unsupported Git names. The
 same rule admits a configured higher lane when the planned lane is not set
-up. Explicitly named checks keep the existing lane and need no comparison.
+up. Automatic update-repair checks also retain their expanded policy path set
+when the lane stays Assured. Explicitly named checks keep the existing lane and
+need no comparison.
 Before recording each start, fid takes one of the ledger's check slots,
 controlled by user config `[checks] max_parallel` (default 1; config spec
 section 2.2). Task checks and `epic validation verify` share these slots.

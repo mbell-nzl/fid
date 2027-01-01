@@ -2,8 +2,9 @@
 import json
 import os
 import re
+from urllib.parse import quote
 
-from loop_merge import ChecksPending, attempt_merge, github_checks
+from loop_merge import ChecksPending, RequiredCheckFailed, attempt_merge, github_checks, required_ci_failures
 
 # The protected CI workflow and epic rules require these six Actions jobs.
 # This is only the wait before requesting permission. fid verifies the actual
@@ -41,6 +42,10 @@ def run_tasks(status):
 
 
 def pending_attempts(status):
+    for receipt in status.get("epic_updates", ()):
+        if receipt["observation"] is None:
+            epic = receipt["attempt"]["permit"]["update"]["epic_id"]
+            yield {"id": epic, "epic_id": epic}, receipt["attempt"]["id"]
     for task in run_tasks(status):
         receipt = task.get("epic_merge")
         if receipt and receipt["observation"] is None:
@@ -82,8 +87,10 @@ def refresh_run(cwd, actor, expected, *, fid, run, repo):
     remote_ref = "refs/heads/" + branch
     observed = run(cwd, "git", "ls-remote", "--heads", "origin", remote_ref)
     if not observed:
-        if any(task.get("epic_merge") and task["epic_merge"]["attempt"]["permit"]["request"]["target"]["run_id"] == expected
-               for task in run_tasks(status)):
+        if (epic.get("repair") or any(r["attempt"]["permit"]["request"]["target"]["run_id"] == expected
+                                      for r in status.get("epic_updates", ()))
+                or any(task.get("epic_merge") and task["epic_merge"]["attempt"]["permit"]["request"]["target"]["run_id"] == expected
+                       for task in run_tasks(status))):
             raise RuntimeError(f"epic branch {branch} is missing after a recorded attempt; reconcile the run")
         # GitHub's create-ref operation refuses an existing branch, so a
         # concurrent creator cannot accidentally advance it. Never push a
@@ -93,9 +100,10 @@ def refresh_run(cwd, actor, expected, *, fid, run, repo):
         print(f"epic run {expected}: created {branch} at {epic['base']['commit']}", flush=True)
     run(cwd, "git", "fetch", "--no-tags", "origin", f"{remote_ref}:refs/remotes/origin/{branch}")
     verified = fid(cwd, "merge", "epic-verify", epic["epic_id"], expected, "--actor", actor)
-    if verified["epic_id"] != epic["epic_id"] or verified["run_id"] != expected:
+    if (verified["epic_id"] != epic["epic_id"] or verified["run_id"] != expected
+            or type(verified.get("update_needed")) is not bool):
         raise RuntimeError("branch verification returned another epic run")
-    return epic
+    return {**epic, "update_needed": verified["update_needed"]}
 
 
 def target_for(epic):
@@ -204,3 +212,161 @@ def merge_run_task(cwd, actor, epic, status, *, fid, run, repo):
         print(f"epic merge: {task['id']}: in the epic at {result['commit']['sha']} (attempt {intent['id']})", flush=True)
         return "merged"
     return "none"
+
+
+def update_pull_request(cwd, epic, update, *, run, repo):
+    """Publish or recover the exact two-parent proposal on a separate ref."""
+    base, main, tree = update["base"], update["main"]["commit"], update["tree"]
+    if not all(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value) for value in (base, main, tree)):
+        raise RuntimeError("invalid epic update tree or tips")
+    if not re.fullmatch(r"EPR-[A-Za-z0-9]+", epic["id"]):
+        raise RuntimeError("invalid epic update run ID")
+    branch = f"fid-update/{epic['id']}/{base}-{main}"
+    ref = "refs/heads/" + branch
+    remote = run(cwd, "git", "ls-remote", "--heads", "origin", ref)
+    if remote:
+        fields = remote.split()
+        if len(fields) != 2 or fields[1] != ref:
+            raise RuntimeError("ambiguous epic update branch")
+        head = fields[0]
+        run(cwd, "git", "fetch", "--no-tags", "origin", f"{ref}:refs/remotes/origin/{branch}")
+    else:
+        head = run(cwd, "git", "commit-tree", tree, "-p", base, "-p", main,
+                   "-m", f"Bring main {main} into {epic['branch']}")
+    if (not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", head)
+            or run(cwd, "git", "show", "-s", "--no-notes", "--no-show-signature",
+                   "--format=%T %P", head).split() != [tree, base, main]):
+        raise RuntimeError("epic update branch differs from Git's clean merge")
+    if not remote:
+        run(cwd, "git", "push", "origin", f"{head}:{ref}")
+    prs = json.loads(run(cwd, "gh", "pr", "list", "--repo", repo, "--head", branch,
+                         "--state", "all", "--json", "url,state,baseRefName,headRefOid"))
+    if prs:
+        if (len(prs) != 1 or prs[0]["state"] != "OPEN" or prs[0]["baseRefName"] != epic["branch"]
+                or prs[0]["headRefOid"] != head):
+            raise RuntimeError("existing epic update PR differs from the exact open proposal; reconcile the run")
+        pr = prs[0]["url"]
+    else:
+        pr = run(cwd, "gh", "pr", "create", "--repo", repo, "--base", epic["branch"], "--head", branch,
+                 "--title", "Bring main into " + epic["epic_id"],
+                 "--body", f"Clean update from {main} into {base}. Git merge tree {tree}.")
+    return {"head": head, "base": base, "pr": pr}
+
+
+def close_superseded_update_prs(cwd, epic, update, *, run, repo):
+    """Close only older, same-repository proposals of this run."""
+    current = (update["base"], update["main"]["commit"])
+    oid = r"([0-9a-f]{40}|[0-9a-f]{64})"
+    branch_pattern = re.compile(re.escape(f"fid-update/{epic['id']}/") + oid + "-" + oid)
+    endpoint = f"repos/{repo}/pulls?state=open&base={quote(epic['branch'], safe='')}&per_page=100"
+    pages = json.loads(run(cwd, "gh", "api", endpoint, "--hostname", "github.com", "--paginate", "--slurp"))
+    for page in pages:
+        for pr in page:
+            head, base = pr["head"], pr["base"]
+            match = branch_pattern.fullmatch(head["ref"])
+            if (not match or match.groups() == current or pr["state"] != "open" or base["ref"] != epic["branch"]
+                    or (head["repo"] or {}).get("full_name", "").lower() != repo.lower()
+                    or (base["repo"] or {}).get("full_name", "").lower() != repo.lower()):
+                continue
+            # Both tips must belong to the current histories. Another
+            # inspection may already have published a newer proposal.
+            if not all(old == new or run(cwd, "git", "merge-base", old, new, allowed=(0, 1, 128)) == old
+                       for old, new in zip(match.groups(), current)):
+                continue
+            number = pr["number"]
+            url = f"https://github.com/{repo}/pull/{number}"
+            if type(number) is not int or number <= 0 or pr["html_url"].lower() != url.lower():
+                raise RuntimeError("superseded epic update PR differs from its repository identity")
+            run(cwd, "gh", "pr", "close", url, "--repo", repo)
+            print(f"epic update: closed superseded proposal {url}", flush=True)
+
+
+def advance_run_update(cwd, actor, epic, status, *, fid, run, repo):
+    """Bring green main in at a task boundary, or schedule the repair."""
+    if not epic.get("update_needed") or epic.get("repair"):
+        return "none"
+    if any(t["epic_id"] == epic["epic_id"] and t["status"] in ("in_progress", "in_review")
+           for t in run_tasks(status)):
+        return "none"
+    early = os.getenv("LOOP_EPIC_UPDATE_REASON", "").strip()
+    flags = ("--early", early) if early else ()
+    args = ("merge", "epic-update", epic["epic_id"], epic["id"], "--actor", actor)
+    plan = fid(cwd, *args, *flags)
+    state = plan["state"]
+    if state in ("current", "not-due", "busy"):
+        return "none"
+    if state == "waiting":
+        print("epic update: waiting for main CI", flush=True)
+        return "waiting"
+    if state == "repair":
+        print(f"epic update: repair {plan['update']['repair_id']} created", flush=True)
+        return "repair"
+    update = plan["update"]
+    if state != "clean" or update["epic_id"] != epic["epic_id"] or update["conflicts"] or not plan["required_checks"]:
+        raise RuntimeError("fid returned invalid clean epic update evidence")
+    require_current_target(fid(cwd, "status"), target_for(epic))
+    proposal = update_pull_request(cwd, epic, update, run=run, repo=repo)
+    pr = checked_pr(cwd, proposal, target_for(epic), run=run, repo=repo)
+    if pr["isDraft"]:
+        raise RuntimeError("clean epic update must be a ready PR")
+    close_superseded_update_prs(cwd, epic, update, run=run, repo=repo)
+    try:
+        github_checks(cwd, proposal["head"], plan["required_checks"], run, repo, required_jobs=EPIC_CHECKS)
+    except ChecksPending as error:
+        print(f"epic update: waiting for CI: {error}", flush=True)
+        return "waiting"
+    except RequiredCheckFailed:
+        # Use the same twice-observed current Actions job evidence as task CI
+        # returns. A superseded or transient failure must not close the PR.
+        failures = required_ci_failures(cwd, {**proposal, "required_checks": plan["required_checks"]}, run, repo)
+        if not failures:
+            print("epic update: waiting for confirmation of the required CI failure", flush=True)
+            return "waiting"
+        failure = failures[0]
+        reason = (f"Clean update PR {proposal['pr']} at {proposal['head']} failed {failure['check']}: "
+                  f"{failure['url']} (attempt {failure['attempt']})")
+        repair = fid(cwd, *args, "--early", reason, "--repair", "--base", update["base"], "--main", update["main"]["commit"])
+        if repair["state"] == "waiting":
+            print("epic update: waiting for main CI before creating repair", flush=True)
+            return "waiting"
+        if repair["state"] != "repair":
+            raise RuntimeError("failed clean update did not create a repair")
+        run(cwd, "gh", "pr", "close", proposal["pr"], "--repo", repo)
+        print(f"epic update: repair {repair['update']['repair_id']} created after CI failure", flush=True)
+        return "repair"
+    target = target_for(epic)
+    intent = fid(cwd, "merge", "epic-record", epic["epic_id"], "--actor", actor,
+                 "--handoff", "", "--head", proposal["head"], "--base", proposal["base"], "--pr", proposal["pr"],
+                 "--run-id", target["run_id"], "--branch", target["branch"], *flags)
+    permit = intent["permit"]
+    expected = {**proposal, "handoff_id": "", "target": target}
+    if (permit["request"] != expected or permit["update"] != update or permit["task_id"] != ""
+            or permit["repository"].lower() != repo.lower() or permit["actor"] != actor
+            or not isinstance(intent["id"], str) or not intent["id"]
+            or intent["attribution"] != "epic-pre-approval" or intent["method"] != "merge"):
+        raise RuntimeError("epic update intent differs from the exact clean proposal; do not send")
+    outcome, _, detail = attempt_merge(cwd, repo, pr["number"], proposal["head"], run)
+    print(f"epic update: send {outcome}: {detail} (attempt {intent['id']})", flush=True)
+    observed = fid(cwd, "merge", "epic-observe", epic["epic_id"], intent["id"], "--actor", actor)
+    if observed["attempt_id"] != intent["id"] or observed["in_epic"] is not True:
+        raise RuntimeError(f"epic update attempt {intent['id']}: observation did not verify the merge")
+    print(f"epic update: merged at {observed['commit']['sha']}", flush=True)
+    return "merged"
+
+
+def prepare_update_repair(cwd, repair, *, run):
+    """Leave the pinned main merge for the repair's builder to resolve."""
+    base, main = repair["base"], repair["main"]["commit"]
+    if not all(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value) for value in (base, main)):
+        raise RuntimeError("invalid pinned epic repair tips")
+    if run(cwd, "git", "rev-parse", "HEAD") != base:
+        raise RuntimeError("repair worktree is not at its pinned epic base")
+    run(cwd, "git", "merge", "--no-ff", "--no-edit", main, allowed=(0, 1))
+    # A successful clean merge already contains main. A conflict must leave
+    # exactly that commit as MERGE_HEAD; other Git errors stop the builder.
+    head = run(cwd, "git", "rev-parse", "HEAD")
+    if head == base:
+        if run(cwd, "git", "rev-parse", "--verify", "MERGE_HEAD") != main:
+            raise RuntimeError("repair merge did not leave the expected main parent")
+    elif run(cwd, "git", "merge-base", head, main) != main:
+        raise RuntimeError("repair merge did not include the pinned main commit")
