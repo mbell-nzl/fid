@@ -31,12 +31,17 @@ func (r *reportReader) reportLandingReviews(run *epicrun.View) error {
 		case receipt.Sealed:
 			r.add(reportReviews, "", "%s · sealed", summary)
 		case receipt.Kind == epicreview.Rollback:
-			r.add(reportReviews, "", "%s · %s · %s", summary, receipt.RecordedBy, receipt.Rollback)
+			r.add(reportReviews, "", "%s · %s", summary, receipt.RecordedBy)
 		case receipt.Kind == epicreview.Judge:
 			r.add(reportReviews, "", "%s · %s · %s · %s · %s: %s", summary, receipt.Review.Verdict, receipt.Review.Reason,
 				receipt.Review.Reviewer.Actor, receipt.Answer.Actor, receipt.Answer.Decision)
 		default:
 			r.add(reportReviews, "", "%s · %s · %s · %s", summary, receipt.Review.Verdict, receipt.Review.Reviewer.Actor, unknown(receipt.Review.Reviewer.Model))
+			// A changed binding makes the opinion stale; the recorded findings
+			// remain open until a disposition is recorded.
+			for _, f := range receipt.Review.Findings {
+				r.add(reportFindings, "", "%s · %s · %s", summary, f.Severity, f.Summary)
+			}
 			if receipt.Current && receipt.Landing != nil {
 				r.addReviewOpinion(opinion, receipt)
 			}
@@ -54,6 +59,7 @@ func (r *reportReader) addReviewOpinion(section int, receipt epicreview.View) {
 	r.add(section, "", "Verification · %s", in.Verification)
 	if a := receipt.Assessment; a != nil {
 		r.add(section, "", "Check effect · %s · %s", a.CheckEffect, a.CheckReason)
+		r.add(section, "", "Rollback · %s", a.Rollback)
 		for _, commit := range slices.Sorted(maps.Keys(a.Commits)) {
 			r.add(section, "", "Commit %s · %s", commit, a.Commits[commit])
 		}
@@ -72,6 +78,5 @@ func (r *reportReader) addReviewOpinion(section int, receipt epicreview.View) {
 			location = fmt.Sprintf(" · %s:%d", f.Location.File, f.Location.Line)
 		}
 		r.add(section, "", "%s · %s · %s%s · %s · %s", receipt.ID, f.Severity, f.Summary, location, f.Evidence, f.Fix)
-		r.add(reportFindings, "", "%s · whole epic · %s · %s · %s", receipt.ID, receipt.Kind, f.Severity, f.Summary)
 	}
 }

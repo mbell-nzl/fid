@@ -155,6 +155,11 @@ func TestPreApprovalRehearsalLandingDecisionPage(t *testing.T) {
 	reportFact(t, report, "REVIEWER OPINION", "", m.request.Head, "Task implementation")
 	reportFact(t, report, "REVIEWER OPINION", "", "V2", "Installation requires landed work")
 	reportFact(t, report, "REVIEWER OPINION", "", "not-weakened", "All original assertions still run")
+	reportFact(t, report, "REVIEWER OPINION", "", "Rollback", "Revert the epic merge")
+	rollbackFact := reportFact(t, report, "REVIEWS", "", "whole epic", "rollback", "agent:loop")
+	if strings.Contains(rollbackFact, "Revert the epic merge") {
+		t.Fatalf("review receipt fact contains the reviewer's rollback opinion: %s", rollbackFact)
+	}
 	reportFact(t, report, "VALIDATIONS", "", "V1", "missing")
 	reportFact(t, report, "VALIDATIONS", "", "V2", "Needs installation")
 	if strings.Contains(encodeTestJSON(t, report), "private-judge") || strings.Contains(encodeTestJSON(t, plan), "private-judge") {

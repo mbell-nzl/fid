@@ -3,11 +3,13 @@ import contextlib
 import io
 import json
 import tempfile
+from copy import deepcopy
 from pathlib import Path
 import unittest
 from unittest import mock
 
 import loop_epic
+from selftest_epic import startup_env
 
 
 class EpicLandingTest(unittest.TestCase):
@@ -170,6 +172,43 @@ class EpicLandingTest(unittest.TestCase):
                             repo="test/project", backup=mock.Mock(), review_step=review_step)
             review_step.assert_not_called()
 
+    def test_successful_check_validation_refreshes_before_review(self):
+        epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
+                "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}
+        binding = {"epic_id": epic["epic_id"], "run_id": epic["id"], "approval_id": epic["id"],
+                   "head": "b" * 40, "base": "a" * 40, "tree": "c" * 40}
+        url = "https://github.com/test/project/pull/17"
+        page = {"next": "primary", "commits": [binding["head"]], "records": []}
+        plan = {"binding": binding, "state": "collect", "records": [], "missing_checks": [],
+                "missing_validations": [{"id": "V2", "verifier": "check:unit", "state": "missing"}],
+                "ci_current": True, "whole_review": page}
+        calls = []
+
+        def fid(cwd, *args):
+            calls.append(args)
+            if args == ("status",):
+                return {"epic_run": epic}
+            if args[:2] == ("merge", "epic-landing"):
+                return plan
+            if args[:3] == ("epic", "validation", "verify"):
+                # The plan returned before verification remains a snapshot.
+                return {"landing": binding, "checks": [{"validation_id": "V2", "commit": binding["head"], "outcome": "passed"}]}
+            self.fail(f"unexpected fid call {args}")
+
+        review_step = mock.Mock(return_value=True)
+        with mock.patch.dict("os.environ", {"LOOP_EPIC": epic["epic_id"]}), \
+                mock.patch.object(loop_epic, "landing_pull_request", return_value=url):
+            self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                            repo="test/project", backup=mock.Mock(), review_step=review_step))
+            self.assertEqual(calls[-1][:3], ("epic", "validation", "verify"))
+            review_step.assert_not_called()
+            # On the next pass the refreshed plan has the receipt.
+            plan["missing_validations"] = []
+            self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                            repo="test/project", backup=mock.Mock(), review_step=review_step))
+            review_step.assert_called_once_with(binding, page, url)
+            self.assertEqual(sum(c[:3] == ("epic", "validation", "verify") for c in calls), 1)
+
     def test_whole_review_discards_a_session_when_the_binding_or_stage_moves(self):
         import loop
 
@@ -318,3 +357,148 @@ class EpicLandingTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "disk guard"):
                 loop.fid(".", "merge", "epic-landing", "FID-epic", "EPR-run", "--pr", "draft")
         subprocess.assert_not_called()
+
+
+class EpicLandingReviewSessionTest(unittest.TestCase):
+    def setUp(self):
+        import loop
+
+        self.loop = loop
+        temp = tempfile.TemporaryDirectory(prefix="fid-landing-review-")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.env = startup_env(root)
+        self.env.update(GIT_AUTHOR_NAME="fid test", GIT_AUTHOR_EMAIL="fid@example.test",
+                        GIT_COMMITTER_NAME="fid test", GIT_COMMITTER_EMAIL="fid@example.test",
+                        GIT_CEILING_DIRECTORIES=str(root), GIT_ALLOW_PROTOCOL="file")
+        self.review = root / "review"
+        self.review.mkdir()
+        self.real_run = loop.run
+        self.git("init", "-q", "--template=", "-b", "trunk")
+        self.tracked = self.review / "work.txt"
+        self.tracked.write_text("base")
+        self.git("add", "work.txt")
+        self.git("commit", "-qm", "Base")
+        base = self.git("rev-parse", "HEAD")
+        self.tracked.write_text("epic")
+        self.git("commit", "-qam", "Epic")
+        head = self.git("rev-parse", "HEAD")
+        self.binding = {"epic_id": "FID-epic", "run_id": "EPR-run", "approval_id": "EPR-run",
+                        "base": base, "head": head, "tree": self.git("rev-parse", "HEAD^{tree}")}
+        self.git("checkout", "--detach", base)
+        self.launch = root / "trusted"
+        prompt = self.launch / "loops/prompts/epic-review.md"
+        prompt.parent.mkdir(parents=True)
+        prompt.write_text("Trusted review instructions")
+        self.output = root / "sessions"
+        self.output.mkdir()
+        self.default_commit = base
+        self.report = {"epic_id": "FID-epic", "sections": [
+            {"heading": "REVIEWS", "facts": [{"text": "task review receipt"}, {"text": "ELR-primary · whole epic · primary"}]},
+            {"heading": "OPEN FINDINGS", "facts": [{"text": "task finding"}, {"text": "ELR-primary · whole epic · minor finding"}]},
+            {"heading": "REVIEWER OPINION", "facts": [{"text": "Primary opinion"}]},
+            {"heading": "CHECKS BY COMMIT", "facts": [{"text": "unit passed"}]},
+        ]}
+        self.page = {"commits": [head], "approved_plan": {"tasks": []}, "required_profiles": ["code", "test-adequacy"],
+                     "records": [{"kind": "primary", "assessment": {"rollback": "Primary rollback"}}]}
+        self.patch("run", self.git_run)
+        self.patch("fid", self.read_report)
+        self.patch("instruction_checkout", self.instructions)
+        self.patch("agent_settings", lambda role: (["stub-agent"], "none"))
+        self.agent = self.patch("launch_agent", self.stub_agent)
+
+    def patch(self, name, side_effect):
+        patch = mock.patch.object(self.loop, name, side_effect=side_effect)
+        mocked = patch.start()
+        self.addCleanup(patch.stop)
+        return mocked
+
+    def git_run(self, cwd, *args):
+        self.assertEqual(args[0], "git")
+        self.assertEqual(cwd, self.review)
+        return self.real_run(cwd, *args, env=self.env)
+
+    def git(self, *args):
+        return self.git_run(self.review, "git", *args)
+
+    def read_report(self, cwd, *args):
+        self.assertEqual(args, ("epic", "report", self.binding["epic_id"]))
+        return deepcopy(self.report)
+
+    @contextlib.contextmanager
+    def instructions(self, cwd):
+        yield self.launch, self.default_commit, self.env, ()
+
+    def stub_agent(self, cwd, launch, actor, model, hold, output, command, usage_format, env, worktrees):
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.binding["head"])
+        self.assertEqual(self.git("branch", "--show-current"), "")
+        self.assertEqual(launch, self.launch)
+        context = json.loads((output / "context.json").read_text())
+        # The loop should use the identity of the launched session, even
+        # when a structured agent response claims a different identity.
+        Path(env["LOOP_REVIEW"]).write_text(json.dumps({"review": {"stream": context["stream"],
+            "reviewer": {"actor": "agent:other", "model": "other/model", "session_id": "other-session"},
+            "purpose": "Stub review"}, "binding": {"head": "wrong"}}))
+
+    def session(self, stream="primary", name=None):
+        output = self.output / (name or stream + "-session")
+        output.mkdir()
+        return self.loop.landing_review_session(self.review, self.review, "agent:reviewer", "openai/gpt-test",
+                                                stream, self.binding, self.page, "draft", output)
+
+    def test_dirty_review_checkout_is_refused_before_launch(self):
+        (self.review / "untracked.txt").write_text("local work")
+        with self.assertRaisesRegex(RuntimeError, "clean review worktree"):
+            self.session()
+        self.agent.assert_not_called()
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.binding["base"])
+
+    def test_changed_default_is_refused_before_launch(self):
+        self.default_commit = self.binding["head"]
+        with self.assertRaisesRegex(RuntimeError, "default branch changed"):
+            self.session()
+        self.agent.assert_not_called()
+
+    def test_reviewer_checkout_changes_are_refused(self):
+        for change in ("edit", "move"):
+            with self.subTest(change=change):
+                self.git("reset", "--hard", self.binding["base"])
+
+                def modify(*args):
+                    self.stub_agent(*args)
+                    if change == "edit":
+                        self.tracked.write_text("reviewer edited work")
+                    else:
+                        self.git("checkout", "--detach", self.binding["base"])
+
+                self.agent.side_effect = modify
+                # Each attempt uses a fresh output directory.
+                with self.assertRaisesRegex(RuntimeError, "reviewer changed the reviewed checkout"):
+                    self.session(name=change)
+
+    def test_review_context_and_submission_identity(self):
+        for stream in ("primary", "separate", "judge"):
+            with self.subTest(stream=stream):
+                submission = self.session(stream)
+                self.assertEqual(submission["binding"], self.binding)
+                self.assertEqual(submission["review"]["reviewer"], {"actor": "agent:reviewer", "model": "openai/gpt-test",
+                                 "session_id": stream + "-session"})
+                self.assertEqual(submission["review"]["purpose"], "Stub review")
+                context = json.loads((self.output / (stream + "-session") / "context.json").read_text())
+                sections = {section["heading"]: [fact["text"] for fact in section["facts"]]
+                            for section in context["facts"]["sections"]}
+                if stream == "separate":
+                    self.assertNotIn("REVIEWER OPINION", sections)
+                    self.assertEqual(sections["REVIEWS"], ["task review receipt"])
+                    self.assertEqual(sections["OPEN FINDINGS"], ["task finding"])
+                else:
+                    self.assertEqual(sections["REVIEWER OPINION"], ["Primary opinion"])
+                    self.assertEqual(sections["REVIEWS"], ["task review receipt", "ELR-primary · whole epic · primary"])
+                    self.assertEqual(sections["OPEN FINDINGS"], ["task finding", "ELR-primary · whole epic · minor finding"])
+                self.assertEqual(sections["CHECKS BY COMMIT"], ["unit passed"])
+                if stream == "judge":
+                    self.assertEqual(context["reviews"], self.page["records"])
+                    self.assertEqual(context["required_profiles"], ["merge"])
+                else:
+                    self.assertNotIn("reviews", context)
+                    self.assertEqual(context["required_profiles"], ["code", "test-adequacy"])

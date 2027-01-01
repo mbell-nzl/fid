@@ -117,6 +117,12 @@ func TestPreApprovalRehearsalLandingReviewChanges(t *testing.T) {
 			if readLandingEvidence(t, o).Complete {
 				t.Fatal("changes verdict counted as approval")
 			}
+			report, _ := lifecycleResult(t, f.run("--json", "epic", "report", m.epic), "epic.report")
+			reportFact(t, report, "OPEN FINDINGS", "", receipt.ID, stream, "major", "Whole-epic defect")
+			advanceLandingTestMain(t, m, b.Head, b.Base)
+			report, _ = lifecycleResult(t, f.run("--json", "epic", "report", m.epic), "epic.report")
+			reportFact(t, report, "OPEN FINDINGS", "", receipt.ID, stream, b.Head, "stale", "major", "Whole-epic defect")
+			reportFact(t, report, "REVIEWER OPINION", "", "No current whole-epic opinion recorded")
 		})
 	}
 }
