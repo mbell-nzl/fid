@@ -109,6 +109,18 @@ def landing(pr):
     return pr["headRefName"] == EPIC and pr["baseRefName"] == "trunk"
 
 
+def landing_registration_pending(pr, endpoint):
+    if not os.getenv("STUB_DELAY_LANDING_CI") or not landing(pr):
+        return False
+    observed = STATE / f"landing-{pr['number']}-{endpoint}-observed"
+    if observed.exists():
+        return False
+    observed.touch()
+    log("landing-ci-unregistered", endpoint=endpoint, number=pr["number"],
+        head=pr["headRefOid"], base=pr["baseRefOid"])
+    return True
+
+
 def checks(pr):
     if pr["isDraft"] and not landing(pr):
         return []
@@ -204,6 +216,8 @@ def github_api():
         else:
             pr = next(pr for pr in all_prs() if pr["headRefOid"] == head)
             runs = [workflow(pr)] if not pr["isDraft"] or landing(pr) else []
+            if landing_registration_pending(pr, "workflow"):
+                runs = []
         emit({"total_count": len(runs), "runs": runs})
     elif path.startswith("actions/runs/"):
         pr = read_pr(int(parts[2]) - 100)
@@ -230,7 +244,8 @@ def github_api():
         head = parts[1]
         pr = next(pr for pr in all_prs() if pr["headRefOid"] == head)
         if parts[-1] == "check-runs":
-            emit(collection("check_runs", checks(pr)))
+            runs = [] if landing_registration_pending(pr, "checks") else checks(pr)
+            emit(collection("check_runs", runs))
         elif parts[-1] == "status":
             emit(collection("statuses", [], sha=head))
         else:

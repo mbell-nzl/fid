@@ -141,6 +141,80 @@ func landingRemote(t *testing.T, m *epicPermitFixture, head, base string) string
 	return pr.URL
 }
 
+func TestPreApprovalRehearsalLandingCIRegistration(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	head, base := recordEpicHistoryMerge(t, m), m.request.Base
+	pr := landingRemote(t, m, head, base)
+	o := reviewRunOptions(m.f, m.epic)
+	collect := func() (epiclanding.Evidence, error) {
+		return epicwork.CollectLanding(context.Background(), o, m.request.Target.RunID, head, base, pr, m.runner(t))
+	}
+	checkPath := "commits/" + head + "/check-runs?filter=all&per_page=100"
+	workflowPath := "actions/runs?head_sha=" + head + "&per_page=100&page=1&branch=" + url.QueryEscape(m.request.Target.Branch) + "&event=pull_request"
+	greenChecks, greenWorkflow := m.remote[checkPath], m.remote[workflowPath]
+	checks := greenChecks.([]any)[0].(map[string]any)["check_runs"].([]map[string]any)
+	workflow := m.remote["actions/runs/23"].(map[string]any)
+	before := startEventCount(t, m.f.workspace)
+	assertWaiting := func() {
+		t.Helper()
+		plan, err := collect()
+		if err != nil || plan.State != "waiting-ci" || plan.CICurrent || plan.Binding == nil || plan.Binding.Head != head || plan.Binding.Base != base ||
+			len(plan.Records) != 1 || plan.Records[0].Check == nil || !plan.Records[0].Current || len(plan.MissingChecks) != 0 || startEventCount(t, m.f.workspace) != before+1 {
+			t.Fatalf("unregistered CI should wait with only the local check recorded: %+v %v", plan, err)
+		}
+	}
+	// The draft exists before GitHub creates its workflow and check runs.
+	m.remote[checkPath] = practiceCollection("check_runs", []map[string]any{})
+	m.remote[workflowPath] = map[string]any{"total_count": 0, "runs": []any{}}
+	assertWaiting()
+
+	// Registration can be partial even after the workflow starts.
+	m.remote[workflowPath] = greenWorkflow
+	workflow["status"], workflow["conclusion"] = "in_progress", ""
+	m.remote[checkPath] = practiceCollection("check_runs", checks[:1])
+	assertWaiting()
+
+	assertRefused := func(want string) {
+		t.Helper()
+		plan, err := collect()
+		if err == nil || !strings.Contains(err.Error(), want) || plan.CICurrent || startEventCount(t, m.f.workspace) != before+1 {
+			t.Fatalf("expected refusal %q without a CI receipt: %+v %v", want, plan, err)
+		}
+	}
+	// An unsettled workflow must not turn observed failures or invalid
+	// check identities into mere registration delays.
+	checks[0]["conclusion"] = "failure"
+	assertRefused("GitHub check checks: failure")
+	checks[0]["conclusion"] = "success"
+	checks[0]["head_sha"] = base
+	assertRefused("invalid check run identity")
+	checks[0]["head_sha"] = head
+	checks[0]["app"] = map[string]any{"id": 1}
+	assertRefused("missing successful GitHub Actions check checks")
+	checks[0]["app"] = map[string]any{"id": 15368}
+
+	// A completed workflow is decisive, even with missing head checks.
+	workflow["status"], workflow["conclusion"] = "completed", "failure"
+	assertRefused("no successful completion")
+	workflow["conclusion"] = "success"
+	assertRefused("missing successful GitHub Actions check quality")
+	m.remote[checkPath] = greenChecks
+	jobs := m.jobs()
+	m.remote[practiceAttemptJobs] = practiceCollection("jobs", jobs[1:])
+	assertRefused("CI attempt lacks job checks")
+	m.remote[practiceAttemptJobs] = practiceCollection("jobs", jobs)
+
+	plan, err := collect()
+	if err != nil || !plan.CICurrent || len(plan.Records) != 2 || startEventCount(t, m.f.workspace) != before+2 {
+		t.Fatalf("successful CI should produce one receipt on retry: %+v %v", plan, err)
+	}
+	ci := plan.Records[1]
+	if !ci.Current || ci.Binding.Head != head || ci.Binding.Base != base || ci.CI == nil || ci.CI.PR != pr || ci.CI.Result.RunID != 23 || ci.CI.Result.Tree != m.tree || m.remote["pr"].(map[string]any)["isDraft"] != true {
+		t.Fatalf("successful CI should belong to the same draft and endpoints: %+v", ci)
+	}
+}
+
 func TestPreApprovalRehearsalLandingChecksCIAndCurrency(t *testing.T) {
 	t.Parallel()
 	m := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {

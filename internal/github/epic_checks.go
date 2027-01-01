@@ -24,7 +24,8 @@ type epicCheckRun struct {
 // requires all six Actions checks to have passed explicitly. Unfinished runs
 // block even when an older attempt passed. Commit statuses may satisfy other
 // configured checks, but cannot stand in for the six trusted Actions jobs.
-func (client *Client) epicHeadChecks(ctx context.Context, head string, required []string) (map[string]epicCheckRun, error) {
+// Missing jobs may still register while the workflow is unsettled.
+func (client *Client) epicHeadChecks(ctx context.Context, head string, required []string, requireComplete bool) (map[string]epicCheckRun, error) {
 	endpoint := "commits/" + head
 	pages, err := client.epicPages(ctx, endpoint+"/check-runs?filter=all&per_page=100")
 	if err != nil {
@@ -60,7 +61,8 @@ func (client *Client) epicHeadChecks(ctx context.Context, head string, required 
 		passed[name] = true
 	}
 	for _, name := range EpicRequiredChecks() {
-		if !passed[name] || latest[name].App.ID != actionsAppID {
+		run, registered := latest[name]
+		if registered && run.App.ID != actionsAppID || requireComplete && !passed[name] {
 			return nil, fmt.Errorf("missing successful GitHub Actions check %s", name)
 		}
 	}
@@ -68,7 +70,7 @@ func (client *Client) epicHeadChecks(ctx context.Context, head string, required 
 		return nil, err
 	}
 	for _, name := range required {
-		if !passed[name] {
+		if requireComplete && !passed[name] {
 			return nil, fmt.Errorf("missing successful GitHub check %s", name)
 		}
 	}

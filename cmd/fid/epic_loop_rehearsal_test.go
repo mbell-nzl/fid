@@ -24,7 +24,7 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	first, second, base := r.fixture.first, r.fixture.second, r.fixture.base
 	branch, remote := "epic/"+r.fixture.epic, r.fixture.remote
 	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
-	cmd.Dir, cmd.Env = f.workspace, r.env
+	cmd.Dir, cmd.Env = f.workspace, append(r.env, "STUB_DELAY_LANDING_CI=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		for _, path := range agentStderrFiles(t, f.workspace) {
@@ -63,6 +63,10 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 		len(plan.MissingValidations) != 1 || plan.MissingValidations[0].ID != "V1" {
 		t.Fatalf("loop did not collect full evidence for the open landing draft: %+v %v", plan, err)
 	}
+	assertLandingRegistrationWait(t, state, tip, base, string(out))
+	if len(plan.Records) != 2 || plan.Records[1].CI == nil || plan.Records[1].CI.PR != "https://github.com/example/practice/pull/3" || plan.Records[1].Binding.Head != tip || plan.Records[1].Binding.Base != base {
+		t.Fatalf("landing evidence did not come from the retried draft: %+v", plan.Records)
+	}
 	var draft struct {
 		State, HeadRefName, BaseRefName, HeadRefOid string
 		IsDraft                                     bool
@@ -70,6 +74,37 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	if err := json.Unmarshal(mustReadCommandFile(t, filepath.Join(state, "pr-3.json")), &draft); err != nil ||
 		!draft.IsDraft || draft.State != "OPEN" || draft.HeadRefName != branch || draft.BaseRefName != "trunk" || draft.HeadRefOid != tip {
 		t.Fatalf("landing PR was not left as the exact open draft: %+v %v", draft, err)
+	}
+}
+
+func assertLandingRegistrationWait(t *testing.T, state, head, base, output string) {
+	t.Helper()
+	if !strings.Contains(output, "epic landing: waiting for draft CI on "+head) {
+		t.Fatalf("loop did not wait for landing CI registration:\n%s", output)
+	}
+	var drafts int
+	var pending []string
+	for _, raw := range strings.Split(strings.TrimSpace(string(mustReadCommandFile(t, filepath.Join(state, "calls.jsonl")))), "\n") {
+		var row struct {
+			Kind, Endpoint, Head, Base string
+			Number                     int
+		}
+		if err := json.Unmarshal([]byte(raw), &row); err != nil {
+			t.Fatal(err)
+		}
+		switch row.Kind {
+		case "landing-draft":
+			drafts++
+		case "landing-ci-unregistered":
+			if row.Number != 3 || row.Head != head || row.Base != base {
+				t.Fatalf("waited for CI on another draft or endpoints: %+v", row)
+			}
+			pending = append(pending, row.Endpoint)
+		}
+	}
+	slices.Sort(pending)
+	if drafts != 1 || !slices.Equal(pending, []string{"checks", "workflow"}) {
+		t.Fatalf("wanted one draft and both registration delays, got %d drafts and %v", drafts, pending)
 	}
 }
 
