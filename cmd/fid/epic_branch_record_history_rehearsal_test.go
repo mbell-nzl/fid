@@ -399,3 +399,66 @@ func TestPreApprovalRehearsalEpicHistoryOtherPlanRecords(t *testing.T) {
 		t.Fatal("history observation changed the ledger")
 	}
 }
+
+func TestPreApprovalRehearsalUnavailableHistoricalPRAncestryDoesNotStopRun(t *testing.T) {
+	t.Parallel()
+	m, version, main := historicalVersionFixture(t, "hand-off", historicalPhase{beforeRun: true}, "head")
+	pr := m.remote["pr/63"].(map[string]any)
+	pr["state"], pr["baseRefName"], pr["mergedAt"], pr["mergeCommit"] = "MERGED", "trunk", "2026-12-30T10:00:00Z", map[string]any{"oid": version.head}
+	verify := func(runner github.Runner) error {
+		return mergework.VerifyEpicRunForWork(context.Background(), m.options, m.epic, m.request.Target.RunID, runner)
+	}
+	if err := verify(m.runner(t)); err != nil {
+		t.Fatalf("known PR merged before the run refused: %v", err)
+	}
+	objects := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "--path-format=absolute", "--git-path", "objects"))
+	path := filepath.Join(objects, version.head[:2], version.head[2:])
+	object, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := m.runner(t)
+	removed := false
+	unavailable := func(ctx context.Context, args, env []string) github.Result {
+		response := runner(ctx, args, env)
+		if !removed && len(args) > 2 && args[0] == "pr" && args[1] == "view" && args[2] == "63" {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			removed = true
+		}
+		return response
+	}
+	before := startEventCount(t, m.f.workspace)
+	refused := verify(unavailable)
+	if !removed || refused == nil || !strings.Contains(refused.Error(), "cannot establish ancestry") {
+		t.Fatalf("expected refusal with unavailable historical PR ancestry: %v", refused)
+	}
+	if err := os.WriteFile(path, object, 0444); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(m.runner(t)); err != nil {
+		t.Fatalf("restored pre-run history should resume verification: %v", err)
+	}
+	if startEventCount(t, m.f.workspace) != before {
+		t.Fatal("unavailable Git history was recorded as a history violation")
+	}
+	assertRunCurrent(t, m)
+
+	unrelated := practiceHistoryCommit(t, m, version.head+"^{tree}", "Unrelated PR merge history")
+	pr["mergeCommit"] = map[string]any{"oid": unrelated}
+	newer := practiceHistoryCommit(t, m, main+"^{tree}", "Independent default advance", main)
+	fetched := false
+	duringFetch := func(ctx context.Context, args, env []string) github.Result {
+		response := runner(ctx, args, env)
+		if !fetched && len(args) > 2 && args[0] == "pr" && args[1] == "view" && args[2] == "63" {
+			setHistoricalMain(t, m, newer)
+			fetched = true
+		}
+		return response
+	}
+	if err := verify(duringFetch); !fetched || err == nil || !strings.Contains(err.Error(), "merged as unaccounted commit") {
+		t.Fatalf("unrelated earlier PR ancestry escaped detection: %v, fetched=%v", err, fetched)
+	}
+	assertRunStopped(t, m, historicalPR, unrelated, "withdraw")
+}

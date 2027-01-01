@@ -22,7 +22,12 @@ import (
 // gate must confirm both tips and inspect the remaining PRs before use.
 // HistoryError reports a positively identified unaccounted change, rather
 // than an unavailable observation. It warrants a durable run stop.
-type HistoryError struct{ Message string }
+type HistoryError struct {
+	Message string
+	// Wrong-target PR observations are independent of tracking tips and
+	// cannot be accounted for by a merge receipt into the epic branch.
+	WrongTargetPR bool
+}
 
 func (e *HistoryError) Error() string { return e.Message }
 func historyErrorf(format string, args ...any) error {
@@ -237,14 +242,9 @@ func (h *BranchHistory) readCheckedHeads(q reviewrecord.Queryer, run epicrun.Per
 // AccountMain compares immutable Git commits from the captured history. Its
 // replay comparisons can be expensive and must run outside the ledger lock.
 func (h BranchHistory) AccountMain(root string) error {
-	common, err := historyGit(root, "merge-base", h.Start, h.Default.Commit)
+	common, err := historyMergeBase(root, h.Start, h.Default.Commit)
 	if err != nil {
-		// CaptureBranchHistory requires complete history. Git's merge-base
-		// exit status 1 means the two commits have no common ancestor.
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-			return fmt.Errorf("cannot establish %s history at %s from run base %s: %w", h.Default.Ref, h.Default.Commit, h.Start, err)
-		}
+		return fmt.Errorf("cannot establish %s history at %s from run base %s: %w", h.Default.Ref, h.Default.Commit, h.Start, err)
 	}
 	if common != h.Start {
 		return historyErrorf("%s at %s no longer descends from run base %s; reconcile the run", h.Default.Ref, h.Default.Commit, h.Start)
@@ -310,7 +310,7 @@ func (h BranchHistory) CheckPRs(ctx context.Context, root string, client *github
 		current := record.Target != nil && record.Target.RunID == h.RunID
 		if !pr.Merged {
 			if pr.State == "OPEN" && (pr.BaseRef == defaultBranch || current && pr.BaseRef != epicBranch) {
-				return historyErrorf("task %s PR %s base-branch mismatch: expected %s, got %s; reconcile the run", record.TaskID, record.PR, h.Epic.Ref, pr.BaseRef)
+				return &HistoryError{WrongTargetPR: true, Message: fmt.Sprintf("task %s PR %s base-branch mismatch: expected %s, got %s; reconcile the run", record.TaskID, record.PR, h.Epic.Ref, pr.BaseRef)}
 			}
 			continue
 		}
@@ -320,14 +320,28 @@ func (h BranchHistory) CheckPRs(ctx context.Context, root string, client *github
 			if pr.BaseRef != defaultBranch {
 				continue
 			}
-			common, err := historyGit(root, "merge-base", h.Start, pr.MergeCommit)
-			if err == nil && common == pr.MergeCommit {
+			common, err := historyMergeBase(root, h.Start, pr.MergeCommit)
+			if err != nil {
+				return fmt.Errorf("cannot establish ancestry of task %s PR %s merge %s from run base %s: %w", record.TaskID, record.PR, pr.MergeCommit, h.Start, err)
+			}
+			if common == pr.MergeCommit {
 				continue
 			}
 		}
-		return historyErrorf("task %s PR %s merged as unaccounted commit %s into %s; reconcile the run", record.TaskID, record.PR, pr.MergeCommit, pr.BaseRef)
+		return &HistoryError{WrongTargetPR: pr.BaseRef != epicBranch, Message: fmt.Sprintf("task %s PR %s merged as unaccounted commit %s into %s; reconcile the run", record.TaskID, record.PR, pr.MergeCommit, pr.BaseRef)}
 	}
 	return nil
+}
+
+// CaptureBranchHistory requires complete history. merge-base exit status 1
+// means no common ancestor; other failures leave ancestry unavailable.
+func historyMergeBase(root, a, b string) (string, error) {
+	common, err := historyGit(root, "merge-base", a, b)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	return common, err
 }
 
 func historyGit(root string, args ...string) (string, error) {

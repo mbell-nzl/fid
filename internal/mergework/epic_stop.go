@@ -74,14 +74,14 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 		if err != nil {
 			return journal.Event{}, err
 		}
-		run := epicrun.Approved(*open, approvals)
-		if run.ApprovalID != stop.ApprovalID {
-			return journal.Event{}, fmt.Errorf("epic run approval changed before recording the stop")
-		}
-		// History accounting depends on the captured branch and ledger state.
-		// Red CI is evidence about an exact, remotely confirmed commit. It
-		// must stop the run even if another fetch has since advanced the refs.
-		if stop.Kind == epicrun.HistoryViolation {
+		// Only graph and receipt accounting depend on the current approval
+		// and fetched branch tips. Confirmed CI and wrong-target PR facts
+		// remain violations of the same run after a fetch or re-approval.
+		if broken != nil && !broken.WrongTargetPR {
+			run := epicrun.Approved(*open, approvals)
+			if run.ApprovalID != stop.ApprovalID {
+				return journal.Event{}, fmt.Errorf("epic run approval changed before recording the stop")
+			}
 			main, err := policy.DefaultSource(o.WorkspaceRoot)
 			if err != nil {
 				return journal.Event{}, err
@@ -99,7 +99,7 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 			return journal.Event{}, err
 		}
 		stop.At = w.at
-		if err := stop.Validate(run); err != nil {
+		if err := stop.Validate(*open, approvals); err != nil {
 			return journal.Event{}, err
 		}
 		raw, err := journal.MarshalCanonicalJSON(stop)

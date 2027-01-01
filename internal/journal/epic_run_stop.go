@@ -47,5 +47,5 @@ func validateEpicRunStop(tx *sql.Tx, event Event) error {
 	if err != nil {
 		return err
 	}
-	return stop.Validate(epicrun.Approved(*open, history))
+	return stop.Validate(*open, history)
 }

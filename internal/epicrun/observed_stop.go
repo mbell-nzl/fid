@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/epicplan"
@@ -33,8 +34,15 @@ type ObservedStop struct {
 
 var stopOID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-func (s ObservedStop) Validate(run Permission) error {
-	if s.ID == "" || s.RunID != run.ID || s.ApprovalID != run.ApprovalID || s.Repository != run.Repository || s.Default.Ref != run.Base.Ref || s.Epic.Ref != "origin/"+run.Branch || !stopOID.MatchString(s.Default.Commit) || !stopOID.MatchString(s.Epic.Commit) || !policy.Allows(s.Actor, policy.WorkSet) || strings.TrimSpace(s.Reason) == "" {
+// Validate checks the approval that was in force when the observation was
+// made. A later approval of the same run does not erase external failures.
+func (s ObservedStop) Validate(run Record, history []Reapproval) error {
+	if s.ApprovalID != run.ID && !slices.ContainsFunc(history, func(a Reapproval) bool {
+		return a.RunID == run.ID && a.ID == s.ApprovalID
+	}) {
+		return fmt.Errorf("epic stop approval is not recorded for the run")
+	}
+	if s.ID == "" || s.RunID != run.ID || s.Repository != run.Repository || s.Default.Ref != run.Base.Ref || s.Epic.Ref != "origin/"+run.Branch || !stopOID.MatchString(s.Default.Commit) || !stopOID.MatchString(s.Epic.Commit) || !policy.Allows(s.Actor, policy.WorkSet) || strings.TrimSpace(s.Reason) == "" {
 		return fmt.Errorf("epic stop differs from the current run or has incomplete observations")
 	}
 	switch s.Kind {
