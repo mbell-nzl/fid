@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/doneeval"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicreview"
-	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/journal"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
@@ -38,8 +39,11 @@ func TestPreApprovalRehearsalLandingReviewIndependence(t *testing.T) {
 	if approved.err != nil {
 		t.Fatalf("pre-approval: %#v", approved)
 	}
-	o := reviewRunOptions(f, epic)
-	b := *readLandingEvidence(t, o).Binding
+	run := decodeCanonicalResult(t, approved.stdout)["run"].(map[string]any)
+	runID := run["id"].(string)
+	head := run["base"].(map[string]any)["commit"].(string)
+	tree := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", head+"^{tree}"))
+	b := epicrecord.LandingBinding{EpicID: epic, RunID: runID, ApprovalID: runID, Head: head, Base: head, Tree: tree}
 
 	firstHold := claimReportTask(t, f, epic, first)
 	cases := landingTaskSessions(t, f, epic, first, firstHold, "agent:builder", "first", b.Head, 63)
@@ -66,39 +70,22 @@ func TestPreApprovalRehearsalLandingReviewIndependence(t *testing.T) {
 	for _, stream := range []string{epicreview.Primary, epicreview.Separate, epicreview.Judge} {
 		for _, tc := range cases {
 			in := landingReviewInput(stream, tc.actor, tc.session)
-			_, err := epicwork.RecordLandingReview(o, b, in)
+			err := dryRunLandingSession(t, f, b, in)
 			if err == nil || !strings.Contains(err.Error(), tc.want+" "+tc.task) || startEventCount(t, f.workspace) != before {
 				t.Fatalf("%s/%s (%s, session %s): expected %q without a journal write, got %v", stream, tc.name, tc.task, tc.session, tc.want+" "+tc.task, err)
 			}
 		}
 		assertFreshLandingSessions(t, f, b, stream, unrelated)
-		// A task reviewer actor can return in a fresh session.
-		recordWholeReview(t, o, b, stream, "agent:reviewer", "fresh-"+stream)
-		before++
-		if stream == epicreview.Separate {
-			if _, err := epicwork.RecordLandingRollback(o, b, "Revert the epic merge."); err != nil {
-				t.Fatal(err)
-			}
-			before++
-		}
-		if startEventCount(t, f.workspace) != before {
-			t.Fatalf("fresh %s did not append the expected receipt", stream)
-		}
+		assertFreshLandingSessions(t, f, b, stream, []landingSessionCase{{name: "fresh reviewer", actor: "agent:reviewer", session: "fresh-" + stream}})
 	}
+	// The detailed session histories above are still unmerged. The exact
+	// review boundary must refuse even independent sessions until they finish.
+	// Exercise successful independent admission on a separate finished epic.
+	_, o, finished := finishedReviewFixture(t)
+	completeLandingReviews(t, o, finished, "fresh")
 	if !readLandingEvidence(t, o).Complete {
 		t.Fatal("fresh independent reviews did not complete the evidence")
 	}
-	// Exercise the live writer with the unrelated usage and waiting keys
-	// too. Use a new head so the three completed receipts above are stale
-	// while their sessions remain recorded.
-	head := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "HEAD"))
-	identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/epic/"+epic, head)
-	next := *readLandingEvidence(t, o).Binding
-	if next.Head == b.Head {
-		t.Fatal("expected a new binding for unrelated live receipts")
-	}
-	recordWholeReview(t, o, next, epicreview.Primary, "agent:alias", "outside-usage-session")
-	recordWholeReview(t, o, next, epicreview.Separate, "agent:alias", "outside-waiting-session")
 }
 
 func landingTaskSessions(t *testing.T, f *statusFixture, epic, task, hold, actor, prefix, base string, pr int64) []landingSessionCase {
@@ -303,9 +290,20 @@ func landingReviewUnrelatedBuilder(t *testing.T, f *statusFixture) (*statusFixtu
 	return &other, task, claimed["hold"].(map[string]any)["id"].(string)
 }
 
-// Dry-run the real journal admission to test each allowed session
-// at the same binding, where only one actual receipt of each kind can exist.
-func assertFreshLandingSessions(t *testing.T, f *statusFixture, b epicreview.Binding, stream string, cases []landingSessionCase) {
+// Dry-run the actual journal gate using the full review format. For these
+// unfinished task histories, a fresh session reaches the task-boundary
+// refusal, while an associated session must be refused for its association.
+func assertFreshLandingSessions(t *testing.T, f *statusFixture, b epicrecord.LandingBinding, stream string, cases []landingSessionCase) {
+	t.Helper()
+	for _, tc := range cases {
+		input := landingReviewInput(stream, tc.actor, tc.session)
+		if err := dryRunLandingSession(t, f, b, input); err == nil || !strings.Contains(err.Error(), "epic update must wait for task") {
+			t.Fatalf("%s/%s fresh session %s did not reach the task-boundary gate: %v", stream, tc.name, tc.session, err)
+		}
+	}
+}
+
+func dryRunLandingSession(t *testing.T, f *statusFixture, b epicrecord.LandingBinding, input reviewrecord.Input) error {
 	t.Helper()
 	q, err := reviewwork.OpenProjection(f.workspace)
 	if err != nil {
@@ -313,19 +311,9 @@ func assertFreshLandingSessions(t *testing.T, f *statusFixture, b epicreview.Bin
 	}
 	defer func() { _ = q.Close() }()
 	at := f.clock().UTC().Truncate(time.Second)
-	for _, tc := range cases {
-		input := landingReviewInput(stream, tc.actor, tc.session)
-		record := epicreview.Record{ID: "ELR-unrelated", Kind: stream, Binding: b, Review: &input, RecordedBy: "agent:loop", At: at.Format(time.RFC3339)}
-		effect, err := journal.EpicLandingReviewEffect(record)
-		if err != nil {
-			t.Fatal(err)
-		}
-		event := journal.Event{EventSchema: journal.EventSchemaV2, EventType: journal.EpicLandingReviewFamily, CommandName: journal.EpicLandingReviewFamily,
-			Aggregate: journal.Aggregate{Type: "epic-landing-review", ID: record.ID, Sequence: 1}, OccurredAt: at,
-			ActorV2: journal.EventActor{ActorType: "agent", ActorID: "loop", Producer: "fid-standalone", ProvenanceRef: "project-local-attribution"},
-			Effects: []journal.Effect{effect}}
-		if err := journal.DryRunProjectEvent(q, event); err != nil {
-			t.Fatalf("%s/%s fresh session %s was refused: %v", stream, tc.name, tc.session, err)
-		}
+	record := epicreview.Record{ID: "ELR-session", Kind: input.Stream, Binding: epicreview.ReviewBinding(b), Landing: &b, Review: &input, RecordedBy: "agent:loop", At: at.Format(time.RFC3339)}
+	if input.Stream == epicreview.Primary {
+		record.Assessment = &epicreview.Assessment{Commits: map[string]string{}, LaterValidations: map[string]epicreview.LaterAssessment{}, CheckEffect: "not-weakened", CheckReason: "Same checks", Rollback: rehearsalRollback}
 	}
+	return journal.DryRunProjectEvent(q, landingReviewEvent(t, record))
 }

@@ -10,7 +10,7 @@ import (
 )
 
 func (r *reportReader) reportLandingReviews(run *epicrun.View) error {
-	evidence, err := readLandingReviewsAt(r.conn, r.root, run, r.landing)
+	evidence, err := readLandingReviewsAt(r.conn, run, r.landing)
 	if err != nil {
 		return err
 	}
@@ -19,7 +19,7 @@ func (r *reportReader) reportLandingReviews(run *epicrun.View) error {
 	for _, receipt := range evidence.Records {
 		state := "stale"
 		if receipt.Current {
-			state = "current for observed head"
+			state = "current for observed landing binding"
 		} else if evidence.Binding == nil {
 			state = "currency unavailable"
 		}

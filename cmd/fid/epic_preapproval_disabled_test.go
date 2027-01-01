@@ -94,17 +94,18 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 	})
 	const reviewID = "ELR-historical"
 	binding := epicreview.Binding{EpicID: epic, RunID: original.ID, ApprovalID: original.ID, Head: original.Base.Commit}
-	var rollback epicreview.Record
 	writeHistoricalBlockerEvent(t, f, journal.EpicLandingReviewFamily, journal.EpicLandingReviewFamily, "epic-landing-review", reviewID, func(q *sql.DB, lock *journal.WriteLock, e journal.Event) error {
-		rollback = epicreview.Record{ID: reviewID, Kind: epicreview.Rollback, Binding: binding, Rollback: "Revert the epic merge.",
+		rollback := epicreview.Record{ID: reviewID, Kind: epicreview.Rollback, Binding: binding, Rollback: "Revert the epic merge.",
 			RecordedBy: "human:mark", At: e.OccurredAt.Format(time.RFC3339)}
 		effect, err := journal.EpicLandingReviewEffect(rollback)
 		if err != nil {
 			return err
 		}
 		e.Effects = []journal.Effect{effect}
-		_, err = journal.CommitEvent(lock, q, e)
-		return err
+		if err := journal.DryRunProjectEvent(q, e); err == nil || !strings.Contains(err.Error(), "earlier rehearsal build") {
+			t.Fatalf("disabled build admitted a head-only landing review: %v", err)
+		}
+		return nil
 	})
 	newCommit := commitPlanDocument(t, f, path, "New brief\n")
 	addPlanCriterion(t, f, subtask, "Changed requirement in disabled run", 1)
@@ -152,7 +153,7 @@ func TestPreApprovalDisabledAfterRecovery(t *testing.T) {
 			t.Fatalf("recovered approval history = %+v, %v; want %+v", history, err, reapproved)
 		}
 		reviews, err := epicwork.ReadLandingReviews(epicwork.Options{WorkspaceRoot: root, MigrationsFS: fidmigrations.FS, EpicID: epic})
-		if err != nil || reviews.Complete || reviews.Binding != nil || len(reviews.Records) != 1 || reviews.Records[0].Current || !reflect.DeepEqual(reviews.Records[0].Record, rollback) {
+		if err != nil || reviews.Complete || reviews.Binding != nil || len(reviews.Records) != 0 {
 			t.Fatalf("disabled recovery changed or counted the landing review: %+v, %v", reviews, err)
 		}
 		taskView, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "show", task), "issue.show")

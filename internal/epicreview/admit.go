@@ -9,9 +9,9 @@ import (
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
-// Admit is used for live append, journal replay and archive import. The
-// writer observes the branch tip locally; historical admission needs only
-// the recorded commit identity and the plan and review history at this event.
+// Admit validates the recorded binding, review order and independence for
+// live append, replay and import. The journal separately verifies the named
+// landing check, CI and validation receipts against their frozen policy.
 func Admit(q reviewrecord.Queryer, r Record) error {
 	if err := r.Validate(); err != nil {
 		return err
@@ -20,11 +20,6 @@ func Admit(q reviewrecord.Queryer, r Record) error {
 	run, err := epicrun.ValidateRecordedApproval(q, b.EpicID, b.RunID, b.ApprovalID)
 	if err != nil {
 		return err
-	}
-	if r.Landing != nil {
-		if err := admitPage(q, run, r); err != nil {
-			return err
-		}
 	}
 	// Session independence spans every run of the epic. Only receipts for the
 	// exact binding count toward evidence for the current landing.
@@ -35,13 +30,11 @@ func Admit(q reviewrecord.Queryer, r Record) error {
 	}
 	current := map[string]Record{}
 	for _, prior := range records {
-		if prior.Binding == b {
+		if sameLanding(prior, r) {
 			if prior.Kind == r.Kind {
-				return fmt.Errorf("epic %s already recorded for this approval and head", r.Kind)
+				return fmt.Errorf("epic %s already recorded for this landing binding", r.Kind)
 			}
-			if sameLanding(prior, r) {
-				current[prior.Kind] = prior
-			}
+			current[prior.Kind] = prior
 		}
 		if r.Review != nil && prior.Review != nil && r.Review.Reviewer.SessionID == prior.Review.Reviewer.SessionID {
 			return fmt.Errorf("whole-epic review requires a fresh session")
@@ -52,25 +45,19 @@ func Admit(q reviewrecord.Queryer, r Record) error {
 			return err
 		}
 	}
-	if r.Landing != nil && r.Kind != nextReview(current) {
+	if err := admitPage(q, run, r); err != nil {
+		return err
+	}
+	if r.Kind != nextReview(current) {
 		return fmt.Errorf("whole-epic review expected %s before %s", nextReview(current), r.Kind)
 	}
-	if r.Landing != nil && r.Kind == Rollback && r.Rollback != current[Primary].Assessment.Rollback {
+	if r.Kind == Rollback && r.Rollback != current[Primary].Assessment.Rollback {
 		return fmt.Errorf("rollback differs from the primary reviewer's plan")
-	}
-	if r.Kind == Separate && !approved(current[Primary]) {
-		return fmt.Errorf("separate epic review requires an approving primary review of this head")
-	}
-	if r.Kind == Judge && !reviewsComplete(current) {
-		return fmt.Errorf("epic judge requires two approving reviews and rollback evidence for this head")
 	}
 	return nil
 }
 
 func sameLanding(a, b Record) bool {
-	if a.Landing == nil || b.Landing == nil {
-		return a.Landing == nil && b.Landing == nil
-	}
 	return *a.Landing == *b.Landing
 }
 

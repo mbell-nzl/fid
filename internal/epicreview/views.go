@@ -18,9 +18,9 @@ type View struct {
 }
 
 type Evidence struct {
-	Binding  *Binding `json:"binding,omitempty"`
-	Records  []View   `json:"records"`
-	Complete bool     `json:"complete"`
+	Binding  *epicrecord.LandingBinding `json:"binding,omitempty"`
+	Records  []View                     `json:"records"`
+	Complete bool                       `json:"complete"`
 }
 
 func decodeRecord(raw string) (Record, error) {
@@ -28,7 +28,13 @@ func decodeRecord(raw string) (Record, error) {
 	if err := json.Unmarshal([]byte(raw), &r); err != nil {
 		return r, err
 	}
-	return r, r.Validate()
+	if err := r.Validate(); err != nil {
+		return r, err
+	}
+	if r.Evidence == nil {
+		return r, fmt.Errorf("epic landing review %s lacks frozen evidence from an earlier rehearsal build; use a fresh rehearsal ledger", r.ID)
+	}
+	return r, nil
 }
 
 func read(q reviewrecord.Queryer, runID string) ([]Record, error) {
@@ -76,8 +82,8 @@ func readAnswer(q reviewrecord.Queryer, judgeID string) (*Answer, error) {
 
 // Visible returns a receipt safe for human and JSON output. Even provenance,
 // reviewer attribution and verification text from a sealed judge are hidden.
-func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
-	v := View{Record: r, Current: current != nil && r.Binding == *current}
+func Visible(q reviewrecord.Queryer, r Record, current *epicrecord.LandingBinding) (View, error) {
+	v := View{Record: r, Current: current != nil && r.Landing != nil && *r.Landing == *current}
 	if r.Kind != Judge {
 		return v, nil
 	}
@@ -101,32 +107,22 @@ func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
 // current binding. A nil binding (for example, offline or paused) counts none.
 // Completeness is evidence presence; it does not authorize landing or expose
 // the judge's verdict.
-func Read(q reviewrecord.Queryer, runID string, current *Binding, landing *epicrecord.LandingBinding) (Evidence, error) {
+func Read(q reviewrecord.Queryer, runID string, current *epicrecord.LandingBinding) (Evidence, error) {
 	result := Evidence{Binding: current, Records: []View{}}
 	records, err := read(q, runID)
 	if err != nil {
 		return Evidence{}, err
 	}
-	counting, legacy := map[string]Record{}, map[string]Record{}
+	counting := map[string]Record{}
 	for _, r := range records {
 		visible, err := Visible(q, r, current)
 		if err != nil {
 			return Evidence{}, err
 		}
-		if r.Landing != nil {
-			visible.Current = visible.Current && landing != nil && *landing == *r.Landing
-		}
 		result.Records = append(result.Records, visible)
 		if visible.Current {
-			if r.Landing == nil {
-				legacy[r.Kind] = r
-			} else {
-				counting[r.Kind] = r
-			}
+			counting[r.Kind] = r
 		}
-	}
-	if len(counting) == 0 {
-		counting = legacy
 	}
 	result.Complete = reviewsComplete(counting) && counting[Judge].ID != ""
 	return result, nil

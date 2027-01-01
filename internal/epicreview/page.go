@@ -10,6 +10,8 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/handoffrecord"
+	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -117,9 +119,8 @@ func ReadPage(q reviewrecord.Queryer, root string, b epicrecord.LandingBinding, 
 	}
 	p.Records = []View{}
 	current := map[string]Record{}
-	binding := ReviewBinding(b)
 	for _, r := range records {
-		if r.Landing == nil || *r.Landing != b {
+		if *r.Landing != b {
 			continue
 		}
 		if err := p.CheckProfiles(r.Review); err != nil {
@@ -130,7 +131,7 @@ func ReadPage(q reviewrecord.Queryer, root string, b epicrecord.LandingBinding, 
 				return p, err
 			}
 		}
-		v, err := Visible(q, r, &binding)
+		v, err := Visible(q, r, &b)
 		if err != nil {
 			return p, err
 		}
@@ -139,6 +140,10 @@ func ReadPage(q reviewrecord.Queryer, root string, b epicrecord.LandingBinding, 
 	}
 	p.Next = nextReview(current)
 	return p, nil
+}
+
+func RequiredProfiles(paths []string, effective policy.Effective) ([]string, error) {
+	return reviewrecord.RequiredProfiles(handoffrecord.Record{Lane: "assured", ChangedPaths: paths}, effective)
 }
 
 func (p Page) CheckProfiles(in *reviewrecord.Input) error {

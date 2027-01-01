@@ -13,19 +13,18 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/policysnapshot"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
-// RecordLandingReview records an attributed primary, separate or judge review
-// of the epic's exact locally observed branch tip. Its result is safe to show
-// to the person even when the input is a sealed judge verdict.
+// RecordLandingReview refuses the obsolete head-only rehearsal input.
+// Current callers submit the full landing binding with SubmitLandingReview.
 func RecordLandingReview(o Options, b epicreview.Binding, in reviewrecord.Input) (epicreview.View, error) {
 	return writeLandingReview(o, epicreview.Record{Binding: b, Kind: in.Stream, Review: &in})
 }
 
-// RecordLandingRollback records the rollback plan for the same binding as
-// the reviews. It is required regardless of any task waivers or lane policy.
+// RecordLandingRollback refuses the obsolete head-only rehearsal input.
 func RecordLandingRollback(o Options, b epicreview.Binding, rollback string) (epicreview.View, error) {
 	return writeLandingReview(o, epicreview.Record{Binding: b, Kind: epicreview.Rollback, Rollback: rollback})
 }
@@ -59,12 +58,6 @@ func requireLandingReview(q reviewrecord.Queryer, root string, r epicreview.Reco
 			return fmt.Errorf("whole-epic reviews require current check validation %s", v.ID)
 		}
 	}
-	if r.Kind != plan.WholeReview.Next {
-		return fmt.Errorf("whole-epic review expected %s before %s", plan.WholeReview.Next, r.Kind)
-	}
-	if err := plan.WholeReview.CheckProfiles(r.Review); err != nil {
-		return err
-	}
 	if r.Assessment != nil {
 		return r.Assessment.CheckCommits(plan.WholeReview.Commits)
 	}
@@ -74,6 +67,9 @@ func requireLandingReview(q reviewrecord.Queryer, root string, r epicreview.Reco
 func writeLandingReview(o Options, record epicreview.Record) (epicreview.View, error) {
 	if err := epicrun.RequireEnabled(); err != nil {
 		return epicreview.View{}, err
+	}
+	if record.Landing == nil {
+		return epicreview.View{}, fmt.Errorf("head-only epic landing reviews are from an earlier rehearsal build; use the exact landing binding")
 	}
 	if !policy.Allows(o.Actor, policy.WorkSet) || record.Binding.EpicID != o.EpicID {
 		return epicreview.View{}, fmt.Errorf("epic landing review requires a work actor and matching epic")
@@ -99,10 +95,8 @@ func writeLandingReview(o Options, record epicreview.Record) (epicreview.View, e
 		if record.Binding != binding {
 			return fmt.Errorf("epic landing review requires the current approval and branch head")
 		}
-		if record.Landing != nil {
-			if err := requireLandingReview(q, o.WorkspaceRoot, record); err != nil {
-				return err
-			}
+		if err := requireLandingReview(q, o.WorkspaceRoot, record); err != nil {
+			return err
 		}
 		record.ID, err = journal.GenerateID("ELR", func(id string) (bool, error) {
 			var exists bool
@@ -114,11 +108,17 @@ func writeLandingReview(o Options, record epicreview.Record) (epicreview.View, e
 		}
 		at := o.now()
 		record.RecordedBy, record.At = o.Actor, at.Format(time.RFC3339)
+		if err := epicreview.Admit(q, record); err != nil {
+			return err
+		}
+		if err := bindReviewEvidence(lock, q, o.WorkspaceRoot, &record, at); err != nil {
+			return err
+		}
 		effect, err := journal.EpicLandingReviewEffect(record)
 		if err != nil {
 			return err
 		}
-		result, err = epicreview.Visible(q, record, &binding)
+		result, err = epicreview.Visible(q, record, record.Landing)
 		if err != nil {
 			return err
 		}
@@ -136,6 +136,25 @@ func writeLandingReview(o Options, record epicreview.Record) (epicreview.View, e
 	return result, nil
 }
 
+func bindReviewEvidence(lock *journal.WriteLock, q *sql.DB, root string, r *epicreview.Record, at time.Time) error {
+	loaded, err := policy.Load(root)
+	if err != nil {
+		return err
+	}
+	if loaded.Source.Commit != r.Landing.Base {
+		return fmt.Errorf("default branch changed while recording whole-epic review")
+	}
+	if err := policysnapshot.Ensure(lock, q, loaded, at); err != nil {
+		return err
+	}
+	evidence, _, err := epiclanding.ReviewEvidence(q, *r.Landing)
+	if err != nil {
+		return err
+	}
+	r.Evidence = &evidence
+	return nil
+}
+
 func landingReviewBinding(root string, run epicrun.Permission) (epicreview.Binding, error) {
 	source, err := policy.ComparisonSource(root, run.Target())
 	if err != nil {
@@ -145,8 +164,8 @@ func landingReviewBinding(root string, run epicrun.Permission) (epicreview.Bindi
 }
 
 // ReadLandingReviews presents the latest run's history. Only evidence for
-// the current approval and locally known epic tip can count. If those facts
-// are unavailable, the history remains readable with no current receipts.
+// the current approval, both locally known tips and tested tree can count.
+// If those facts are unavailable, the history remains readable with no current receipts.
 func ReadLandingReviews(o Options) (epicreview.Evidence, error) {
 	q, cleanup, err := journal.OpenReadOnlyProjection(o.WorkspaceRoot, o.MigrationsFS)
 	if err != nil {
@@ -172,23 +191,14 @@ func readLandingReviews(q reviewrecord.Queryer, root string, view *epicrun.View)
 			landing = &b
 		}
 	}
-	return readLandingReviewsAt(q, root, view, landing)
+	return readLandingReviewsAt(q, view, landing)
 }
 
 // The report supplies the same landing binding it used for its check and CI
-// facts. Head-only historical reviews keep their locally observed currency.
-func readLandingReviewsAt(q reviewrecord.Queryer, root string, view *epicrun.View, landing *epicrecord.LandingBinding) (epicreview.Evidence, error) {
+// facts. Only full landing bindings can count.
+func readLandingReviewsAt(q reviewrecord.Queryer, view *epicrun.View, landing *epicrecord.LandingBinding) (epicreview.Evidence, error) {
 	if view == nil {
 		return epicreview.Evidence{Records: []epicreview.View{}}, nil
 	}
-	var current *epicreview.Binding
-	if landing != nil {
-		b := epicreview.ReviewBinding(*landing)
-		current = &b
-	} else if view.State == "current" {
-		if b, err := landingReviewBinding(root, epicrun.Approved(view.Run, view.Reapprovals)); err == nil {
-			current = &b
-		}
-	}
-	return epicreview.Read(q, view.Run.ID, current, landing)
+	return epicreview.Read(q, view.Run.ID, landing)
 }

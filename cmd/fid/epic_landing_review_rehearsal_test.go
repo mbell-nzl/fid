@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/gittest"
@@ -46,13 +47,65 @@ func readLandingEvidence(t *testing.T, o epicwork.Options) epicreview.Evidence {
 	return result
 }
 
-func recordWholeReview(t *testing.T, o epicwork.Options, b epicreview.Binding, stream, actor, session string) epicreview.View {
+const rehearsalRollback = "Revert the epic merge commit."
+
+func collectReviewFixture(t *testing.T, m *epicPermitFixture, head, base string) epicrecord.LandingBinding {
 	t.Helper()
-	result, err := epicwork.RecordLandingReview(o, b, landingReviewInput(stream, actor, session))
+	o := reviewRunOptions(m.f, m.epic)
+	pr := landingRemote(t, m, head, base)
+	plan, err := epicwork.CollectLanding(t.Context(), o, m.request.Target.RunID, head, base, pr, m.runner(t))
+	if err != nil || plan.Binding == nil || !plan.CICurrent || len(plan.MissingChecks) != 0 {
+		t.Fatalf("collect review evidence: %+v %v", plan, err)
+	}
+	return *plan.Binding
+}
+
+func finishedReviewFixture(t *testing.T, policyEdits ...func(string) string) (*epicPermitFixture, epicwork.Options, epicrecord.LandingBinding) {
+	t.Helper()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true, policyEdits...)
+	head, base := recordEpicHistoryMerge(t, m), m.request.Base
+	return m, reviewRunOptions(m.f, m.epic), collectReviewFixture(t, m, head, base)
+}
+
+func rehearsalSubmission(t *testing.T, o epicwork.Options, b epicrecord.LandingBinding, in reviewrecord.Input) epicreview.Submission {
+	t.Helper()
+	s := epicreview.Submission{Binding: b, Review: &in}
+	if in.Stream != epicreview.Primary {
+		return s
+	}
+	plan, err := epicwork.LandingPlan(o, b.RunID)
+	if err != nil || plan.WholeReview == nil {
+		t.Fatalf("read primary review inputs: %+v %v", plan, err)
+	}
+	a := epicreview.Assessment{Commits: map[string]string{}, LaterValidations: map[string]epicreview.LaterAssessment{}, CheckEffect: "not-weakened", CheckReason: "All checks still run", Rollback: rehearsalRollback}
+	for _, commit := range plan.WholeReview.Commits {
+		a.Commits[commit] = "Reviewed epic commit"
+	}
+	for _, v := range plan.WholeReview.ApprovedPlan.Validations {
+		if v.AfterLanding != "" {
+			a.LaterValidations[v.ID] = epicreview.LaterAssessment{Confirmed: true, Reason: v.AfterLanding}
+		}
+	}
+	s.Assessment = &a
+	return s
+}
+
+func submitWholeReview(t *testing.T, o epicwork.Options, b epicrecord.LandingBinding, in reviewrecord.Input) (epicreview.View, error) {
+	t.Helper()
+	return epicwork.SubmitLandingReview(o, b.RunID, rehearsalSubmission(t, o, b, in))
+}
+
+func submitWholeRollback(o epicwork.Options, b epicrecord.LandingBinding, plan string) (epicreview.View, error) {
+	return epicwork.SubmitLandingReview(o, b.RunID, epicreview.Submission{Binding: b, Rollback: plan})
+}
+
+func recordWholeReview(t *testing.T, o epicwork.Options, b epicrecord.LandingBinding, stream, actor, session string) epicreview.View {
+	t.Helper()
+	result, err := submitWholeReview(t, o, b, landingReviewInput(stream, actor, session))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Kind != stream || result.Binding != b || result.ID == "" || !result.Current {
+	if result.Kind != stream || result.Landing == nil || *result.Landing != b || result.ID == "" || !result.Current {
 		t.Fatalf("whole-epic receipt not bound to the review request: %+v", result)
 	}
 	return result
@@ -62,27 +115,28 @@ func TestPreApprovalRehearsalLandingReviewEvidence(t *testing.T) {
 	t.Parallel()
 	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
 	o := reviewRunOptions(m.f, m.epic)
-	b := epicreview.Binding{EpicID: m.epic, RunID: m.request.Target.RunID, ApprovalID: m.request.Target.RunID, Head: m.request.Base}
 	before := readLandingEvidence(t, o)
-	if before.Complete || len(before.Records) != 0 || before.Binding == nil || *before.Binding != b {
+	if before.Complete || len(before.Records) != 0 || before.Binding != nil {
 		t.Fatalf("task reviews counted as epic reviews: %+v", before)
 	}
+	head, base := recordEpicHistoryMerge(t, m), m.request.Base
+	b := collectReviewFixture(t, m, head, base)
 	// The same configured reviewer actor may return in a fresh session.
 	primary := recordWholeReview(t, o, b, epicreview.Primary, "agent:reviewer", "whole-primary")
 	if primary.Review == nil || primary.Review.Verdict != "APPROVE" || primary.RecordedBy != o.Actor || primary.Review.Reviewer.SessionID != "whole-primary" {
 		t.Fatalf("primary attribution lost: %+v", primary)
 	}
+	missingRollback := landingReviewInput(epicreview.Judge, "agent:whole-judge", "no-rollback")
+	if _, err := submitWholeReview(t, o, b, missingRollback); err == nil || !strings.Contains(err.Error(), "expected rollback") {
+		t.Fatalf("judge counted without rollback: %v", err)
+	}
+	rollback, err := submitWholeRollback(o, b, rehearsalRollback)
+	if err != nil || !rollback.Current || rollback.Rollback != rehearsalRollback || rollback.Landing == nil || *rollback.Landing != b {
+		t.Fatalf("rollback: %+v %v", rollback, err)
+	}
 	separate := recordWholeReview(t, o, b, epicreview.Separate, "agent:reviewer", "whole-separate")
 	if separate.Review == nil || separate.Review.Reviewer.SessionID != "whole-separate" {
 		t.Fatalf("separate attribution lost: %+v", separate)
-	}
-	missingRollback := landingReviewInput(epicreview.Judge, "agent:whole-judge", "no-rollback")
-	if _, err := epicwork.RecordLandingReview(o, b, missingRollback); err == nil || !strings.Contains(err.Error(), "rollback evidence") {
-		t.Fatalf("judge counted without rollback: %v", err)
-	}
-	rollback, err := epicwork.RecordLandingRollback(o, b, "Revert the epic merge commit.")
-	if err != nil || !rollback.Current || rollback.Rollback != "Revert the epic merge commit." || rollback.Binding != b {
-		t.Fatalf("rollback: %+v %v", rollback, err)
 	}
 	if got := readLandingEvidence(t, o); got.Complete || len(got.Records) != 3 {
 		t.Fatalf("missing judge counted as complete: %+v", got)
@@ -103,9 +157,10 @@ func TestPreApprovalRehearsalLandingReviewEvidence(t *testing.T) {
 
 	assertLandingReviewRecovery(t, m.f, o, complete)
 	// Another commit changes the branch tip while keeping the approved plan.
-	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/"+m.request.Target.Branch, m.request.Head)
+	newHead := advanceLandingTestMain(t, m, b.Head, b.Base)
+	newBase := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "origin/trunk"))
 	stale := readLandingEvidence(t, o)
-	if stale.Complete || stale.Binding == nil || stale.Binding.Head != m.request.Head || len(stale.Records) != 4 {
+	if stale.Complete || stale.Binding == nil || stale.Binding.Head != newHead || len(stale.Records) != 4 {
 		t.Fatalf("new commit retained landing review currency: %+v", stale)
 	}
 	for _, receipt := range stale.Records {
@@ -116,27 +171,26 @@ func TestPreApprovalRehearsalLandingReviewEvidence(t *testing.T) {
 	assertSealedEpicJudge(t, stale.Records[3])
 	report, _ = lifecycleResult(t, m.f.run("--json", "epic", "report", m.epic), "epic.report")
 	reportFact(t, report, "REVIEWS", "", judge.ID, "sealed", b.Head, "stale")
-	newBinding := *stale.Binding
+	newBinding := collectReviewFixture(t, m, newHead, newBase)
 	recordWholeReview(t, o, newBinding, epicreview.Primary, "agent:reviewer", "new-primary")
 	// Old separate, rollback and judge receipts cannot count for a fresh head.
 	if result := readLandingEvidence(t, o); result.Complete || len(result.Records) != 5 || !result.Records[4].Current {
 		t.Fatalf("new head inherited old reviews or rollback: %+v", result)
 	}
-	identityGit(t, m.f.workspace, "commit", "--allow-empty", "-qm", "Same tree, new commit")
-	laterHead := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
-	if laterHead == newBinding.Head || strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD^{tree}")) != m.tree {
+	laterHead := practiceHistoryCommit(t, m, m.tree, "Same tree, new commit", newHead)
+	if laterHead == newBinding.Head || strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", laterHead+"^{tree}")) != m.tree {
 		t.Fatal("fixture did not create a different commit with the same tree")
 	}
 	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/"+m.request.Target.Branch, laterHead)
-	if result := readLandingEvidence(t, o); result.Binding == nil || result.Binding.Head != laterHead || result.Complete || result.Records[4].Current {
+	if result := readLandingEvidence(t, o); result.Binding != nil || result.Complete || result.Records[4].Current {
 		t.Fatalf("same-tree commit retained earlier review currency: %+v", result)
 	}
 	beforeCount := startEventCount(t, m.f.workspace)
 	lateReview := landingReviewInput(epicreview.Separate, "agent:reviewer", "late-separate")
-	if _, err := epicwork.RecordLandingReview(o, newBinding, lateReview); err == nil || !strings.Contains(err.Error(), "branch head") || startEventCount(t, m.f.workspace) != beforeCount {
+	if _, err := submitWholeReview(t, o, newBinding, lateReview); err == nil || !strings.Contains(err.Error(), "branch head") || startEventCount(t, m.f.workspace) != beforeCount {
 		t.Fatalf("review of superseded branch head admitted: %v", err)
 	}
-	if _, err := epicwork.RecordLandingRollback(o, b, "Rollback from old head"); err == nil || !strings.Contains(err.Error(), "branch head") || startEventCount(t, m.f.workspace) != beforeCount {
+	if _, err := submitWholeRollback(o, b, "Rollback from old head"); err == nil || !strings.Contains(err.Error(), "branch head") || startEventCount(t, m.f.workspace) != beforeCount {
 		t.Fatalf("old head accepted: %v", err)
 	}
 	identityGit(t, m.f.workspace, "update-ref", "-d", "refs/remotes/origin/"+m.request.Target.Branch)
@@ -171,6 +225,8 @@ func assertLandingReviewRecovery(t *testing.T, f *statusFixture, o epicwork.Opti
 	}
 	archive := filepath.Join(t.TempDir(), "landing-reviews.zip")
 	lifecycleResult(t, f.run("--json", "export", "create", archive), "export.create")
+	oldProfile := archiveWithProjectionSchema(t, archive, 65)
+	assertLandingArchiveRefused(t, f, oldProfile, "landing CI review requirements require projection schema 66")
 	imported := gittest.NewWorkspace(t)
 	lifecycleResult(t, executeCommandForTest(imported, "--json", "export", "import", archive, "--repository", imported, "--idempotency-key", "landing-review-import"), "export.import")
 	backup := newBackupFixture(t)
@@ -199,40 +255,41 @@ func assertLandingReviewRecovery(t *testing.T, f *statusFixture, o epicwork.Opti
 
 func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 	t.Parallel()
-	m := newEpicPermitFixture(t, "assured", "work.go", true, false, false, func(raw string) string {
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true, func(raw string) string {
 		return strings.Replace(raw, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1)
 	})
 	waiveSuccess(t, waiveForTest(m.f, m.task, m.task+"\n", true, "--lane", "standard", "--idempotency-key", "task-waiver"))
 	o := reviewRunOptions(m.f, m.epic)
-	b := *readLandingEvidence(t, o).Binding
+	head, base := recordEpicHistoryMerge(t, m), m.request.Base
+	b := collectReviewFixture(t, m, head, base)
 	refuse := func(in reviewrecord.Input, want string) {
 		t.Helper()
 		before := startEventCount(t, m.f.workspace)
-		if _, err := epicwork.RecordLandingReview(o, b, in); err == nil || !strings.Contains(err.Error(), want) || startEventCount(t, m.f.workspace) != before {
+		if _, err := submitWholeReview(t, o, b, in); err == nil || !strings.Contains(err.Error(), want) || startEventCount(t, m.f.workspace) != before {
 			t.Fatalf("expected refusal %q for %s/%s: %v", want, in.Stream, in.Reviewer.SessionID, err)
 		}
 	}
 	judge := landingReviewInput(epicreview.Judge, "agent:whole-judge", "whole-judge-session")
-	refuse(judge, "two approving reviews and rollback")
-	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "separate-first"), "approving primary")
+	refuse(judge, "expected primary")
+	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "separate-first"), "expected primary")
 	refuseMalformedLandingReview(epicreview.Primary, refuse)
 
 	recordWholeReview(t, o, b, epicreview.Primary, "agent:fresh", "primary-session")
 	refuse(landingReviewInput(epicreview.Separate, "agent:alias", "primary-session"), "fresh session")
 	refuse(landingReviewInput(epicreview.Primary, "agent:fresh", "second-primary"), "already recorded")
-	refuse(judge, "two approving reviews and rollback")
-	if _, err := epicwork.RecordLandingRollback(o, b, " \n "); err == nil || !strings.Contains(err.Error(), "rollback plan") {
+	refuse(judge, "expected rollback")
+	if _, err := submitWholeRollback(o, b, " \n "); err == nil || !strings.Contains(err.Error(), "rollback plan") {
 		t.Fatalf("empty rollback accepted: %v", err)
 	}
-	if _, err := epicwork.RecordLandingRollback(o, b, "Revert the whole merge."); err != nil {
+	if _, err := submitWholeRollback(o, b, rehearsalRollback); err != nil {
 		t.Fatal(err)
 	}
-	refuse(judge, "two approving reviews and rollback")
+	refuse(judge, "expected separate")
 	refuseMalformedLandingReview(epicreview.Separate, refuse)
-	recordWholeReview(t, o, b, epicreview.Separate, "agent:fresh", "separate-session")
+	recordWholeReview(t, o, b, epicreview.Separate, "agent:fresh", "whole-separate-session")
 	refuse(landingReviewInput(epicreview.Separate, "agent:fresh", "second-separate"), "already recorded")
 	beforeRollback := startEventCount(t, m.f.workspace)
-	if _, err := epicwork.RecordLandingRollback(o, b, "Different rollback."); err == nil || !strings.Contains(err.Error(), "already recorded") || startEventCount(t, m.f.workspace) != beforeRollback {
+	if _, err := submitWholeRollback(o, b, "Different rollback."); err == nil || !strings.Contains(err.Error(), "already recorded") || startEventCount(t, m.f.workspace) != beforeRollback {
 		t.Fatalf("duplicate rollback accepted: %v", err)
 	}
 	refuse(landingReviewInput(epicreview.Judge, "agent:alias", "primary-session"), "fresh session")
@@ -241,8 +298,8 @@ func TestPreApprovalRehearsalLandingReviewRefusals(t *testing.T) {
 		t.Fatalf("malformed judge counted as complete evidence: %+v", evidence)
 	}
 	judge.Verdict = "MERGE"
-	receipt, err := epicwork.RecordLandingReview(o, b, judge)
-	if err != nil || receipt.Kind != epicreview.Judge || receipt.Binding != b || receipt.ID == "" || !receipt.Current {
+	receipt, err := submitWholeReview(t, o, b, judge)
+	if err != nil || receipt.Kind != epicreview.Judge || receipt.Landing == nil || *receipt.Landing != b || receipt.ID == "" || !receipt.Current {
 		t.Fatalf("valid MERGE judge call refused: %+v %v", receipt, err)
 	}
 	assertSealedEpicJudge(t, receipt)
@@ -257,16 +314,11 @@ func TestPreApprovalRehearsalLandingReviewAnswer(t *testing.T) {
 	for _, decision := range []string{"accept", "send-back", "refuse"} {
 		t.Run(decision, func(t *testing.T) {
 			t.Parallel()
-			f, epic, _ := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
-			approved := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
-			if approved.err != nil {
-				t.Fatalf("pre-approval: %#v", approved)
-			}
-			o := reviewRunOptions(f, epic)
-			b := *readLandingEvidence(t, o).Binding
+			m, o, b := finishedReviewFixture(t)
+			f, epic := m.f, m.epic
 			judge := completeLandingReviews(t, o, b, "first")
 			assertSealedEpicJudge(t, judge)
-			answer := epicreview.Answer{JudgeID: judge.ID, Binding: b, Actor: "human:mark", Decision: decision,
+			answer := epicreview.Answer{JudgeID: judge.ID, Binding: epicreview.ReviewBinding(b), Actor: "human:mark", Decision: decision,
 				Reason: "My decision on the exact reviewed epic", At: f.clock().UTC().Truncate(time.Second).Format(time.RFC3339)}
 			refuseLandingAnswers(t, f, answer, readLandingEvidence(t, o).Records[0].ID)
 			recordLandingAnswer(t, f, answer)
@@ -281,9 +333,9 @@ func TestPreApprovalRehearsalLandingReviewAnswer(t *testing.T) {
 			if decision == "accept" {
 				assertLandingReviewRecovery(t, f, o, result)
 			}
-			head := reportCommit(t, f, "later.md")
-			identityGit(t, f.workspace, "update-ref", "refs/remotes/origin/epic/"+epic, head)
-			newBinding := *readLandingEvidence(t, o).Binding
+			head := advanceLandingTestMain(t, m, b.Head, b.Base)
+			base := strings.TrimSpace(identityGit(t, f.workspace, "rev-parse", "origin/trunk"))
+			newBinding := collectReviewFixture(t, m, head, base)
 			newJudge := completeLandingReviews(t, o, newBinding, "second")
 			assertSealedEpicJudge(t, newJudge)
 			after := readLandingEvidence(t, o)
@@ -294,13 +346,13 @@ func TestPreApprovalRehearsalLandingReviewAnswer(t *testing.T) {
 	}
 }
 
-func completeLandingReviews(t *testing.T, o epicwork.Options, b epicreview.Binding, session string) epicreview.View {
+func completeLandingReviews(t *testing.T, o epicwork.Options, b epicrecord.LandingBinding, session string) epicreview.View {
 	t.Helper()
 	recordWholeReview(t, o, b, epicreview.Primary, "agent:reviewer", session+"-primary")
-	recordWholeReview(t, o, b, epicreview.Separate, "agent:reviewer", session+"-separate")
-	if _, err := epicwork.RecordLandingRollback(o, b, "Revert the entire epic merge."); err != nil {
+	if _, err := submitWholeRollback(o, b, rehearsalRollback); err != nil {
 		t.Fatal(err)
 	}
+	recordWholeReview(t, o, b, epicreview.Separate, "agent:reviewer", session+"-separate")
 	return recordWholeReview(t, o, b, epicreview.Judge, "agent:whole-judge", session+"-judge")
 }
 

@@ -599,6 +599,17 @@ func assertLandingAdmission(t *testing.T, m *epicPermitFixture, evidence epiclan
 				r.Check.Result.Reasons = []string{"tree-changed"}
 			}
 		} else {
+			changes["missing review requirements"] = func(r *epiclanding.Record) { r.Requirements = nil }
+			changes["wrong review policy snapshot"] = func(r *epiclanding.Record) {
+				requirements := *r.Requirements
+				requirements.PolicySnapshot++
+				r.Requirements = &requirements
+			}
+			changes["wrong review policy digest"] = func(r *epiclanding.Record) {
+				requirements := *r.Requirements
+				requirements.PolicyDigest = "sha256:" + strings.Repeat("a", 64)
+				r.Requirements = &requirements
+			}
 			changes["untrusted CI tree"] = func(r *epiclanding.Record) { r.CI.Result.Tree = strings.Repeat("d", 40) }
 			changes["missing job"] = func(r *epiclanding.Record) { r.CI.Result.CheckIDs = r.CI.Result.CheckIDs[:5] }
 			changes["failed default CI"] = func(r *epiclanding.Record) {

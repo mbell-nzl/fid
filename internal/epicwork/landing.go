@@ -18,6 +18,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/mergework"
 	"github.com/mbell-nzl/fid/internal/operationlock"
 	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/policysnapshot"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
 )
 
@@ -214,6 +215,11 @@ func writeLandingRecord(o Options, r epiclanding.Record, root string) error {
 		}
 		at := o.now()
 		r.Actor, r.At = o.Actor, at.Format(time.RFC3339)
+		if r.CI != nil {
+			if err := bindLandingRequirements(lock, q, o.WorkspaceRoot, &r, at); err != nil {
+				return err
+			}
+		}
 		effect, err := journal.EpicLandingEvidenceEffect(r)
 		if err != nil {
 			return err
@@ -226,4 +232,29 @@ func writeLandingRecord(o Options, r epiclanding.Record, root string) error {
 		_, err = journal.CommitEvent(lock, q, event)
 		return err
 	})
+}
+
+// Freeze the requirements alongside the CI observation, before any reviewer
+// can submit an opinion. The live plan has already checked the same endpoints.
+func bindLandingRequirements(lock *journal.WriteLock, q *sql.DB, root string, r *epiclanding.Record, at time.Time) error {
+	loaded, err := policy.Load(root)
+	if err != nil {
+		return err
+	}
+	if loaded.Source.Commit != r.Binding.Base {
+		return fmt.Errorf("default branch changed while recording landing CI")
+	}
+	paths, err := policy.ChangedPaths(root, r.Binding.Base, r.Binding.Head)
+	if err != nil {
+		return err
+	}
+	if err := policysnapshot.Ensure(lock, q, loaded, at); err != nil {
+		return err
+	}
+	requirements := epiclanding.Requirements{PolicyDigest: loaded.Effective.Digest(), Paths: policy.PathBytes(paths)}
+	if err := q.QueryRow(`SELECT max(sequence) FROM policy_snapshots`).Scan(&requirements.PolicySnapshot); err != nil {
+		return err
+	}
+	r.Requirements = &requirements
+	return nil
 }

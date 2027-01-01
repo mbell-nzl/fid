@@ -11,9 +11,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicrun"
-	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/policy"
-	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
 type View struct {
@@ -132,22 +130,7 @@ func Read(q epicplan.Queryer, root, runID string, binding *epicrecord.LandingBin
 	if err != nil {
 		return e, err
 	}
-	latest := map[string]int{}
-	ci := -1
-	for i := range e.Records {
-		r := &e.Records[i]
-		if r.Binding != *binding {
-			continue
-		}
-		if r.Check != nil {
-			definition, ok := loaded.Effective.Checks[r.Check.Name]
-			if ok && checkrecord.Digest(r.Check.Definition) == checkrecord.Digest(checkrecord.DefinitionFor(definition)) {
-				latest[r.Check.Name] = i
-			}
-		} else if r.CI != nil && slices.Equal(r.CI.RequiredChecks, loaded.Effective.RequiredGitHubChecks) {
-			ci = i
-		}
-	}
+	latest, ci := latestObservations(e.Records, *binding, loaded.Effective)
 	for _, name := range e.RequiredChecks {
 		i, ok := latest[name]
 		if !ok {
@@ -163,7 +146,7 @@ func Read(q epicplan.Queryer, root, runID string, binding *epicrecord.LandingBin
 			e.MissingChecks = append(e.MissingChecks, name)
 		}
 	}
-	if ci >= 0 {
+	if ci >= 0 && slices.Equal(policy.PathsFromBytes(e.Records[ci].Requirements.Paths), paths) {
 		e.CICurrent = true
 		e.Records[ci].Current = true
 	}
@@ -179,7 +162,7 @@ func Read(q epicplan.Queryer, root, runID string, binding *epicrecord.LandingBin
 			e.MissingValidations = append(e.MissingValidations, ValidationNeed{ID: v.ID, Verifier: v.Verifier, State: v.State})
 		}
 	}
-	profiles, err := reviewrecord.RequiredProfiles(handoffrecord.Record{Lane: "assured", ChangedPaths: paths}, loaded.Effective)
+	profiles, err := epicreview.RequiredProfiles(paths, loaded.Effective)
 	if err != nil {
 		return e, err
 	}
@@ -193,4 +176,26 @@ func Read(q epicplan.Queryer, root, runID string, binding *epicrecord.LandingBin
 		e.State = "complete"
 	}
 	return e, nil
+}
+
+// latestObservations selects matching exact-binding receipts under the observed policy.
+func latestObservations(records []View, binding epicrecord.LandingBinding, effective policy.Effective) (map[string]int, int) {
+	latest := map[string]int{}
+	ci := -1
+	digest := effective.Digest()
+	for i := range records {
+		r := &records[i]
+		if r.Binding != binding {
+			continue
+		}
+		if r.Check != nil {
+			definition, ok := effective.Checks[r.Check.Name]
+			if ok && checkrecord.Digest(r.Check.Definition) == checkrecord.Digest(checkrecord.DefinitionFor(definition)) {
+				latest[r.Check.Name] = i
+			}
+		} else if r.CI != nil && r.Requirements != nil && r.Requirements.PolicyDigest == digest && slices.Equal(r.CI.RequiredChecks, effective.RequiredGitHubChecks) {
+			ci = i
+		}
+	}
+	return latest, ci
 }

@@ -28,6 +28,7 @@ type Record struct {
 	Kind       string                     `json:"kind"`
 	Binding    Binding                    `json:"binding"`
 	Landing    *epicrecord.LandingBinding `json:"landing,omitempty"`
+	Evidence   *Prerequisites             `json:"evidence,omitempty"`
 	Assessment *Assessment                `json:"assessment,omitempty"`
 	Review     *reviewrecord.Input        `json:"review,omitempty"`
 	Rollback   string                     `json:"rollback,omitempty"`
@@ -52,10 +53,13 @@ func (r Record) Validate() error {
 	if !strings.HasPrefix(r.ID, "ELR-") || len(r.ID) <= len("ELR-") || !r.Binding.Valid() || !policy.Allows(r.RecordedBy, policy.WorkSet) || !validTime(r.At) {
 		return fmt.Errorf("invalid epic landing review identity")
 	}
-	if r.Landing != nil && (!r.Landing.Valid() || ReviewBinding(*r.Landing) != r.Binding) {
+	if r.Landing == nil {
+		return fmt.Errorf("epic landing review %s contains a head-only record from an earlier rehearsal build; use a fresh rehearsal ledger", r.ID)
+	}
+	if !r.Landing.Valid() || ReviewBinding(*r.Landing) != r.Binding {
 		return fmt.Errorf("whole-epic review differs from its landing binding")
 	}
-	if r.Landing != nil && r.Kind == Primary {
+	if r.Kind == Primary {
 		if r.Assessment == nil || r.Review == nil {
 			return fmt.Errorf("primary epic review requires its assessment")
 		}

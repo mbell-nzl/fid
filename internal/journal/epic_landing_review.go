@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicreview"
 )
 
@@ -58,5 +59,8 @@ func validateEpicLandingReview(tx *sql.Tx, event Event) error {
 		r.Binding.RunID != e.Values["epic_run_id"] || r.Binding.ApprovalID != e.Values["approval_id"] || r.Binding.Head != e.Values["head"] || r.Kind != e.Values["kind"] {
 		return fmt.Errorf("epic landing review differs from event")
 	}
-	return epicreview.Admit(tx, r)
+	if err := epicreview.Admit(tx, r); err != nil {
+		return err
+	}
+	return epiclanding.AdmitReviewEvidence(tx, r)
 }

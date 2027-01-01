@@ -15,12 +15,13 @@ import (
 )
 
 type Record struct {
-	ID      string                    `json:"id"`
-	Binding epicrecord.LandingBinding `json:"binding"`
-	Actor   string                    `json:"actor"`
-	At      string                    `json:"at"`
-	Check   *Check                    `json:"check,omitempty"`
-	CI      *CI                       `json:"ci,omitempty"`
+	ID           string                    `json:"id"`
+	Binding      epicrecord.LandingBinding `json:"binding"`
+	Actor        string                    `json:"actor"`
+	At           string                    `json:"at"`
+	Check        *Check                    `json:"check,omitempty"`
+	CI           *CI                       `json:"ci,omitempty"`
+	Requirements *Requirements             `json:"review_requirements,omitempty"`
 }
 
 type Check struct {
@@ -50,7 +51,13 @@ func Admit(q epicplan.Queryer, r Record) error {
 		return err
 	}
 	if r.Check != nil {
+		if r.Requirements != nil {
+			return fmt.Errorf("review requirements belong to the landing CI receipt")
+		}
 		return r.Check.validate(r.Binding)
+	}
+	if err := admitRequirements(q, r); err != nil {
+		return err
 	}
 	ci := r.CI
 	pr, err := github.ParsePRURL(ci.PR)

@@ -3679,14 +3679,13 @@ for the later whole-epic review and landing decision.
 
 ### Whole-epic review evidence (FID-43beae)
 
-In a rehearsal build, the internal writers
-`epicwork.RecordLandingReview` and `epicwork.RecordLandingRollback`
-record evidence against the current run, its approval ID and the exact
-locally observed epic branch head. The supplied head must match the local
-remote-tracking ref when recording. Each receipt has its own ID, recording
-actor and time. Review receipts retain the reviewer's actor, model, session,
-profiles, verdict, findings and verification. Rollback receipts retain the
-text of the rollback plan.
+In a rehearsal build, `epicwork.SubmitLandingReview` records evidence
+against the current run, its approval ID and the full landing binding
+(see FID-d718d6 below). Each receipt has its own ID, recording actor and time.
+Review receipts retain the reviewer's actor, model, session, profiles,
+verdict, findings and verification. Rollback receipts retain the text of
+the rollback plan. Head-only receipts from earlier rehearsal builds are
+refused.
 
 Both the primary and separate reviews must approve, each with the code
 profile. A CHANGES review retains its findings for the next fix. The
@@ -3699,17 +3698,17 @@ reviewer actor may review the whole epic in a fresh session.
 A judge can record one MERGE or HOLD call after both reviews approve and
 the rollback plan is recorded. A waiver or a project policy that omits a
 task's separate review cannot supply any of these receipts. The exact
-approval and head admit one receipt of each kind. A repeated record is
+landing binding admits one receipt of each kind. A repeated record is
 refused and the earlier receipt remains available to read.
 
 `epicwork.ReadLandingReviews` returns the latest run's history and whether
-its current binding has complete review evidence. The current approval
-and remote-tracking head must match exactly. After a new commit or plan
+its current binding has complete review evidence. The current approval, both remote-tracking tips and the tested tree must
+match exactly. After a new commit or plan
 approval, earlier reviews, rollback and judge calls remain historical.
 A missing target, paused or withdrawn run, or disabled build counts no
 review evidence. Completeness describes the presence of the reviews,
-rollback and a judge call. Landing still requires the later checks, CI,
-branch accounting, page and person's decision.
+rollback and a judge call. Landing also requires current landing evidence,
+branch accounting, the decision page and the person's decision.
 
 The recording result, read view and `fid epic report` expose only the
 identity and binding of a sealed whole-epic judge. Its verdict, reason,
@@ -3742,7 +3741,11 @@ one full landing `binding` (run, approval, head, base and tree) and either
 
 The writer refuses another binding, incomplete commit or validation
 accounting, a review out of order, or missing whole-epic checks, check
-validations or CI. The primary reviewer, separate reviewer and judge each
+validations or CI. CI retains the observed default policy and combined
+changed paths. The review receipt names the required check, CI and check
+validation IDs that counted when it was written. Replay and import verify
+these against the ledger at that event, using the frozen requirements to
+select checks and review profiles. The primary reviewer, separate reviewer and judge each
 use a fresh session at the exact detached epic head, with prompts and
 instructions from the default branch. The earlier review admission rules
 apply, with the required profiles selected by the default policy and the
@@ -3756,7 +3759,9 @@ current receipts and next review stage. `fid epic report` gives the binding
 and missing evidence, including before-landing validation passes, and a
 REVIEWER OPINION section for the current primary and separate reviews.
 The existing rules, plan changes, conflict resolutions, questions, checks,
-CI and validation sections retain their recorded facts. A new head or
+CI and validation sections retain their recorded facts. For a pre-approved
+run, its approval and re-approvals attribute the confirmed validation
+revisions. Ordinary approvals, when present, appear as their own history. A new head or
 approval supersedes the page, even when the tree is unchanged. The page
 reader uses one observed binding for checks, reviews and validations and
 refuses if the fetched tips change while assembling it. The reports and the

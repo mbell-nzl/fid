@@ -8,10 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicwork"
@@ -22,9 +24,15 @@ import (
 
 func TestPreApprovalRehearsalLandingDecisionPage(t *testing.T) {
 	t.Parallel()
+	failValidation := filepath.Join(t.TempDir(), "fail-validation")
 	m := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {
 		lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Inspect installed work", "--verifier", "review:code", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "later"), "epic.validation.add")
 		lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Check the combined result", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "before-check"), "epic.validation.add")
+	}, func(raw string) string {
+		raw = strings.ReplaceAll(raw, "checks = ['unit']", "checks = ['unit', 'changed-go', 'changed-doc']")
+		raw = strings.Replace(raw, "run = ['true']", "run = ['test', '!', '-e', "+strconv.Quote(failValidation)+"]", 1)
+		return raw + "\n[checks.changed-go]\nrun = ['true']\ntimeout = '1m'\nwhen_changed = ['**/*.go']\n" +
+			"\n[checks.changed-doc]\nrun = ['true']\ntimeout = '1m'\nwhen_changed = ['**/*.md']\n"
 	})
 	head, base := recordEpicHistoryMerge(t, m), m.request.Base
 	pr := landingRemote(t, m, head, base)
@@ -58,10 +66,13 @@ func TestPreApprovalRehearsalLandingDecisionPage(t *testing.T) {
 		}
 	}
 	refuse(input, "checks and CI")
+	b := epicrecord.LandingBinding{EpicID: m.epic, RunID: runID, ApprovalID: runID, Head: head, Base: base, Tree: m.tree}
+	assertLandingPageReplayAdmission(t, m, b, primary, "checks and CI", failValidation)
 	if _, err := epicwork.CollectLanding(context.Background(), o, runID, head, base, pr, m.runner(t)); err != nil {
 		t.Fatal(err)
 	}
 	refuse(input, "current check validation V3")
+	assertLandingPageReplayAdmission(t, m, b, primary, "current check validation V3", failValidation)
 	o.IdempotencyKey = "verify-page-check"
 	if _, err := epicwork.Verify(context.Background(), o); err != nil {
 		t.Fatal(err)
@@ -86,6 +97,7 @@ func TestPreApprovalRehearsalLandingDecisionPage(t *testing.T) {
 	primary.Profiles = []string{"code"}
 	input["review"] = primary
 	refuse(input, "required profile test-adequacy")
+	assertLandingPageReplayAdmission(t, m, b, primary, "required profile test-adequacy", failValidation)
 	primary.Profiles = []string{"code", "test-adequacy"}
 	input["review"] = primary
 	var aliased map[string]any
@@ -96,18 +108,37 @@ func TestPreApprovalRehearsalLandingDecisionPage(t *testing.T) {
 	input["review"] = aliased
 	refuse(input, "duplicate key")
 	input["review"] = primary
-	assertLandingPageReplayAdmission(t, m, epicrecord.LandingBinding{EpicID: m.epic, RunID: runID, ApprovalID: runID, Head: head, Base: base, Tree: m.tree}, primary)
-	lifecycleResult(t, submit(input), "merge.epic-landing")
+	assertLandingPageReplayAdmission(t, m, b, primary, "", failValidation)
+	legacy, err := epicwork.RecordLandingReview(o, epicreview.ReviewBinding(b), primary)
+	if err == nil || !strings.Contains(err.Error(), "head-only") || legacy.ID != "" {
+		t.Fatalf("obsolete head-only writer admitted a primary: %+v %v", legacy, err)
+	}
+	prepared, _ := lifecycleResult(t, submit(input), "merge.epic-landing")
+	primaryRecord := prepared["whole_review"].(map[string]any)["records"].([]any)[0].(map[string]any)
+	if primaryRecord["assessment"].(map[string]any)["rollback"] != "Revert the epic merge" {
+		t.Fatalf("loop's rollback input was lost from the primary receipt: %+v", primaryRecord)
+	}
 	refuse(map[string]any{"binding": binding, "review": landingReviewInput(epicreview.Separate, "agent:reviewer", "page-separate")}, "expected rollback")
 	refuse(map[string]any{"binding": binding, "rollback": "Use an unrelated rollback"}, "differs from the primary")
 	lifecycleResult(t, submit(map[string]any{"binding": binding, "rollback": "Revert the epic merge"}), "merge.epic-landing")
-	lifecycleResult(t, submit(map[string]any{"binding": binding, "review": landingReviewInput(epicreview.Separate, "agent:reviewer", "page-separate")}), "merge.epic-landing")
-	lifecycleResult(t, submit(map[string]any{"binding": binding, "review": landingReviewInput(epicreview.Judge, "agent:judge", "page-judge")}), "merge.epic-landing")
+	separate := landingReviewInput(epicreview.Separate, "agent:reviewer", "page-separate")
+	separate.Profiles = []string{"code"}
+	refuse(map[string]any{"binding": binding, "review": separate}, "required profile test-adequacy")
+	assertLaterStageReplayRefused(t, m, b, separate, "required profile test-adequacy")
+	separate.Profiles = []string{"code", "test-adequacy"}
+	lifecycleResult(t, submit(map[string]any{"binding": binding, "review": separate}), "merge.epic-landing")
+	judge := landingReviewInput(epicreview.Judge, "agent:judge", "page-judge")
+	assertLaterStageReplayRefused(t, m, b, judge, "differs from current check")
+	lifecycleResult(t, submit(map[string]any{"binding": binding, "review": judge}), "merge.epic-landing")
 	plan, _ := lifecycleResult(t, m.f.run("--json", "merge", "epic-landing", m.epic, runID, "--actor", "agent:loop"), "merge.epic-landing")
 	if plan["whole_review"].(map[string]any)["next"] != "complete" || len(plan["missing_validations"].([]any)) != 1 {
 		t.Fatalf("decision page does not show the remaining validation: %+v", plan)
 	}
 	report, _ := lifecycleResult(t, m.f.run("--json", "epic", "report", m.epic), "epic.report")
+	reportFact(t, report, "PLAN CHANGES", "", "V3", "confirmed by approval", runID, "human:mark")
+	if strings.Contains(encodeTestJSON(t, report), "epic approval missing") {
+		t.Fatal("current pre-approval was reported as missing")
+	}
 	reportFact(t, report, "CI BY COMMIT", m.task, "epic task merge", head, "under pre-approval", "PR tested tree", "run 23")
 	for _, section := range report["sections"].([]any) {
 		if section.(map[string]any)["heading"] != "CI BY COMMIT" {
@@ -130,14 +161,20 @@ func TestPreApprovalRehearsalLandingDecisionPage(t *testing.T) {
 		t.Fatal("decision page exposed the sealed judge")
 	}
 	assertLandingReviewRecovery(t, m.f, o, readLandingEvidence(t, o))
-	assertLandingReportRefMove(t, m, head, base)
+	newMain := practiceHistoryCommit(t, m, strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}")), "Fetched main during report", base)
+	assertLandingReportRefMove(t, m, head, base, newMain)
 	newHead := advanceLandingTestMain(t, m, head, base)
+	incorporated := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "origin/trunk"))
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", base)
+	assertLandingReportRefMove(t, m, newHead, base, incorporated)
+	identityGit(t, m.f.workspace, "update-ref", "refs/remotes/origin/trunk", incorporated)
 	fresh, err := epicwork.LandingPlan(o, runID)
 	if err != nil || fresh.Binding == nil || fresh.Binding.Head != newHead || fresh.Binding.Tree != m.tree ||
 		fresh.WholeReview == nil || fresh.WholeReview.Next != "primary" || len(fresh.WholeReview.Records) != 0 {
 		t.Fatalf("same-tree update inherited old page: %+v %v", fresh, err)
 	}
 	refuse(input, "current approval and branch head")
+	assertOtherBindingReviewRefused(t, m, o, *fresh.Binding)
 	report, _ = lifecycleResult(t, m.f.run("--json", "epic", "report", m.epic), "epic.report")
 	reportFact(t, report, "REVIEWS", "", "judge", "sealed", head, "stale")
 	reportFact(t, report, "REVIEWER OPINION", "", "No current whole-epic opinion recorded")
@@ -174,7 +211,7 @@ func TestPreApprovalRehearsalLandingDecisionPage(t *testing.T) {
 
 // The same durable primary record is checked when replaying an archive
 // without access to its historical Git objects, including known merge commits.
-func assertLandingPageReplayAdmission(t *testing.T, m *epicPermitFixture, b epicrecord.LandingBinding, in reviewrecord.Input) {
+func assertLandingPageReplayAdmission(t *testing.T, m *epicPermitFixture, b epicrecord.LandingBinding, in reviewrecord.Input, want, failValidation string) {
 	t.Helper()
 	q, err := reviewwork.OpenProjection(m.f.workspace)
 	if err != nil {
@@ -187,16 +224,20 @@ func assertLandingPageReplayAdmission(t *testing.T, m *epicPermitFixture, b epic
 		CheckEffect:      "not-weakened", CheckReason: "Same checks", Rollback: "Revert the epic"}
 	r := epicreview.Record{ID: "ELR-admission", Kind: epicreview.Primary, Binding: epicreview.ReviewBinding(b), Landing: &b,
 		Review: &in, Assessment: &a, RecordedBy: "agent:loop", At: at.Format(time.RFC3339)}
-	admit := func() error {
-		t.Helper()
-		effect, err := journal.EpicLandingReviewEffect(r)
+	evidence, _, err := epiclanding.ReviewEvidence(q, b)
+	if want == "" {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e := journal.Event{EventSchema: journal.EventSchemaV2, EventType: journal.EpicLandingReviewFamily, CommandName: journal.EpicLandingReviewFamily,
-			Aggregate: journal.Aggregate{Type: "epic-landing-review", ID: r.ID, Sequence: 1}, OccurredAt: at,
-			ActorV2: journal.EventActor{ActorType: "agent", ActorID: "loop", Producer: "fid-standalone", ProvenanceRef: "test"}, Effects: []journal.Effect{effect}}
-		return journal.DryRunProjectEvent(q, e)
+		if len(evidence.Checks) != 2 || evidence.Checks["unit"] == "" || evidence.Checks["changed-go"] == "" || evidence.Checks["changed-doc"] != "" {
+			t.Fatalf("frozen requirements did not select the unconditional and changed Go checks: %+v", evidence)
+		}
+	}
+	r.Evidence = &evidence
+	admit := func() error { return journal.DryRunProjectEvent(q, landingReviewEvent(t, r)) }
+	if want != "" {
+		assertReviewReplayAndArchiveRefused(t, m.f, q, r, want)
+		return
 	}
 	if err := admit(); err != nil {
 		t.Fatalf("valid exact review receipt refused: %v", err)
@@ -205,14 +246,16 @@ func assertLandingPageReplayAdmission(t *testing.T, m *epicPermitFixture, b epic
 	if err := admit(); err == nil || !strings.Contains(err.Error(), "missing recorded commit") {
 		t.Fatalf("replay admitted review missing its recorded epic merge: %v", err)
 	}
+	a.Commits[b.Head] = "Recorded merge"
+	assertReviewReceiptIdentityRefusals(t, m, q, r)
+	assertNonCountingReviewRefused(t, m, q, r)
+	assertNonCountingValidationRefused(t, m, q, r, failValidation)
 }
 
 // A report's Git observations must agree with its opinion and validation
 // evidence even if another worktree fetches main while it is assembled.
-func assertLandingReportRefMove(t *testing.T, m *epicPermitFixture, head, base string) {
+func assertLandingReportRefMove(t *testing.T, m *epicPermitFixture, head, base, newMain string) {
 	t.Helper()
-	baseTree := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", base+"^{tree}"))
-	newMain := practiceHistoryCommit(t, m, baseTree, "Fetched main during report", base)
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)

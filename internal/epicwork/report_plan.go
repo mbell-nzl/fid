@@ -7,6 +7,37 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicrun"
 )
 
+// An active run's history supplies the confirmed plan and validation
+// revisions. An ordinary approval, when present, is reported as history
+// without evaluating its currency against the current run's plan.
+func (r *reportReader) readPlanConfirmation(binding epicplan.Binding) (string, bool, error) {
+	if r.landingRun != nil && r.landingRun.State != "withdrawn" {
+		ordinary, err := epicplan.LatestApproval(r.conn, r.EpicID)
+		if err != nil {
+			return "", false, err
+		}
+		if ordinary.ID != "" {
+			r.add(reportPlanChanges, "", "Ordinary epic approval history (before or alongside pre-approval)")
+			if err := r.readApprovalHistory(); err != nil {
+				return "", false, err
+			}
+			if err := r.readPlanBlockerExceptions(); err != nil {
+				return "", false, err
+			}
+		}
+		return r.landingRun.Run.ID, true, nil
+	}
+	ordinary, err := epicplan.Current(r.conn, r.EpicID, r.root)
+	if err != nil {
+		return "", false, err
+	}
+	if r.landingRun != nil && ordinary.ID == "" {
+		r.add(reportPlanChanges, "", "ordinary epic approval missing after withdrawal")
+		return r.landingRun.Run.ID, true, nil
+	}
+	return "", ordinary.ID != "", r.readPlanApprovals(ordinary, binding)
+}
+
 func (r *reportReader) readPlanApprovals(current epicplan.Approval, binding epicplan.Binding) error {
 	if current.ID == "" {
 		r.add(reportPlanChanges, "", "epic approval missing")
@@ -106,7 +137,7 @@ func (r *reportReader) readPreApproval() error {
 		r.add(reportPlanChanges, "", "re-approval %s · %s · %s · %s · plan source %s %s · green push CI recorded", approval.ID, approval.Actor, approval.At, approval.Reason, approval.Source.Ref, approval.Source.Commit)
 		prior := epicrun.Approved(run.Run, run.Reapprovals[:i])
 		for _, change := range epicrun.PlanChanges(prior, approval.Plan, approval.Cancelled, approval.ProtectedPaths) {
-			r.add(reportPlanChanges, "", "%s · confirmed by re-approval %s (since %s)", change, approval.ID, prior.ApprovalID)
+			r.add(reportPlanChanges, "", "%s · confirmed by re-approval %s · %s (since %s)", change, approval.ID, approval.Actor, prior.ApprovalID)
 		}
 		for _, c := range approval.Confirmations {
 			brief := "no linked brief"

@@ -12,7 +12,9 @@ import (
 	migratesqlite "github.com/golang-migrate/migrate/v4/database/sqlite"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	fiddb "github.com/mbell-nzl/fid/internal/db"
+	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/journal"
 	_ "modernc.org/sqlite"
 )
@@ -335,6 +337,38 @@ func (validator *semanticValidator) validateEvent(event journal.Event) error {
 			}
 			if evidence.Landing != nil {
 				return fmt.Errorf("semantic archive validation: landing validation evidence requires projection schema 65")
+			}
+		}
+	}
+	if validator.profile < 66 {
+		if err := requireLandingReviewProfile(event); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Earlier archive profiles retain their event grammar for explicit refusal
+// of obsolete rehearsal records. The new receipt shapes require schema 66.
+func requireLandingReviewProfile(event journal.Event) error {
+	for _, effect := range event.Effects {
+		raw, _ := effect.Values["record_json"].(string)
+		switch effect.Table {
+		case "epic_landing_reviews":
+			var r epicreview.Record
+			if err := json.Unmarshal([]byte(raw), &r); err != nil {
+				return err
+			}
+			if r.Evidence != nil {
+				return fmt.Errorf("semantic archive validation: whole-epic review evidence requires projection schema 66")
+			}
+		case "epic_landing_evidence":
+			var r epiclanding.Record
+			if err := json.Unmarshal([]byte(raw), &r); err != nil {
+				return err
+			}
+			if r.Requirements != nil {
+				return fmt.Errorf("semantic archive validation: landing CI review requirements require projection schema 66")
 			}
 		}
 	}
