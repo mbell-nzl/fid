@@ -87,7 +87,9 @@ func TestPreApprovalRehearsalLandingValidationEvidence(t *testing.T) {
 
 func TestPreApprovalRehearsalLandingPlan(t *testing.T) {
 	t.Parallel()
-	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	m := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {
+		approveTestEpic(t, f, epic)
+	})
 	plan := func() map[string]any {
 		t.Helper()
 		result, _ := lifecycleResult(t, m.f.run("--json", "merge", "epic-landing", m.epic, m.request.Target.RunID, "--actor", "agent:loop"), "merge.epic-landing")
@@ -109,15 +111,31 @@ func TestPreApprovalRehearsalLandingPlan(t *testing.T) {
 	// empty verification batch for the same exact head.
 	o := reviewRunOptions(m.f, m.epic)
 	o.IdempotencyKey = "empty-landing-verify"
+	beforeVerify := landingValidationProjection(t, m)
 	first, err := epicwork.Verify(context.Background(), o)
 	if err != nil || first.Landing == nil || first.Landing.Head != head || first.EventID == "" || first.Replayed || len(first.Checks) != 0 {
 		t.Fatalf("empty landing verification: %+v %v", first, err)
 	}
+	assertEmptyLandingVerifyAdmission(t, beforeVerify, mustReadLastJournalEvent(t, m.f.workspace))
 	count := startEventCount(t, m.f.workspace)
 	retry, err := epicwork.Verify(context.Background(), o)
 	first.Replayed = true
 	if err != nil || !reflect.DeepEqual(first, retry) || startEventCount(t, m.f.workspace) != count {
 		t.Fatalf("empty landing verification retry: %+v %v", retry, err)
+	}
+	o.Actor, o.ValidationID, o.Reason, o.IdempotencyKey = "human:mark", "V1", "Reviewed entire epic", "pass-before-landing"
+	if _, err := epicwork.Pass(o); err != nil {
+		t.Fatal(err)
+	}
+	q, err := reviewwork.OpenProjection(m.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = q.Close() }()
+	// Even with an ordinary plan approval and the only validation passed,
+	// the replay-side closure gate must refuse a pre-landing receipt.
+	if _, err := epicplan.CloseEvidence(q, m.epic); err == nil || !strings.Contains(err.Error(), "epic close requires a current passing result for V1") {
+		t.Fatalf("ordinary close admitted a pre-landing pass: %v", err)
 	}
 }
 
@@ -294,7 +312,8 @@ func TestPreApprovalRehearsalLandingChecksCIAndCurrency(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing, err := epicwork.LandingPlan(o, runID)
-	if err != nil || !reflect.DeepEqual(missing.MissingChecks, []string{"unit"}) {
+	if err != nil || !reflect.DeepEqual(missing.MissingChecks, []string{"unit"}) ||
+		!reflect.DeepEqual(missing.MissingValidations, []epiclanding.ValidationNeed{{ID: "V2", Verifier: "check:unit", State: "stale"}}) {
 		t.Fatalf("missing retained proof still counted: %+v %v", missing, err)
 	}
 	complete, err = collect()

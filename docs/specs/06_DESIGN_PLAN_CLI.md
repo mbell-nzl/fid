@@ -3650,7 +3650,11 @@ The response includes `state`, the current `binding` if collection is due,
 and `records`. A receipt's current flag describes its binding and the
 latest applicable observation; a current failed check still needs a pass.
 The page's CHECKS BY COMMIT and CI BY COMMIT sections list whole-epic receipts
-and missing evidence. The local read is not a new GitHub observation.
+and missing evidence. In a local read, `ci_current` identifies the last recorded
+successful CI observation for the current binding. A failing rerun on that same
+head refuses fresh collection even when an earlier success is still current in
+the ledger. Collection observes GitHub each time, and any later landing
+permission must recheck CI before merging.
 
 While a pre-approved run is open, the existing terminal-only
 `epic validation pass` and keyed `epic validation verify` use the landing
