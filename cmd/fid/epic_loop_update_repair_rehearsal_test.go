@@ -107,3 +107,65 @@ func TestPreApprovalRehearsalLoopResumesConflictingUpdate(t *testing.T) {
 		t.Fatalf("repair sessions and merges = %v, %d", roles, merges)
 	}
 }
+
+// A confirmed failure on the clean proposal may not recur on a retry.
+// The repair then retains the prepared merge with all its Assured gates.
+func TestPreApprovalRehearsalLoopRetriesUneditedUpdate(t *testing.T) {
+	t.Parallel()
+	r := newEpicLoopRehearsal(t)
+	f := r.ledger
+	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
+	cmd.Dir, cmd.Env = f.workspace, append(r.env, "STUB_ADVANCE_MAIN=1", "STUB_FAIL_CLEAN_UPDATE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		for _, path := range agentStderrFiles(t, f.workspace) {
+			t.Logf("%s:\n%s", path, mustReadCommandFile(t, path))
+		}
+		t.Fatalf("loop retry of clean update: %v\n%s", err, out)
+	}
+	repair := string(mustReadCommandFile(t, filepath.Join(r.state, "repair-task")))
+	assertEpicTaskState(t, f.workspace, repair, "in_epic")
+	shown, _ := lifecycleResult(t, f.run("--json", "show", repair), "issue.show")
+	receipt := shown["epic_merge"].(map[string]any)
+	permit := receipt["attempt"].(map[string]any)["permit"].(map[string]any)
+	update := permit["update"].(map[string]any)
+	if update["repair_id"] != repair || len(permit["review_ids"].([]any)) != 3 ||
+		len(permit["check_ids"].([]any)) == 0 || permit["repair_paths"] != nil ||
+		permit["tree"] != update["tree"] || permit["binding"].(map[string]any)["algorithm"] != "epic-repair-commits-v1" {
+		t.Fatalf("retry did not use the exact unedited tree and all Assured gates: %v", receipt)
+	}
+	if reason := update["reason"].(string); !strings.Contains(reason, "/actions/runs/103/job/13002") || !strings.Contains(reason, "(attempt 1)") {
+		t.Fatalf("repair lacks confirmed failure identity: %s", reason)
+	}
+	var cleanPR map[string]any
+	if err := json.Unmarshal(mustReadCommandFile(t, filepath.Join(r.state, "pr-3.json")), &cleanPR); err != nil {
+		t.Fatal(err)
+	}
+	if cleanPR["state"] != "CLOSED" || cleanPR["mergeCommit"] != nil {
+		t.Fatalf("the failed clean PR was not closed without merging: %v", cleanPR)
+	}
+	var roles []string
+	var merges int
+	for _, line := range strings.Split(strings.TrimSpace(string(mustReadCommandFile(t, filepath.Join(r.state, "calls.jsonl")))), "\n") {
+		var row struct{ Kind, Task, Role, Branch string }
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Task == repair {
+			switch row.Kind {
+			case "agent":
+				roles = append(roles, row.Role)
+			case "merge":
+				merges++
+				if row.Branch != "epic/"+r.fixture.epic {
+					t.Fatalf("repair merged into %s", row.Branch)
+				}
+			}
+		} else if row.Kind == "merge" && row.Task == r.fixture.epic {
+			t.Fatal("failed clean update was sent for merge")
+		}
+	}
+	if !slices.Equal(roles, []string{"builder", "primary", "separate", "judge"}) || merges != 1 {
+		t.Fatalf("retry sessions and merges = %v, %d", roles, merges)
+	}
+}

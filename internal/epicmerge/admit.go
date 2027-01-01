@@ -84,7 +84,7 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 		if !slices.Equal(paths, policy.PathsFromBytes(h.RepairPathBytes)) {
 			return fmt.Errorf("repair paths differ from the hand-off")
 		}
-		if err := epicrun.ValidateRepairEvidence(repair, paths, h.Paths()); err != nil {
+		if err := epicrun.ValidateRepairEvidence(repair, paths, h.Paths(), h.Tree); err != nil {
 			return err
 		}
 		if err := VerifyRepairPaths(*run, *repair, paths); err != nil {

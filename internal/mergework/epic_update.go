@@ -148,6 +148,10 @@ func PlanEpicUpdate(ctx context.Context, o Options, epic, runID string, request 
 	}
 	ci, err := verifyUpdateSource(ctx, o.WorkspaceRoot, s, runner)
 	if err != nil {
+		var waiting *github.EpicCIWaiting
+		if errors.As(err, &waiting) {
+			return UpdatePlan{State: "waiting"}, nil
+		}
 		return UpdatePlan{}, err
 	}
 	if len(plan.Update.Conflicts) == 0 && !request.Repair {

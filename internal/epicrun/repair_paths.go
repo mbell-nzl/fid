@@ -45,14 +45,19 @@ func CompareTask(root, task string, target *epicrecord.TaskTarget, repair *Repai
 // ValidateRepairEvidence binds the recorded edits to the path set that chose
 // checks and review profiles. Replay has the recorded trees and path evidence,
 // but need not have the original Git objects in the new workspace.
-func ValidateRepairEvidence(repair *Repair, edited, paths []string) error {
+func ValidateRepairEvidence(repair *Repair, edited, paths []string, headTree string) error {
 	if repair == nil {
 		if len(edited) != 0 {
 			return fmt.Errorf("ordinary task has repair path evidence")
 		}
 		return nil
 	}
-	if len(edited) == 0 || !slices.IsSorted(edited) || len(slices.Compact(slices.Clone(edited))) != len(edited) {
+	// A confirmed CI failure can disappear when the repair is built again.
+	// An empty edit set is valid only for the exact clean automatic tree.
+	if len(edited) == 0 && (len(repair.Conflicts) != 0 || headTree != repair.Tree) {
+		return fmt.Errorf("repair hand-off requires its edited paths")
+	}
+	if !slices.IsSorted(edited) || len(slices.Compact(slices.Clone(edited))) != len(edited) {
 		return fmt.Errorf("repair hand-off requires its edited paths")
 	}
 	for _, conflict := range repair.Conflicts {

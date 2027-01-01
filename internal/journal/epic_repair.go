@@ -95,6 +95,19 @@ func refuseRepairEdit(q *sql.Tx, event Event) error {
 			return err
 		}
 		if r != nil {
+			// Withdrawal revokes the run's permission permanently. Allow
+			// a person to cancel its abandoned work through the ordinary
+			// transition gates, keeping its original repair and run receipts.
+			if event.EventType == "issue.transitioned" && event.ActorV2.ActorType == "human" &&
+				len(event.Effects) > 0 && event.Effects[0].Values["status"] == "cancelled" {
+				withdrawal, err := epicrun.ReadWithdrawal(q, r.RunID)
+				if err != nil {
+					return err
+				}
+				if withdrawal != nil {
+					continue
+				}
+			}
 			return fmt.Errorf("run repair %s belongs to epic run %s; withdraw or reconcile the run", r.RepairID, r.RunID)
 		}
 	}

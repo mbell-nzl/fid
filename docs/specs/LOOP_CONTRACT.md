@@ -750,11 +750,14 @@ Between tasks, an update that is needed is inspected with
 `merge epic-update <epic> <run> --actor <actor>`. After the last task it
 is due, or earlier if Git reports conflicts or the operator gives a reason
 using `LOOP_EPIC_UPDATE_REASON`. The command returns `current`, `not-due`,
-`busy`, `clean` or `repair`. A clean plan identifies the two tips, Git's
+`busy`, `waiting`, `clean` or `repair`. The loop waits when main's CI is
+unsettled and stops on red main CI. A clean plan identifies the two tips, Git's
 merge tree and required CI checks. The loop publishes a separate proposal
 branch containing a two-parent merge commit with that tree, then opens
 a ready PR targeting the epic. It reuses an exact existing open proposal
-after interruption, waits for all the required checks and calls
+after interruption and closes older proposals of that run whose two tips
+are ancestors of the new proposal's tips. It waits for all the required
+checks and calls
 `merge epic-record <epic> --handoff ""` with the exact PR, head, base and
 target (and the early reason when supplied). fid independently computes
 Git's clean tree and requires those exact two parents and green CI on both
@@ -763,7 +766,10 @@ main and the PR. It records the update attempt before the single send.
 Pending clean updates are in `status.epic_updates`, even after withdrawal.
 
 A conflict creates one Assured run-owned repair. A clean PR whose required
-CI fails can also require edits, using `merge epic-update --repair --early <reason> --base <sha> --main <sha>`. The pinned tips must still match. The loop closes the failed clean PR and builds the repair as
+CI fails can also require edits, using `merge epic-update --repair --early <reason> --base <sha> --main <sha>`. The pinned tips must still match.
+The loop confirms the same required Actions job failure twice before creating
+a repair, including the run, attempt and job link in its reason. The loop
+closes the failed clean PR and builds the repair as
 ordinary Assured run work, with the pinned main merge prepared on its own
 task branch. `show.epic_repair` gives the original update and conflicts.
 The builder describes the resolution in its report. Both reviewing
@@ -772,7 +778,9 @@ selection and both review streams use the committed paths against the epic
 base plus edits against Git's automatic merge tree and every conflict path.
 The hand-off freezes that path set and the exact repair edits. Merge
 admission recomputes both sets. Journal replay checks the recorded scope, paths,
-checks and review profiles together. If a repair keeps the epic's entire
+checks and review profiles together. If the failure does not recur, a repair
+with no edits can hand off Git's exact clean merge tree, with no conflicts
+and with all Assured gates still required. If a repair keeps the epic's entire
 tree, the review fingerprint uses `epic-repair-commits-v1` instead of a patch ID. It hashes the algorithm
 name, pinned epic base, pinned main commit and reviewed head in that order,
 each followed by LF, using SHA-256. A different head needs new reviews.
@@ -780,7 +788,9 @@ The repair's source is still checked against both the head and current main
 before a merge attempt. Repair
 edits to protected paths or the approved plan documents refuse. The
 verified repair counts as an update receipt and releases its reservation.
-It stays outside the signed plan and task progress. The run's facts page
+It stays outside the signed plan and task progress. After a run is withdrawn,
+a person may cancel its unfinished repair through the ordinary cancellation
+command, once any merge attempt is reconciled. The run's facts page
 lists the update, conflict and resolution.
 
 All four operations refuse in a normal build. The ordinary merge and

@@ -114,7 +114,7 @@ func validateHandoff(tx *sql.Tx, event Event) error {
 		if err != nil {
 			return err
 		}
-		if err := epicrun.ValidateRepairEvidence(repair, policy.PathsFromBytes(record.RepairPathBytes), record.Paths()); err != nil {
+		if err := epicrun.ValidateRepairEvidence(repair, policy.PathsFromBytes(record.RepairPathBytes), record.Paths(), record.Tree); err != nil {
 			return err
 		}
 	} else if len(record.RepairPathBytes) != 0 {

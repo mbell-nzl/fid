@@ -152,8 +152,8 @@ func ValidateRepairPermit(p Permit, repair *epicrun.Repair) error {
 // VerifyRepairPaths binds the recorded scope to the conflict paths and
 // protects every document that gives the approved plan its meaning.
 func VerifyRepairPaths(run epicrun.Permission, repair epicrun.Repair, paths []string) error {
-	if len(paths) == 0 || !slices.IsSorted(paths) {
-		return fmt.Errorf("repair needs recorded edited or conflicting paths")
+	if !slices.IsSorted(paths) {
+		return fmt.Errorf("repair paths must be sorted")
 	}
 	for _, conflict := range repair.Conflicts {
 		if !slices.Contains(paths, conflict) {

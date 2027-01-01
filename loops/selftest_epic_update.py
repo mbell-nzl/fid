@@ -59,6 +59,8 @@ class EpicUpdateTest(unittest.TestCase):
             return " ".join(["c" * 40, "a" * 40, "b" * 40])
         if args[:3] == ("gh", "pr", "list"):
             return "[]"
+        if args[:3] == ("gh", "api", "repos/test/project/pulls?state=open&base=epic%2FFID-epic&per_page=100"):
+            return "[[]]"
         if args[:3] == ("gh", "pr", "create"):
             self.assertEqual(args[args.index("--base") + 1], "epic/FID-epic")
             return self.pr
@@ -101,10 +103,56 @@ class EpicUpdateTest(unittest.TestCase):
                 return ""
             return self.run_command(cwd, *args)
 
-        with mock.patch("loop_epic.github_checks", side_effect=RequiredCheckFailed("quality failed")), mock.patch("loop_epic.attempt_merge") as send:
+        failure = {"check": "quality", "run_id": 21, "attempt": 2, "url": "https://github.com/test/project/actions/runs/21/job/22", "check_run_id": 23}
+        with mock.patch("loop_epic.github_checks", side_effect=RequiredCheckFailed("quality failed")), \
+                mock.patch("loop_merge.observe_required_failures", return_value=[failure]) as observe, \
+                mock.patch("loop_epic.attempt_merge") as send:
             self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=fid,
                                                run=run, repo="test/project"), "repair")
         send.assert_not_called()
+        self.assertEqual(observe.call_count, 2)
+        for call in observe.call_args_list:
+            candidate = call.args[1]
+            self.assertEqual(candidate["head"], self.head)
+            self.assertEqual(candidate["pr"], self.pr)
+            self.assertEqual(candidate["required_checks"], ["quality"])
+
+    def test_failure_disappearing_on_confirmation_does_not_create_repair(self):
+        from loop_merge import RequiredCheckFailed
+        failure = {"check": "quality", "run_id": 21, "attempt": 2, "url": "https://github.com/test/project/actions/runs/21/job/22", "check_run_id": 23}
+        with mock.patch("loop_epic.github_checks", side_effect=RequiredCheckFailed("quality failed")), \
+                mock.patch("loop_merge.observe_required_failures", side_effect=[[failure], []]) as observe, \
+                mock.patch("loop_epic.attempt_merge") as send:
+            self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=self.fid,
+                                                run=self.run_command, repo="test/project"), "waiting")
+        self.assertEqual(observe.call_count, 2)
+        self.assertFalse(any("--repair" in args or args[:3] == ("gh", "pr", "close") for _, args in self.calls))
+        send.assert_not_called()
+
+    def test_main_ci_becomes_pending_before_repair_creation(self):
+        from loop_merge import RequiredCheckFailed
+        failure = {"check": "quality", "run_id": 21, "attempt": 2, "url": "https://github.com/test/project/actions/runs/21/job/22", "check_run_id": 23}
+
+        def fid(cwd, *args):
+            if "--repair" in args:
+                self.calls.append(("fid", args))
+                return {"state": "waiting"}
+            return self.fid(cwd, *args)
+
+        with mock.patch("loop_epic.github_checks", side_effect=RequiredCheckFailed("quality failed")), \
+                mock.patch("loop_merge.observe_required_failures", return_value=[failure]), \
+                mock.patch("loop_epic.attempt_merge") as send:
+            self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=fid,
+                                                run=self.run_command, repo="test/project"), "waiting")
+        self.assertTrue(any("--repair" in args for _, args in self.calls))
+        self.assertFalse(any(args[:3] == ("gh", "pr", "close") for _, args in self.calls))
+        send.assert_not_called()
+
+    def test_pending_main_ci_waits_without_publication(self):
+        with mock.patch.object(self, "fid", return_value={"state": "waiting"}):
+            self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=self.fid,
+                                                run=self.run_command, repo="test/project"), "waiting")
+        self.assertEqual(self.calls, [])
 
     def test_conflict_creates_repair_without_publishing_clean_pr(self):
         with mock.patch.object(self, "fid", return_value={"state": "repair", "update": {**self.update, "repair_id": "FID-repair"}}):
@@ -154,6 +202,94 @@ class EpicUpdateTest(unittest.TestCase):
             git("add", "conflict.txt")
             git("commit", "-qm", "resolve")
             self.assertEqual(git("show", "-s", "--format=%P", "HEAD").split(), [base, main])
+
+    def test_resume_exact_proposal_and_pass_early_reason(self):
+        branch = f"fid-update/{self.epic['id']}/{self.update['base']}-{self.update['main']['commit']}"
+        existing = {"url": self.pr, "state": "OPEN", "baseRefName": self.epic["branch"], "headRefOid": self.head}
+
+        def run(cwd, *args):
+            if args[:2] == ("git", "ls-remote"):
+                return f"{self.head} refs/heads/{branch}"
+            if args[:2] == ("git", "fetch"):
+                self.calls.append(("run", args))
+                return ""
+            if args[:3] == ("gh", "pr", "list"):
+                return json.dumps([existing])
+            self.assertNotIn(args[:2], [("git", "commit-tree"), ("git", "push")])
+            self.assertNotEqual(args[:3], ("gh", "pr", "create"))
+            return self.run_command(cwd, *args)
+
+        with mock.patch.dict(os.environ, {"LOOP_EPIC_UPDATE_REASON": "next task needs main"}), \
+                mock.patch("loop_epic.github_checks"), mock.patch("loop_epic.attempt_merge", return_value=("sent", "", "")):
+            self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=self.fid,
+                                                run=run, repo="test/project"), "merged")
+        for _, args in (call for call in self.calls if call[1][:2] in (("merge", "epic-update"), ("merge", "epic-record"))):
+            self.assertEqual(args[-2:], ("--early", "next task needs main"))
+        self.assertTrue(any(args[:2] == ("git", "fetch") for _, args in self.calls))
+
+    def test_refuse_closed_mismatched_and_draft_proposals(self):
+        for change in ({"state": "CLOSED"}, {"headRefOid": "e" * 40}, {"baseRefName": "trunk"}, {"isDraft": True}):
+            with self.subTest(change=change):
+                existing = {"url": self.pr, "state": "OPEN", "baseRefName": self.epic["branch"], "headRefOid": self.head}
+                existing.update(change)
+
+                def run(cwd, *args):
+                    if args[:3] == ("gh", "pr", "list"):
+                        return json.dumps([existing])
+                    if args[:3] == ("gh", "pr", "view"):
+                        return json.dumps({**existing, "number": 7, "baseRefOid": self.update["base"]})
+                    return self.run_command(cwd, *args)
+
+                with mock.patch("loop_epic.github_checks") as checks, mock.patch("loop_epic.attempt_merge", return_value=("sent", "", "")) as send:
+                    with self.assertRaisesRegex(RuntimeError, "differs from the exact open proposal|must be a ready PR"):
+                        advance_run_update(".", "agent:loop", self.epic, self.status, fid=self.fid, run=run, repo="test/project")
+                checks.assert_not_called()
+                send.assert_not_called()
+
+    def test_superseded_proposals_closed_while_new_ci_waits(self):
+        from loop_merge import ChecksPending
+
+        def proposal(number, branch, owner="test/project", base="epic/FID-epic"):
+            return {"number": number, "state": "open", "html_url": f"https://github.com/test/project/pull/{number}",
+                    "head": {"ref": branch, "repo": {"full_name": owner}},
+                    "base": {"ref": base, "repo": {"full_name": "test/project"}}}
+
+        current = f"fid-update/EPR-run/{'a' * 40}-{'b' * 40}"
+        earlier = f"fid-update/EPR-run/{'a' * 40}-{'e' * 40}"
+        old_run = f"fid-update/EPR-old/{'a' * 40}-{'e' * 40}"
+        malformed = "fid-update/EPR-run/something-else"
+        pages = [[proposal(7, current), proposal(8, earlier), proposal(9, old_run)],
+                 [proposal(10, earlier, "someone/fork"), proposal(11, earlier, base="trunk"),
+                  proposal(12, malformed), proposal(13, f"fid-update/EPR-run/{'e' * 40}-{'f' * 40}"),
+                  proposal(14, f"fid-update/EPR-run/{'a' * 40}-{'9' * 40}")]]
+        closed = []
+
+        def run(cwd, *args, allowed=(0,)):
+            if args[:2] == ("git", "merge-base"):
+                # The different proposal whose main tip is a descendant
+                # belongs to a newer inspection and must stay open.
+                return args[3] if args[2] == "9" * 40 else args[2]
+            if args[:3] == ("gh", "api", "repos/test/project/pulls?state=open&base=epic%2FFID-epic&per_page=100"):
+                self.assertIn("--paginate", args)
+                return json.dumps(pages)
+            if args[:3] == ("gh", "pr", "close"):
+                closed.append(args[3])
+                return ""
+            return self.run_command(cwd, *args)
+
+        with mock.patch("loop_epic.github_checks", side_effect=ChecksPending("new CI pending")), mock.patch("loop_epic.attempt_merge") as send:
+            self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=self.fid,
+                                                run=run, repo="test/project"), "waiting")
+        self.assertEqual(closed, ["https://github.com/test/project/pull/8", "https://github.com/test/project/pull/13"])
+        send.assert_not_called()
+
+    def test_no_update_while_task_is_active(self):
+        for state in ("in_progress", "in_review"):
+            with self.subTest(state=state):
+                self.status["in_progress"]["tasks"] = [{"id": "FID-task", "epic_id": self.epic["epic_id"], "status": state}]
+                self.assertEqual(advance_run_update(".", "agent:loop", self.epic, self.status, fid=self.fid,
+                                                    run=self.run_command, repo="test/project"), "none")
+                self.assertEqual(self.calls, [])
 
     def test_pending_update_is_reconciled_even_after_withdrawal(self):
         self.status.pop("epic_run")

@@ -109,7 +109,11 @@ func ValidateGreenCI(repo Repository, branch, sha string, runs []WorkflowRun) er
 		}
 		seen[key], identities[run.ID] = true, run
 	}
-	if EvaluateCI(sha, runs).Verdict != Green {
+	verdict := EvaluateCI(sha, runs).Verdict
+	if verdict == Waiting {
+		return &EpicCIWaiting{Message: fmt.Sprintf("default branch CI is not green at %s (waiting)", sha)}
+	}
+	if verdict != Green {
 		return fmt.Errorf("default branch CI is not green at %s", sha)
 	}
 	return nil

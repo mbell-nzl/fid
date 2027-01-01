@@ -86,12 +86,16 @@ def run_url(run_id):
     return f"https://github.com/{REPO}/actions/runs/{run_id}"
 
 
+def failed_quality(pr):
+    return os.getenv("STUB_FAIL_QUALITY") or (os.getenv("STUB_FAIL_CLEAN_UPDATE") and pr["headRefName"].startswith("fid-update/"))
+
+
 def workflow(pr):
     number = pr["number"]
     return {"id": 100 + number, "run_attempt": 1, "workflow_id": 8, "name": "ci",
             "path": ".github/workflows/ci.yml", "event": "pull_request",
             "head_sha": pr["headRefOid"], "head_branch": pr["headRefName"],
-            "status": "completed", "conclusion": "failure" if os.getenv("STUB_FAIL_QUALITY") else "success",
+            "status": "completed", "conclusion": "failure" if failed_quality(pr) else "success",
             "html_url": run_url(100 + number),
             "pull_requests": [{"number": number, "head": {"ref": pr["headRefName"], "sha": pr["headRefOid"]},
                                "base": {"ref": pr["baseRefName"], "sha": pr["baseRefOid"]}}]}
@@ -107,7 +111,7 @@ def checks(pr):
     runs = [{"name": name, "id": pr["number"] * 1000 + i, "head_sha": pr["headRefOid"],
              "status": "completed", "conclusion": "success", "completed_at": FINISHED,
              "app": {"id": 15368}} for i, name in enumerate(CHECKS, 1)]
-    if os.getenv("STUB_FAIL_QUALITY"):
+    if failed_quality(pr):
         quality = next(check for check in runs if check["name"] == "quality")
         quality.update(conclusion="failure", details_url=run_url(100 + pr["number"]) + f"/job/{quality['id']+10000}")
     return runs
@@ -227,6 +231,12 @@ def github_api():
             emit(collection("statuses", [], sha=head))
         else:
             raise AssertionError(ARGS)
+    elif path == "pulls":
+        assert params == {"state": ["open"], "base": [EPIC], "per_page": ["100"]}, ARGS
+        emit([[{"number": pr["number"], "state": "open", "html_url": pr["url"],
+                "head": {"ref": pr["headRefName"], "repo": {"full_name": REPO}},
+                "base": {"ref": pr["baseRefName"], "repo": {"full_name": REPO}}}
+               for pr in all_prs() if pr["state"] == "OPEN" and pr["baseRefName"] == EPIC]])
     elif path.startswith("pulls/"):
         pr = read_pr(int(parts[1]))
         emit({"number": pr["number"], "state": pr["state"].lower(), "head": {"sha": pr["headRefOid"]}, "html_url": pr["url"]})
@@ -267,6 +277,12 @@ def github_pr():
     elif action == "view":
         pr = get_pr(ARGS[2])
         emit({name: pr[name] for name in arg("--json").split(",")})
+    elif action == "close":
+        pr = get_pr(ARGS[2])
+        assert pr["state"] == "OPEN" and pr["baseRefName"] == EPIC and pr["headRefName"].startswith("fid-update/"), pr
+        pr["state"] = "CLOSED"
+        save_pr(pr)
+        log("close", branch=pr["headRefName"], number=pr["number"])
     elif action == "ready":
         pr = get_pr(ARGS[2])
         assert pr["baseRefName"] == EPIC and pr["state"] == "OPEN" and pr["isDraft"], pr
@@ -323,23 +339,31 @@ def agent():
         if ctx.get("epic_repair"):
             repair = ctx["epic_repair"]
             pin = repair["main"]["commit"]
-            path = os.environ["STUB_SECOND"] + ".txt"
-            assert repair["conflicts"] == [path], repair
-            assert git("rev-parse", "HEAD", cwd=cwd) == repair["base"] == tip(EPIC)
-            assert git("rev-parse", "MERGE_HEAD", cwd=cwd) == pin == tip("trunk"), repair
-            assert git("branch", "--show-current", cwd=cwd).startswith("reset-" + task + "-")
-            assert git("ls-files", "-u", "--", path, cwd=cwd), "expected an actual unmerged index"
             (STATE / "repair-task").write_text(task)
-            if os.getenv("STUB_INTERRUPT_REPAIR"):
-                Path(cwd, path).write_text("Partial resolution before interruption\n")
-                raise SystemExit("fixture interrupted the prepared repair")
-            assert Path(cwd, path).read_text() == "Partial resolution before interruption\n"
-            # Resolve using the epic side. Its tree is unchanged, but the
-            # exact two-parent resolution still needs review and checks.
-            git("checkout", "--ours", "--", path, cwd=cwd)
-            git("add", "--", path, cwd=cwd)
-            git("commit", "-qm", "Resolve update by retaining epic side", cwd=cwd)
-            report = "Resolved the conflict by retaining the epic side.\n\nWhat to read first: `" + path + "`"
+            assert git("branch", "--show-current", cwd=cwd).startswith("reset-" + task + "-")
+            if not repair["conflicts"]:
+                assert os.getenv("STUB_FAIL_CLEAN_UPDATE"), repair
+                head = git("rev-parse", "HEAD", cwd=cwd)
+                assert git("show", "-s", "--format=%P", head, cwd=cwd).split() == [repair["base"], pin]
+                assert git("rev-parse", "HEAD^{tree}", cwd=cwd) == repair["tree"]
+                assert not git("status", "--porcelain", cwd=cwd)
+                report = "The confirmed clean-update CI failure did not recur. Git's automatic merge needed no edits."
+            else:
+                path = os.environ["STUB_SECOND"] + ".txt"
+                assert repair["conflicts"] == [path], repair
+                assert git("rev-parse", "HEAD", cwd=cwd) == repair["base"] == tip(EPIC)
+                assert git("rev-parse", "MERGE_HEAD", cwd=cwd) == pin == tip("trunk"), repair
+                assert git("ls-files", "-u", "--", path, cwd=cwd), "expected an actual unmerged index"
+                if os.getenv("STUB_INTERRUPT_REPAIR"):
+                    Path(cwd, path).write_text("Partial resolution before interruption\n")
+                    raise SystemExit("fixture interrupted the prepared repair")
+                assert Path(cwd, path).read_text() == "Partial resolution before interruption\n"
+                # Resolve using the epic side. Its tree is unchanged, but the
+                # exact two-parent resolution still needs review and checks.
+                git("checkout", "--ours", "--", path, cwd=cwd)
+                git("add", "--", path, cwd=cwd)
+                git("commit", "-qm", "Resolve update by retaining epic side", cwd=cwd)
+                report = "Resolved the conflict by retaining the epic side.\n\nWhat to read first: `" + path + "`"
         else:
             first = task == os.environ["STUB_FIRST"]
             assert git("rev-parse", "HEAD", cwd=cwd) == tip(EPIC)

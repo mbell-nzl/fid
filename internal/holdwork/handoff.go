@@ -124,7 +124,7 @@ func (ctx writeContext) prepareHandoff(hold holds.Hold, preview handoffObservati
 	if comparison.Head != observation.HeadOID {
 		return record, fmt.Errorf("repository changed during hand-off")
 	}
-	if err := epicrun.ValidateRepairEvidence(repair, edited, comparison.Paths); err != nil {
+	if err := epicrun.ValidateRepairEvidence(repair, edited, comparison.Paths, observation.TreeOID); err != nil {
 		return record, err
 	}
 	floor, err := policy.ComputeFloor(loaded.Effective, comparison.Paths)

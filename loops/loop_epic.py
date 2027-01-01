@@ -2,8 +2,9 @@
 import json
 import os
 import re
+from urllib.parse import quote
 
-from loop_merge import ChecksPending, RequiredCheckFailed, attempt_merge, github_checks
+from loop_merge import ChecksPending, RequiredCheckFailed, attempt_merge, github_checks, required_ci_failures
 
 # The protected CI workflow and epic rules require these six Actions jobs.
 # This is only the wait before requesting permission. fid verifies the actual
@@ -252,6 +253,34 @@ def update_pull_request(cwd, epic, update, *, run, repo):
     return {"head": head, "base": base, "pr": pr}
 
 
+def close_superseded_update_prs(cwd, epic, update, *, run, repo):
+    """Close only older, same-repository proposals of this run."""
+    current = (update["base"], update["main"]["commit"])
+    oid = r"([0-9a-f]{40}|[0-9a-f]{64})"
+    branch_pattern = re.compile(re.escape(f"fid-update/{epic['id']}/") + oid + "-" + oid)
+    endpoint = f"repos/{repo}/pulls?state=open&base={quote(epic['branch'], safe='')}&per_page=100"
+    pages = json.loads(run(cwd, "gh", "api", endpoint, "--hostname", "github.com", "--paginate", "--slurp"))
+    for page in pages:
+        for pr in page:
+            head, base = pr["head"], pr["base"]
+            match = branch_pattern.fullmatch(head["ref"])
+            if (not match or match.groups() == current or pr["state"] != "open" or base["ref"] != epic["branch"]
+                    or (head["repo"] or {}).get("full_name", "").lower() != repo.lower()
+                    or (base["repo"] or {}).get("full_name", "").lower() != repo.lower()):
+                continue
+            # Both tips must belong to the current histories. Another
+            # inspection may already have published a newer proposal.
+            if not all(old == new or run(cwd, "git", "merge-base", old, new, allowed=(0, 1, 128)) == old
+                       for old, new in zip(match.groups(), current)):
+                continue
+            number = pr["number"]
+            url = f"https://github.com/{repo}/pull/{number}"
+            if type(number) is not int or number <= 0 or pr["html_url"].lower() != url.lower():
+                raise RuntimeError("superseded epic update PR differs from its repository identity")
+            run(cwd, "gh", "pr", "close", url, "--repo", repo)
+            print(f"epic update: closed superseded proposal {url}", flush=True)
+
+
 def advance_run_update(cwd, actor, epic, status, *, fid, run, repo):
     """Bring green main in at a task boundary, or schedule the repair."""
     if not epic.get("update_needed") or epic.get("repair"):
@@ -266,6 +295,9 @@ def advance_run_update(cwd, actor, epic, status, *, fid, run, repo):
     state = plan["state"]
     if state in ("current", "not-due", "busy"):
         return "none"
+    if state == "waiting":
+        print("epic update: waiting for main CI", flush=True)
+        return "waiting"
     if state == "repair":
         print(f"epic update: repair {plan['update']['repair_id']} created", flush=True)
         return "repair"
@@ -277,14 +309,26 @@ def advance_run_update(cwd, actor, epic, status, *, fid, run, repo):
     pr = checked_pr(cwd, proposal, target_for(epic), run=run, repo=repo)
     if pr["isDraft"]:
         raise RuntimeError("clean epic update must be a ready PR")
+    close_superseded_update_prs(cwd, epic, update, run=run, repo=repo)
     try:
         github_checks(cwd, proposal["head"], plan["required_checks"], run, repo, required_jobs=EPIC_CHECKS)
     except ChecksPending as error:
         print(f"epic update: waiting for CI: {error}", flush=True)
         return "waiting"
-    except RequiredCheckFailed as error:
-        reason = f"Clean update PR {proposal['pr']} at {proposal['head']} needs edits: {error}"
+    except RequiredCheckFailed:
+        # Use the same twice-observed current Actions job evidence as task CI
+        # returns. A superseded or transient failure must not close the PR.
+        failures = required_ci_failures(cwd, {**proposal, "required_checks": plan["required_checks"]}, run, repo)
+        if not failures:
+            print("epic update: waiting for confirmation of the required CI failure", flush=True)
+            return "waiting"
+        failure = failures[0]
+        reason = (f"Clean update PR {proposal['pr']} at {proposal['head']} failed {failure['check']}: "
+                  f"{failure['url']} (attempt {failure['attempt']})")
         repair = fid(cwd, *args, "--early", reason, "--repair", "--base", update["base"], "--main", update["main"]["commit"])
+        if repair["state"] == "waiting":
+            print("epic update: waiting for main CI before creating repair", flush=True)
+            return "waiting"
         if repair["state"] != "repair":
             raise RuntimeError("failed clean update did not create a repair")
         run(cwd, "gh", "pr", "close", proposal["pr"], "--repo", repo)

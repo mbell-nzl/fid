@@ -37,7 +37,12 @@ func TestPreApprovalRehearsalCleanEpicUpdateReceipt(t *testing.T) {
 	before := startEventCount(t, m.f.workspace)
 	redPath := "actions/runs?head_sha=" + main + "&per_page=100&page=1&branch=trunk&event=push"
 	red := m.remote[redPath].(map[string]any)["runs"].([]github.WorkflowRun)
-	red[0].Conclusion = "failure"
+	red[0].Status, red[0].Conclusion = "in_progress", ""
+	waiting, _ := lifecycleResult(t, runEpicLoopCommand(m, newEpicUpdateCommand(m.runner(t)), m.epic, m.request.Target.RunID, "--actor", "agent:loop"), "merge.epic-update")
+	if waiting["state"] != "waiting" || waiting["update"] != nil || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("pending main CI did not wait without creating work: %v", waiting)
+	}
+	red[0].Status, red[0].Conclusion = "completed", "failure"
 	if _, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t)); err == nil || startEventCount(t, m.f.workspace) != before {
 		t.Fatalf("red main was accepted: %v", err)
 	}
@@ -154,6 +159,11 @@ func TestPreApprovalRehearsalTreeNeutralSemanticRepair(t *testing.T) {
 	testEpicUpdateRepair(t, "semantic")
 }
 
+func TestPreApprovalRehearsalUneditedUpdateRepair(t *testing.T) {
+	t.Parallel()
+	testEpicUpdateRepair(t, "unedited")
+}
+
 func TestPreApprovalRehearsalSemanticRepairRetainsIncomingPaths(t *testing.T) {
 	t.Parallel()
 	testEpicUpdateRepair(t, "semantic-with-main")
@@ -166,11 +176,12 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	takeEpic := scenario == "take-epic" || binaryConflict
 	takeMain := scenario == "take-main"
 	mixed := scenario == "semantic-with-main"
+	unedited := scenario == "unedited"
 	semantic := scenario == "semantic" || mixed
 	// The neutral repairs change a Go path relative to Git's automatic
 	// merge even though the base-to-head diff is empty.
 	neutral := takeEpic || scenario == "semantic"
-	pathChecks := neutral || mixed
+	pathChecks := neutral || mixed || unedited
 	var marker, path string
 	var edits []func(string) string
 	if pathChecks {
@@ -179,6 +190,8 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 		path = "work.go"
 		if semantic {
 			path = "duplicate.go"
+		} else if unedited {
+			path = "incoming.go"
 		}
 		edits = append(edits, func(policy string) string {
 			return strings.ReplaceAll(policy, "checks = ['unit']", "checks = ['unit', 'repair-path']") +
@@ -214,6 +227,8 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	mainPath, mainContent := "work.go", "main's version\n"
 	if semantic {
 		mainPath, mainContent = "duplicate.go", helper
+	} else if unedited {
+		mainPath, mainContent = "incoming.go", "package practice\nconst incoming = 1\n"
 	} else if binaryConflict {
 		mainContent = "main\x00binary\n"
 	}
@@ -230,6 +245,9 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	conflicts := []string{"work.go"}
 	if semantic {
 		request = mergework.UpdateRequest{Early: "Remove the duplicate helper before the next task", Repair: true, Base: base, Main: main}
+		conflicts = []string{}
+	} else if unedited {
+		request = mergework.UpdateRequest{Early: "Confirmed required CI failure on the clean update PR", Repair: true, Base: base, Main: main}
 		conflicts = []string{}
 	}
 	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, request, m.runner(t))
@@ -261,6 +279,14 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 		head = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
 		tree = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD^{tree}"))
 		resolution = "Removed the duplicate helper from main, keeping the epic implementation."
+	} else if unedited {
+		runGitForTest(t, m.f.workspace, "merge", "--no-ff", "--no-edit", main)
+		head = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+		tree = strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD^{tree}"))
+		if tree != plan.Update.Tree {
+			t.Fatal("the retry should preserve Git's automatic merge tree")
+		}
+		resolution = "The confirmed failure did not recur on the retry; the automatic merge needed no edit."
 	} else {
 		// Construct the resolved conflict locally, preserving both parents.
 		resolution = "Combined both changes in work.go."
@@ -418,6 +444,9 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	if semantic && !reflect.DeepEqual(permit.RepairPaths, []string{"duplicate.go"}) {
 		t.Fatalf("semantic repair did not bind the edited path: %+v", permit.RepairPaths)
 	}
+	if unedited && len(permit.RepairPaths) != 0 {
+		t.Fatalf("unedited repair recorded spurious edited paths: %+v", permit.RepairPaths)
+	}
 	if mixed {
 		assertRepairMergePathAdmission(t, m, permit)
 	}
@@ -471,6 +500,9 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 		t.Fatalf("repair did not release next planned task: %v", next)
 	}
 	imported := assertUpdateRecovery(t, m)
+	if scenario == "combined" {
+		assertRepairCreationReplay(t, imported, repair)
+	}
 	if mixed || binaryConflict {
 		assertRepairHandoffReplay(t, imported, repair, binaryConflict)
 	}

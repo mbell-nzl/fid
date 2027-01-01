@@ -3558,7 +3558,8 @@ and any change reasons. The full approval remains on epic show.
 
 An update from main is a separate PR into the epic branch. At an idle task
 boundary, `merge epic-update` inspects the exact fetched tips and requires
-green push CI on main. The update is due after the final task, or earlier if
+green push CI on main. Unsettled main CI returns a waiting state, and red
+main CI stops the run. The update is due after the final task, or earlier if
 a conflict is found or a reason is supplied. The clean plan binds Git's own
 merge tree. A clean proposal has exactly the epic tip and the fetched main
 tip as its ordered parents. Recording it uses `merge epic-record <epic>`
@@ -3571,6 +3572,11 @@ remain recoverable after withdrawal.
 
 Git conflicts, or an update whose clean tree requires edits, create a
 durable Assured repair item under the current approval (PDN-ed404d).
+Before creating a repair for a clean update's failed CI, the loop confirms
+the same required Actions job failure twice and includes its job link and
+attempt in the repair reason. If the failure disappears on retry, the repair
+can retain the exact automatic merge tree and record no edited paths. It
+still needs its Assured checks, both reviews and judge.
 Only fid creates these items. The repair belongs to the run and keeps the
 pinned base, green main commit, conflict paths and Git merge tree. Its
 membership is excluded from the frozen plan, planned task progress and
@@ -3590,6 +3596,9 @@ lock. Merge admission checks both path sets against Git. Replay requires the
 permit's repair paths to agree with the hand-off and the check and review
 receipts to satisfy policy on the recorded path set. Report and replay use the
 recorded update receipts. The repair can merge only into the epic branch.
+A person may cancel an unfinished repair after withdrawing its run, subject
+to the ordinary cancellation gates, including reconciliation of pending
+merge attempts. Its original run and repair records are retained.
 
 The new update receipt fields and repair event require migration 63. Stop
 the loops and accept a matching executable and loop before writing the

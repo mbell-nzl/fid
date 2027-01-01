@@ -825,6 +825,8 @@ def repair_prompt(role, context):
         return ("This is a run-owned update repair under the epic's existing pre-approval. "
                 "The loop has prepared the pinned main merge. If Git left conflicts, resolve them. "
                 "Make only the edits that this update needs, and describe the resolution in the PR report. "
+                "If a confirmed CI failure does not recur and Git's clean merge needs no edits, "
+                "retain the prepared merge and report the check evidence. "
                 "Keep the pinned main and epic history. Run the repair's Assured checks.\n")
     return ("This is a run-owned update repair. Review the exact comparison and check that "
             "it incorporates the pinned main commit and changes only what the repair needs. "
