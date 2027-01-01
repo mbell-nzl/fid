@@ -5,6 +5,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/cli"
 	"github.com/mbell-nzl/fid/internal/display"
+	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
@@ -46,7 +47,7 @@ func (r *Result) readEpic(root string) error {
 	if err != nil {
 		return err
 	}
-	views, err := epicplan.Views(q, r.Issue.ID, root)
+	views, err := epiclanding.ValidationViews(q, root, r.Issue.ID)
 	if err != nil {
 		return err
 	}

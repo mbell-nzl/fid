@@ -3613,6 +3613,70 @@ continues to use its own sealing rule. The loop schedules both Assured
 review sessions for a run, including when ordinary policy disables the
 separate review or an individual waiver lowers the check lane.
 
+### Exact-head landing checks and validations (FID-8134c0)
+
+```text
+fid merge epic-landing <epic> <run> --actor <actor>
+fid merge epic-landing <epic> <run> --actor <actor> --pr <url> --head <sha> --base <sha>
+```
+
+The rehearsal-only operation `merge.epic-landing` first reads the current
+run. Collection is due when the planned tasks have entered the epic, no
+repair or merge attempt needs reconciliation and the fetched default tip
+is an ancestor of the accounted epic tip. The loop opens or recovers a
+draft PR with exactly those branches and tips. It uses separate commands
+for collection and any later permission to land.
+
+The full checks are the default-branch policy's Assured checks, selected
+against the combined committed change from the fetched default tip to the
+epic tip. Each missing check runs with the existing check executor, slots,
+timeouts and Artifact retention in its own clean detached local shared
+clone at the epic head. The receipt retains the exact start and finish
+objects, result, definition, actor and binding. Even a change of commit
+without a change of tree during a check prevents its result counting.
+A failed attempt is retained and needs another passing attempt. The writer
+rechecks the binding under the journal lock after execution.
+
+CI observation requires the same-repository open draft, green default
+push CI, effective branch protections, the configured GitHub checks and
+all six required Actions jobs, and the exact workflow attempt's tested-tree
+artifact. The tested merge must have the recorded endpoints and the epic
+tree. The reader observes the branches and PR again before recording.
+Pending check runs and unsettled commit statuses leave CI waiting. A
+completed failure or mismatching attestation refuses collection. A repeated
+identical successful CI observation reuses its receipt.
+
+The response includes `state`, the current `binding` if collection is due,
+`required_checks`, `missing_checks`, `missing_validations`, `ci_current`
+and `records`. A receipt's current flag describes its binding and the
+latest applicable observation; a current failed check still needs a pass.
+The page's CHECKS BY COMMIT and CI BY COMMIT sections list whole-epic receipts
+and missing evidence. In a local read, `ci_current` identifies the last recorded
+successful CI observation for the current binding. A failing rerun on that same
+head refuses fresh collection even when an earlier success is still current in
+the ledger. Collection observes GitHub each time, and any later landing
+permission must recheck CI before merging.
+
+While a pre-approved run is open, the existing terminal-only
+`epic validation pass` and keyed `epic validation verify` use the landing
+binding, with the committed recipe and named check definitions. They
+record only validations due before landing, using the same person and work
+actor rules. Verify skips later validations and records its exact binding
+even for an empty batch. A person cannot pass a later validation early.
+A human recipe is read from the binding's default-branch commit and must
+match the approved document. The pass, verification reply and each validation
+receipt name the exact epic head. The result's optional
+`landing` field is absent for ordinary epics. A same-tree new commit or
+approval supersedes prior landing evidence. The report and show mark
+validation receipts stale, and the landing plan lists every required pass
+still missing. Ordinary epic closure cannot consume a run's pre-landing
+pass directly; the later landing-completion record owns the carry-over.
+
+The ordinary paths keep landing drafts outside task publication and
+automatic merge, including if a hand-off happens to name such a PR.
+The operation supplies evidence only. The loop leaves the draft open
+for the later whole-epic review and landing decision.
+
 ### Whole-epic review evidence (FID-43beae)
 
 In a rehearsal build, the internal writers

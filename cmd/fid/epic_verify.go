@@ -95,7 +95,11 @@ func writeEpicEvidenceResult(cmd *cobra.Command, op string, result epicwork.Resu
 	}
 	if op == "epic.validation.pass" {
 		id := checks[0].ValidationID
-		return writePersonReceipt(cmd, "Passed validation", result.EpicID, id+" · "+claims[0], []string{id})
+		claim := claims[0]
+		if checks[0].Landing != nil {
+			claim += " · " + checks[0].Commit
+		}
+		return writePersonReceipt(cmd, "Passed validation", result.EpicID, id+" · "+claim, []string{id})
 	}
 	if err := writePersonReceipt(cmd, "Recorded verification", result.EpicID, "", nil); err != nil {
 		return err

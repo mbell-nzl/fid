@@ -163,6 +163,9 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if event.EventType == "merge.observed" || event.EventType == "ci.result-recorded" {
 		return validateMergeCI(tx, event)
 	}
+	if event.EventType == EpicLandingEvidenceFamily {
+		return validateEpicLandingEvidence(tx, event)
+	}
 	if event.EventType == EpicLandingReviewFamily || event.EventType == EpicLandingReviewAnswerFamily {
 		return validateEpicLandingReview(tx, event)
 	}

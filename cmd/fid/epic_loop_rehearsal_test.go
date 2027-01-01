@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/gittest"
 )
 
@@ -23,7 +24,7 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	first, second, base := r.fixture.first, r.fixture.second, r.fixture.base
 	branch, remote := "epic/"+r.fixture.epic, r.fixture.remote
 	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
-	cmd.Dir, cmd.Env = f.workspace, r.env
+	cmd.Dir, cmd.Env = f.workspace, append(r.env, "STUB_DELAY_LANDING_CI=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		for _, path := range agentStderrFiles(t, f.workspace) {
@@ -57,6 +58,54 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 		t.Fatal("review checkout did not replace the configured executable")
 	}
 	assertEpicLoopCalls(t, state, first, second, base, branch, r.fixture.run, string(out))
+	plan, err := epicwork.LandingPlan(reviewRunOptions(f, r.fixture.epic), r.fixture.run)
+	if err != nil || plan.Binding == nil || plan.Binding.Head != tip || !plan.CICurrent || len(plan.MissingChecks) != 0 ||
+		len(plan.MissingValidations) != 1 || plan.MissingValidations[0].ID != "V1" {
+		t.Fatalf("loop did not collect full evidence for the open landing draft: %+v %v", plan, err)
+	}
+	assertLandingRegistrationWait(t, state, tip, base, string(out))
+	if len(plan.Records) != 2 || plan.Records[1].CI == nil || plan.Records[1].CI.PR != "https://github.com/example/practice/pull/3" || plan.Records[1].Binding.Head != tip || plan.Records[1].Binding.Base != base {
+		t.Fatalf("landing evidence did not come from the retried draft: %+v", plan.Records)
+	}
+	var draft struct {
+		State, HeadRefName, BaseRefName, HeadRefOid string
+		IsDraft                                     bool
+	}
+	if err := json.Unmarshal(mustReadCommandFile(t, filepath.Join(state, "pr-3.json")), &draft); err != nil ||
+		!draft.IsDraft || draft.State != "OPEN" || draft.HeadRefName != branch || draft.BaseRefName != "trunk" || draft.HeadRefOid != tip {
+		t.Fatalf("landing PR was not left as the exact open draft: %+v %v", draft, err)
+	}
+}
+
+func assertLandingRegistrationWait(t *testing.T, state, head, base, output string) {
+	t.Helper()
+	if !strings.Contains(output, "epic landing: waiting for draft CI on "+head) {
+		t.Fatalf("loop did not wait for landing CI registration:\n%s", output)
+	}
+	var drafts int
+	var pending []string
+	for _, raw := range strings.Split(strings.TrimSpace(string(mustReadCommandFile(t, filepath.Join(state, "calls.jsonl")))), "\n") {
+		var row struct {
+			Kind, Endpoint, Head, Base string
+			Number                     int
+		}
+		if err := json.Unmarshal([]byte(raw), &row); err != nil {
+			t.Fatal(err)
+		}
+		switch row.Kind {
+		case "landing-draft":
+			drafts++
+		case "landing-ci-unregistered":
+			if row.Number != 3 || row.Head != head || row.Base != base {
+				t.Fatalf("waited for CI on another draft or endpoints: %+v", row)
+			}
+			pending = append(pending, row.Endpoint)
+		}
+	}
+	slices.Sort(pending)
+	if drafts != 1 || !slices.Equal(pending, []string{"checks", "statuses", "workflow"}) {
+		t.Fatalf("wanted one draft and all registration delays, got %d drafts and %v", drafts, pending)
+	}
 }
 
 func TestPreApprovalRehearsalLoopJudgeHoldsTwice(t *testing.T) {
@@ -207,6 +256,7 @@ func newEpicLoopRehearsal(t *testing.T) epicLoopRehearsal {
 	configured := strings.ReplaceAll(string(mustReadCommandFile(t, filepath.Join(f.workspace, ".fid.toml"))), "checks = []", "checks = ['unit']")
 	writeBackupTestFile(t, filepath.Join(f.workspace, ".fid.toml"), strings.Replace(configured, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1)+"\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\ndefined_by = ['Makefile']\n")
 	configureEpicTargetMerge(t, f)
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Whole epic check", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "landing-check-validation"), "epic.validation.add")
 	secondResult, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Next work", "--lane", "standard", "--actor", "human:mark", "--idempotency-key", "next"), "issue.create")
 	second := secondResult["issue"].(map[string]any)["id"].(string)
 	linkPlanBlocker(t, f, first, second)

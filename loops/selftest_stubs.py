@@ -259,7 +259,7 @@ def stub(name):
             elif args[:2] == ["pr", "edit"]:
                 pass
             elif late_merge_ci and args[:2] == ["pr", "view"]:
-                print(json.dumps({"isDraft": False, "headRefOid": head, "baseRefName": "main",
+                print(json.dumps({"isDraft": False, "headRefName": "task", "headRefOid": head, "baseRefName": "main",
                                   "state": "OPEN", "number": 17}))
             elif args[:2] == ["api", "repos/test/project/pulls/17"]:
                 print(json.dumps({"number": 17, "html_url": JUDGE_PR["url"], "state": "open", "head": {"sha": head}}))
@@ -308,7 +308,7 @@ def stub(name):
                 if scenario == "merge-pr-invalid":
                     print("{bad-json")
                     return
-                print(json.dumps({"isDraft": False, "headRefOid": "a" * 40 if scenario == "merge-head-moved" else head,
+                print(json.dumps({"isDraft": False, "headRefName": "task", "headRefOid": "a" * 40 if scenario == "merge-head-moved" else head,
                                   "baseRefName": "release" if scenario == "merge-wrong-base" else "main",
                                   "state": "CLOSED" if scenario == "merge-closed" else "OPEN", "number": 17}))
             elif args[:2] == ["api", "repos/test/project/pulls/17/merge"]:
@@ -378,7 +378,7 @@ def stub(name):
             task = args[2].rsplit("/", 1)[1]
             marker = root / ("ready-" + task)
             if args[:2] == ["pr", "view"]:
-                print(json.dumps({"isDraft": READY_TASKS[task][2] and not marker.exists()}))
+                print(json.dumps({"isDraft": READY_TASKS[task][2] and not marker.exists(), "headRefName": "task"}))
             elif args[:2] == ["pr", "ready"]:
                 assert READY_TASKS[task][2] and not marker.exists(), "PR is already ready"
                 marker.touch()

@@ -211,7 +211,9 @@ def merge_if_ready(cwd, actor, shown, *, fid, run, repo):
         head = readiness["head"]
         if not head or head != handoff["head"]:
             raise RuntimeError("hand-off head differs from ready head")
-        pr = json.loads(run(cwd, "gh", "pr", "view", handoff["pr"], "--repo", repo, "--json", "headRefOid,baseRefName,isDraft,state,number"))
+        pr = json.loads(run(cwd, "gh", "pr", "view", handoff["pr"], "--repo", repo, "--json", "headRefOid,headRefName,baseRefName,isDraft,state,number"))
+        if pr["headRefName"].startswith("epic/"):
+            raise RuntimeError("epic landing drafts require whole-epic acceptance")
         if pr["headRefOid"] != head:
             raise RuntimeError("PR head differs from ready head")
         if pr["state"] != "OPEN" or pr["isDraft"] is not False:
