@@ -242,6 +242,9 @@ kauri, hearth and yoyu start in turn, each on an event rather than a
 date (3.4–3.6).
 On 2026-12-23 Mark added fid itself to the kit's installs, which 3.4–3.6 had
 left out: jig v0.1.2's skills and reviewer, keeping fid's own loop (FID-610eb0).
+On 2027-01-02 fid updated to jig v0.1.3's skills and reviewer (FID-02c691),
+keeping its own loop, which already had the release's two loop changes
+(fid #350 and #352).
 
 ## Validations
 
