@@ -16,6 +16,9 @@ While working, run targeted tests only: named tests with go test -run, or a
 small package. Never run a whole internal/journal, cmd/fid or internal/export
 package. Never run full suites (make test, make lint, the integration suite
 and the like) yourself.
+When a command such as `fid check` is still running, wait for up to 5 minutes
+in a single call. The wait ends as soon as the command does. Repeat only if
+the command is still running when the wait ends. Avoid frequent short checks.
 Commit your changes using its commit convention; leave the worktree clean.
 On rework, an unchanged hand-off needs fresh evidence in LOOP_ANSWERS for every
 open major finding, naming each finding. Only a later review or a person's
