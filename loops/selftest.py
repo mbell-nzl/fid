@@ -1460,6 +1460,9 @@ else:
                             '"$LOOP_FID" --json check --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR"',
                             '--idempotency-key "$LOOP_SESSION-check-<n>"', 'attempts from 1', 'repository-unavailable', 'changed-during-capture', 'retry the same check command once', "put fid's reason first in the report",
                             'fix, commit and run it again', "each check's name, outcome and last output line",
+                            'When a command such as `fid check` is still running, wait for up to 5 minutes in a single call',
+                            'The wait ends as soon as the command does',
+                            'Repeat only if the command is still running when the wait ends', 'Avoid frequent short checks',
                             'outside the task', 'exit nonzero', 'live ledger', 'own hold', 'waiting park'):
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
