@@ -171,6 +171,12 @@ func TestPreApprovalRehearsalLandingCIRegistration(t *testing.T) {
 	checkPath := "commits/" + head + "/check-runs?filter=all&per_page=100"
 	workflowPath := "actions/runs?head_sha=" + head + "&per_page=100&page=1&branch=" + url.QueryEscape(m.request.Target.Branch) + "&event=pull_request"
 	greenChecks, greenWorkflow := m.remote[checkPath], m.remote[workflowPath]
+	statusPath := "commits/" + head + "/status?per_page=100"
+	setStatuses := func(statuses ...map[string]any) {
+		m.remote[statusPath] = []any{map[string]any{"sha": head, "total_count": len(statuses), "statuses": statuses}}
+	}
+	external := map[string]any{"context": "external", "state": "pending"}
+	setStatuses(external)
 	checks := greenChecks.([]any)[0].(map[string]any)["check_runs"].([]map[string]any)
 	workflow := m.remote["actions/runs/23"].(map[string]any)
 	before := startEventCount(t, m.f.workspace)
@@ -212,12 +218,34 @@ func TestPreApprovalRehearsalLandingCIRegistration(t *testing.T) {
 	assertRefused("missing successful GitHub Actions check checks")
 	checks[0]["app"] = map[string]any{"id": 15368}
 
+	// Pending statuses may settle later, but must not hide malformed or
+	// terminal results from the same observation.
+	for _, status := range []map[string]any{
+		{"context": "external", "state": "success"}, // duplicate context
+		{"context": "", "state": "pending"},
+		{"context": "other", "state": "failure"},
+		{"context": "other", "state": "error"},
+		{"context": "other", "state": "unknown"},
+	} {
+		setStatuses(external, status)
+		assertRefused("lacks a unique successful result")
+	}
+	setStatuses(external)
+	external["state"] = "expected"
+	assertWaiting()
+
 	// A completed workflow is decisive, even with missing head checks.
 	workflow["status"], workflow["conclusion"] = "completed", "failure"
 	assertRefused("no successful completion")
 	workflow["conclusion"] = "success"
 	assertRefused("missing successful GitHub Actions check quality")
 	m.remote[checkPath] = greenChecks
+	// An external status can still be unsettled after Actions completes.
+	for _, state := range []string{"pending", "expected"} {
+		external["state"] = state
+		assertWaiting()
+	}
+	external["state"] = "success"
 	jobs := m.jobs()
 	m.remote[practiceAttemptJobs] = practiceCollection("jobs", jobs[1:])
 	assertRefused("CI attempt lacks job checks")

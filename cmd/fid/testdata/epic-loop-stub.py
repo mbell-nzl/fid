@@ -247,7 +247,10 @@ def github_api():
             runs = [] if landing_registration_pending(pr, "checks") else checks(pr)
             emit(collection("check_runs", runs))
         elif parts[-1] == "status":
-            emit(collection("statuses", [], sha=head))
+            statuses = []
+            if os.getenv("STUB_DELAY_LANDING_CI") and landing(pr):
+                statuses = [{"context": "external", "state": "pending" if landing_registration_pending(pr, "statuses") else "success"}]
+            emit(collection("statuses", statuses, sha=head))
         else:
             raise AssertionError(ARGS)
     elif path == "pulls":

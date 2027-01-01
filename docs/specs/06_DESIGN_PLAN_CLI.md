@@ -3641,9 +3641,9 @@ push CI, effective branch protections, the configured GitHub checks and
 all six required Actions jobs, and the exact workflow attempt's tested-tree
 artifact. The tested merge must have the recorded endpoints and the epic
 tree. The reader observes the branches and PR again before recording.
-Pending checks leave CI waiting. A completed failure or mismatching
-attestation refuses collection. A repeated identical successful CI
-observation reuses its receipt.
+Pending check runs and unsettled commit statuses leave CI waiting. A
+completed failure or mismatching attestation refuses collection. A repeated
+identical successful CI observation reuses its receipt.
 
 The response includes `state`, the current `binding` if collection is due,
 `required_checks`, `missing_checks`, `missing_validations`, `ci_current`

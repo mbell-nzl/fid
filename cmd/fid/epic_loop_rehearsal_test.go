@@ -103,8 +103,8 @@ func assertLandingRegistrationWait(t *testing.T, state, head, base, output strin
 		}
 	}
 	slices.Sort(pending)
-	if drafts != 1 || !slices.Equal(pending, []string{"checks", "workflow"}) {
-		t.Fatalf("wanted one draft and both registration delays, got %d drafts and %v", drafts, pending)
+	if drafts != 1 || !slices.Equal(pending, []string{"checks", "statuses", "workflow"}) {
+		t.Fatalf("wanted one draft and all registration delays, got %d drafts and %v", drafts, pending)
 	}
 }
 

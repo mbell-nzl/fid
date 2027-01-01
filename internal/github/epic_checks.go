@@ -98,12 +98,23 @@ func (client *Client) epicCommitStatuses(ctx context.Context, endpoint, head str
 		return err
 	}
 	seen := map[string]bool{}
+	var waiting *EpicCIWaiting
 	for _, status := range statuses {
-		if status.Context == "" || seen[status.Context] || status.State != "success" {
+		if status.Context == "" || seen[status.Context] {
 			return fmt.Errorf("GitHub status %s lacks a unique successful result (%s)", status.Context, status.State)
 		}
 		seen[status.Context] = true
-		passed[status.Context] = true
+		switch status.State {
+		case "success":
+			passed[status.Context] = true
+		case "pending", "expected":
+			waiting = &EpicCIWaiting{Message: fmt.Sprintf("GitHub status %s is unsettled (%s)", status.Context, status.State)}
+		default:
+			return fmt.Errorf("GitHub status %s lacks a unique successful result (%s)", status.Context, status.State)
+		}
+	}
+	if waiting != nil {
+		return waiting
 	}
 	return nil
 }
