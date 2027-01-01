@@ -39,7 +39,7 @@ class EpicLoopTest(unittest.TestCase):
         self.status = {"epic_run": self.epic, "in_progress": {"tasks": [], "epics": [{"tasks": [self.task]}]},
                        "ci_candidates": [{"task_id": "FID-task", "handoff_id": "HOF-task", "head": "b"*40,
                                           "required_checks": ["quality"], "epic_id": "FID-epic", "pr": self.handoff["pr"]}]}
-        self.pr = {"number": 7, "state": "OPEN", "isDraft": True, "headRefOid": "b"*40,
+        self.pr = {"number": 7, "state": "OPEN", "isDraft": True, "headRefName": "task", "headRefOid": "b"*40,
                    "baseRefName": "epic/FID-epic", "baseRefOid": "a"*40}
         self.calls = []
         self.refuse = None
