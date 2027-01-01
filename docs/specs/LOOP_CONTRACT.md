@@ -62,6 +62,7 @@ is exit 0. A nonzero exit never means that there is no work.
 | `status` | `project.status` | 0, 2, 3, 4, 6, 7 |
 | `review list <task>` | `review.list` | 0, 2, 3, 4, 6, 7 |
 | `backup` | `project.backup` | 0, 2, 3, 4, 6, 7 |
+| `merge epic-landing <epic> <run>` | `merge.epic-landing` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-update <epic> <run>` | `merge.epic-update` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-verify <epic> <run>` | `merge.epic-verify` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-record <task>` | `merge.epic-record` | 0, 2, 3, 4, 5, 6, 7 |
@@ -789,6 +790,31 @@ main and the PR. It records the update attempt before the single send.
 `merge epic-observe <epic> <attempt>` counts only the exact verified update.
 Pending clean updates are in `status.epic_updates`, even after withdrawal.
 
+
+At an idle boundary after every planned task is in the epic and main is
+included, `merge epic-landing <epic> <run> --actor <actor>` returns the
+current landing binding and missing evidence. Before that boundary it
+returns `not-due`. The loop finds or opens a same-repository **draft** PR
+from the recorded epic branch to the recorded default branch. It validates
+both endpoints before calling the same command with
+`--pr <url> --head <sha> --base <sha>`. The ordinary publication and merge
+paths exclude PRs whose head branch begins with `epic/`.
+
+Collection runs missing Assured checks on the clean detached epic head,
+then observes the draft's CI, including the tested-tree artifact and both
+branch tips. It records each result separately and returns `collect`,
+`waiting-ci` or `complete`. If a fetch makes landing no longer due while
+CI waits, collection returns `not-due` without a binding. The loop backs up
+any recorded evidence and retries from work selection. All current receipts
+use the same run, approval, head, base and tree. `missing_checks`, `missing_validations` and `ci_current`
+describe the current binding. The loop runs `epic validation verify` for
+missing before-landing check validations, requires the returned `landing`
+binding and passing results, waits for pending draft CI and reports failed
+checks or CI. Human and review validations use the person-pass route against
+the same binding. Later validations wait until landing. The loop never marks
+the draft ready or sends a landing merge. Whole-epic review and decision
+scheduling follows in the subsequent landing work.
+
 A conflict creates one Assured run-owned repair. A clean PR whose required
 CI fails can also require edits, using `merge epic-update --repair --early <reason> --base <sha> --main <sha>`. The pinned tips must still match.
 The loop confirms the same required Actions job failure twice before creating
@@ -860,6 +886,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
   ],
   "fields": {
     "merge.epic-verify": ["epic_id", "run_id", "update_needed"],
+    "merge.epic-landing": ["state", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current"],
     "merge.epic-update": ["state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason", "required_checks?"],
     "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"],
     "merge.epic-observe": ["id", "attempt_id", "in_epic", "commit.sha"],
@@ -1088,6 +1115,10 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     ],
     "epic.validation.verify": [
       "epic_id",
+      "landing?.head",
+      "landing?.base",
+      "landing?.approval_id",
+      "landing?.run_id",
       "checks[].id",
       "checks[].validation_id",
       "checks[].outcome",

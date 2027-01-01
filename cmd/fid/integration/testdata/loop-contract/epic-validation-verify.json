@@ -16,6 +16,10 @@
     "checks[].validation_id": [
       "V2"
     ],
-    "epic_id": "\u003cFID\u003e"
+    "epic_id": "\u003cFID\u003e",
+    "landing?.approval_id": null,
+    "landing?.base": null,
+    "landing?.head": null,
+    "landing?.run_id": null
   }
 }

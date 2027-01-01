@@ -132,7 +132,7 @@ func validateRemoteEvidence(p Permit, run epicrun.Permission) error {
 	} else if len(p.UpdateCI) != 0 {
 		return fmt.Errorf("unexpected separate update-source CI evidence")
 	}
-	return validateCI(p)
+	return ValidateCI(p.CI, p.Tree)
 }
 
 func ValidateRepairPermit(p Permit, repair *epicrun.Repair) error {

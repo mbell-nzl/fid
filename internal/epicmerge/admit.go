@@ -97,9 +97,9 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 	return validateCountingEvidence(q, p, s)
 }
 
-func validateCI(p Permit) error {
-	ci := p.CI
-	if ci.RunID <= 0 || ci.Attempt <= 0 || ci.ArtifactID <= 0 || !oid.MatchString(ci.TestedCommit) || ci.Tree != p.Tree || len(ci.CheckIDs) != len(github.EpicRequiredChecks()) {
+// ValidateCI checks the retained identity of a successful epic CI receipt.
+func ValidateCI(ci github.EpicCI, tree string) error {
+	if ci.RunID <= 0 || ci.Attempt <= 0 || ci.ArtifactID <= 0 || !oid.MatchString(ci.TestedCommit) || ci.Tree != tree || len(ci.CheckIDs) != len(github.EpicRequiredChecks()) {
 		return fmt.Errorf("invalid epic merge CI receipt")
 	}
 	seen := map[int64]bool{}

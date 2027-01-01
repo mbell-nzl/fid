@@ -48,8 +48,8 @@ if Path(sys.argv[0]).name == "gh":
         rounds = [r for r in fid("review", "list", os.environ["FIRST_LOOP_TASK"])["rounds"] if r["stream"] != "judge"]
         log(kind="ready", recorded=bool(rounds and rounds[-1]["verdict"] == "APPROVE"))
         (state / "ready").touch()
-    elif args[:2] == ["pr", "view"] and args[-1] == "isDraft":
-        print(json.dumps({"isDraft": not (state / "ready").exists()}))
+    elif args[:2] == ["pr", "view"] and args[-1] == "isDraft,headRefName":
+        print(json.dumps({"isDraft": not (state / "ready").exists(), "headRefName": "task"}))
     elif args[:2] == ["pr", "view"] and args[-1] == "url,title,body,comments,reviews,headRefName,headRefOid,baseRefName,baseRefOid":
         assert args[2:6] == ["https://github.com/mbell-nzl/fid/pull/63", "--repo", "mbell-nzl/fid", "--json"], args
         print(json.dumps({

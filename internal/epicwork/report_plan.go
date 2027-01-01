@@ -124,5 +124,8 @@ func (r *reportReader) readPreApproval() error {
 	if err := r.reportUpdates(run.Run.ID); err != nil {
 		return err
 	}
+	if err := r.reportLandingEvidence(run); err != nil {
+		return err
+	}
 	return r.reportLandingReviews(run)
 }

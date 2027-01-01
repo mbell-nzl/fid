@@ -1588,3 +1588,33 @@ refused with the earlier-build diagnostic. Rebuild, export, import and restore
 validate the current records without needing the historical Git objects or
 GitHub access. Install the new schema and executable before writing these
 records. After an incompatible write, fix forward.
+
+### FID-8134c0 — Exact-head landing checks, CI and validations
+
+Migration `0065_epic_landing_evidence` and projection cache version 48
+install `epic_landing_evidence`, with `id` (PK), `epic_run_id` (FK)
+and immutable `record_json`. The event `epic.landing-evidence-recorded`
+inserts a single check or CI receipt and any associated retained Artifact
+rows. The receipt binds the run, current approval, epic head, default tip
+and tested tree. A check records its definition, start and end observations
+and output. A CI receipt records the draft's PR, required checks, current
+successful workflow attempt, six job IDs, tested commit and tree artifact,
+and green default CI. Admission verifies attribution, exact accounted epic
+head and tree, task completion within the run, and the result and retained
+Artifact references. It needs no historical Git objects.
+
+The existing `epic.validation.pass` and `epic.validation.verify` events and
+`epic_validation_results` rows gain an optional `landing` binding in the
+recorded result, person-decision binding and keyed response. Admission
+requires the same current run, accounted head and tree, and validates
+only before-landing revisions. A check batch contains every before-landing
+check validation and no later validation. Ordinary records omit the binding
+and preserve their previous grammar. These passes require explicit
+carry-over by the subsequent landing-completion event to count for ordinary
+epic closure.
+
+Archive schema 65 is required for the new family and landing validation
+bindings. Before such records are written, stop the loops, accept a matching
+executable and scripts and replay a ledger copy. The down migration drops
+the new table before any such writes exist. After incompatible records are
+written, fix forward from the canonical journal.

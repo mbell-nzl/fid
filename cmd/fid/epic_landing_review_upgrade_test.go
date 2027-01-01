@@ -34,7 +34,11 @@ func TestCaughtUpEpicLandingReviewProjectionUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range []string{string(stopDown), string(updateDown), string(down), `UPDATE schema_migrations SET version=61`, `UPDATE projection_meta SET projection_schema_version=44`} {
+	landingDown, err := fs.ReadFile(fidmigrations.FS, "0065_epic_landing_evidence.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{string(landingDown), string(stopDown), string(updateDown), string(down), `UPDATE schema_migrations SET version=61`, `UPDATE projection_meta SET projection_schema_version=44`} {
 		if _, err := conn.Exec(statement); err != nil {
 			t.Fatal(err)
 		}

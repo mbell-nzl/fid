@@ -3,10 +3,12 @@ package journal
 import (
 	"database/sql"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 )
@@ -21,13 +23,20 @@ func validateEpicResults(tx *sql.Tx, event Event, count int) error {
 		return err
 	}
 	person := event.EventType == "epic.validation.pass"
+	var landing *epicrecord.LandingBinding
 	if !person {
-		eligible, err := epicrecord.ReadEligibility(tx, event.Aggregate.ID)
-		if err != nil {
+		var result epicplan.Result
+		if err := decodeCheckJSON(event.Effects[len(event.Effects)-1].Values["result_json"], &result); err != nil {
 			return err
 		}
-		if !eligible.CanClose() {
-			return fmt.Errorf("validation verification requires no open tasks")
+		landing = result.Landing
+		if landing != nil {
+			if landing.EpicID != event.Aggregate.ID {
+				return fmt.Errorf("landing verification differs from epic")
+			}
+			if _, err := epicmerge.AdmitLanding(tx, *landing); err != nil {
+				return err
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -49,8 +58,19 @@ func validateEpicResults(tx *sql.Tx, event Event, count int) error {
 				v = candidate
 			}
 		}
+		if person && len(seen) == 0 {
+			landing = p.Landing
+		}
+		if !reflect.DeepEqual(landing, p.Landing) {
+			return fmt.Errorf("validation batch mixes landing bindings")
+		}
 		if v.ID == "" || seen[v.ID] || p.ID != e.PK["id"] || p.EpicID != event.Aggregate.ID || e.Values["epic_id"] != p.EpicID || !currentValuesEqual(e.Values["ordinal"], v.Ordinal) || !currentValuesEqual(e.Values["generation"], v.Generation) || p.Generation != v.Generation || p.Actor != event.ActorV2.ActorType+":"+event.ActorV2.ActorID || p.At != event.OccurredAt.UTC().Format(time.RFC3339) || !slices.Equal(p.Merges, merges) || (len(p.Commit) != 40 || strings.Trim(p.Commit, "0123456789abcdef") != "") {
 			return fmt.Errorf("validation result differs from current validation, actor or merges")
+		}
+		if landing != nil {
+			if err := validateLandingPass(tx, v, p); err != nil {
+				return err
+			}
 		}
 		if v.AfterLanding != "" {
 			if err := epicplan.RequireLanding(tx, p.EpicID, merges); err != nil {
@@ -104,8 +124,17 @@ func validateEpicResults(tx *sql.Tx, event Event, count int) error {
 		return fmt.Errorf("person pass requires exactly one validation result")
 	}
 	if !person {
+		if landing == nil {
+			eligible, err := epicrecord.ReadEligibility(tx, event.Aggregate.ID)
+			if err != nil {
+				return err
+			}
+			if !eligible.CanClose() {
+				return fmt.Errorf("validation verification requires no open tasks")
+			}
+		}
 		for _, v := range list {
-			if strings.HasPrefix(v.Verifier, "check:") && !seen[v.ID] {
+			if strings.HasPrefix(v.Verifier, "check:") && (landing == nil || v.AfterLanding == "") && !seen[v.ID] {
 				return fmt.Errorf("verify must record each check validation")
 			}
 		}
@@ -126,6 +155,35 @@ func validateRecipeDigest(tx *sql.Tx, v epicplan.Validation, p epicplan.Pass) er
 		if a.Binding.Snapshot != nil && a.Binding.Snapshot.Documents != nil {
 			return fmt.Errorf("human validation pass requires its recipe digest")
 		}
+	}
+	return nil
+}
+
+func validateLandingPass(tx *sql.Tx, v epicplan.Validation, p epicplan.Pass) error {
+	b := *p.Landing
+	if v.AfterLanding != "" || b.EpicID != p.EpicID || b.Head != p.Commit {
+		return fmt.Errorf("before-landing validation must cover the epic's exact head")
+	}
+	run, err := epicmerge.AdmitLanding(tx, b)
+	if err != nil {
+		return err
+	}
+	if p.Check != nil {
+		at, err := time.Parse(time.RFC3339, p.At)
+		if err != nil {
+			return err
+		}
+		if err := validateLandingCheckObservation(*p.Check, at); err != nil {
+			return err
+		}
+		if p.Check.Counts && p.Check.Tree.Tree != b.Tree {
+			return fmt.Errorf("validation check did not pass on the landing tree")
+		}
+	}
+	if v.Verifier == "human" && !slices.ContainsFunc(run.Plan.Snapshot.Documents.Files, func(d epicplan.Document) bool {
+		return d.Subject == v.ID && d.Path == v.Recipe && !d.Missing && d.Digest == p.RecipeDigest
+	}) {
+		return fmt.Errorf("landing validation requires the approved recipe")
 	}
 	return nil
 }

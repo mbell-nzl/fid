@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/checkrun"
 	"github.com/mbell-nzl/fid/internal/checkrun/checkslots"
+	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicplan"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -28,7 +30,7 @@ import (
 
 func git(root string, args ...string) (string, error) {
 	c := exec.Command("git", append([]string{"-C", root}, args...)...)
-	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
+	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
 	out, err := c.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
@@ -36,21 +38,27 @@ func git(root string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func verifiedCommit(q epicplan.Queryer, o Options) (string, []string, error) {
-	source, err := policy.DefaultSource(o.WorkspaceRoot)
-	if err != nil {
-		return "", nil, err
+func verifiedCommit(q epicplan.Queryer, o Options, target *epicrecord.LandingBinding) (string, []string, error) {
+	commit := ""
+	if target == nil {
+		source, err := policy.DefaultSource(o.WorkspaceRoot)
+		if err != nil {
+			return "", nil, err
+		}
+		commit = source.Commit
+	} else {
+		commit = target.Head
 	}
 	merges, err := epicplan.Merges(q, o.EpicID)
 	if err != nil {
 		return "", nil, err
 	}
 	for _, merge := range merges {
-		if _, err := git(o.WorkspaceRoot, "merge-base", "--is-ancestor", merge, source.Commit); err != nil {
+		if _, err := git(o.WorkspaceRoot, "merge-base", "--is-ancestor", merge, commit); err != nil {
 			return "", nil, fmt.Errorf("default-branch commit does not contain epic merge %s: %w", merge, err)
 		}
 	}
-	return source.Commit, merges, nil
+	return commit, merges, nil
 }
 
 func passEffect(o Options, q *sql.DB, v epicplan.Validation, p epicplan.Pass) (journal.Effect, error) {
@@ -98,7 +106,14 @@ func Pass(o Options) (Result, error) {
 		if strings.HasPrefix(v.Verifier, "check:") {
 			return nil, Result{}, fmt.Errorf("fid must verify check validations")
 		}
-		commit, merges, err := verifiedCommit(q, o)
+		target, err := epiclanding.Target(q, o.WorkspaceRoot, o.EpicID)
+		if err != nil {
+			return nil, Result{}, err
+		}
+		if target != nil && v.AfterLanding != "" {
+			return nil, Result{}, fmt.Errorf("validation due after landing cannot pass before landing")
+		}
+		commit, merges, err := verifiedCommit(q, o, target)
 		if err != nil {
 			return nil, Result{}, err
 		}
@@ -109,12 +124,16 @@ func Pass(o Options) (Result, error) {
 		}
 		var recipeDigest string
 		if v.Verifier == "human" {
-			document, err := epicplan.ReadDocument(o.WorkspaceRoot, commit, v.Recipe)
+			recipeCommit := commit
+			if target != nil {
+				recipeCommit = target.Base
+			}
+			document, err := epicplan.ReadDocument(o.WorkspaceRoot, recipeCommit, v.Recipe)
 			if err != nil {
 				return nil, Result{}, err
 			}
 			if document.Missing {
-				return nil, Result{}, fmt.Errorf("recipe %s must exist as a regular file in %s", v.Recipe, commit)
+				return nil, Result{}, fmt.Errorf("recipe %s must exist as a regular file in %s", v.Recipe, recipeCommit)
 			}
 			recipeDigest = document.Digest
 		}
@@ -122,14 +141,14 @@ func Pass(o Options) (Result, error) {
 		if err != nil {
 			return nil, Result{}, err
 		}
-		pass := epicplan.Pass{EpicID: o.EpicID, ValidationID: v.ID, Generation: v.Generation, Commit: commit, Merges: merges, Actor: o.Actor, At: o.now().Format(time.RFC3339), Outcome: "passed", DecisionID: id, RecipeDigest: recipeDigest}
+		pass := epicplan.Pass{Landing: target, EpicID: o.EpicID, ValidationID: v.ID, Generation: v.Generation, Commit: commit, Merges: merges, Actor: o.Actor, At: o.now().Format(time.RFC3339), Outcome: "passed", DecisionID: id, RecipeDigest: recipeDigest}
 		decision.Values["binding_id"] = v.ID
 		decision.Values["binding_json"] = encode(pass)
 		e, err := passEffect(o, q, v, pass)
 		if err != nil {
 			return nil, Result{}, err
 		}
-		return []journal.Effect{decision, e}, Result{EpicID: o.EpicID, DecisionID: id, At: pass.At}, nil
+		return []journal.Effect{decision, e}, Result{Landing: target, EpicID: o.EpicID, DecisionID: id, At: pass.At}, nil
 	})
 }
 
@@ -164,22 +183,19 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 		r.EventID = prior.EventID
 		return r, err
 	}
-	eligible, err := epicrecord.ReadEligibility(q, o.EpicID)
+	target, err := verificationTarget(q, o)
 	if err != nil {
 		return Result{}, err
-	}
-	if !eligible.CanClose() {
-		return Result{}, fmt.Errorf("verify requires an open epic with no open tasks")
 	}
 	p, err := epicplan.Preview(q, o.EpicID)
 	if err != nil {
 		return Result{}, err
 	}
-	commit, merges, err := verifiedCommit(q, o)
+	commit, merges, err := verifiedCommit(q, o, target)
 	if err != nil {
 		return Result{}, err
 	}
-	if slices.ContainsFunc(p.Validations, func(v epicplan.Validation) bool {
+	if target == nil && slices.ContainsFunc(p.Validations, func(v epicplan.Validation) bool {
 		return v.AfterLanding != "" && strings.HasPrefix(v.Verifier, "check:")
 	}) {
 		if err := epicplan.RequireLanding(q, o.EpicID, merges); err != nil {
@@ -190,7 +206,11 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if loaded.Source.Commit != commit {
+	policyCommit := commit
+	if target != nil {
+		policyCommit = target.Base
+	}
+	if loaded.Source.Commit != policyCommit {
 		return Result{}, fmt.Errorf("default-branch policy changed; retry verify")
 	}
 	base, err := os.MkdirTemp("", "fid-epic-verify-")
@@ -216,7 +236,7 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 	artifactEffects := []journal.Effect{}
 	for _, v := range p.Validations {
 		name, ok := strings.CutPrefix(v.Verifier, "check:")
-		if !ok {
+		if !ok || target != nil && v.AfterLanding != "" {
 			continue
 		}
 		check, ok := loaded.Effective.Checks[name]
@@ -238,19 +258,21 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 		}
 		process.Tree = checkrecord.Tree{Head: after.HeadOID, Tree: after.TreeOID, Dirty: after.Dirty, DirtyDigest: after.DirtyDigest}
 		process.FinishedAt = o.now().Format(time.RFC3339)
-		process.Reasons = checkrecord.Qualification(checkrecord.Tree{Head: before.HeadOID, Tree: before.TreeOID, Dirty: before.Dirty, DirtyDigest: before.DirtyDigest}, process.Tree, process.Outcome, true, true)
+		start := checkrecord.Tree{Head: before.HeadOID, Tree: before.TreeOID, Dirty: before.Dirty, DirtyDigest: before.DirtyDigest}
 		if err := keepArtifacts(o, q, root, &process.Result, &definition, &artifactEffects); err != nil {
 			return Result{}, err
 		}
-		if len(process.RefusedArtifacts) > 0 {
-			process.Reasons = append(process.Reasons, "artifact-not-kept")
+		if target != nil {
+			process.Reasons = epiclanding.Qualification(*target, start, process.Result)
+		} else {
+			process.Reasons = checkrecord.Qualification(start, process.Tree, process.Outcome, true, len(process.RefusedArtifacts) == 0)
 		}
 		process.Counts = process.Outcome == "passed" && len(process.Reasons) == 0
 		outcome := "failed"
 		if process.Counts {
 			outcome = "passed"
 		}
-		results = append(results, epicplan.Pass{EpicID: o.EpicID, ValidationID: v.ID, Generation: v.Generation, Commit: commit, Merges: merges, Actor: o.Actor, At: o.now().Format(time.RFC3339), Outcome: outcome, Check: &process.Result, Definition: &definition})
+		results = append(results, epicplan.Pass{Landing: target, EpicID: o.EpicID, ValidationID: v.ID, Generation: v.Generation, Commit: commit, Merges: merges, Actor: o.Actor, At: o.now().Format(time.RFC3339), Outcome: outcome, Check: &process.Result, Definition: &definition})
 	}
 	o = o.frozen()
 	for i := range results {
@@ -261,7 +283,7 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 		if err != nil {
 			return nil, Result{}, err
 		}
-		eligible, err := epicrecord.ReadEligibility(q, o.EpicID)
+		freshTarget, err := verificationTarget(q, o)
 		if err != nil {
 			return nil, Result{}, err
 		}
@@ -269,7 +291,7 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 		if err != nil {
 			return nil, Result{}, err
 		}
-		if !eligible.CanClose() || current.Binding.Generation != p.Binding.Generation || !slices.Equal(current.Validations, p.Validations) || !slices.Equal(merges, nowMerges) {
+		if !reflect.DeepEqual(target, freshTarget) || current.Binding.Generation != p.Binding.Generation || !slices.Equal(current.Validations, p.Validations) || !slices.Equal(merges, nowMerges) {
 			return nil, Result{}, fmt.Errorf("epic changed during verification; retry")
 		}
 		effects := append([]journal.Effect{}, artifactEffects...)
@@ -288,7 +310,7 @@ func Verify(ctx context.Context, o Options) (reply Result, returnErr error) {
 			results[i] = pass
 			effects = append(effects, e)
 		}
-		return effects, Result{EpicID: o.EpicID, Checks: results, At: o.now().Format(time.RFC3339)}, nil
+		return effects, Result{Landing: target, EpicID: o.EpicID, Checks: results, At: o.now().Format(time.RFC3339)}, nil
 	})
 }
 
@@ -301,4 +323,21 @@ func (o Options) executeCheck(ctx context.Context, root, name string, definition
 	}
 	defer slot.Release()
 	return checkrun.ExecuteProcess(ctx, checkrun.ProcessOptions{Root: root, Definition: definition, Version: checkrun.Version(), Slot: slot})
+}
+
+// verificationTarget retains the ordinary epic gate and uses the separate
+// run gate while a pre-approval is open.
+func verificationTarget(q epicplan.Queryer, o Options) (*epicrecord.LandingBinding, error) {
+	target, err := epiclanding.Target(q, o.WorkspaceRoot, o.EpicID)
+	if err != nil || target != nil {
+		return target, err
+	}
+	eligible, err := epicrecord.ReadEligibility(q, o.EpicID)
+	if err != nil {
+		return nil, err
+	}
+	if !eligible.CanClose() {
+		return nil, fmt.Errorf("verify requires an open epic with no open tasks")
+	}
+	return nil, nil
 }

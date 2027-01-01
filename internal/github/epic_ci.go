@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -35,13 +36,20 @@ func (client *Client) EpicPRCI(ctx context.Context, pr PullRequest, tree string,
 		return EpicCI{}, fmt.Errorf("invalid epic PR CI identity")
 	}
 	required = append(slices.Clone(required), EpicRequiredChecks()...)
-	checks, err := client.epicHeadChecks(ctx, pr.HeadSHA, required)
+	// A newly opened PR can have no registered workflow or check runs yet.
+	// Inspect the workflow first so missing checks are decisive only after
+	// it has completed. Still validate any checks already visible.
+	run, workflowErr := client.epicWorkflow(ctx, pr)
+	var waiting *EpicCIWaiting
+	if workflowErr != nil && !errors.As(workflowErr, &waiting) {
+		return EpicCI{}, workflowErr
+	}
+	checks, err := client.epicHeadChecks(ctx, pr.HeadSHA, required, waiting == nil)
 	if err != nil {
 		return EpicCI{}, err
 	}
-	run, err := client.epicWorkflow(ctx, pr)
-	if err != nil {
-		return EpicCI{}, err
+	if workflowErr != nil {
+		return EpicCI{}, workflowErr
 	}
 	quality, err := client.epicJobs(ctx, pr, run, checks)
 	if err != nil {
