@@ -150,7 +150,7 @@ func TestPreApprovalRehearsalRedMainStopsUntilClear(t *testing.T) {
 			}
 			assertRunStopped(t, m, "default branch CI", "fid merge clear", m.request.Base)
 			if route == "verify" {
-				assertStopRecovered(t, m)
+				assertStopRecovered(t, m, m.request.Base, "fid merge clear")
 			}
 			runs[0].Conclusion, runs[0].Attempt = "success", 2
 			if route == "permit" {
@@ -235,7 +235,7 @@ func TestPreApprovalRehearsalCheckDefinitionReturnsOnce(t *testing.T) {
 	}
 }
 
-func assertStopRecovered(t *testing.T, m *epicPermitFixture) {
+func assertStopRecovered(t *testing.T, m *epicPermitFixture, reason, action string) {
 	t.Helper()
 	archive := filepath.Join(t.TempDir(), "stop.zip")
 	lifecycleResult(t, m.f.run("--json", "export", "create", archive), "export.create")
@@ -254,7 +254,7 @@ func assertStopRecovered(t *testing.T, m *epicPermitFixture) {
 		status, _ := lifecycleResult(t, executeCommandForTest(root, "--json", "status"), "project.status")
 		run := status["epic_run"].(map[string]any)
 		stop, ok := run["stop"].(map[string]any)
-		if run["state"] != "paused" || !ok || !strings.Contains(stop["summary"].(string), m.request.Base) || !strings.Contains(stop["next_action"].(string), "fid merge clear") {
+		if run["state"] != "paused" || !ok || !strings.Contains(stop["summary"].(string), reason) || !strings.Contains(stop["next_action"].(string), action) {
 			t.Fatalf("recovery lost the observed stop: %v", run)
 		}
 	}

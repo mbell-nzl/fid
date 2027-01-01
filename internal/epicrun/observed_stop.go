@@ -15,6 +15,7 @@ import (
 
 const MainCIRed = "main-ci-red"
 const HistoryViolation = "history-violation"
+const RestrictedUpdate = "restricted-update"
 
 // ObservedStop preserves a refusal based on external observations, whose
 // facts might no longer be available after a fetch, rerun or restart.
@@ -28,6 +29,7 @@ type ObservedStop struct {
 	Kind       string               `json:"kind"`
 	Reason     string               `json:"reason"`
 	CI         []github.WorkflowRun `json:"ci,omitempty"`
+	Conflict   *UpdateConflict      `json:"conflict,omitempty"`
 	Actor      string               `json:"actor"`
 	At         string               `json:"at"`
 }
@@ -37,13 +39,21 @@ var stopOID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 // Validate checks the approval that was in force when the observation was
 // made. A later approval of the same run does not erase external failures.
 func (s ObservedStop) Validate(run Record, history []Reapproval) error {
-	if s.ApprovalID != run.ID && !slices.ContainsFunc(history, func(a Reapproval) bool {
-		return a.RunID == run.ID && a.ID == s.ApprovalID
-	}) {
-		return fmt.Errorf("epic stop approval is not recorded for the run")
+	approved := Approved(run, nil)
+	if s.ApprovalID != run.ID {
+		index := slices.IndexFunc(history, func(a Reapproval) bool {
+			return a.RunID == run.ID && a.ID == s.ApprovalID
+		})
+		if index < 0 {
+			return fmt.Errorf("epic stop approval is not recorded for the run")
+		}
+		approved = Approved(run, history[:index+1])
 	}
 	if s.ID == "" || s.RunID != run.ID || s.Repository != run.Repository || s.Default.Ref != run.Base.Ref || s.Epic.Ref != "origin/"+run.Branch || !stopOID.MatchString(s.Default.Commit) || !stopOID.MatchString(s.Epic.Commit) || !policy.Allows(s.Actor, policy.WorkSet) || strings.TrimSpace(s.Reason) == "" {
 		return fmt.Errorf("epic stop differs from the current run or has incomplete observations")
+	}
+	if s.Kind != RestrictedUpdate && s.Conflict != nil {
+		return fmt.Errorf("unexpected update conflict evidence")
 	}
 	switch s.Kind {
 	case MainCIRed:
@@ -61,6 +71,17 @@ func (s ObservedStop) Validate(run Record, history []Reapproval) error {
 	case HistoryViolation:
 		if len(s.CI) != 0 {
 			return fmt.Errorf("history stop cannot carry CI evidence")
+		}
+	case RestrictedUpdate:
+		if s.Conflict == nil || len(s.CI) != 0 || s.Default.Commit == s.Epic.Commit {
+			return fmt.Errorf("restricted update stop requires conflicting update evidence")
+		}
+		reason, err := s.Conflict.Problem(approved)
+		if err != nil {
+			return err
+		}
+		if reason == "" || reason != s.Reason {
+			return fmt.Errorf("restricted update stop requires a matching path restriction")
 		}
 	default:
 		return fmt.Errorf("unknown epic stop kind %q", s.Kind)
@@ -97,7 +118,7 @@ func ActiveObservedStopOfKind(q epicplan.Queryer, runID, kind string) (*Observed
 	if err := json.Unmarshal([]byte(raw), &stop); err != nil {
 		return nil, err
 	}
-	if stop.ID != id || stop.RunID != runID || (stop.Kind != MainCIRed && stop.Kind != HistoryViolation) {
+	if stop.ID != id || stop.RunID != runID || (stop.Kind != MainCIRed && stop.Kind != HistoryViolation && stop.Kind != RestrictedUpdate) {
 		return nil, fmt.Errorf("invalid recorded epic stop %s", id)
 	}
 	if stop.Kind == MainCIRed {
@@ -124,6 +145,9 @@ func (s ObservedStop) View(run Permission) *Stop {
 			return &Stop{Summary: fmt.Sprintf("default branch CI is not green at %s (%s run %d attempt %d: %s), so restore green CI and have a person clear the stop %s.", s.Default.Commit, failed.Name, failed.ID, failed.Attempt, failed.Conclusion, s.ID), Action: clearCIAction}
 		}
 		return &Stop{Summary: fmt.Sprintf("default branch CI stop %s has unreadable failure evidence and needs a person's attention.", s.ID), Action: clearCIAction}
+	}
+	if s.Kind == RestrictedUpdate {
+		return &Stop{Summary: fmt.Sprintf("epic update from %s into %s: %s, so withdraw the run to resolve the restricted conflict.", s.Default.Commit, s.Epic.Commit, s.Reason), Action: withdrawAction(run)}
 	}
 	return &Stop{Summary: s.Reason + ", then withdraw the run to resolve the unaccounted history.", Action: withdrawAction(run)}
 }

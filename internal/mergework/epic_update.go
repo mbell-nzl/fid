@@ -219,12 +219,18 @@ func recordUpdateRepair(ctx context.Context, o Options, s updateSnapshot, update
 	if err != nil {
 		return UpdatePlan{}, err
 	}
-	if err := epicmerge.VerifyPaths(update.Conflicts, s.Run.ProtectedPaths, blocked, s.Policy, s.Policy); err != nil {
-		return UpdatePlan{}, err
-	}
-	for _, doc := range s.Run.Plan.Snapshot.Documents.Files {
-		if slices.Contains(update.Conflicts, doc.Path) {
-			return UpdatePlan{}, fmt.Errorf("epic update conflicts with approved plan document %q", doc.Path)
+	if len(update.Conflicts) != 0 {
+		conflict := epicrun.UpdateConflict{Tree: update.Tree, PathBytes: policy.PathBytes(update.Conflicts),
+			BlockedPaths: policy.JoinEpicPaths(blocked, s.Policy.EpicBlockedPaths())}
+		reason, err := conflict.Problem(s.Run)
+		if err != nil {
+			return UpdatePlan{}, err
+		}
+		if reason != "" {
+			h := s.History
+			stop := epicrun.ObservedStop{RunID: h.RunID, ApprovalID: h.ApprovalID, Repository: h.Repository,
+				Default: h.Default, Epic: h.Epic, Kind: epicrun.RestrictedUpdate, Reason: reason, Conflict: &conflict, Actor: o.Actor}
+			return UpdatePlan{}, appendEpicStop(o, h, stop, fmt.Errorf("%s", reason), "merge.epic-update", true)
 		}
 	}
 	var failedHistory epicmerge.BranchHistory

@@ -63,6 +63,13 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 	default:
 		return cause
 	}
+	return appendEpicStop(o, history, stop, cause, command, broken != nil && !broken.WrongTargetPR)
+}
+
+func appendEpicStop(o Options, history epicmerge.BranchHistory, stop epicrun.ObservedStop, cause error, command string, requireCurrentHistory bool) error {
+	if !o.recordRunStops {
+		return cause
+	}
 	err := withWrite(o, func(w writeContext) (journal.Event, error) {
 		open, err := epicrun.Open(w.conn)
 		if err != nil {
@@ -81,10 +88,10 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 		if err != nil {
 			return journal.Event{}, err
 		}
-		// Only graph and receipt accounting depend on the current approval
-		// and fetched branch tips. Confirmed CI and wrong-target PR facts
-		// remain violations of the same run after a fetch or re-approval.
-		if broken != nil && !broken.WrongTargetPR {
+		// Graph accounting and restricted update inspection depend on
+		// the current approval and fetched branch tips. Confirmed CI and
+		// wrong-target PR facts survive a fetch or re-approval.
+		if requireCurrentHistory {
 			run := epicrun.Approved(*open, approvals)
 			if run.ApprovalID != stop.ApprovalID {
 				return journal.Event{}, fmt.Errorf("epic run approval changed before recording the stop")

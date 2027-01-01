@@ -1561,10 +1561,14 @@ Migration `0064_epic_run_stops` and projection cache version 47 install three
 immutable tables. The archive schema is 64. `epic.run-stopped` records a
 validated red default-branch push CI observation or a positively identified
 history violation, with the run, approval, repository, both observed branch
-tips, reason, actor and time. `epic.run-stop-cleared` records a person's
-reason clearing the active red-CI stop. It cannot clear an unaccounted-history
-stop. A later red observation can stop the run again. Pending CI and unavailable
-observations confer no merge permission and create no failed-CI receipt.
+tips, reason, actor and time. A restricted update conflict uses the same
+family with the inspected automatic merge tree, conflict path bytes and
+observed path restrictions. Admission checks the restriction against the
+recorded approval and conflict evidence. `epic.run-stop-cleared` records a
+person's reason clearing the active red-CI stop. History and restricted
+update stops remain in force until withdrawal. A later red observation can
+stop the run again. Pending CI and unavailable observations confer no merge
+permission and create no failed-CI receipt.
 
 `task.epic-check-returned` records the first check-definition return for one
 task in one run. It names the hand-off and the restrictions observed on both

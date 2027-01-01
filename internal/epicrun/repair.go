@@ -117,6 +117,17 @@ func ActiveRepair(q epicplan.Queryer, run string) (*Repair, error) {
 	return nil, nil
 }
 
+// RestrictedPlanDocument finds an approved document among the repair's
+// actual edits or conflicts. Changes inherited unchanged from main are safe.
+func RestrictedPlanDocument(run Permission, paths []string) string {
+	for _, doc := range run.Plan.Snapshot.Documents.Files {
+		if slices.Contains(paths, doc.Path) {
+			return doc.Path
+		}
+	}
+	return ""
+}
+
 func (r Repair) Validate(run Permission) error {
 	if !r.ValidFor(run) || r.RepairID == "" || r.RunID != run.ID || r.ApprovalID != run.ApprovalID ||
 		!strings.HasPrefix(r.Actor, "agent:") || !policy.Allows(r.Actor, policy.WorkSet) {

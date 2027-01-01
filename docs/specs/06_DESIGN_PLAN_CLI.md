@@ -4798,6 +4798,10 @@ each exact PR read apply the same rule to validated PR facts. Concurrent CI
 and history stops are retained independently, and clearing CI leaves the
 history stop in force. Run-owned repair tasks use the same stop rules, with
 protected-path checks applied to their recorded edits and conflict paths.
+A confirmed update conflict on a restricted path or an approved plan
+document records a stop with the inspected tips, automatic merge tree and
+conflict paths. A repair hand-off editing an approved plan document also
+stops the run. Both stops require a person's withdrawal.
 A person's withdrawal ends the run's permission, including while a stop is
 open.
 

@@ -50,6 +50,11 @@ func PathProblem(q epicplan.Queryer, h handoffrecord.Record, run Permission, fro
 	if err != nil || reason != "" {
 		return reason, true, err
 	}
+	if repair != nil {
+		if doc := RestrictedPlanDocument(run, paths); doc != "" {
+			return fmt.Sprintf("epic update repair changes approved plan document %q", doc), true, nil
+		}
+	}
 	reason, err = policy.EpicPathProblem(paths, policy.JoinEpicPaths(frozen.EpicBlockedPaths(), current, target))
 	if reason != "" {
 		reason = "check definition: " + reason
