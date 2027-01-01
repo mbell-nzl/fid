@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -28,14 +30,20 @@ import (
 
 func TestPreApprovalRehearsalLandingValidationEvidence(t *testing.T) {
 	t.Parallel()
-	m := newEpicPermitFixtureWithSetup(t, "human:mark", "assured", "work.go", true, true, true, nil, func(f *statusFixture, epic, _ string) {
+	const approvedRecipe = "Inspect the combined epic."
+	m := newEpicPermitFixtureWithWork(t, "human:mark", "assured", true, true, true, nil, func(f *statusFixture, epic, _ string) {
 		lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Combined code checks out", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "before-check"), "epic.validation.add")
 		lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Installed code checks out", "--verifier", "check:unit", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "after-check"), "epic.validation.add")
-		commitPlanDocument(t, f, "recipe.md", "Inspect the combined epic.")
+		commitPlanDocument(t, f, "recipe.md", approvedRecipe)
 		lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Follow the recipe", "--verifier", "human", "--recipe", "recipe.md", "--actor", "human:mark", "--idempotency-key", "before-human"), "epic.validation.add")
 		lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Inspect installation", "--verifier", "human", "--recipe", "recipe.md", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "after-human"), "epic.validation.add")
+	}, func(f *statusFixture) string {
+		return reportCommit(t, f, "work.go", "recipe.md")
 	})
 	head := recordEpicHistoryMerge(t, m)
+	if got := identityGit(t, m.f.workspace, "show", head+":recipe.md"); got != "Task work\n" {
+		t.Fatalf("epic did not change the approved recipe: %q", got)
+	}
 	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
 	o := epicwork.Options{WorkspaceRoot: m.f.workspace, MigrationsFS: fidmigrations.FS, EpicID: m.epic, Actor: "agent:loop", IdempotencyKey: "verify-landing", Clock: m.f.clock}
 	result, err := epicwork.Verify(context.Background(), o)
@@ -58,6 +66,13 @@ func TestPreApprovalRehearsalLandingValidationEvidence(t *testing.T) {
 	human, _ := lifecycleResult(t, person("V4", "human:mark"), "epic.validation.pass")
 	if binding, ok := human["landing"].(map[string]any); !ok || binding["head"] != head {
 		t.Fatalf("human pass does not name the epic head: %v", human)
+	}
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.epic), "issue.show")
+	validation := shown["validations"].([]any)[3].(map[string]any)
+	pass := validation["pass"].(map[string]any)
+	if validation["id"] != "V4" || validation["recipe_text"] != approvedRecipe || validation["recipe_error"] != nil ||
+		pass["recipe_digest"] != fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(approvedRecipe))) || pass["commit"] != head {
+		t.Fatalf("landing pass must use the displayed approved recipe and cover the changed epic: %v", validation)
 	}
 	archive := filepath.Join(t.TempDir(), "landing-validations.zip")
 	lifecycleResult(t, m.f.run("--json", "export", "create", archive), "export.create")
@@ -343,6 +358,7 @@ func TestPreApprovalRehearsalLandingChecksCIAndCurrency(t *testing.T) {
 	if ci.Binding.Head != head || ci.CI.PR != pr || ci.CI.Result.RunID != 23 || ci.CI.Result.Attempt != 1 || ci.CI.Result.Tree != m.tree {
 		t.Fatalf("CI receipt lost tested identity: %+v", ci)
 	}
+	assertLandingValidationDisplay(t, m, verified.Checks[0], "current")
 	assertLandingAdmission(t, m, complete)
 	assertLandingRecovery(t, m, complete)
 	artifact := complete.Records[0].Check.Result.Artifacts
@@ -381,7 +397,25 @@ func TestPreApprovalRehearsalLandingChecksCIAndCurrency(t *testing.T) {
 	reportFact(t, report, "CI BY COMMIT", "", "draft CI evidence needed", newHead)
 	reportFact(t, report, "VALIDATIONS", "", "V1", "stale", head)
 	reportFact(t, report, "VALIDATIONS", "", "V2", "stale", head)
+	assertLandingValidationDisplay(t, m, verified.Checks[0], "stale")
 	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
+}
+
+// The same validation receipt must have consistent currency in both readers.
+func assertLandingValidationDisplay(t *testing.T, m *epicPermitFixture, pass epicplan.Pass, state string) {
+	t.Helper()
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", m.epic), "issue.show")
+	validation := shown["validations"].([]any)[1].(map[string]any)
+	if validation["id"] != pass.ValidationID || validation["state"] != state ||
+		validation["pass"].(map[string]any)["id"] != pass.ID || validation["pass"].(map[string]any)["commit"] != pass.Commit {
+		t.Errorf("show must display %s %s at %s: %v", pass.ValidationID, state, pass.Commit, validation)
+	}
+	output := m.f.run("show", m.epic)
+	if output.err != nil || !strings.Contains(output.stdout, pass.ValidationID+"  ["+state+"]") {
+		t.Errorf("text show must display %s [%s]: %+v", pass.ValidationID, state, output)
+	}
+	report, _ := lifecycleResult(t, m.f.run("--json", "epic", "report", m.epic), "epic.report")
+	reportFact(t, report, "CHECKS BY COMMIT", "", pass.ValidationID, pass.ID, pass.Commit, "whole epic · "+state)
 }
 
 // Bring a new main commit with exactly the same tree into the epic through

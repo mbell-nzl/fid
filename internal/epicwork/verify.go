@@ -124,12 +124,16 @@ func Pass(o Options) (Result, error) {
 		}
 		var recipeDigest string
 		if v.Verifier == "human" {
-			document, err := epicplan.ReadDocument(o.WorkspaceRoot, commit, v.Recipe)
+			recipeCommit := commit
+			if target != nil {
+				recipeCommit = target.Base
+			}
+			document, err := epicplan.ReadDocument(o.WorkspaceRoot, recipeCommit, v.Recipe)
 			if err != nil {
 				return nil, Result{}, err
 			}
 			if document.Missing {
-				return nil, Result{}, fmt.Errorf("recipe %s must exist as a regular file in %s", v.Recipe, commit)
+				return nil, Result{}, fmt.Errorf("recipe %s must exist as a regular file in %s", v.Recipe, recipeCommit)
 			}
 			recipeDigest = document.Digest
 		}

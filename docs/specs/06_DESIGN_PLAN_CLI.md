@@ -3662,8 +3662,9 @@ binding, with the committed recipe and named check definitions. They
 record only validations due before landing, using the same person and work
 actor rules. Verify skips later validations and records its exact binding
 even for an empty batch. A person cannot pass a later validation early.
-A human recipe must match the approved document. The pass, verification
-reply and each validation receipt name the exact head. The result's optional
+A human recipe is read from the binding's default-branch commit and must
+match the approved document. The pass, verification reply and each validation
+receipt name the exact epic head. The result's optional
 `landing` field is absent for ordinary epics. A same-tree new commit or
 approval supersedes prior landing evidence. The report and show mark
 validation receipts stale, and the landing plan lists every required pass

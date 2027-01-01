@@ -43,7 +43,8 @@ func TestPreApprovalRehearsalLandingValidationAdmission(t *testing.T) {
 	o := reviewRunOptions(m.f, m.epic)
 	verifyProjection := landingValidationProjection(t, m)
 	o.IdempotencyKey = "verify-admission"
-	if result, err := epicwork.Verify(context.Background(), o); err != nil || len(result.Checks) != 2 || result.Landing == nil || result.Landing.ApprovalID == oldApproval {
+	result, err := epicwork.Verify(context.Background(), o)
+	if err != nil || len(result.Checks) != 2 || result.Landing == nil || result.Landing.ApprovalID == oldApproval {
 		t.Fatalf("verify: %+v %v", result, err)
 	}
 	verify := mustReadLastJournalEvent(t, m.f.workspace)
@@ -53,6 +54,21 @@ func TestPreApprovalRehearsalLandingValidationAdmission(t *testing.T) {
 	lifecycleResult(t, m.f.runWithEpicTerminals("--json", "epic", "validation", "pass", m.epic, "V5", "--actor", "human:mark", "--reason", "Followed the recipe", "--idempotency-key", "pass-admission"), "epic.validation.pass")
 	pass := mustReadLastJournalEvent(t, m.f.workspace)
 	assertLandingPassAdmission(t, passProjection, pass, m.request.Head, oldApproval)
+
+	// An otherwise valid plan edit cannot carry landing evidence in its
+	// keyed response. Exercise admission against the original pre-write state.
+	addProjection := landingValidationProjection(t, m)
+	lifecycleResult(t, m.f.run("--json", "epic", "validation", "add", m.epic, "--claim", "Another review", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "another-review"), "epic.validation.add")
+	add := mustReadLastJournalEvent(t, m.f.workspace)
+	if err := journal.DryRunProjectEvent(addProjection, add); err != nil {
+		t.Fatalf("valid validation add refused: %v", err)
+	}
+	changed := changeLandingValidationEvent(t, addProjection, add, nil, func(r *epicplan.Result) {
+		r.Landing = result.Landing
+	})
+	if err := journal.DryRunProjectEvent(addProjection, changed); err == nil || !strings.Contains(err.Error(), "landing binding requires a validation result") {
+		t.Errorf("validation add with landing binding in reply: %v", err)
+	}
 }
 
 func TestPreApprovalRehearsalLandingValidationRequiresAllTasks(t *testing.T) {
