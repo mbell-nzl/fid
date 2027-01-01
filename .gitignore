@@ -46,6 +46,9 @@ out/
 tmp/
 /.fid/
 
+# Orchestrator's local notes and helper state
+/.orchestration/
+
 # Agent working dirs (sandbox-writable caches, see .codex/config.toml)
 /.cache/
 /.gocache/

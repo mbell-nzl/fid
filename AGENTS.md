@@ -121,13 +121,13 @@ you build, not in the PR afterwards.
   required checks and validations, lane, order, status and evidence. Check
   definitions and lane policy live in `.fid.toml`.
 - `docs/briefs/`: design reasoning the issue's criteria cannot carry. Many
-  tasks need no brief. These project rules override the installed `plan-work`
-  brief template. Keep criteria, lanes, order, status and validations only in
-  the fid issue.
+  tasks need no brief. Follow the installed `plan-work` tracker brief shape.
+  Keep criteria, lanes, order, status and validations only in the fid issue.
   See [the brief rules](docs/briefs/README.md) for when to delete a brief.
 - `docs/recipes/`: the steps and pass result for a human check.
-- Agents' messages to one another belong in fid or the pull request. Never
-  keep them in a Markdown file in the repository.
+- Agents' messages to one another belong in fid or the pull request. Keep
+  them out of tracked Markdown files. Local orchestrator hand-over notes
+  belong in the main checkout's ignored `.orchestration/` directory.
 - `RESET.md`: plan, rules, tasks, validations and kill criteria.
 - `docs/adr/`: lasting decisions. ADR-0013 overrides parts of older ADRs; each
   affected ADR carries a banner saying which parts.
