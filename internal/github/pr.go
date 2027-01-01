@@ -43,7 +43,9 @@ func (client *Client) PR(ctx context.Context, value string) (PullRequest, error)
 }
 
 // EpicPR requires a published, open PR in the run's own repository and target.
-// Ordinary observations also need to read closed and merged PRs.
+// On permission refusal it returns the fully validated PR facts with the
+// error, so run history can account for a wrong target or an observed merge.
+// Unavailable or malformed responses return no PR facts.
 func (client *Client) EpicPR(ctx context.Context, value string) (PullRequest, error) {
 	return client.readPR(ctx, value, true, true, false)
 }
@@ -76,26 +78,35 @@ func (client *Client) readPR(ctx context.Context, value string, epic, requireTar
 	if err != nil {
 		return PullRequest{}, err
 	}
-	pr, err := client.decodePR(data, identity, requireTarget)
-	if err != nil || !epic {
-		return pr, err
+	pr, err := client.decodePR(data, identity)
+	if err != nil {
+		return PullRequest{}, err
 	}
 	var draft struct {
 		IsDraft bool `json:"isDraft"`
 	}
-	if err := requiredObject(data, &draft, "isDraft"); err != nil {
+	if epic {
+		if err := requiredObject(data, &draft, "isDraft"); err != nil {
+			return PullRequest{}, err
+		}
+	}
+	if requireTarget && pr.BaseRef != client.branch {
+		err := &MismatchError{Kind: BranchMismatch, Expected: client.branch, Actual: pr.BaseRef}
+		if epic {
+			return pr, err
+		}
 		return PullRequest{}, err
 	}
-	if draft.IsDraft != requireDraft || pr.State != "OPEN" || pr.CrossRepository {
+	if epic && (draft.IsDraft != requireDraft || pr.State != "OPEN" || pr.CrossRepository) {
 		if requireDraft {
-			return PullRequest{}, fmt.Errorf("epic landing requires an open draft pull request in the run's repository")
+			return pr, fmt.Errorf("epic landing requires an open draft pull request in the run's repository")
 		}
-		return PullRequest{}, fmt.Errorf("epic merge requires an open, ready pull request in the run's repository")
+		return pr, fmt.Errorf("epic merge requires an open, ready pull request in the run's repository")
 	}
 	return pr, nil
 }
 
-func (client *Client) decodePR(data []byte, identity PRIdentity, requireTarget bool) (PullRequest, error) {
+func (client *Client) decodePR(data []byte, identity PRIdentity) (PullRequest, error) {
 	var response prResponse
 	err := requiredObject(data, &response, "number", "url", "state", "headRefOid", "headRefName", "baseRefName", "baseRefOid", "isCrossRepository", "body")
 	if err != nil {
@@ -112,9 +123,6 @@ func (client *Client) decodePR(data []byte, identity PRIdentity, requireTarget b
 	}
 	if response.Number != identity.Number || base.Number != identity.Number || !oidPattern.MatchString(response.HeadSHA) || !oidPattern.MatchString(response.BaseSHA) || response.HeadRef == "" || response.BaseRef == "" {
 		return PullRequest{}, unavailable(MalformedResponse, "inconsistent PR identity or commit", nil)
-	}
-	if requireTarget && response.BaseRef != client.branch {
-		return PullRequest{}, &MismatchError{Kind: BranchMismatch, Expected: client.branch, Actual: response.BaseRef}
 	}
 	if err := validateMerge(response, data); err != nil {
 		return PullRequest{}, err

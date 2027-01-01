@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/fingerprint"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/pathglob"
@@ -63,7 +62,7 @@ func Admit(conn Queryer, r Round) error {
 	if h.ID != r.HandoffID || h.Base != r.Binding.Base || h.Head != r.Binding.Head || r.At < h.At {
 		return fmt.Errorf("review must bind to the latest hand-off's recorded base and head")
 	}
-	if err := epicrun.ValidateReviewFingerprint(conn, r.TaskID, fingerprint.Result(r.Binding)); err != nil {
+	if err := ValidateReviewFingerprint(conn, r.TaskID, fingerprint.Result(r.Binding)); err != nil {
 		return err
 	}
 	var count int

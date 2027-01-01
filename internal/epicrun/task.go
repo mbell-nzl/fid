@@ -271,6 +271,9 @@ func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.Task
 	if withdrawal != nil {
 		return nil, fmt.Errorf("task %s targets %s: epic run is withdrawn", task, run.Branch)
 	}
+	if err := requireNoRecordedStop(q, *run); err != nil {
+		return nil, err
+	}
 	current, err := recordedPlanCurrent(q, *run)
 	if err != nil {
 		return nil, err
@@ -301,6 +304,9 @@ func ValidateRecordedApproval(q epicplan.Queryer, epic, runID, approvalID string
 	run := Approved(*open, history)
 	if run.ApprovalID != approvalID {
 		return Permission{}, fmt.Errorf("receipt requires the current epic approval")
+	}
+	if err := requireNoRecordedStop(q, run); err != nil {
+		return Permission{}, err
 	}
 	current, err := recordedPlanCurrent(q, run)
 	if err != nil {

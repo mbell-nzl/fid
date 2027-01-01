@@ -76,8 +76,8 @@ func TestPreApprovalRehearsalLandingValidationEvidence(t *testing.T) {
 	}
 	archive := filepath.Join(t.TempDir(), "landing-validations.zip")
 	lifecycleResult(t, m.f.run("--json", "export", "create", archive), "export.create")
-	older := archiveWithProjectionSchema(t, archive, 63)
-	if refused := m.f.run("--json", "export", "validate", older); refused.err == nil || !strings.Contains(refused.stderr, "landing validation evidence requires projection schema 64") {
+	older := archiveWithProjectionSchema(t, archive, 64)
+	if refused := m.f.run("--json", "export", "validate", older); refused.err == nil || !strings.Contains(refused.stderr, "landing validation evidence requires projection schema 65") {
 		t.Fatalf("earlier archive profile admitted landing validation: %+v", refused)
 	}
 	report, err := epicwork.ReadReport(o)
@@ -592,6 +592,12 @@ func assertLandingAdmission(t *testing.T, m *epicPermitFixture, evidence epiclan
 		if recorded.Check != nil {
 			changes["failed exit"] = func(r *epiclanding.Record) { code := 1; r.Check.Result.ExitCode = &code }
 			changes["wrong end commit"] = func(r *epiclanding.Record) { r.Check.Result.Tree.Head = m.request.Head }
+			changes["dirty tree yet counted"] = func(r *epiclanding.Record) {
+				digest := "sha256:" + strings.Repeat("e", 64)
+				r.Check.Result.Tree.Dirty = true
+				r.Check.Result.Tree.DirtyDigest = &digest
+				r.Check.Result.Reasons = []string{"tree-changed"}
+			}
 		} else {
 			changes["untrusted CI tree"] = func(r *epiclanding.Record) { r.CI.Result.Tree = strings.Repeat("d", 40) }
 			changes["missing job"] = func(r *epiclanding.Record) { r.CI.Result.CheckIDs = r.CI.Result.CheckIDs[:5] }

@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"os"
 	"reflect"
 	"testing"
 
@@ -121,5 +122,29 @@ func TestFloorRetainsRecordedHardPatterns(t *testing.T) {
 	}
 	if got.HardFloor == nil || *got.HardFloor != "assured" || !reflect.DeepEqual(got.HardPaths, []string{"legacy-policy/check.yml"}) {
 		t.Fatalf("floor ignored recorded hard patterns: %+v", got)
+	}
+}
+
+func TestReworkRecordRetainsAssuredFloor(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../.fid.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := config.DecodeProject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"internal/reworkrecord/allowance.go", "internal/reworkrecord/limit.go"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			floor, err := ComputeFloor(Resolve(file), []string{path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if floor.Lane == nil || *floor.Lane != "assured" {
+				t.Fatalf("floor for %s = %v, want assured", path, floor.Raise("routine"))
+			}
+		})
 	}
 }

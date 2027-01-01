@@ -131,6 +131,29 @@ another branch preserve permission. An ordinary PR merged before the run,
 independently advancing the default branch, renewing the plan and rebuilding
 the ledger also preserve permission for fully accounted history.
 
+The run-stop journeys (`TestPreApprovalRehearsalJudgeReturnsOnce`,
+`TestPreApprovalRehearsalLoopJudgeHoldsTwice`,
+`TestPreApprovalRehearsalLoopJudgeHoldBudgetPerTask`,
+`TestPreApprovalRehearsalRedMainStopsUntilClear`,
+`TestPreApprovalRehearsalHistoryViolationStopsRun`,
+`TestPreApprovalRehearsalUnaccountedCommitStopsRun`,
+`TestPreApprovalRehearsalProtectedChangeStopsRun`,
+`TestPreApprovalRehearsalCheckDefinitionReturnsOnce`,
+`TestPreApprovalRehearsalCheckDefinitionRepairResumesRun`,
+`TestPreApprovalRehearsalWaitingMainDoesNotLatchStop`,
+`TestPreApprovalRehearsalUncountedMergeStopsRun`,
+`TestPreApprovalRehearsalExistingProjectStopPausesRun`,
+`TestPreApprovalRehearsalPersonHoldStopsRun`,
+`TestPreApprovalRehearsalRunWaitsForAnswer`,
+`TestPreApprovalRehearsalRunReworkCap` and
+`TestPreApprovalRehearsalWithdrawalStatusNamesDecision`) exercise the stop
+and return gates in their own temporary repositories. The first judge HOLD
+must return the work with the reason, and the second must stop the run after
+rebuild. Red default-branch push CI must stop the run until a person clears
+it, including after a green rerun and portable recovery. Pending CI cannot
+create that stop. The loop rehearsal uses a stub judge with two HOLDs and
+checks the builder receives the first reason and nothing is merged.
+
 The landing-evidence journeys (`TestPreApprovalRehearsalLanding`) admit
 before-landing check, review and human passes while tasks remain in the
 epic. They require a draft with the exact endpoints, observe pending CI and
@@ -142,7 +165,10 @@ the epic through a recorded update and require fresh checks, CI and
 validations on the new head. The two-task loop journey also leaves a
 single landing draft open with whole-epic checks, CI and automatic
 validation evidence. The loop's publication tests refuse to make the
-landing draft ready through the ordinary path.
+landing draft ready through the ordinary path. A fetched default advance
+during pending draft CI returns landing to `not-due`. A recorded red-CI run
+stop refuses whole-epic checks, CI and validation evidence even after CI
+turns green, until a person clears the stop.
 
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit

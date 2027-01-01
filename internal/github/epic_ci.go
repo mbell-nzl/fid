@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// EpicCIWaiting reports an unsettled CI observation before any merge
+// EpicCIWaiting reports an unsettled default-branch or PR CI observation before any merge
 // permission or attempt can be recorded. A failed or mismatching completed
 // observation remains a refusal.
 type EpicCIWaiting struct{ Message string }

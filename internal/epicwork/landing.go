@@ -82,7 +82,7 @@ func CollectLanding(ctx context.Context, o Options, runID, head, base, pr string
 			return plan, err
 		}
 		plan, err = LandingPlan(o, runID)
-		if err == nil {
+		if err == nil && plan.Binding != nil {
 			plan.State, plan.CICurrent = "waiting-ci", false
 		}
 		return plan, err

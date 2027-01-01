@@ -58,7 +58,7 @@ func AdmitAttempt(q reviewrecord.Queryer, a Attempt) error {
 		return err
 	}
 	fp := fingerprint.Result{Algorithm: p.Binding.Algorithm, Fingerprint: p.Binding.Fingerprint, Base: r.Base, Head: r.Head}
-	if err := epicrun.ValidateReviewFingerprint(q, p.TaskID, fp); err != nil {
+	if err := reviewrecord.ValidateReviewFingerprint(q, p.TaskID, fp); err != nil {
 		return err
 	}
 	s, err := doneeval.GatherReviews("", q, p.TaskID, &fp)

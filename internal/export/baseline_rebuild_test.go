@@ -33,7 +33,7 @@ func TestBaselineRebuildMatchesPreSquashJourneyRows(t *testing.T) {
 	delete(want, "schema_migrations")
 	delete(want, "projection_meta")
 	// Later migrations add tables this historical journey does not populate.
-	for _, table := range []string{"epic_landing_evidence", "epic_landing_reviews", "epic_landing_review_answers", "epic_task_merge_attempts", "epic_task_merge_observations", "epic_runs", "epic_run_withdrawals", "epic_run_reapprovals", "epic_run_repairs", "automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations"} {
+	for _, table := range []string{"epic_check_path_returns", "epic_run_stops", "epic_run_stop_clears", "epic_landing_evidence", "epic_landing_reviews", "epic_landing_review_answers", "epic_task_merge_attempts", "epic_task_merge_observations", "epic_runs", "epic_run_withdrawals", "epic_run_reapprovals", "epic_run_repairs", "automatic_merge_intents", "automatic_merge_outcomes", "automatic_merge_clears", "automatic_merge_stops", "ci_rework_returns", "projection_planned_lanes", "epic_blocker_exceptions", "projection_legacy_blocker_continuations"} {
 		want[table] = []string{}
 	}
 	// Migration 50 appends a nullable column. Keep the old fixture and

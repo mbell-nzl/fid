@@ -37,6 +37,9 @@ func currentEffectKey(table, op string) string { return table + "/" + op }
 // check every stage in order; older Issue writers also retain SQL guards.
 var retainedCurrentRules = map[string]currentEventRule{
 	EpicLandingEvidenceFamily:     currentRule("epic-landing-evidence", workActors, currentStage(0, currentEffectKey("referenced_artifacts", "insert"), currentEffectKey("referenced_artifacts", "update")), currentStage(1, currentEffectKey("epic_landing_evidence", "insert"))),
+	"task.epic-check-returned":    currentRule("epic-check-return", workActors, currentStage(1, currentEffectKey("epic_check_path_returns", "insert")), currentStage(1, currentEffectKey("issues", "update")), currentStage(1, currentEffectKey("holds", "update"))),
+	"epic.run-stopped":            currentRule("epic-run-stop", workActors, currentStage(1, currentEffectKey("epic_run_stops", "insert"))),
+	"epic.run-stop-cleared":       currentRule("epic-run-stop-clear", personActors, currentStage(1, currentEffectKey("epic_run_stop_clears", "insert"))),
 	EpicLandingReviewFamily:       currentRule("epic-landing-review", workActors, currentStage(1, currentEffectKey("epic_landing_reviews", "insert"))),
 	EpicLandingReviewAnswerFamily: currentRule("epic-landing-review-answer", personActors, currentStage(1, currentEffectKey("epic_landing_review_answers", "insert"))),
 

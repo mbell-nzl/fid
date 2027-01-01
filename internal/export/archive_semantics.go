@@ -317,7 +317,7 @@ func (validator *semanticValidator) validateEvent(event journal.Event) error {
 	if validator.profile < semanticFirstProfile[event.EventType] {
 		return fmt.Errorf("semantic archive validation: Event %q has unsupported type %q", event.EventID, event.EventType)
 	}
-	if validator.profile < 64 && (event.EventType == "epic.validation.pass" || event.EventType == "epic.validation.verify") {
+	if validator.profile < 65 && (event.EventType == "epic.validation.pass" || event.EventType == "epic.validation.verify") {
 		for _, effect := range event.Effects {
 			var raw string
 			switch effect.Table {
@@ -334,7 +334,7 @@ func (validator *semanticValidator) validateEvent(event journal.Event) error {
 				return err
 			}
 			if evidence.Landing != nil {
-				return fmt.Errorf("semantic archive validation: landing validation evidence requires projection schema 64")
+				return fmt.Errorf("semantic archive validation: landing validation evidence requires projection schema 65")
 			}
 		}
 	}

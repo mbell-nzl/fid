@@ -40,6 +40,18 @@ class EpicLandingTest(unittest.TestCase):
         pr["isDraft"] = False
         with self.assertRaisesRegex(RuntimeError, "draft"):
             loop_epic.landing_pull_request(".", epic, binding, run=run, repo="test/project")
+        pr["isDraft"] = True
+        for field, wrong in (
+            ("url", "https://github.com/other/project/pull/17"),
+            ("isCrossRepository", True),
+            ("headRefName", "task"),
+            ("baseRefName", "other"),
+            ("headRefOid", "d" * 40),
+            ("baseRefOid", "d" * 40),
+        ):
+            with self.subTest(field=field), mock.patch.dict(pr, {field: wrong}):
+                with self.assertRaisesRegex(RuntimeError, "exact open same-repository draft"):
+                    loop_epic.landing_pull_request(".", epic, binding, run=run, repo="test/project")
         self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in calls))
 
     def test_ordinary_publication_leaves_epic_draft_alone(self):
@@ -106,6 +118,17 @@ class EpicLandingTest(unittest.TestCase):
         plan.update(result)
         self.assertFalse(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=run, repo="test/project", backup=backups.append))
         self.assertEqual(len(verified), 1)
+
+        # Main advanced while collection was waiting for draft CI. There
+        # is no current binding until the next update enters the epic.
+        plan.update(state="collect", ci_current=False)
+        result.clear()
+        result.update(state="not-due", records=[], ci_current=False,
+                      missing_checks=[], missing_validations=[])
+        self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=run,
+                                                  repo="test/project", backup=backups.append))
+        self.assertEqual(len(verified), 1)
+        self.assertEqual(backups, [".", ".", "."])
 
     def test_collection_refuses_incomplete_or_changed_evidence(self):
         epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",

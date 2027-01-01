@@ -109,6 +109,11 @@ func (text textWriter) message(result Result, explain bool) []string {
 		lines := text.prose(indent, "Review "+review.Stream+": "+strings.Join(review.RequiredProfiles, ", "))
 		lines = append(lines, text.prose(indent, "Hand-off "+review.Handoff.ID+" · head "+review.Handoff.Head+" · base "+review.Handoff.Base)...)
 		return append(lines, text.step(review.Handoff.PR)...)
+	case result.CheckPathRework != nil:
+		return append(text.prose(indent, result.CheckPathRework.Reason+". Leave the check definition unchanged, then check and hand off again."), text.step("fid show "+id)...)
+	case result.JudgeRework != nil:
+		lines := text.prose(indent, "Judge HOLD: "+result.JudgeRework.Reason+". Address the reason, then check and hand off again.")
+		return append(lines, text.step("fid show "+id)...)
 	case result.CIFailure != nil && result.Kind == KindRework:
 		return append(text.ciFailureMessage(result), text.step("fid show "+id)...)
 	case result.Kind == KindRework:

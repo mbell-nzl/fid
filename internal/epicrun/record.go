@@ -18,9 +18,9 @@ import (
 	"github.com/mbell-nzl/fid/internal/policy"
 )
 
-// RecordVersion identifies rehearsal records whose task evidence uses the
-// epic branch. Earlier rehearsals could record comparisons against main.
-const RecordVersion = 2
+// RecordVersion identifies rehearsal records with run-wide stop semantics,
+// including the atomic return on a task's first judge HOLD.
+const RecordVersion = 3
 
 type Record struct {
 	Version            int                  `json:"version"`
@@ -53,6 +53,7 @@ type View struct {
 	Changes       []string     `json:"changes,omitempty"`
 	Withdrawal    *Withdrawal  `json:"withdrawal,omitempty"`
 	Reapprovals   []Reapproval `json:"reapprovals,omitempty"`
+	Stop          *Stop        `json:"stop,omitempty"`
 	IdentityError error        `json:"-"`
 }
 
@@ -245,4 +246,18 @@ func ReadWithdrawal(q epicplan.Queryer, run string) (*Withdrawal, error) {
 		return nil, err
 	}
 	return &w, nil
+}
+
+// LatestWithdrawal reports the latest run's terminal decision, if any, for
+// status without making a withdrawn run an open one again.
+func LatestWithdrawal(q epicplan.Queryer, epic string) (*Withdrawal, error) {
+	installed, err := storageInstalled(q)
+	if err != nil || !installed {
+		return nil, err
+	}
+	run, err := Latest(q, epic)
+	if err != nil || run == nil {
+		return nil, err
+	}
+	return ReadWithdrawal(q, run.ID)
 }

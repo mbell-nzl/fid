@@ -1555,10 +1555,43 @@ import. The archive schema advances to 62. Before any new records exist,
 the down migration removes both tables. After these records are written,
 fix forward from the journal.
 
+### FID-1bb7e4 — Stops during a pre-approved run
+
+Migration `0064_epic_run_stops` and projection cache version 47 install three
+immutable tables. The archive schema is 64. `epic.run-stopped` records a
+validated red default-branch push CI observation or a positively identified
+history violation, with the run, approval, repository, both observed branch
+tips, reason, actor and time. A restricted update conflict uses the same
+family with the inspected automatic merge tree, conflict path bytes and
+observed path restrictions. Admission checks the restriction against the
+recorded approval and conflict evidence. `epic.run-stop-cleared` records a
+person's reason clearing the active red-CI stop. History and restricted
+update stops remain in force until withdrawal. A later red observation can
+stop the run again. Pending CI and unavailable observations confer no merge
+permission and create no failed-CI receipt.
+
+`task.epic-check-returned` records the first check-definition return for one
+task in one run. It names the hand-off and the restrictions observed on both
+branches. The return changes the task and keeps its builder's reservation in
+the same Event. A second restricted hand-off stops the run.
+
+The first judge HOLD on a task in a run uses `review.round-recorded` to move
+that task back to `in_progress` and return its own kept reservation atomically.
+The next HOLD on that task in the same run records the judge's opinion without
+returning the reservation. The run stop is derived from the two immutable
+rounds, even after re-approval. Ordinary judge rounds retain their existing
+state and comparison rules.
+
+Pre-approval records now carry `version: 3`. Earlier rehearsal records may
+have recorded a first judge HOLD without returning the task, so they are
+refused with the earlier-build diagnostic. Rebuild, export, import and restore
+validate the current records without needing the historical Git objects or
+GitHub access. Install the new schema and executable before writing these
+records. After an incompatible write, fix forward.
 
 ### FID-8134c0 — Exact-head landing checks, CI and validations
 
-Migration `0064_epic_landing_evidence` and projection cache version 47
+Migration `0065_epic_landing_evidence` and projection cache version 48
 install `epic_landing_evidence`, with `id` (PK), `epic_run_id` (FK)
 and immutable `record_json`. The event `epic.landing-evidence-recorded`
 inserts a single check or CI receipt and any associated retained Artifact
@@ -1580,7 +1613,7 @@ and preserve their previous grammar. These passes require explicit
 carry-over by the subsequent landing-completion event to count for ordinary
 epic closure.
 
-Archive schema 64 is required for the new family and landing validation
+Archive schema 65 is required for the new family and landing validation
 bindings. Before such records are written, stop the loops, accept a matching
 executable and scripts and replay a ledger copy. The down migration drops
 the new table before any such writes exist. After incompatible records are

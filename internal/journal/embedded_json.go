@@ -59,6 +59,8 @@ func validateEmbeddedJSON(event Event) error {
 // map/interface destinations keep exact keys at every nested map boundary.
 var embeddedJSONTypes = map[string]reflect.Type{
 	"epic_landing_evidence.record_json":              reflect.TypeFor[epiclanding.Record](),
+	"epic_check_path_returns.record_json":            reflect.TypeFor[epicrun.CheckPathReturn](),
+	"epic_run_stops.record_json":                     reflect.TypeFor[epicrun.ObservedStop](),
 	"epic_landing_reviews.record_json":               reflect.TypeFor[epicreview.Record](),
 	"epic_landing_review_answers.record_json":        reflect.TypeFor[epicreview.Answer](),
 	"epic_run_repairs.record_json":                   reflect.TypeFor[epicrun.Repair](),

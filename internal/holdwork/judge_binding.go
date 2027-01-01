@@ -3,7 +3,8 @@ package holdwork
 import (
 	"fmt"
 
-	"github.com/mbell-nzl/fid/internal/epicrun"
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 )
 
@@ -20,7 +21,7 @@ func (ctx writeContext) observeReviewBinding(h *handoffrecord.Record) error {
 	if reviews == 0 {
 		return nil
 	}
-	fp, err := epicrun.ReviewFingerprint(ctx.options.WorkspaceRoot, ctx.conn, h.TaskID, h.Base, h.Head)
+	fp, err := reviewrecord.ReviewFingerprint(ctx.options.WorkspaceRoot, ctx.conn, h.TaskID, h.Base, h.Head)
 	if err == nil {
 		h.JudgeBinding = &fp
 	}

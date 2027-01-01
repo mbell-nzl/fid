@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ func TestPreApprovalRehearsalProtectedConflictRepairRefused(t *testing.T) {
 		name, path, want string
 	}{
 		{"protected", "work.go", "protected path"},
+		{"check-definition", "work.go", "protected path"},
 		{"plan-document", "docs/brief.md", "approved plan document"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -38,24 +40,128 @@ func TestPreApprovalRehearsalProtectedConflictRepairRefused(t *testing.T) {
 			// A person can renew the plan while an earlier task is already
 			// in the epic. The earlier change now conflicts with a path
 			// that is protected under the renewed approval.
-			if tc.name == "protected" {
+			switch tc.name {
+			case "protected":
 				main = changePreApprovalPaths(t, m.f, `[".fid.toml", "protected/**"]`, `[".fid.toml", "protected/**", "work.go"]`)
-			} else {
+			case "check-definition":
+				path := filepath.Join(m.f.workspace, ".fid.toml")
+				raw := string(mustReadCommandFile(t, path))
+				writeBackupTestFile(t, path, strings.Replace(raw, "defined_by = ['Makefile']", "defined_by = ['Makefile', 'work.go']", 1))
+				main = policyCommit(t, m.f.workspace)
+			case "plan-document":
 				lifecycleResult(t, m.f.run("--json", "issue", "update", second, "--spec-md", tc.path, "--actor", "human:mark", "--idempotency-key", "new-brief"), "issue.update")
 			}
 			setHistoricalMain(t, m, main)
-			renewUpdateApproval(t, m)
+			if tc.name != "check-definition" {
+				renewUpdateApproval(t, m)
+			}
 			tree, err := epicmerge.InspectUpdateTree(m.f.workspace, base, main)
 			if err != nil || !slices.Equal(tree.Conflicts, []string{tc.path}) {
 				t.Fatalf("fixture did not create the expected conflict: %+v, %v", tree, err)
 			}
-			before := startEventCount(t, m.f.workspace)
-			refused := runEpicLoopCommand(m, newEpicUpdateCommand(m.runner(t)), m.epic, m.request.Target.RunID, "--actor", "agent:loop")
-			if refused.err == nil || !strings.Contains(refused.stderr, tc.want) || !strings.Contains(refused.stderr, tc.path) || startEventCount(t, m.f.workspace) != before {
-				t.Fatalf("protected conflict created work or failed for another reason: %+v", refused)
+			if tc.name != "check-definition" {
+				assertConflictRepairReplayRefused(t, m, base, main, tree.Tree, tc.path, tc.want)
 			}
-			assertConflictRepairReplayRefused(t, m, base, main, tree.Tree, tc.path, tc.want)
+			update := func() commandExecutionResult {
+				return runEpicLoopCommand(m, newEpicUpdateCommand(m.runner(t)), m.epic, m.request.Target.RunID, "--actor", "agent:loop")
+			}
+			before := startEventCount(t, m.f.workspace)
+			m.remote["git/ref/heads/trunk"] = practiceBranchRef("trunk", m.request.Base)
+			if stale := update(); stale.err == nil || !strings.Contains(stale.stderr, "default branch tip changed") || startEventCount(t, m.f.workspace) != before {
+				t.Fatalf("unconfirmed conflict was accepted or recorded: %+v", stale)
+			}
+			assertRunCurrent(t, m)
+			m.remote["git/ref/heads/trunk"] = practiceBranchRef("trunk", main)
+			refused := update()
+			if refused.err == nil || !strings.Contains(refused.stderr, tc.want) || !strings.Contains(refused.stderr, tc.path) {
+				t.Fatalf("protected conflict failed for another reason: %+v", refused)
+			}
+			assertRunStopped(t, m, tc.want, tc.path, main, base, "fid epic withdraw")
+			if startEventCount(t, m.f.workspace) != before+1 {
+				t.Fatal("restricted conflict must record only its stop")
+			}
+			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild: %+v", rebuilt)
+			}
+			assertRunStopped(t, m, tc.want, tc.path, main, base, "fid epic withdraw")
+			assertRestrictedConflictEvidence(t, m, base, main, tree.Tree, tc.path)
+			if tc.name == "plan-document" {
+				assertStopRecovered(t, m, tc.path, "fid epic withdraw")
+				assertRestrictedConflictReplayRefused(t, m)
+			}
+			assertRestrictedRunWithdrawal(t, m)
 		})
+	}
+}
+
+func assertRestrictedConflictEvidence(t *testing.T, m *epicPermitFixture, base, main, tree, path string) {
+	t.Helper()
+	q, err := reviewwork.OpenProjection(m.f.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeCommandDB(t, q)
+	stop, err := epicrun.ActiveObservedStopOfKind(q, m.request.Target.RunID, epicrun.RestrictedUpdate)
+	if err != nil || stop == nil || stop.Conflict == nil || stop.Epic.Commit != base || stop.Default.Commit != main ||
+		stop.Conflict.Tree != tree || !slices.Equal(policy.PathsFromBytes(stop.Conflict.PathBytes), []string{path}) {
+		t.Fatalf("restricted update lost its inspected conflict: %+v, %v", stop, err)
+	}
+	run, err := epicrun.Open(q)
+	if err != nil || run == nil {
+		t.Fatalf("read original run: %+v, %v", run, err)
+	}
+	approvals, err := epicrun.ReadReapprovals(q, stop.RunID)
+	if err != nil || stop.ApprovalID != epicrun.Approved(*run, approvals).ApprovalID {
+		t.Fatalf("restricted update lost its approval: %+v, %v", stop, err)
+	}
+}
+
+func assertRestrictedConflictReplayRefused(t *testing.T, m *epicPermitFixture) {
+	t.Helper()
+	for _, file := range mustJournalPaths(t, m.f.workspace) {
+		original := mustReadCommandFile(t, file)
+		lines := splitJournalLines(original)
+		for i, line := range lines {
+			var event journal.Event
+			if err := json.Unmarshal([]byte(line), &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.EventType != "epic.run-stopped" {
+				continue
+			}
+			var stop epicrun.ObservedStop
+			if err := json.Unmarshal([]byte(event.Effects[0].Values["record_json"].(string)), &stop); err != nil {
+				t.Fatal(err)
+			}
+			// Each replacement must fail for the altered observation, even
+			// though the rest of the historical run and event is unchanged.
+			altered := stop
+			conflict := *stop.Conflict
+			conflict.PathBytes = policy.PathBytes([]string{"unrestricted.md"})
+			altered.Conflict = &conflict
+			event.Effects[0].Values["record_json"] = encodeTestJSON(t, altered)
+			lines[i] = mergeAdmissionJSON(t, event)
+			assertInvalidConflictReplay(t, m, file, original, lines, "matching path restriction")
+			event.Effects[0].Values["record_json"] = encodeTestJSON(t, stop)
+			event.CommandName = "merge.epic-verify"
+			lines[i] = mergeAdmissionJSON(t, event)
+			assertInvalidConflictReplay(t, m, file, original, lines, "requires an epic update inspection")
+			if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+				t.Fatalf("rebuild restored journal: %+v", rebuilt)
+			}
+			return
+		}
+	}
+	t.Fatal("journal lacks the restricted update stop")
+}
+
+func assertInvalidConflictReplay(t *testing.T, m *epicPermitFixture, file string, original []byte, lines []string, want string) {
+	t.Helper()
+	writeBackupTestFile(t, file, strings.Join(lines, "\n")+"\n")
+	_, err := journal.RebuildWorkspace(m.f.workspace, fidmigrations.FS)
+	writeBackupTestFile(t, file, string(original))
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("replay wanted refusal %q: %v", want, err)
 	}
 }
 
@@ -90,6 +196,16 @@ func assertConflictRepairReplayRefused(t *testing.T, m *epicPermitFixture, base,
 
 func TestPreApprovalRehearsalRepairPlanDocumentEditRefused(t *testing.T) {
 	t.Parallel()
+	for _, edit := range []bool{true, false} {
+		t.Run(map[bool]string{true: "edited", false: "inherited"}[edit], func(t *testing.T) {
+			t.Parallel()
+			testRepairPlanDocument(t, edit)
+		})
+	}
+}
+
+func testRepairPlanDocument(t *testing.T, edit bool) {
+	t.Helper()
 	const path = "docs/brief.md"
 	m, second := epicMergePair(t)
 	base := recordEpicHistoryMerge(t, m)
@@ -103,22 +219,57 @@ func TestPreApprovalRehearsalRepairPlanDocumentEditRefused(t *testing.T) {
 	lifecycleResult(t, m.f.run("--json", "start", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-start"), "task.start")
 	identityGit(t, m.f.workspace, "checkout", "--detach", base)
 	runGitForTest(t, m.f.workspace, "merge", "--no-ff", "--no-edit", main)
-	head := reportCommit(t, m.f, path)
+	head := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+	if edit {
+		head = reportCommit(t, m.f, path)
+	}
 	pr := &github.PullRequest{Number: 64, URL: "https://github.com/example/practice/pull/64", State: "OPEN", HeadSHA: head, BaseSHA: base, BaseRef: m.request.Target.Branch, Body: "Altered plan document.\n\n## Rollback\nRevert."}
 	lifecycleResult(t, m.f.run("--json", "check", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-check"), "check.execute")
 	h, _ := lifecycleResult(t, runEpicTargetHandoff(t, m.f, doneRunner(t, doneeval.GitHubFacts{PR: pr}, nil), "--json", "handoff", "--hold", hold, "--actor", "agent:builder", "--idempotency-key", "repair-handoff", "--pr", pr.URL), "task.handoff")
-	lifecycleResult(t, recordReviewTask(t, m.f, reviewInput(), "repair-primary", "agent:reviewer", repair), "review.record")
-	separate := reviewInput()
-	separate["stream"] = "separate"
-	separate["reviewer"].(map[string]any)["session_id"] = "repair-separate"
-	lifecycleResult(t, recordReviewTask(t, m.f, separate, "repair-separate", "agent:reviewer", repair), "review.record")
-	judge := judgeInput("MERGE")
-	delete(judge, "lane_raise")
-	judge["reviewer"].(map[string]any)["session_id"] = "repair-judge"
-	lifecycleResult(t, recordReviewTask(t, m.f, judge, "repair-judge", "agent:sol-judge", repair), "review.record")
+	if !edit {
+		assertRunCurrent(t, m)
+		lifecycleResult(t, recordReviewTask(t, m.f, reviewInput(), "repair-primary", "agent:reviewer", repair), "review.record")
+		return
+	}
+	assertRunStopped(t, m, repair, "approved plan document", path, "fid epic withdraw")
+	before := startEventCount(t, m.f.workspace)
+	review := recordReviewTask(t, m.f, reviewInput(), "repair-primary", "agent:reviewer", repair)
+	if review.err == nil || !strings.Contains(review.stderr, "approved plan document") || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("restricted repair admitted a review or failed for another reason: %+v", review)
+	}
 	m.options.TaskID = repair
 	m.request.Head, m.request.Base, m.request.PR, m.request.HandoffID = head, base, pr.URL, h["handoff_id"].(string)
-	m.refuseInitial(t, "approved plan document", path)
+	result := runEpicLoopCommand(m, newEpicMergeRecordCommand(m.runner(t)), repair, "--actor", "agent:loop",
+		"--handoff", m.request.HandoffID, "--head", head, "--base", base, "--pr", pr.URL,
+		"--run-id", m.request.Target.RunID, "--branch", m.request.Target.Branch)
+	if result.err == nil || !strings.Contains(result.stderr, "approved plan document") || !strings.Contains(result.stderr, path) || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("repair merge was not refused: %+v", result)
+	}
+	assertRunStopped(t, m, repair, "approved plan document", path, "fid epic withdraw")
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatalf("rebuild: %+v", rebuilt)
+	}
+	assertRunStopped(t, m, repair, "approved plan document", path, "fid epic withdraw")
+	assertRestrictedRunWithdrawal(t, m)
+}
+
+func assertRestrictedRunWithdrawal(t *testing.T, m *epicPermitFixture) {
+	t.Helper()
+	claim, _ := lifecycleResult(t, m.f.run("--json", "next", "--claim", "--epic", m.epic, "--actor", "agent:builder", "--model", "codex/gpt-6.1-sol"), "next.claim")
+	if claim["kind"] != "none" || claim["hold"] != nil {
+		t.Fatalf("restricted run admitted more work: %v", claim)
+	}
+	before := startEventCount(t, m.f.workspace)
+	clear := m.f.run("--json", "merge", "clear", "--actor", "human:mark", "--reason", "CI is green")
+	if clear.err == nil || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("CI clear removed a restricted run stop: %+v", clear)
+	}
+	withdrawTestRun(t, m.f, m.epic)
+	status, _ := lifecycleResult(t, m.f.run("--json", "status"), "project.status")
+	if status["epic_run"] != nil {
+		t.Fatalf("person could not withdraw the restricted run: %v", status["epic_run"])
+	}
+	assertPreApprovalPermission(t, m.f, m.epic, m.request.Target.RunID, "withdrawn")
 }
 
 func requestCleanUpdateRepair(t *testing.T, m *epicPermitFixture, base, main string) string {

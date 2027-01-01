@@ -35,8 +35,10 @@ func TestPreApprovalRehearsalLoopCIRetryAfterRunStops(t *testing.T) {
 			m := newEpicPermitFixture(t, "assured", "work.go", true, true, false)
 			handoff := commandResultFields(t, m.f, "show", m.task)["handoff"].(map[string]any)
 			args := ciFailureArgs(m.task, handoff, "agent:loop", "quality", "1", "https://github.com/example/practice/actions/runs/123/job/456")
+			wantState := "in_review"
 			mutation := []string{"--json", "epic", "withdraw", m.epic, "--actor", "human:mark", "--reason", "Stop before retry"}
 			if change == "HOLD" {
+				wantState = "in_progress"
 				input := judgeInput("HOLD")
 				delete(input, "lane_raise")
 				path := filepath.Join(t.TempDir(), "judge.json")
@@ -66,7 +68,7 @@ func TestPreApprovalRehearsalLoopCIRetryAfterRunStops(t *testing.T) {
 			if startEventCount(t, m.f.workspace) != before+1 {
 				t.Fatal("the retry should record only the intervening decision")
 			}
-			assertEpicTaskState(t, m.f.workspace, m.task, "in_review")
+			assertEpicTaskState(t, m.f.workspace, m.task, wantState)
 		})
 	}
 }
