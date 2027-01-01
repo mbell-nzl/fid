@@ -26,7 +26,7 @@ func (w Waiver) View() View {
 
 func ReadWaivers(root string, conn reviewrecord.Queryer, h handoffrecord.Record) ([]Waiver, error) {
 	return readWaivers(conn, h, func() (fingerprint.Result, error) {
-		return fingerprint.Compute(root, h.Base, h.Head)
+		return reviewrecord.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
 	})
 }
 

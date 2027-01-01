@@ -62,6 +62,9 @@ func Admit(conn Queryer, r Round) error {
 	if h.ID != r.HandoffID || h.Base != r.Binding.Base || h.Head != r.Binding.Head || r.At < h.At {
 		return fmt.Errorf("review must bind to the latest hand-off's recorded base and head")
 	}
+	if err := ValidateReviewFingerprint(conn, r.TaskID, fingerprint.Result(r.Binding)); err != nil {
+		return err
+	}
 	var count int
 	if err := conn.QueryRow(`SELECT count(*) FROM holds WHERE task_id=? AND actor=?`, r.TaskID, r.Reviewer.Actor).Scan(&count); err != nil {
 		return err

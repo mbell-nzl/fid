@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/mergerecord"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -26,6 +27,10 @@ type Request struct {
 
 // Permit is the fresh local and remote evidence for one proposed merge.
 type Permit struct {
+	UpdateCI             []github.WorkflowRun `json:"update_ci,omitempty"`
+	RepairResolution     string               `json:"repair_resolution,omitempty"`
+	RepairPaths          []string             `json:"repair_paths,omitempty"`
+	Update               *epicrun.Update      `json:"update,omitempty"`
 	Request              Request              `json:"request"`
 	TaskID               string               `json:"task_id"`
 	Actor                string               `json:"actor"`

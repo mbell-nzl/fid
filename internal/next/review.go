@@ -156,7 +156,7 @@ func readReviews(conn reviewrecord.Queryer, options Options, work issues.Work, n
 		if followup == nil && candidate.work == nil && s.Handoff != nil {
 			fp := s.Fingerprint
 			if fp.Algorithm == "" {
-				fp, err = fingerprint.Compute(options.WorkspaceRoot, s.Handoff.Base, s.Handoff.Head)
+				fp, err = reviewrecord.ReviewFingerprint(options.WorkspaceRoot, conn, task.ID, s.Handoff.Base, s.Handoff.Head)
 				if err != nil {
 					candidate.unavailable = err.Error()
 					reviews[task.ID] = candidate
@@ -344,7 +344,7 @@ func takeReview(lock *journal.WriteLock, conn *sql.DB, options Options, result *
 	if err != nil {
 		return err
 	}
-	fp, err := fingerprint.Compute(options.WorkspaceRoot, result.Review.Handoff.Base, result.Review.Handoff.Head)
+	fp, err := reviewrecord.ReviewFingerprint(options.WorkspaceRoot, conn, result.Task.ID, result.Review.Handoff.Base, result.Review.Handoff.Head)
 	if err != nil {
 		return err
 	}

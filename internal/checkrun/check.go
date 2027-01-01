@@ -128,8 +128,15 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 		}
 		ex.response.TaskID, ex.response.Target = hold.TaskID, target
 		var comparison policy.Comparison
+		var repair *epicrun.Repair
 		if len(options.Names) == 0 {
-			comparison, err = policy.Compare(options.WorkspaceRoot, hold.TaskID, target)
+			if target != nil {
+				repair, err = epicrun.ReadRepair(db.conn, hold.TaskID)
+				if err != nil {
+					return err
+				}
+			}
+			comparison, _, err = epicrun.CompareTask(options.WorkspaceRoot, hold.TaskID, target, repair)
 			if err != nil {
 				return err
 			}
@@ -144,6 +151,16 @@ func Run(ctx context.Context, options Options) (checkrecord.Response, error) {
 			return err
 		}
 		if len(options.Names) == 0 {
+			if repair != nil {
+				observation, err := observe()
+				if err != nil {
+					return err
+				}
+				if comparison.Head != observation.HeadOID {
+					return checkrecord.RepositoryChanged("repair head changed during check selection")
+				}
+				ex.response.ChangedPathBytes = policy.PathBytes(comparison.Paths)
+			}
 			ex.options.Names, err = policy.Required(ex.policy.Effective, ex.response.Lane, hold.TaskID, comparison.Paths)
 			if err != nil {
 				return err

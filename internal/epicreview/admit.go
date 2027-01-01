@@ -71,10 +71,16 @@ func reviewsComplete(records map[string]Record) bool {
 // the reviewer input gives a different session ID. A task reviewer may return
 // in a new session under the same configured actor.
 func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer reviewrecord.Reviewer) error {
+	ids, err := epicrun.EpicRepairIDs(q, run.EpicID)
+	if err != nil {
+		return err
+	}
 	for _, task := range run.Plan.Snapshot.Tasks {
-		if task.Kind != "task" {
-			continue
+		if task.Kind == "task" {
+			ids = append(ids, task.ID)
 		}
+	}
+	for _, taskID := range ids {
 		taskCheckPrefix := reviewer.SessionID + "-check-" // numbered checks and capture retries
 		var built, used, reviewed bool
 		err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM holds WHERE task_id=? AND (actor=? OR id=?))
@@ -95,21 +101,21 @@ func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer review
  EXISTS(SELECT 1 FROM idempotency_results i
  JOIN review_rounds r ON r.id=i.result_entity_id
  WHERE r.task_id=? AND i.operation_scope LIKE 'review.record:%' AND i.idempotency_key=?)`,
-			task.ID, reviewer.Actor, reviewer.SessionID, task.ID, reviewer.SessionID+"-start", reviewer.SessionID+"-handoff", reviewer.SessionID+"-update-handoff",
-			task.ID, reviewer.SessionID+"-waiting",
-			task.ID, reviewer.SessionID+"-check", reviewer.SessionID+"-update-check", reviewer.SessionID+"-update-check-capture-retry",
+			taskID, reviewer.Actor, reviewer.SessionID, taskID, reviewer.SessionID+"-start", reviewer.SessionID+"-handoff", reviewer.SessionID+"-update-handoff",
+			taskID, reviewer.SessionID+"-waiting",
+			taskID, reviewer.SessionID+"-check", reviewer.SessionID+"-update-check", reviewer.SessionID+"-update-check-capture-retry",
 			taskCheckPrefix, taskCheckPrefix,
-			task.ID, reviewer.SessionID+"-usage", task.ID, reviewer.SessionID).Scan(&built, &used, &reviewed)
+			taskID, reviewer.SessionID+"-usage", taskID, reviewer.SessionID).Scan(&built, &used, &reviewed)
 		if err != nil {
 			return err
 		}
 		if built {
-			return fmt.Errorf("whole-epic reviewer built task %s", task.ID)
+			return fmt.Errorf("whole-epic reviewer built task %s", taskID)
 		}
 		if used {
-			return fmt.Errorf("whole-epic reviewer has a recorded session for task %s", task.ID)
+			return fmt.Errorf("whole-epic reviewer has a recorded session for task %s", taskID)
 		}
-		rounds, err := reviewrecord.Read(q, task.ID)
+		rounds, err := reviewrecord.Read(q, taskID)
 		if err != nil {
 			return err
 		}
@@ -117,14 +123,14 @@ func independent(q reviewrecord.Queryer, run epicrun.Permission, reviewer review
 			reviewed = reviewed || round.Reviewer.SessionID == reviewer.SessionID
 		}
 		if reviewed {
-			return fmt.Errorf("whole-epic reviewer already reviewed task %s in this session", task.ID)
+			return fmt.Errorf("whole-epic reviewer already reviewed task %s in this session", taskID)
 		}
 		var claimed bool
-		if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM review_claims WHERE task_id=? AND id=?)`, task.ID, reviewer.SessionID).Scan(&claimed); err != nil {
+		if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM review_claims WHERE task_id=? AND id=?)`, taskID, reviewer.SessionID).Scan(&claimed); err != nil {
 			return err
 		}
 		if claimed {
-			return fmt.Errorf("whole-epic reviewer already held a review of task %s", task.ID)
+			return fmt.Errorf("whole-epic reviewer already held a review of task %s", taskID)
 		}
 	}
 	return nil

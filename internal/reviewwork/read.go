@@ -38,7 +38,7 @@ func List(root, task string) ([]RoundView, error) {
 	if err != nil {
 		return nil, err
 	}
-	fp, err := latestBinding(root, h, rounds)
+	fp, err := latestBinding(root, conn, h, rounds)
 	if err != nil {
 		return nil, err
 	}
@@ -73,12 +73,12 @@ func CurrentViews(conn reviewrecord.Queryer, task string, fp fingerprint.Result)
 // A recorded round already computed this exact pair of endpoints. Reuse that
 // evidence for restored ledgers whose repository objects are not present yet.
 // A later hand-off with new endpoints still needs a local computation.
-func latestBinding(root string, h handoffrecord.Record, rounds []reviewrecord.Round) (reviewrecord.Binding, error) {
+func latestBinding(root string, conn reviewrecord.Queryer, h handoffrecord.Record, rounds []reviewrecord.Round) (reviewrecord.Binding, error) {
 	for _, r := range rounds {
 		if r.Binding.Base == h.Base && r.Binding.Head == h.Head {
 			return r.Binding, nil
 		}
 	}
-	result, err := fingerprint.Compute(root, h.Base, h.Head)
+	result, err := reviewrecord.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
 	return reviewrecord.Bind(result), err
 }

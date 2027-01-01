@@ -33,6 +33,9 @@ func prepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, 
 	if !strings.HasPrefix(o.Actor, "agent:") || !policy.Allows(o.Actor, policy.WorkSet) {
 		return epicMergeSnapshot{}, fmt.Errorf("epic merge permission requires an agent work actor")
 	}
+	if err := recreateRepairTree(o); err != nil {
+		return epicMergeSnapshot{}, err
+	}
 	local, err := readEpicMerge(o, request)
 	if err != nil {
 		return epicMergeSnapshot{}, recordLocalEpicStop(ctx, o, local.History, err, "merge.epic-record", runner)
@@ -52,6 +55,8 @@ func prepareEpicMerge(ctx context.Context, o Options, request EpicMergeRequest, 
 		return epicMergeSnapshot{}, fmt.Errorf("epic merge evidence changed during GitHub observation")
 	}
 	fresh.Permit.CI, fresh.Permit.RollbackDigest, fresh.Permit.DefaultCI = remote.CI, remote.RollbackDigest, remote.DefaultCI
+	fresh.Permit.RepairResolution = remote.RepairResolution
+	fresh.Permit.UpdateCI = remote.UpdateCI
 	return fresh, nil
 }
 
@@ -134,6 +139,13 @@ func observeEpicMerge(ctx context.Context, root string, local epicMergeSnapshot,
 	if err != nil {
 		return EpicMergePermit{}, err
 	}
+	if p.Update != nil && p.Update.Main != p.Default {
+		sourceCI, err := main.DefaultCommitCI(ctx, p.Update.Main.Commit)
+		if err != nil {
+			return EpicMergePermit{}, err
+		}
+		p.UpdateCI = sourceCI.Runs
+	}
 	ci, err := target.EpicPRCI(ctx, pr, p.Tree, p.RequiredGitHubChecks)
 	if err != nil {
 		return EpicMergePermit{}, err
@@ -142,6 +154,9 @@ func observeEpicMerge(ctx context.Context, root string, local epicMergeSnapshot,
 		return EpicMergePermit{}, err
 	}
 	p.CI, p.RollbackDigest, p.DefaultCI = ci, checkrecord.BytesDigest([]byte(pr.Body)), mainCI.Runs
+	if p.Update != nil && p.Update.RepairID != "" {
+		p.RepairResolution = pr.Body
+	}
 	return p, nil
 }
 
@@ -152,7 +167,11 @@ func readExactEpicPR(ctx context.Context, root string, target *github.Client, lo
 	p := local.Permit
 	pr, err := target.EpicPR(ctx, p.Request.PR)
 	if pr.Number != 0 {
-		if historyErr := local.History.CheckObservedPR(root, p.TaskID, p.Request.PR, true, pr); historyErr != nil {
+		subject := p.TaskID
+		if p.CleanUpdate() {
+			subject = p.Update.EpicID
+		}
+		if historyErr := local.History.CheckObservedPR(root, subject, p.Request.PR, true, pr); historyErr != nil {
 			return github.PullRequest{}, historyErr
 		}
 	}

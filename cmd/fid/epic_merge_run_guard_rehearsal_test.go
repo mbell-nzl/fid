@@ -87,13 +87,13 @@ func epicMergePair(t *testing.T) (*epicPermitFixture, string) {
 	})
 }
 
-func epicMergePairWithWork(t *testing.T, work func(*statusFixture) string) (*epicPermitFixture, string) {
+func epicMergePairWithWork(t *testing.T, work func(*statusFixture) string, policyEdits ...func(string) string) (*epicPermitFixture, string) {
 	t.Helper()
 	var second string
 	first := newEpicPermitFixtureWithWork(t, "human:mark", "assured", true, true, true, nil, func(f *statusFixture, epic, _ string) {
 		created, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Second work", "--lane", "assured", "--actor", "human:mark", "--idempotency-key", "second-task"), "issue.create")
 		second = created["issue"].(map[string]any)["id"].(string)
-	}, work)
+	}, work, policyEdits...)
 	return first, second
 }
 

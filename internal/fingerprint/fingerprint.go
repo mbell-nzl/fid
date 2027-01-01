@@ -24,8 +24,9 @@ import (
 )
 
 const (
-	Algorithm    = "patch-id-verbatim-per-file-v1"
-	MaxDiffBytes = 10 << 20
+	Algorithm       = "patch-id-verbatim-per-file-v1"
+	RepairAlgorithm = "epic-repair-commits-v1"
+	MaxDiffBytes    = 10 << 20
 )
 
 type Result struct {

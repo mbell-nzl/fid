@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/reviewrecord"
+
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/epicrun"
@@ -107,6 +109,22 @@ func validateHandoff(tx *sql.Tx, event Event) error {
 		pr, err := github.ParsePRURL(record.PR)
 		if err != nil || pr.Repository.String() != run.Repository {
 			return fmt.Errorf("hand-off for run %s requires a PR targeting %s in %s", run.ID, run.Branch, run.Repository)
+		}
+	}
+	if run != nil {
+		repair, err := epicrun.ReadRepair(tx, record.TaskID)
+		if err != nil {
+			return err
+		}
+		if err := epicrun.ValidateRepairEvidence(repair, policy.PathsFromBytes(record.RepairPathBytes), record.Paths(), record.Tree); err != nil {
+			return err
+		}
+	} else if len(record.RepairPathBytes) != 0 {
+		return fmt.Errorf("ordinary task has repair path evidence")
+	}
+	if record.JudgeBinding != nil {
+		if err := reviewrecord.ValidateReviewFingerprint(tx, record.TaskID, *record.JudgeBinding); err != nil {
+			return err
 		}
 	}
 	if err := validateHandoffEvidence(tx, record); err != nil {

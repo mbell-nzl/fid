@@ -61,6 +61,7 @@ var embeddedJSONTypes = map[string]reflect.Type{
 	"epic_run_stops.record_json":                     reflect.TypeFor[epicrun.ObservedStop](),
 	"epic_landing_reviews.record_json":               reflect.TypeFor[epicreview.Record](),
 	"epic_landing_review_answers.record_json":        reflect.TypeFor[epicreview.Answer](),
+	"epic_run_repairs.record_json":                   reflect.TypeFor[epicrun.Repair](),
 	"epic_task_merge_attempts.record_json":           reflect.TypeFor[epicmerge.Attempt](),
 	"epic_task_merge_observations.record_json":       reflect.TypeFor[epicmerge.Observation](),
 	"epic_run_reapprovals.record_json":               reflect.TypeFor[epicrun.Reapproval](),

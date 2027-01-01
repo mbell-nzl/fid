@@ -51,6 +51,11 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 		Default: history.Default, Epic: history.Epic, Reason: cause.Error(), Actor: o.Actor}
 	switch {
 	case errors.As(cause, &ci):
+		// Permission also checks a repair's historical pinned source. A
+		// failure there cannot attest red CI on the observed default tip.
+		if ci.CI.Commit != history.Default.Commit {
+			return cause
+		}
 		stop.Kind, stop.CI = epicrun.MainCIRed, ci.CI.Runs
 		stop.Reason = ci.Error()
 	case errors.As(cause, &broken):

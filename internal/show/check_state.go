@@ -9,6 +9,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/checkread"
 	"github.com/mbell-nzl/fid/internal/checkrecord"
 	"github.com/mbell-nzl/fid/internal/config"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/policy"
 	"github.com/mbell-nzl/fid/internal/status"
 )
@@ -68,7 +69,7 @@ func (result *Result) requiredChecks(root string, effective policy.Effective) (m
 	if result.Issue.Lane != nil {
 		lane = *result.Issue.Lane
 	}
-	comparison, comparisonErr := policy.Compare(root, result.Issue.ID, result.Target)
+	comparison, _, comparisonErr := epicrun.CompareTask(root, result.Issue.ID, result.Target, result.Repair)
 	if comparisonErr == nil {
 		floor, err := policy.ComputeFloor(effective, comparison.Paths)
 		if err != nil {

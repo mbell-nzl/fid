@@ -37,12 +37,20 @@ func frozenPolicy(q epicplan.Queryer, h handoffrecord.Record) (policy.Effective,
 // PathProblem distinguishes a forbidden change to pre-approval itself from
 // a check definition the first version must return for repair. The latter
 // can be returned once. Unsupported changed paths are hard stops.
-func PathProblem(h handoffrecord.Record, run Permission, frozen policy.Effective, current, target []string) (reason string, hard bool, err error) {
-	reason, err = policy.EpicPathProblem(h.Paths(), policy.JoinEpicPaths(run.ProtectedPaths, frozen.EpicProtectedPaths))
+func PathProblem(q epicplan.Queryer, h handoffrecord.Record, run Permission, frozen policy.Effective, current, target []string) (reason string, hard bool, err error) {
+	paths := h.Paths()
+	repair, err := ReadRepair(q, h.TaskID)
+	if err != nil {
+		return "", false, err
+	}
+	if repair != nil {
+		paths = policy.PathsFromBytes(h.RepairPathBytes)
+	}
+	reason, err = policy.EpicPathProblem(paths, policy.JoinEpicPaths(run.ProtectedPaths, frozen.EpicProtectedPaths))
 	if err != nil || reason != "" {
 		return reason, true, err
 	}
-	reason, err = policy.EpicPathProblem(h.Paths(), policy.JoinEpicPaths(frozen.EpicBlockedPaths(), current, target))
+	reason, err = policy.EpicPathProblem(paths, policy.JoinEpicPaths(frozen.EpicBlockedPaths(), current, target))
 	if reason != "" {
 		reason = "check definition: " + reason
 	}
@@ -73,7 +81,7 @@ func ReadPathProblem(q epicplan.Queryer, root string, run Permission, h handoffr
 		return nil, false, err
 	}
 	current := loaded.Effective.EpicBlockedPaths()
-	reason, hard, err := PathProblem(h, run, frozen, current, target)
+	reason, hard, err := PathProblem(q, h, run, frozen, current, target)
 	if err != nil || reason == "" {
 		return nil, hard, err
 	}
@@ -115,7 +123,7 @@ func ValidateCheckPathReturn(q epicplan.Queryer, run Permission, h handoffrecord
 	if err != nil {
 		return err
 	}
-	reason, hard, err := PathProblem(h, run, frozen, r.CurrentBlockedPaths, r.TargetBlockedPaths)
+	reason, hard, err := PathProblem(q, h, run, frozen, r.CurrentBlockedPaths, r.TargetBlockedPaths)
 	if err != nil {
 		return err
 	}

@@ -1557,8 +1557,8 @@ fix forward from the journal.
 
 ### FID-1bb7e4 — Stops during a pre-approved run
 
-Migration `0063_epic_run_stops` and projection cache version 46 install three
-immutable tables. The archive schema is 63. `epic.run-stopped` records a
+Migration `0064_epic_run_stops` and projection cache version 47 install three
+immutable tables. The archive schema is 64. `epic.run-stopped` records a
 validated red default-branch push CI observation or a positively identified
 history violation, with the run, approval, repository, both observed branch
 tips, reason, actor and time. `epic.run-stop-cleared` records a person's

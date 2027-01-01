@@ -17,7 +17,7 @@ func UnreconciledMergeAttempt(q interface{ QueryRow(string, ...any) *sql.Row }, 
 	}
 	var id string
 	err := q.QueryRow(`SELECT a.id FROM epic_task_merge_attempts a
- JOIN epic_runs r ON r.id=a.epic_run_id JOIN issues i ON i.id=a.task_id
+ JOIN epic_runs r ON r.id=a.epic_run_id LEFT JOIN issues i ON i.id=a.task_id
  LEFT JOIN epic_task_merge_observations o ON o.attempt_id=a.id
  WHERE (a.task_id=? OR r.epic_id=? OR i.parent_id=?) AND a.epic_run_id<>?
  AND (o.id IS NULL OR json_extract(o.record_json,'$.state') IS NOT 'CLOSED')

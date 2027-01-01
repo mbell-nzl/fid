@@ -140,7 +140,7 @@ func gatherReviews(root string, conn reviewrecord.Queryer, s *Snapshot, recorded
 	if recorded != nil {
 		fp = *recorded
 	} else if len(rounds) > 0 || len(approvals) > 0 || len(waivers) > 0 {
-		fp, err = fingerprint.Compute(root, s.Handoff.Base, s.Handoff.Head)
+		fp, err = reviewrecord.ReviewFingerprint(root, conn, s.Task.ID, s.Handoff.Base, s.Handoff.Head)
 		if err != nil {
 			return err
 		}

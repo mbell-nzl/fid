@@ -30,7 +30,15 @@ func TestCaughtUpEpicMergeProjectionUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range []string{string(reviewDown), string(down), `UPDATE schema_migrations SET version=60`, `UPDATE projection_meta SET projection_schema_version=43`} {
+	stopDown, err := fs.ReadFile(fidmigrations.FS, "0064_epic_run_stops.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updateDown, err := fs.ReadFile(fidmigrations.FS, "0063_epic_updates.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{string(stopDown), string(updateDown), string(reviewDown), string(down), `UPDATE schema_migrations SET version=60`, `UPDATE projection_meta SET projection_schema_version=43`} {
 		if _, err := conn.Exec(statement); err != nil {
 			t.Fatal(err)
 		}

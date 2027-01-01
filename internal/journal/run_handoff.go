@@ -16,8 +16,17 @@ func RequireLiveRunHandoff(q reviewrecord.Queryer, root string, h handoffrecord.
 	if err != nil {
 		return err
 	}
-	if run == nil && h.Target == nil || run != nil && run.ContainsTask(h.TaskID) && run.Target().Equal(h.Target) {
+	if run == nil && h.Target == nil {
 		return nil
+	}
+	if run != nil && run.Target().Equal(h.Target) {
+		owns, err := run.OwnsTask(q, h.TaskID)
+		if err != nil {
+			return err
+		}
+		if owns {
+			return nil
+		}
 	}
 	return fmt.Errorf("hand-off %s does not target the current epic run", h.ID)
 }

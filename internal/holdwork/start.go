@@ -46,7 +46,7 @@ func Start(options Options) (Result, error) {
 			return journal.Event{}, nil, err
 		}
 		var brief *epicplan.ApprovedBrief
-		if status == "todo" && run != nil {
+		if status == "todo" && run != nil && parent.Valid {
 			brief, err = epicplan.BriefForStart(ctx.conn, hold.TaskID, epicplan.Approval{ID: run.ApprovalID, Binding: run.Plan})
 			if err != nil {
 				return journal.Event{}, nil, err

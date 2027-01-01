@@ -83,7 +83,7 @@ class EpicLoopTest(unittest.TestCase):
         if args == ("status",):
             return self.status
         if args == ("merge", "epic-verify", "FID-epic", "EPR-run", "--actor", "agent:loop"):
-            return {"epic_id": "FID-epic", "run_id": "EPR-run"}
+            return {"epic_id": "FID-epic", "run_id": "EPR-run", "update_needed": False}
         self.fail(f"unexpected fid call: {args}")
 
     def run_command(self, cwd, *args, allowed=(0,)):
@@ -378,6 +378,14 @@ class EpicLoopTest(unittest.TestCase):
             self.assertEqual(loop.epic_step("/practice", "agent:loop", self.epic["id"]), (None, None, True))
             sleep.assert_called_once_with(15)
         with mock.patch.object(loop, "merge_run_task", side_effect=fault), \
+                mock.patch.object(loop.time, "sleep") as sleep:
+            self.assertTrue(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
+            sleep.assert_called_once_with(15)
+
+    def test_epic_pending_ci_during_clean_update_waits(self):
+        fault = loop.FidFailure(("merge", "epic-record"), {"error": {"code": "done-ci-waiting", "retryable": True}}, "pending main CI")
+        with mock.patch.object(loop, "merge_run_task", return_value="none"), \
+                mock.patch.object(loop, "advance_run_update", side_effect=fault), \
                 mock.patch.object(loop.time, "sleep") as sleep:
             self.assertTrue(loop.advance_epic("/practice", "agent:loop", self.epic, self.status))
             sleep.assert_called_once_with(15)
@@ -856,7 +864,7 @@ class EpicLoopTest(unittest.TestCase):
 
     def test_epic_branch_created_at_approved_commit_and_verified(self):
         actual = refresh_run("/practice", "agent:loop", "EPR-run", fid=self.fid, run=self.run_command, repo="test/project")
-        self.assertEqual(actual, self.epic)
+        self.assertEqual(actual, {**self.epic, "update_needed": False})
         calls = self.calls
         creation = next(i for i, (kind, args) in enumerate(calls) if kind == "run" and "POST" in args)
         fetched = calls.index(("run", ("git", "fetch", "--no-tags", "origin",

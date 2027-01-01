@@ -35,22 +35,41 @@ func RecordedStop(q epicplan.Queryer, run Permission) (*Stop, error) {
 	if stop, err := mergeObservationStop(q, run); err != nil || stop != nil {
 		return stop, err
 	}
-	for _, task := range run.Plan.Snapshot.Tasks {
-		if task.Kind != "task" {
-			continue
-		}
-		holds, err := JudgeHolds(q, task.ID, *run.Target())
+	tasks, err := stopTaskIDs(q, run)
+	if err != nil {
+		return nil, err
+	}
+	for _, task := range tasks {
+		holds, err := JudgeHolds(q, task, *run.Target())
 		if err != nil {
 			return nil, err
 		}
 		if len(holds) >= 2 {
-			return &Stop{Summary: fmt.Sprintf("%s received a second judge HOLD (%s), so withdraw the run to resolve the fault.", task.ID, holds[1].Reason), Action: withdrawAction(run)}, nil
+			return &Stop{Summary: fmt.Sprintf("%s received a second judge HOLD (%s), so withdraw the run to resolve the fault.", task, holds[1].Reason), Action: withdrawAction(run)}, nil
 		}
-		if stop, err := taskStop(q, run, task.ID); err != nil || stop != nil {
+		if stop, err := taskStop(q, run, task); err != nil || stop != nil {
 			return stop, err
 		}
 	}
 	return nil, nil
+}
+
+// Repairs belong to the run even though they are outside the frozen plan.
+func stopTaskIDs(q epicplan.Queryer, run Permission) ([]string, error) {
+	var tasks []string
+	for _, task := range run.Plan.Snapshot.Tasks {
+		if task.Kind == "task" {
+			tasks = append(tasks, task.ID)
+		}
+	}
+	repairs, err := Repairs(q, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, repair := range repairs {
+		tasks = append(tasks, repair.RepairID)
+	}
+	return tasks, nil
 }
 
 func withdrawAction(run Permission) string {
@@ -112,7 +131,7 @@ func taskStop(q epicplan.Queryer, run Permission, task string) (*Stop, error) {
 				target = prior.TargetBlockedPaths
 			}
 		}
-		reason, hard, err := PathProblem(h, run, frozen, nil, target)
+		reason, hard, err := PathProblem(q, h, run, frozen, nil, target)
 		if err != nil {
 			return nil, err
 		}
@@ -149,18 +168,19 @@ func pathStop(run Permission, task, reason string) *Stop {
 // on the target after the current hand-off's policy snapshot. A missing
 // comparison is handled by branch verification and never grants a merge.
 func LivePathStop(q epicplan.Queryer, root string, run Permission) (*Stop, error) {
-	for _, task := range run.Plan.Snapshot.Tasks {
-		if task.Kind != "task" {
-			continue
-		}
+	tasks, err := stopTaskIDs(q, run)
+	if err != nil {
+		return nil, err
+	}
+	for _, task := range tasks {
 		var state string
-		if err := q.QueryRow(`SELECT status FROM issues WHERE id=?`, task.ID).Scan(&state); err != nil {
+		if err := q.QueryRow(`SELECT status FROM issues WHERE id=?`, task).Scan(&state); err != nil {
 			return nil, err
 		}
 		if state != "in_review" {
 			continue
 		}
-		h, err := reviewrecord.LatestHandoff(q, task.ID)
+		h, err := reviewrecord.LatestHandoff(q, task)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -170,7 +190,7 @@ func LivePathStop(q epicplan.Queryer, root string, run Permission) (*Stop, error
 		if !run.Target().Equal(h.Target) {
 			continue
 		}
-		prior, err := LatestCheckPathReturn(q, task.ID, *h.Target)
+		prior, err := LatestCheckPathReturn(q, task, *h.Target)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +202,7 @@ func LivePathStop(q epicplan.Queryer, root string, run Permission) (*Stop, error
 			continue
 		} // The verifier refuses missing branch evidence.
 		if problem != nil {
-			return pathStop(run, task.ID, problem.Reason), nil
+			return pathStop(run, task, problem.Reason), nil
 		}
 	}
 	return nil, nil
@@ -196,8 +216,8 @@ func mergeObservationStop(q epicplan.Queryer, run Permission) (*Stop, error) {
 		return nil, err
 	}
 	var attempt, commit, task string
-	err := q.QueryRow(`SELECT a.id,json_extract(o.record_json,'$.commit.sha'),a.task_id FROM epic_task_merge_attempts a JOIN epic_task_merge_observations o ON o.attempt_id=a.id
- WHERE a.epic_run_id=? AND json_extract(o.record_json,'$.state')='MERGED' AND json_extract(o.record_json,'$.in_epic') IS NOT 1 ORDER BY a.rowid LIMIT 1`, run.ID).Scan(&attempt, &commit, &task)
+	err := q.QueryRow(`SELECT a.id,json_extract(o.record_json,'$.commit.sha'),COALESCE(a.task_id,?) FROM epic_task_merge_attempts a JOIN epic_task_merge_observations o ON o.attempt_id=a.id
+ WHERE a.epic_run_id=? AND json_extract(o.record_json,'$.state')='MERGED' AND json_extract(o.record_json,'$.in_epic') IS NOT 1 ORDER BY a.rowid LIMIT 1`, run.EpicID, run.ID).Scan(&attempt, &commit, &task)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

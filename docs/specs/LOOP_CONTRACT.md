@@ -62,6 +62,7 @@ is exit 0. A nonzero exit never means that there is no work.
 | `status` | `project.status` | 0, 2, 3, 4, 6, 7 |
 | `review list <task>` | `review.list` | 0, 2, 3, 4, 6, 7 |
 | `backup` | `project.backup` | 0, 2, 3, 4, 6, 7 |
+| `merge epic-update <epic> <run>` | `merge.epic-update` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-verify <epic> <run>` | `merge.epic-verify` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-record <task>` | `merge.epic-record` | 0, 2, 3, 4, 5, 6, 7 |
 | `merge epic-observe <task> <attempt>` | `merge.epic-observe` | 0, 2, 3, 4, 5, 6, 7 |
@@ -728,7 +729,8 @@ with GitHub's create-ref operation, then fetches both branches. It does not
 recreate a missing branch with recorded attempts. Call
 `merge epic-verify <epic> <run> --actor <actor>` after the fetches to account
 for the branch histories and confirm the current run. The result identifies
-the verified epic and run and writes no event.
+the verified epic and run, with `update_needed` true when the fetched main
+tip is not included in the epic. It writes no event.
 
 Build new run tasks from their fetched epic branch and open drafts with that
 explicit PR base. Before pushing a task branch, creating or editing its PR,
@@ -765,7 +767,54 @@ counts the task in the epic. The next selection follows another branch
 verification. A restart observes a pending attempt before considering a
 new send.
 
-All three operations refuse in a normal build. The ordinary merge and
+Between tasks, an update that is needed is inspected with
+`merge epic-update <epic> <run> --actor <actor>`. After the last task it
+is due, or earlier if Git reports conflicts or the operator gives a reason
+using `LOOP_EPIC_UPDATE_REASON`. The command returns `current`, `not-due`,
+`busy`, `waiting`, `clean` or `repair`. The loop waits when main's CI is
+unsettled and stops on red main CI. A clean plan identifies the two tips, Git's
+merge tree and required CI checks. The loop publishes a separate proposal
+branch containing a two-parent merge commit with that tree, then opens
+a ready PR targeting the epic. It reuses an exact existing open proposal
+after interruption and closes older proposals of that run whose two tips
+are ancestors of the new proposal's tips. It waits for all the required
+checks and calls
+`merge epic-record <epic> --handoff ""` with the exact PR, head, base and
+target (and the early reason when supplied). fid independently computes
+Git's clean tree and requires those exact two parents and green CI on both
+main and the PR. It records the update attempt before the single send.
+`merge epic-observe <epic> <attempt>` counts only the exact verified update.
+Pending clean updates are in `status.epic_updates`, even after withdrawal.
+
+A conflict creates one Assured run-owned repair. A clean PR whose required
+CI fails can also require edits, using `merge epic-update --repair --early <reason> --base <sha> --main <sha>`. The pinned tips must still match.
+The loop confirms the same required Actions job failure twice before creating
+a repair, including the run, attempt and job link in its reason. The loop
+closes the failed clean PR and builds the repair as
+ordinary Assured run work, with the pinned main merge prepared on its own
+task branch. `show.epic_repair` gives the original update and conflicts.
+The builder describes the resolution in its report. Both reviewing
+sessions, the judge and checks must pass for the exact hand-off. Check
+selection and both review streams use the committed paths against the epic
+base plus edits against Git's automatic merge tree and every conflict path.
+The hand-off freezes that path set and the exact repair edits. Merge
+admission recomputes both sets. Journal replay checks the recorded scope, paths,
+checks and review profiles together. If the failure does not recur, a repair
+with no edits can hand off Git's exact clean merge tree, with no conflicts
+and with all Assured gates still required. If a repair keeps the epic's entire
+tree, the review fingerprint uses `epic-repair-commits-v1` instead of a patch ID. It hashes the algorithm
+name, pinned epic base, pinned main commit and reviewed head in that order,
+each followed by LF, using SHA-256. A different head needs new reviews.
+The repair's source is still checked against both the head and current main
+before a merge attempt. Repair
+edits to protected paths or the approved plan documents refuse. The
+verified repair counts as an update receipt and releases its reservation.
+It stays outside the signed plan and task progress. After a run is withdrawn,
+a person may cancel its unfinished repair through the ordinary cancellation
+command, once any merge attempt is reconciled. The run's facts page
+lists the update, conflict and resolution.
+
+All four operations refuse in a normal build. The ordinary merge and
 completion routes retain their existing gates, including a person's approval
 of Assured work.
 
@@ -807,8 +856,9 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
     "default-behind-cap"
   ],
   "fields": {
-    "merge.epic-verify": ["epic_id", "run_id"],
-    "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch"],
+    "merge.epic-verify": ["epic_id", "run_id", "update_needed"],
+    "merge.epic-update": ["state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason", "required_checks?"],
+    "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"],
     "merge.epic-observe": ["id", "attempt_id", "in_epic", "commit.sha"],
     "merge.record": ["id", "task_id", "handoff_id", "head", "actor", "at", "source_ref", "default_commit", "policy", "binding", "attempt_key"],
     "merge.finish": ["id", "intent_id", "outcome", "merge_commit", "actor", "at"],
@@ -820,6 +870,9 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "issue.id",
       "target?.run_id",
       "target?.branch",
+      "epic_repair?.repair_id",
+      "epic_repair?.base",
+      "epic_repair?.main.commit",
       "issue.parent_id",
       "issue.title",
       "issue.spec_md_path",
@@ -857,6 +910,11 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
       "epic_run?.state",
       "epic_run?.stop?.summary",
       "epic_run?.stop?.next_action",
+      "epic_run?.repair?.repair_id",
+      "epic_updates?[].attempt.id",
+      "epic_updates?[].attempt.permit.update.epic_id",
+      "epic_updates?[].attempt.permit.request.target.run_id",
+      "epic_updates?[].observation",
       "backup.consecutive_failures",
       "backup.record_error",
       "backup.latest.outcome",

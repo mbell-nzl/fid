@@ -122,6 +122,24 @@ func storageInstalled(q epicplan.Queryer) (bool, error) {
 }
 
 func (runs TaskRuns) ForTask(q epicplan.Queryer, task, parent string) (*Permission, error) {
+	if runs.open == nil && len(runs.withdrawn) == 0 {
+		return nil, nil
+	}
+	repair, err := ReadRepair(q, task)
+	if err != nil {
+		return nil, err
+	}
+	if repair != nil {
+		if runs.open != nil && runs.open.ID == repair.RunID {
+			return runs.open, nil
+		}
+		for _, withdrawn := range runs.withdrawn {
+			if withdrawn.ID == repair.RunID {
+				return &withdrawn, nil
+			}
+		}
+		return nil, fmt.Errorf("repair %s has no recorded run", task)
+	}
 	if runs.open != nil && (runs.open.ContainsTask(task) || parent == runs.open.EpicID) {
 		return runs.open, nil
 	}
@@ -220,6 +238,9 @@ func CurrentForTask(q epicplan.Queryer, root, task string) (*Permission, error) 
 	if err != nil {
 		return run, fmt.Errorf("%s targets %s: %w", task, run.Branch, err)
 	}
+	if err := TaskSlot(q, current.ID, task); err != nil {
+		return run, err
+	}
 	return &current, nil
 }
 
@@ -236,7 +257,11 @@ func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.Task
 		}
 		return nil, nil
 	}
-	if !run.Target().Equal(target) || !run.ContainsTask(task) {
+	owns, err := run.OwnsTask(q, task)
+	if err != nil {
+		return nil, err
+	}
+	if !run.Target().Equal(target) || !owns {
 		return nil, fmt.Errorf("task %s must target %s under run %s", task, run.Branch, run.ID)
 	}
 	withdrawal, err := ReadWithdrawal(q, run.ID)
@@ -255,6 +280,9 @@ func ValidateTaskTarget(q epicplan.Queryer, task string, target *epicrecord.Task
 	}
 	if !current {
 		return nil, fmt.Errorf("task %s targets %s: epic run plan changed", task, run.Branch)
+	}
+	if err := TaskSlot(q, run.ID, task); err != nil {
+		return nil, err
 	}
 	return run, nil
 }

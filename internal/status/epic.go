@@ -13,14 +13,15 @@ import (
 // OpenEpicRun identifies the one open run for the loop, even when no
 // task is currently selectable. The full signed plan remains on epic show.
 type OpenEpicRun struct {
-	ID         string        `json:"id"`
-	EpicID     string        `json:"epic_id"`
-	Branch     string        `json:"branch"`
-	Base       policy.Source `json:"base"`
-	Repository string        `json:"repository"`
-	State      string        `json:"state"`
-	Changes    []string      `json:"changes,omitempty"`
-	Stop       *epicrun.Stop `json:"stop,omitempty"`
+	ID         string          `json:"id"`
+	EpicID     string          `json:"epic_id"`
+	Branch     string          `json:"branch"`
+	Base       policy.Source   `json:"base"`
+	Repository string          `json:"repository"`
+	State      string          `json:"state"`
+	Changes    []string        `json:"changes,omitempty"`
+	Repair     *epicrun.Repair `json:"repair,omitempty"`
+	Stop       *epicrun.Stop   `json:"stop,omitempty"`
 }
 
 func (r *Result) addEpicPlans(q epicplan.Queryer, root string, run *epicrun.View) error {
@@ -108,6 +109,10 @@ func (r *Result) addOpenEpicRun(q epicplan.Queryer, root string) (*epicrun.View,
 	}
 	if run != nil {
 		r.EpicRun = &OpenEpicRun{ID: open.ID, EpicID: open.EpicID, Branch: open.Branch, Base: open.Base, Repository: open.Repository, State: run.State, Changes: run.Changes, Stop: run.Stop}
+		r.EpicRun.Repair, err = epicrun.ActiveRepair(q, open.ID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if run != nil && run.Stop != nil {
 		r.NeedsYou = append(r.NeedsYou, NeedsYouItem{Kind: "epic-run-stopped", Subject: &Subject{Type: "epic", ID: open.EpicID}, Summary: run.Stop.Summary, NextAction: &run.Stop.Action})

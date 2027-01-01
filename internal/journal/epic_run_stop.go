@@ -44,7 +44,7 @@ func validateEpicRunStop(tx *sql.Tx, event Event) error {
 	if err != nil {
 		return err
 	}
-	if event.CommandName != "merge.epic-verify" && event.CommandName != "merge.epic-record" || active != nil || event.Aggregate.ID != stop.ID || e.PK["id"] != stop.ID || e.Values["epic_run_id"] != stop.RunID || stop.Actor != actor || stop.At != at || !currentKeys(e.Values, "epic_run_id record_json") {
+	if event.CommandName != "merge.epic-verify" && event.CommandName != "merge.epic-record" && event.CommandName != "merge.epic-update" || active != nil || event.Aggregate.ID != stop.ID || e.PK["id"] != stop.ID || e.Values["epic_run_id"] != stop.RunID || stop.Actor != actor || stop.At != at || !currentKeys(e.Values, "epic_run_id record_json") {
 		return fmt.Errorf("epic stop differs from event or run already has a stop of this kind")
 	}
 	history, err := epicrun.ReadReapprovals(tx, open.ID)

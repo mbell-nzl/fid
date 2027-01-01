@@ -126,7 +126,7 @@ func grammarClassRows(t *testing.T) []grammarRow {
 	t.Helper()
 	root := newRootCommandAt(t.TempDir())
 	leaves, groups := grammarCommands(root)
-	if len(leaves) != 67 || len(groups) != 18 {
+	if len(leaves) != 68 || len(groups) != 18 {
 		t.Fatalf("live registry = %d leaves / %d groups", len(leaves), len(groups))
 	}
 	rows := []grammarRow{
@@ -198,7 +198,7 @@ func grammarClassRows(t *testing.T) []grammarRow {
 				required = []string{"actor", "handoff", "head", "check", "run", "attempt", "url"}
 			case "merge epic-record":
 				required = []string{"actor", "handoff", "head", "base", "pr", "run-id", "branch"}
-			case "merge epic-observe", "merge epic-verify":
+			case "merge epic-observe", "merge epic-verify", "merge epic-update":
 				required = []string{"actor"}
 			case "merge record":
 				required = []string{"actor", "head", "handoff", "attempt"}
@@ -522,8 +522,8 @@ func grammarDomainRows(t *testing.T) []grammarRow {
 			}
 		})
 	}
-	if typed != 21 {
-		t.Fatalf("R18 corpus = %d want 21", typed)
+	if typed != 22 {
+		t.Fatalf("R18 corpus = %d want 22", typed)
 	}
 	return rows
 }

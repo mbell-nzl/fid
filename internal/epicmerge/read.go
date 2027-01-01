@@ -132,3 +132,37 @@ func InRun(q reviewrecord.Queryer, run, task string) (bool, error) {
  JOIN issues i ON i.id=a.task_id WHERE a.epic_run_id=? AND a.task_id=? AND i.status='in_epic' AND json_extract(o.record_json,'$.in_epic')=1 AND NOT EXISTS(SELECT 1 FROM epic_run_withdrawals w WHERE w.epic_run_id=a.epic_run_id))`, run, task).Scan(&yes)
 	return yes, err
 }
+
+// CleanUpdates exposes active run receipts and any outstanding attempts after
+// withdrawal, so the loop can recover before moving another branch.
+func CleanUpdates(q reviewrecord.Queryer) ([]Receipt, error) {
+	rows, err := q.Query(`SELECT a.id FROM epic_task_merge_attempts a LEFT JOIN epic_run_withdrawals w ON w.epic_run_id=a.epic_run_id
+ LEFT JOIN epic_task_merge_observations o ON o.attempt_id=a.id WHERE a.task_id IS NULL AND (w.epic_run_id IS NULL OR o.id IS NULL) ORDER BY a.rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	var receipts []Receipt
+	for _, id := range ids {
+		r, err := receipt(q, id)
+		if err != nil {
+			return nil, err
+		}
+		receipts = append(receipts, *r)
+	}
+	return receipts, nil
+}

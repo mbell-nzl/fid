@@ -20,7 +20,7 @@ type Approval struct {
 // The caller owns the projection snapshot and refreshes it before reading.
 func ReadApproval(root string, conn reviewrecord.Queryer, h handoffrecord.Record) (Approval, error) {
 	return readApproval(conn, h, func() (fingerprint.Result, error) {
-		return fingerprint.Compute(root, h.Base, h.Head)
+		return reviewrecord.ReviewFingerprint(root, conn, h.TaskID, h.Base, h.Head)
 	})
 }
 

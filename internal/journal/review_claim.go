@@ -92,8 +92,11 @@ func validateReviewClaim(tx *sql.Tx, event Event) error {
 	if err := decodeCheckJSON(v["binding_json"], &fp); err != nil {
 		return err
 	}
-	if fp.Algorithm != fingerprint.Algorithm || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(fp.Fingerprint) {
+	if (fp.Algorithm != fingerprint.Algorithm && fp.Algorithm != fingerprint.RepairAlgorithm) || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(fp.Fingerprint) {
 		return fmt.Errorf("review reservation requires a fingerprint")
+	}
+	if err := reviewrecord.ValidateReviewFingerprint(tx, task, fp); err != nil {
+		return err
 	}
 	s, err := doneeval.GatherReviews("", tx, task, &fp)
 	if err != nil {

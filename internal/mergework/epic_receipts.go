@@ -44,6 +44,8 @@ func RecordEpicMergeAttempt(ctx context.Context, o Options, permit EpicMergePerm
 			return journal.Event{}, err
 		}
 		local.Permit.CI, local.Permit.RollbackDigest, local.Permit.DefaultCI = fresh.Permit.CI, fresh.Permit.RollbackDigest, fresh.Permit.DefaultCI
+		local.Permit.RepairResolution = fresh.Permit.RepairResolution
+		local.Permit.UpdateCI = fresh.Permit.UpdateCI
 		if !reflect.DeepEqual(local, fresh) {
 			return journal.Event{}, fmt.Errorf("epic merge permission changed before attempt")
 		}
@@ -86,7 +88,11 @@ func ObserveEpicMerge(ctx context.Context, o Options, attemptID string, runner g
 		if err != nil {
 			return journal.Event{}, err
 		}
-		if a.Permit.TaskID != o.TaskID {
+		subject := a.Permit.TaskID
+		if a.Permit.CleanUpdate() {
+			subject = a.Permit.Update.EpicID
+		}
+		if subject != o.TaskID {
 			return journal.Event{}, fmt.Errorf("epic merge attempt belongs to another task")
 		}
 		observed, err = epicmerge.ReadObservation(w.conn, attemptID)

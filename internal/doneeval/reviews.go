@@ -26,7 +26,7 @@ func GatherReviews(root string, conn reviewrecord.Queryer, task string, recorded
 	s, err := reviewBase(conn, task)
 	if err == nil && s.Handoff != nil {
 		if recorded == nil && DueReview(s) != nil {
-			fp, err := fingerprint.Compute(root, s.Handoff.Base, s.Handoff.Head)
+			fp, err := reviewrecord.ReviewFingerprint(root, conn, task, s.Handoff.Base, s.Handoff.Head)
 			if err != nil {
 				return s, err
 			}
