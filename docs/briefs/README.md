@@ -10,11 +10,10 @@ for agent-filed tasks whose design is already settled. An unsettled design
 goes back to Mark; the builder parks with its question instead of guessing.
 
 A brief holds design reasoning the issue's criteria cannot carry. Many
-tasks need no brief. [AGENTS.md](../../AGENTS.md) overrides the installed
-`plan-work` brief template where it asks for criteria, lanes or validations.
-Keep these, along with the work's scope, order, status, checks and evidence,
-in the fid issue. A human check's steps and pass result belong in its recipe
-in `docs/recipes/`.
+tasks need no brief. Follow the installed `plan-work` tracker brief shape
+and [AGENTS.md](../../AGENTS.md). Keep criteria, lanes, validations, scope,
+order, status, checks and evidence in the fid issue. A human check's steps
+and pass result belong in its recipe in `docs/recipes/`.
 
 ## When to delete files
 
