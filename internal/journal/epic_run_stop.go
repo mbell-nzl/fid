@@ -24,12 +24,12 @@ func validateEpicRunStop(tx *sql.Tx, event Event) error {
 	if open == nil {
 		return fmt.Errorf("epic stop requires an open run")
 	}
-	active, err := epicrun.ActiveObservedStop(tx, open.ID)
-	if err != nil {
-		return err
-	}
 	actor, at := event.ActorV2.ActorType+":"+event.ActorV2.ActorID, event.OccurredAt.UTC().Format(time.RFC3339)
 	if event.EventType == "epic.run-stop-cleared" {
+		active, err := epicrun.ActiveObservedStopOfKind(tx, open.ID, epicrun.MainCIRed)
+		if err != nil {
+			return err
+		}
 		reason, _ := e.Values["reason"].(string)
 		if event.CommandName != "merge.clear" || active == nil || active.Kind != epicrun.MainCIRed || event.Aggregate.ID != e.PK["id"] || e.Values["stop_id"] != active.ID || e.Values["actor"] != actor || e.Values["at"] != at || strings.TrimSpace(reason) == "" || !currentKeys(e.Values, "stop_id actor reason at") {
 			return fmt.Errorf("clear requires the active epic default CI stop and a person's reason")
@@ -40,8 +40,12 @@ func validateEpicRunStop(tx *sql.Tx, event Event) error {
 	if err := decodeCheckJSON(e.Values["record_json"], &stop); err != nil {
 		return err
 	}
+	active, err := epicrun.ActiveObservedStopOfKind(tx, open.ID, stop.Kind)
+	if err != nil {
+		return err
+	}
 	if event.CommandName != "merge.epic-verify" && event.CommandName != "merge.epic-record" || active != nil || event.Aggregate.ID != stop.ID || e.PK["id"] != stop.ID || e.Values["epic_run_id"] != stop.RunID || stop.Actor != actor || stop.At != at || !currentKeys(e.Values, "epic_run_id record_json") {
-		return fmt.Errorf("epic stop differs from event or run already stopped")
+		return fmt.Errorf("epic stop differs from event or run already has a stop of this kind")
 	}
 	history, err := epicrun.ReadReapprovals(tx, open.ID)
 	if err != nil {

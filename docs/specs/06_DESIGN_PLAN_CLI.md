@@ -4736,8 +4736,11 @@ person records `fid merge clear --actor human:<name> --reason <why>`. A green
 rerun or changed tip cannot clear a recorded failure. Missing, pending or
 malformed observations cannot become failed-CI receipts. A retry still needs
 green CI before sending any merge. A positively identified unaccounted commit,
-merge or retargeted PR is recorded as a history stop. A person's withdrawal
-ends the run's permission, including while a stop is open.
+merge or retargeted PR is recorded as a history stop. The history scan and
+each exact PR read apply the same rule to validated PR facts. Concurrent CI
+and history stops are retained independently, and clearing CI leaves the
+history stop in force. A person's withdrawal ends the run's permission,
+including while a stop is open.
 
 `fid status` includes the run's stop and the action needed to resolve it in
 `needs_you` and in the optional `epic_run.stop` object. Questions can be

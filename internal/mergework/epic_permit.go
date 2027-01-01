@@ -108,7 +108,7 @@ func observeEpicMerge(ctx context.Context, root string, local epicMergeSnapshot,
 	if err := local.History.CheckPRs(ctx, root, main); err != nil {
 		return EpicMergePermit{}, err
 	}
-	pr, err := target.EpicPR(ctx, p.Request.PR)
+	pr, err := readExactEpicPR(ctx, root, target, local)
 	if err != nil {
 		return EpicMergePermit{}, err
 	}
@@ -145,15 +145,28 @@ func observeEpicMerge(ctx context.Context, root string, local epicMergeSnapshot,
 	return p, nil
 }
 
-func confirmEpicEndpoints(ctx context.Context, root string, main, target *github.Client, local epicMergeSnapshot, pr github.PullRequest) error {
+// An exact PR read can observe a violation that the earlier history scan
+// never saw. Account for those same validated facts before returning a
+// permission refusal; a fresh read might already show a repaired PR.
+func readExactEpicPR(ctx context.Context, root string, target *github.Client, local epicMergeSnapshot) (github.PullRequest, error) {
 	p := local.Permit
+	pr, err := target.EpicPR(ctx, p.Request.PR)
+	if pr.Number != 0 {
+		if historyErr := local.History.CheckObservedPR(root, p.TaskID, p.Request.PR, true, pr); historyErr != nil {
+			return github.PullRequest{}, historyErr
+		}
+	}
+	return pr, err
+}
+
+func confirmEpicEndpoints(ctx context.Context, root string, main, target *github.Client, local epicMergeSnapshot, pr github.PullRequest) error {
 	if err := local.History.CheckPRs(ctx, root, main); err != nil {
 		return err
 	}
 	if err := confirmBranchTips(ctx, main, target, local.History); err != nil {
 		return err
 	}
-	fresh, err := target.EpicPR(ctx, p.Request.PR)
+	fresh, err := readExactEpicPR(ctx, root, target, local)
 	if err != nil {
 		return err
 	}

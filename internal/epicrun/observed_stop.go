@@ -71,12 +71,22 @@ func (s ObservedStop) Validate(run Record, history []Reapproval) error {
 // ActiveObservedStop reads the oldest unresolved external refusal. Earlier
 // archives have no stop storage and cannot contain these events.
 func ActiveObservedStop(q epicplan.Queryer, runID string) (*ObservedStop, error) {
+	return ActiveObservedStopOfKind(q, runID, "")
+}
+
+// ActiveObservedStopOfKind selects the oldest unresolved stop of the given
+// kind (or any kind if empty). A CI clear must address CI evidence even if
+// a concurrent history violation also stops the run.
+func ActiveObservedStopOfKind(q epicplan.Queryer, runID, kind string) (*ObservedStop, error) {
 	var installed bool
 	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='epic_run_stops')`).Scan(&installed); err != nil || !installed {
 		return nil, err
 	}
 	var raw, id string
-	err := q.QueryRow(`SELECT s.record_json,s.id FROM epic_run_stops s LEFT JOIN epic_run_stop_clears c ON c.stop_id=s.id WHERE s.epic_run_id=? AND c.stop_id IS NULL ORDER BY s.rowid LIMIT 1`, runID).Scan(&raw, &id)
+	err := q.QueryRow(`SELECT s.record_json,s.id FROM epic_run_stops s
+ LEFT JOIN epic_run_stop_clears c ON c.stop_id=s.id
+ WHERE s.epic_run_id=? AND c.stop_id IS NULL AND (?='' OR json_extract(s.record_json,'$.kind')=?)
+ ORDER BY s.rowid LIMIT 1`, runID, kind, kind).Scan(&raw, &id)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

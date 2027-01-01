@@ -66,7 +66,9 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 		if open == nil || open.ID != stop.RunID {
 			return journal.Event{}, fmt.Errorf("epic run changed before recording the stop")
 		}
-		active, err := epicrun.ActiveObservedStop(w.conn, open.ID)
+		// Retain one active stop of each kind. Clearing CI must never
+		// discard a concurrently confirmed history violation.
+		active, err := epicrun.ActiveObservedStopOfKind(w.conn, open.ID, stop.Kind)
 		if err != nil || active != nil {
 			return journal.Event{}, err
 		}
@@ -92,6 +94,16 @@ func recordEpicStop(o Options, history epicmerge.BranchHistory, cause error, com
 			}
 			if main != stop.Default || target != stop.Epic {
 				return journal.Event{}, fmt.Errorf("epic branch tips changed before recording the stop")
+			}
+			// Every captured merge has one immutable, counted receipt.
+			// A new attempt may account for a merge observed during the
+			// remote read, even before the tracking branch is fetched.
+			receipts, err := epicmerge.RunReceipts(w.conn, open.ID)
+			if err != nil {
+				return journal.Event{}, err
+			}
+			if len(receipts) != len(history.Merges) {
+				return journal.Event{}, fmt.Errorf("epic merge receipts changed before recording the stop")
 			}
 		}
 		stop.ID, err = w.id("ERS", "epic_run_stops")
@@ -122,7 +134,7 @@ func clearEpicCIStop(ctx writeContext, o Options, reason string) (journal.Event,
 	if open == nil {
 		return journal.Event{}, nil, fmt.Errorf("automatic merges are not stopped")
 	}
-	stop, err := epicrun.ActiveObservedStop(ctx.conn, open.ID)
+	stop, err := epicrun.ActiveObservedStopOfKind(ctx.conn, open.ID, epicrun.MainCIRed)
 	if err != nil {
 		return journal.Event{}, nil, err
 	}

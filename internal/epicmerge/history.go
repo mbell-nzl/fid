@@ -284,8 +284,6 @@ func (h BranchHistory) AccountMain(root string) error {
 // CheckPRs checks the remaining known PRs, including squash merges where
 // the task's recorded head would not be reachable from the default branch.
 func (h BranchHistory) CheckPRs(ctx context.Context, root string, client *github.Client) error {
-	defaultBranch := strings.TrimPrefix(h.Default.Ref, "origin/")
-	epicBranch := strings.TrimPrefix(h.Epic.Ref, "origin/")
 	seen := map[github.PRIdentity]bool{}
 	for _, pr := range h.CountedPRs {
 		identity, err := github.ParsePRURL(pr)
@@ -308,29 +306,39 @@ func (h BranchHistory) CheckPRs(ctx context.Context, root string, client *github
 			return fmt.Errorf("check epic task %s PR %s: %w", record.TaskID, record.PR, err)
 		}
 		current := record.Target != nil && record.Target.RunID == h.RunID
-		if !pr.Merged {
-			if pr.State == "OPEN" && (pr.BaseRef == defaultBranch || current && pr.BaseRef != epicBranch) {
-				return &HistoryError{WrongTargetPR: true, Message: fmt.Sprintf("task %s PR %s base-branch mismatch: expected %s, got %s; reconcile the run", record.TaskID, record.PR, h.Epic.Ref, pr.BaseRef)}
-			}
-			continue
+		if err := h.CheckObservedPR(root, record.TaskID, record.PR, current, pr); err != nil {
+			return err
 		}
-		if !current {
-			// An earlier hand-off matters here if its PR reached main
-			// during this run. The branch graph accounts for epic commits.
-			if pr.BaseRef != defaultBranch {
-				continue
-			}
-			common, err := historyMergeBase(root, h.Start, pr.MergeCommit)
-			if err != nil {
-				return fmt.Errorf("cannot establish ancestry of task %s PR %s merge %s from run base %s: %w", record.TaskID, record.PR, pr.MergeCommit, h.Start, err)
-			}
-			if common == pr.MergeCommit {
-				continue
-			}
-		}
-		return &HistoryError{WrongTargetPR: pr.BaseRef != epicBranch, Message: fmt.Sprintf("task %s PR %s merged as unaccounted commit %s into %s; reconcile the run", record.TaskID, record.PR, pr.MergeCommit, pr.BaseRef)}
 	}
 	return nil
+}
+
+// CheckObservedPR accounts for a validated observation of an uncounted PR.
+// Both the run-wide history scan and an exact permission read use this rule.
+func (h BranchHistory) CheckObservedPR(root, task, url string, current bool, pr github.PullRequest) error {
+	defaultBranch := strings.TrimPrefix(h.Default.Ref, "origin/")
+	epicBranch := strings.TrimPrefix(h.Epic.Ref, "origin/")
+	if !pr.Merged {
+		if pr.State == "OPEN" && (pr.BaseRef == defaultBranch || current && pr.BaseRef != epicBranch) {
+			return &HistoryError{WrongTargetPR: true, Message: fmt.Sprintf("task %s PR %s base-branch mismatch: expected %s, got %s; reconcile the run", task, url, h.Epic.Ref, pr.BaseRef)}
+		}
+		return nil
+	}
+	if !current {
+		// An earlier hand-off matters here if its PR reached main
+		// during this run. The branch graph accounts for epic commits.
+		if pr.BaseRef != defaultBranch {
+			return nil
+		}
+		common, err := historyMergeBase(root, h.Start, pr.MergeCommit)
+		if err != nil {
+			return fmt.Errorf("cannot establish ancestry of task %s PR %s merge %s from run base %s: %w", task, url, pr.MergeCommit, h.Start, err)
+		}
+		if common == pr.MergeCommit {
+			return nil
+		}
+	}
+	return &HistoryError{WrongTargetPR: pr.BaseRef != epicBranch, Message: fmt.Sprintf("task %s PR %s merged as unaccounted commit %s into %s; reconcile the run", task, url, pr.MergeCommit, pr.BaseRef)}
 }
 
 // CaptureBranchHistory requires complete history. merge-base exit status 1
