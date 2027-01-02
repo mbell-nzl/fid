@@ -221,6 +221,11 @@ func TestPreApprovalRehearsalEpicMergeRechecksGitHub(t *testing.T) {
 		}},
 		{"skipped shard", "GitHub check tests (0): skipped", func(_ *testing.T, m *epicPermitFixture) { m.headChecks()[1]["conclusion"] = "skipped" }},
 		{"failed check", "GitHub check checks: failure", func(_ *testing.T, m *epicPermitFixture) { m.headChecks()[0]["conclusion"] = "failure" }},
+		{"failed check on a running task workflow", "GitHub check checks: failure", func(_ *testing.T, m *epicPermitFixture) {
+			workflow := m.remote["actions/runs/23"].(map[string]any)
+			workflow["status"], workflow["conclusion"] = "in_progress", ""
+			m.headChecks()[0]["conclusion"] = "failure"
+		}},
 		{"pending check beside pass", "unfinished", func(_ *testing.T, m *epicPermitFixture) {
 			checks := append(m.headChecks(), map[string]any{"id": 900, "name": "quality", "head_sha": m.request.Head, "status": "queued", "conclusion": nil, "completed_at": nil, "app": map[string]any{"id": 15368}})
 			m.remote[m.checkPath()] = practiceCollection("check_runs", checks)

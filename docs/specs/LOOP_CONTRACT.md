@@ -808,10 +808,12 @@ branch tips. It records each result separately and returns `collect`,
 CI waits, collection returns `not-due` without a binding. The loop backs up
 any recorded evidence and retries from work selection. All current receipts
 use the same run, approval, head, base and tree. `missing_checks`, `missing_validations` and `ci_current`
-describe the current binding. The loop runs `epic validation verify` for
-missing before-landing check validations, requires the returned `landing`
-binding and passing results, waits for pending draft CI and reports failed
-checks or CI. Human and review validations use the person-pass route against
+describe the current binding. Once the required landing checks count, the
+loop runs `epic validation verify` for missing before-landing check
+validations and requires the returned `landing` binding. It waits for pending draft CI even when a required Actions job,
+local check or check validation has failed. It retains those failed receipts.
+If draft CI settles green, failed local evidence still stops the loop before
+review. Human and review validations use the person-pass route against
 the same binding. Later validations wait until landing. The loop never marks
 the draft ready or sends a landing merge.
 
@@ -840,8 +842,12 @@ Collection creates one run-owned Assured fix at the current finished landing
 binding and returns `state: repair` with `repair_id`. The loop backs up the
 receipt and returns to task selection. The draft stays open. A later collection
 cannot create another repair while the first still owns the run's task slot.
-The fix has its own branch from the epic tip, which already contains pinned
-main, and its own task PR into the epic. `show.epic_repair.landing_fix`
+Automatic landing returns count once per repair against the default policy's
+Assured rework cap across that run, including merged repairs. An excess return
+refuses collection and stops the loop for a person. The repair still has its
+own ordinary task rework cap, and a person's send-back is exempt from the
+landing cap. The fix has its own branch from the epic tip, which already
+contains pinned main, and its own task PR into the epic. `show.epic_repair.landing_fix`
 identifies the source draft and the confirmed job, the review receipt, or
 both when the same head has both problems. `show.epic_fix_review` supplies the original changes review
 record to the builder and reviewers, even after the landing binding ceases

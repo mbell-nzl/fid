@@ -44,7 +44,7 @@ func (client *Client) EpicPRCI(ctx context.Context, pr PullRequest, tree string,
 	if workflowErr != nil && !errors.As(workflowErr, &waiting) {
 		return EpicCI{}, workflowErr
 	}
-	checks, err := client.epicHeadChecks(ctx, pr.HeadSHA, required, waiting == nil)
+	checks, err := client.epicHeadChecks(ctx, pr, required, waiting == nil)
 	if err != nil {
 		return EpicCI{}, err
 	}

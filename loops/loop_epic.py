@@ -436,22 +436,26 @@ def advance_landing(cwd, actor, epic, *, fid, run, repo, backup, review_step):
         raise RuntimeError("fid returned unknown landing collection state")
     if len(result["records"]) != len(plan["records"]):
         backup(cwd)
-    if result["missing_checks"]:
+    # Preserve failed local evidence while CI settles. A confirmed draft
+    # failure can return the combined work for repair on the next poll.
+    waiting = result["state"] == "waiting-ci"
+    if result["missing_checks"] and not waiting:
         raise RuntimeError("epic landing checks need attention: " + ", ".join(result["missing_checks"]))
-    missing_checks = {v["id"] for v in result["missing_validations"] if v["verifier"].startswith("check:")}
-    if missing_checks:
+    missing_check_validations = {v["id"] for v in result["missing_validations"] if v["verifier"].startswith("check:")}
+    if missing_check_validations and not result["missing_checks"]:
         checks = fid(cwd, "epic", "validation", "verify", epic["epic_id"], "--actor", actor,
                      "--idempotency-key", "loop-landing-validation-" + uuid.uuid4().hex)
         backup(cwd)
-        if (checks.get("landing") != binding or not missing_checks <= {c["validation_id"] for c in checks["checks"]}
-                or any(c["commit"] != binding["head"] or c["outcome"] != "passed" for c in checks["checks"])):
+        outcomes = ("passed", "failed") if waiting else ("passed",)
+        if (checks.get("landing") != binding or not missing_check_validations <= {c["validation_id"] for c in checks["checks"]}
+                or any(c["commit"] != binding["head"] or c["outcome"] not in outcomes for c in checks["checks"])):
             raise RuntimeError("epic landing validation failed or changed head; inspect fid epic report")
-    if result["state"] == "waiting-ci":
+    if waiting:
         print(f"epic landing: waiting for draft CI on {binding['head']}", flush=True)
         return True
     if not result["ci_current"]:
         raise RuntimeError("epic landing CI has no current receipt")
-    if missing_checks:
+    if missing_check_validations:
         # Verification wrote new evidence; refresh the whole landing plan
         # before a reviewer sees it or a page is declared complete.
         return True

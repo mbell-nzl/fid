@@ -19,6 +19,7 @@ type PullRequest struct {
 	HeadSHA, HeadRef, BaseRef, BaseSHA string
 	BaseRepository                     Repository
 	CrossRepository                    bool
+	draft                              bool
 	Body                               string
 }
 
@@ -90,6 +91,7 @@ func (client *Client) readPR(ctx context.Context, value string, epic, requireTar
 			return PullRequest{}, err
 		}
 	}
+	pr.draft = draft.IsDraft
 	if requireTarget && pr.BaseRef != client.branch {
 		err := &MismatchError{Kind: BranchMismatch, Expected: client.branch, Actual: pr.BaseRef}
 		if epic {

@@ -25,7 +25,8 @@ type epicCheckRun struct {
 // block even when an older attempt passed. Commit statuses may satisfy other
 // configured checks, but cannot stand in for the six trusted Actions jobs.
 // Missing jobs may still register while the workflow is unsettled.
-func (client *Client) epicHeadChecks(ctx context.Context, head string, required []string, requireComplete bool) (map[string]epicCheckRun, error) {
+func (client *Client) epicHeadChecks(ctx context.Context, pr PullRequest, required []string, requireComplete bool) (map[string]epicCheckRun, error) {
+	head := pr.HeadSHA
 	latest, err := client.latestEpicChecks(ctx, head)
 	if err != nil {
 		return nil, err
@@ -37,6 +38,12 @@ func (client *Client) epicHeadChecks(ctx context.Context, head string, required 
 			continue
 		}
 		if run.Conclusion != "success" {
+			// A landing draft may have a failed shard or skipped dependent
+			// job before the workflow settles. Continue validating the
+			// observation; only a confirmed completed failure may return it.
+			if pr.draft && !requireComplete && pendingLandingJob(run) {
+				continue
+			}
 			return nil, fmt.Errorf("GitHub check %s: %s", name, run.Conclusion)
 		}
 		passed[name] = true
@@ -56,6 +63,18 @@ func (client *Client) epicHeadChecks(ctx context.Context, head string, required 
 		}
 	}
 	return latest, nil
+}
+
+func pendingLandingJob(run epicCheckRun) bool {
+	if run.App.ID != actionsAppID || !slices.Contains(EpicRequiredChecks(), run.Name) {
+		return false
+	}
+	switch run.Conclusion {
+	case "failure", "cancelled", "skipped", "timed_out", "action_required", "neutral", "stale", "startup_failure":
+		return true
+	default:
+		return false
+	}
 }
 
 func (client *Client) epicCommitStatuses(ctx context.Context, endpoint, head string, passed map[string]bool) error {

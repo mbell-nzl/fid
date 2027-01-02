@@ -233,6 +233,12 @@ def github_api():
             runs = [workflow(pr)] if not pr["isDraft"] or landing(pr) else []
             if landing_registration_pending(pr, "workflow"):
                 runs = []
+            if os.getenv("STUB_DELAY_FAILED_LANDING_CI") and landing(pr) and failed_quality(pr):
+                observed = STATE / f"landing-{pr['number']}-failed-workflow-observed"
+                if not observed.exists():
+                    observed.touch()
+                    runs[0].update(status="in_progress", conclusion="")
+                    log("landing-ci-finishing-red", head=head)
         emit({"total_count": len(runs), "runs": runs})
     elif path.startswith("actions/runs/"):
         pr = next(pr for pr in all_prs() if workflow_id(pr) == int(parts[2]))

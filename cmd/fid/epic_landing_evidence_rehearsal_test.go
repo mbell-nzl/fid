@@ -221,14 +221,25 @@ func TestPreApprovalRehearsalLandingCIRegistration(t *testing.T) {
 			t.Fatalf("expected refusal %q without a CI receipt: %+v %v", want, plan, err)
 		}
 	}
-	// An unsettled workflow must not turn observed failures or invalid
-	// check identities into mere registration delays.
+	// Trusted Actions failures on the draft can precede workflow
+	// completion. Malformed identities and unrelated failures still refuse.
 	checks[0]["conclusion"] = "failure"
-	assertRefused("GitHub check checks: failure")
-	checks[0]["conclusion"] = "success"
+	assertWaiting()
 	checks[0]["head_sha"] = base
 	assertRefused("invalid check run identity")
 	checks[0]["head_sha"] = head
+	checks[0]["app"] = map[string]any{"id": 1}
+	assertRefused("GitHub check checks: failure")
+	checks[0]["app"] = map[string]any{"id": 15368}
+	checks[0]["conclusion"] = "unknown"
+	assertRefused("GitHub check checks: unknown")
+	checks[0]["conclusion"] = "failure"
+	checks[1]["name"], checks[1]["conclusion"] = "external", "failure"
+	m.remote[checkPath] = practiceCollection("check_runs", checks[:2])
+	assertRefused("GitHub check external: failure")
+	checks[1]["name"], checks[1]["conclusion"] = "tests (0)", "success"
+	m.remote[checkPath] = practiceCollection("check_runs", checks[:1])
+	checks[0]["conclusion"] = "success"
 	checks[0]["app"] = map[string]any{"id": 1}
 	assertRefused("missing successful GitHub Actions check checks")
 	checks[0]["app"] = map[string]any{"id": 15368}
@@ -422,10 +433,20 @@ func assertLandingValidationDisplay(t *testing.T, m *epicPermitFixture, pass epi
 // the ordinary, recorded clean-update route.
 func advanceLandingTestMain(t *testing.T, m *epicPermitFixture, head, base string) string {
 	t.Helper()
-	ctx := context.Background()
 	identityGit(t, m.f.workspace, "checkout", "--detach", base)
 	identityGit(t, m.f.workspace, "commit", "--allow-empty", "-qm", "New main commit with the same tree")
 	main := strings.TrimSpace(identityGit(t, m.f.workspace, "rev-parse", "HEAD"))
+	tree := m.tree
+	merged := mergeLandingTestMain(t, m, head, main)
+	if m.tree != tree {
+		t.Fatalf("same-tree update changed the tree: %s -> %s", tree, m.tree)
+	}
+	return merged
+}
+
+func mergeLandingTestMain(t *testing.T, m *epicPermitFixture, head, main string) string {
+	t.Helper()
+	ctx := context.Background()
 	setHistoricalMain(t, m, main)
 	before := startEventCount(t, m.f.workspace)
 	landing, err := epicwork.LandingPlan(reviewRunOptions(m.f, m.epic), m.request.Target.RunID)
@@ -434,10 +455,11 @@ func advanceLandingTestMain(t *testing.T, m *epicPermitFixture, head, base strin
 		t.Fatalf("landing must wait for the new default commit to enter the epic: %+v %v", landing, err)
 	}
 	plan, err := mergework.PlanEpicUpdate(ctx, m.options, m.epic, m.request.Target.RunID, mergework.UpdateRequest{}, m.runner(t))
-	if err != nil || plan.State != "clean" || plan.Update.Tree != m.tree {
-		t.Fatalf("same-tree update: %+v %v", plan, err)
+	if err != nil || plan.State != "clean" || plan.Update.Base != head || plan.Update.Main.Commit != main {
+		t.Fatalf("clean update: %+v %v", plan, err)
 	}
-	proposal := practiceHistoryCommit(t, m, plan.Update.Tree, "Bring main in", head, main)
+	m.tree = plan.Update.Tree
+	proposal := practiceHistoryCommit(t, m, m.tree, "Bring main in", head, main)
 	m.request.Base, m.request.Head, m.request.HandoffID = head, proposal, ""
 	m.request.PR = "https://github.com/example/practice/pull/64"
 	m.facts = doneeval.GitHubFacts{PR: &github.PullRequest{Number: 64, URL: m.request.PR, State: "OPEN", HeadSHA: proposal, BaseSHA: head, BaseRef: m.request.Target.Branch}}
@@ -448,7 +470,7 @@ func advanceLandingTestMain(t *testing.T, m *epicPermitFixture, head, base strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	merged := practiceHistoryCommit(t, m, m.tree, "Merge same-tree update PR", head, proposal)
+	merged := practiceHistoryCommit(t, m, m.tree, "Merge update PR", head, proposal)
 	m.mergedResponse(attempt)
 	m.remote["pr"].(map[string]any)["mergeCommit"] = map[string]any{"oid": merged}
 	m.remote["git/commits/"+merged] = map[string]any{"sha": merged, "tree": m.tree, "parents": []string{head, proposal}}

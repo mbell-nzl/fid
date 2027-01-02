@@ -96,7 +96,7 @@ func TestPreApprovalRehearsalLandingCISchedulesFix(t *testing.T) {
 
 // The fix uses the real task lifecycle and the existing merge gate. Only GitHub
 // and the CI processes outside the ledger are represented by fixture evidence.
-func finishLandingFix(t *testing.T, m *epicPermitFixture, o epicwork.Options, old epicrecord.LandingBinding, id, sourceReview string) {
+func finishLandingFix(t *testing.T, m *epicPermitFixture, o epicwork.Options, old epicrecord.LandingBinding, id, sourceReview string) string {
 	t.Helper()
 	ctx := t.Context()
 	hold := claimReportTask(t, m.f, m.epic, id)
@@ -199,6 +199,7 @@ func finishLandingFix(t *testing.T, m *epicPermitFixture, o epicwork.Options, ol
 	if sourceReview != "" && shown["epic_fix_review"].(map[string]any)["id"] != sourceReview {
 		t.Fatalf("import lost the original findings: %v", shown)
 	}
+	return imported
 }
 
 func setLandingFailure(m *epicPermitFixture, head string) (map[string]any, map[string]any) {
@@ -208,6 +209,37 @@ func setLandingFailure(m *epicPermitFixture, head string) (map[string]any, map[s
 	jobs := m.remote[practiceAttemptJobs].([]any)[0].(map[string]any)["jobs"].([]map[string]any)
 	checks[2]["conclusion"], jobs[2]["conclusion"] = "failure", "failure"
 	return workflow, jobs[2]
+}
+
+func TestPreApprovalRehearsalLandingFailureWhileWorkflowFinishes(t *testing.T) {
+	t.Parallel()
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true)
+	head, base := recordEpicHistoryMerge(t, m), m.request.Base
+	landingRemote(t, m, head, base)
+	o := reviewRunOptions(m.f, m.epic)
+	b := epicrecord.LandingBinding{EpicID: m.epic, RunID: m.request.Target.RunID, Head: head, Base: base}
+	workflow, _ := setLandingFailure(m, b.Head)
+	workflow["status"], workflow["conclusion"] = "in_progress", ""
+	checks := m.remote["commits/"+head+"/check-runs?filter=all&per_page=100"].([]any)[0].(map[string]any)["check_runs"].([]map[string]any)
+	checks[3]["conclusion"], m.jobs()[3]["conclusion"] = "skipped", "skipped"
+	before := startEventCount(t, m.f.workspace)
+	plan, err := epicwork.CollectLanding(t.Context(), o, b.RunID, b.Head, b.Base, m.facts.PR.URL, m.runner(t))
+	if err != nil || plan.State != "waiting-ci" || plan.CICurrent || plan.RepairID != "" ||
+		startEventCount(t, m.f.workspace) != before+1 {
+		t.Fatalf("red job on a running workflow must wait without reserving a repair: %+v %v", plan, err)
+	}
+
+	workflow["status"], workflow["conclusion"] = "completed", "failure"
+	plan, err = epicwork.CollectLanding(t.Context(), o, b.RunID, b.Head, b.Base, m.facts.PR.URL, m.runner(t))
+	if err != nil || plan.State != "repair" || plan.RepairID == "" || plan.CICurrent {
+		t.Fatalf("completed failure must reserve a repair: %+v %v", plan, err)
+	}
+	shown, _ := lifecycleResult(t, m.f.run("--json", "show", plan.RepairID), "issue.show")
+	failed := shown["epic_repair"].(map[string]any)["landing_fix"].(map[string]any)["failure"].(map[string]any)
+	if failed["check"] != "tests (1)" || failed["run_id"] != float64(23) || failed["attempt"] != float64(1) ||
+		failed["job_id"] != float64(202) || failed["check_run_id"] != float64(102) {
+		t.Fatalf("repair lost the exact completed failure: %v", failed)
+	}
 }
 
 func TestPreApprovalRehearsalLandingFailureMustBeCurrent(t *testing.T) {

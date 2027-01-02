@@ -3642,9 +3642,14 @@ push CI, effective branch protections, the configured GitHub checks and
 all six required Actions jobs, and the exact workflow attempt's tested-tree
 artifact. The tested merge must have the recorded endpoints and the epic
 tree. The reader observes the branches and PR again before recording.
-Pending check runs and unsettled commit statuses leave CI waiting. A
-completed failure or mismatching attestation refuses collection. A repeated
-identical successful CI observation reuses its receipt.
+Pending check runs and unsettled commit statuses leave CI waiting. An
+unsuccessful required Actions job on a landing draft also leaves CI waiting
+while its workflow is unsettled. After the workflow completes, fid requires
+successful CI or a confirmed failure that qualifies for repair. A mismatching
+attestation refuses collection. The loop retains failed local checks and
+check validations while polling draft CI. If CI settles green, the missing
+local passes must be resolved before whole-epic reviews. A repeated identical
+successful CI observation reuses its receipt.
 
 A completed draft CI failure qualifies for repair when fid confirms the
 same required Actions job on the exact draft, workflow and attempt twice.
@@ -3656,6 +3661,13 @@ through the repair's pinned epic base, main commit, tree and approval,
 and records the draft plus the source review ID, failed job identity or
 both if CI failed after a review requested changes on the same head.
 Replay requires the exact changes review when that is the source.
+Automatic landing returns spend one round of the run's Assured rework cap
+per repair, including when both sources are present. The count includes
+previous landing repairs already merged into the epic. Before creating a
+repair, fid snapshots the current default policy under the journal lock and
+enforces the cap at journal admission, including replay. A further automatic
+return once the budget is exhausted stops for a person. A person's send-back
+is exempt under ADR-0016. The repair task has its own ordinary rework cap.
 The task starts on the pinned epic tip with main already included.
 The merge permit binds its repair paths, PR report, checks and all three
 review rounds. The verified merge releases the repair reservation.
@@ -3672,8 +3684,9 @@ latest applicable observation; a current failed check still needs a pass.
 The page's CHECKS BY COMMIT and CI BY COMMIT sections list whole-epic receipts
 and missing evidence. In a local read, `ci_current` identifies the last recorded
 successful CI observation for the current binding. A failing rerun on that same
-head refuses fresh collection even when an earlier success is still current in
-the ledger. Collection observes GitHub each time, and any later landing
+head prevents a fresh success receipt and can qualify for repair even when an
+earlier success is still current in the ledger. Collection observes GitHub each
+time, and any later landing
 permission must recheck CI before merging.
 
 While a pre-approved run is open, the existing terminal-only

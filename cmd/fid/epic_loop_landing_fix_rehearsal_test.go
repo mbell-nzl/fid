@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -13,15 +14,26 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicwork"
 )
 
-// The real loop fixes a failed draft and then a whole-epic review finding.
-// The draft stays open, both fixes use their own task PR, and the complete
-// review page is prepared for the latest merge.
+// The real loop waits while local checks and a running draft are red, then
+// fixes the completed CI failure and a subsequent whole-epic review finding.
+// Both fixes use their own PR, and the draft's page is prepared for the
+// latest merge.
 func TestPreApprovalRehearsalLoopRepairsLanding(t *testing.T) {
 	t.Parallel()
-	r := newEpicLoopRehearsal(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newEpicLoopRehearsal(t, func(raw string) string {
+		// The check executor strips the stub's environment, so use the
+		// real Git executable for local read-only inspection. Task checks
+		// pass, but the landing merge fails until the first repair enters.
+		command := `parents=$("$1" rev-list --parents -n 1 HEAD) || exit 2; if [ "$(echo "$parents" | wc -w)" -eq 3 ]; then "$1" log --format=%s | grep -q "^Fix the combined result$"; fi`
+		return strings.Replace(raw, "run = ['true']", fmt.Sprintf("run = ['sh','-c','%s','landing-check',%q]", command, git), 1)
+	})
 	f := r.ledger
 	cmd := exec.CommandContext(t.Context(), filepath.Join(r.fixture.repository, "loops/loop.py"))
-	cmd.Dir, cmd.Env = f.workspace, append(r.env, "STUB_FAIL_LANDING_CI=1", "STUB_LANDING_REVIEW_CHANGES=1")
+	cmd.Dir, cmd.Env = f.workspace, append(r.env, "STUB_FAIL_LANDING_CI=1", "STUB_DELAY_FAILED_LANDING_CI=1", "STUB_LANDING_REVIEW_CHANGES=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		for _, path := range agentStderrFiles(t, f.workspace) {
@@ -38,6 +50,7 @@ func TestPreApprovalRehearsalLoopRepairsLanding(t *testing.T) {
 	roles := map[string][]string{}
 	var mergeCount int
 	var landingHeads []string
+	var initialDraft, finishingRed string
 	for _, line := range strings.Split(strings.TrimSpace(string(mustReadCommandFile(t, filepath.Join(r.state, "calls.jsonl")))), "\n") {
 		var row struct{ Kind, Task, Role, Branch, Head string }
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
@@ -58,7 +71,14 @@ func TestPreApprovalRehearsalLoopRepairsLanding(t *testing.T) {
 			}
 		case "landing-agent":
 			landingHeads = append(landingHeads, row.Head)
+		case "landing-draft":
+			initialDraft = row.Head
+		case "landing-ci-finishing-red":
+			finishingRed = row.Head
 		}
+	}
+	if initialDraft == "" || finishingRed != initialDraft || !strings.Contains(string(out), "epic landing: waiting for draft CI on "+initialDraft) {
+		t.Fatalf("loop did not wait for the failing initial draft: draft=%s pending=%s", initialDraft, finishingRed)
 	}
 	if len(fixes) != 2 || fixes[0] == fixes[1] || mergeCount != 4 {
 		t.Fatalf("wanted two distinct fixes and four task merges, got %v, %d", fixes, mergeCount)
@@ -84,6 +104,21 @@ func TestPreApprovalRehearsalLoopRepairsLanding(t *testing.T) {
 	if err != nil || plan.Binding == nil || plan.Binding.Head != tip || plan.WholeReview == nil || plan.WholeReview.Next != "complete" || len(plan.WholeReview.Records) != 4 ||
 		!plan.CICurrent || len(plan.MissingChecks) != 0 || len(plan.MissingValidations) != 1 {
 		t.Fatalf("final landing page missing fresh evidence: %+v %v", plan, err)
+	}
+	var failedLocal bool
+	for _, receipt := range plan.Records {
+		if receipt.Binding.Head == initialDraft && receipt.Check != nil && receipt.Check.Result.Outcome == "failed" && !receipt.Check.Result.Counts {
+			failedLocal = true
+		}
+	}
+	if !failedLocal {
+		for _, receipt := range plan.Records {
+			if receipt.Check != nil {
+				t.Logf("landing check %s at %s: %s, counts=%v, output=%q", receipt.Check.Name, receipt.Binding.Head,
+					receipt.Check.Result.Outcome, receipt.Check.Result.Counts, receipt.Check.Result.OutputExcerpt)
+			}
+		}
+		t.Fatal("loop lost the failed local evidence on the original draft")
 	}
 	prs, err := filepath.Glob(filepath.Join(r.state, "pr-*.json"))
 	if err != nil || len(prs) != 5 {

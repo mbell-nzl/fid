@@ -196,6 +196,83 @@ class EpicLandingTest(unittest.TestCase):
         backup.assert_called_once_with(".")
         review_step.assert_not_called()
 
+    def test_failed_local_landing_checks_wait_for_draft_ci(self):
+        epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
+                "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}
+        binding = {"epic_id": epic["epic_id"], "run_id": epic["id"], "approval_id": epic["id"],
+                   "head": "b" * 40, "base": "a" * 40, "tree": "c" * 40}
+        plan = {"binding": binding, "state": "collect", "records": [], "missing_checks": ["unit"],
+                "missing_validations": [{"id": "V2", "verifier": "check:unit", "state": "missing"}],
+                "ci_current": False}
+        result = {**plan, "state": "waiting-ci", "records": [{"id": "ELE-failed"}]}
+        backup, review_step = mock.Mock(), mock.Mock()
+
+        def fid(cwd, *args):
+            if args == ("status",):
+                return {"epic_run": epic}
+            if args[:2] == ("merge", "epic-landing"):
+                return result if "--pr" in args else plan
+            self.fail(f"unexpected fid call {args}")
+
+        def advance():
+            return loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                                            repo="test/project", backup=backup, review_step=review_step)
+
+        with mock.patch.dict("os.environ", {"LOOP_EPIC": epic["epic_id"]}), \
+                mock.patch.object(loop_epic, "landing_pull_request", return_value="https://github.com/test/project/pull/17"):
+            self.assertTrue(advance())
+            backup.assert_called_once_with(".")
+            review_step.assert_not_called()
+            # Green draft CI still cannot excuse the failed local check.
+            plan.update(result, state="collect")
+            result.update(state="collect", ci_current=True)
+            with self.assertRaisesRegex(RuntimeError, "checks need attention: unit"):
+                advance()
+            review_step.assert_not_called()
+            # A completed, confirmed CI failure returns to task selection.
+            result.update(state="repair", repair_id="FID-fix", ci_current=False)
+            self.assertTrue(advance())
+            self.assertEqual(backup.call_count, 2)
+            review_step.assert_not_called()
+
+    def test_failed_check_validation_waits_for_draft_ci(self):
+        epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
+                "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}
+        binding = {"epic_id": epic["epic_id"], "run_id": epic["id"], "approval_id": epic["id"],
+                   "head": "b" * 40, "base": "a" * 40, "tree": "c" * 40}
+        result = {"binding": binding, "state": "waiting-ci", "records": [], "missing_checks": [],
+                  "missing_validations": [{"id": "V2", "verifier": "check:unit", "state": "failed"}],
+                  "ci_current": False}
+        check = {"validation_id": "V2", "commit": binding["head"], "outcome": "failed"}
+        backup, review_step = mock.Mock(), mock.Mock()
+
+        def fid(cwd, *args):
+            if args == ("status",):
+                return {"epic_run": epic}
+            if args[:2] == ("merge", "epic-landing"):
+                return result if "--pr" in args else {**result, "state": "collect"}
+            if args[:3] == ("epic", "validation", "verify"):
+                return {"landing": binding, "checks": [check]}
+            self.fail(f"unexpected fid call {args}")
+
+        def advance():
+            return loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                                            repo="test/project", backup=backup, review_step=review_step)
+
+        with mock.patch.dict("os.environ", {"LOOP_EPIC": epic["epic_id"]}), \
+                mock.patch.object(loop_epic, "landing_pull_request", return_value="https://github.com/test/project/pull/17"):
+            self.assertTrue(advance())
+            backup.assert_called_once_with(".")
+            review_step.assert_not_called()
+            check["commit"] = "d" * 40
+            with self.assertRaisesRegex(RuntimeError, "validation failed or changed head"):
+                advance()
+            check["commit"] = binding["head"]
+            result.update(state="collect", ci_current=True)
+            with self.assertRaisesRegex(RuntimeError, "validation failed"):
+                advance()
+            review_step.assert_not_called()
+
     def test_successful_check_validation_refreshes_before_review(self):
         epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
                 "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}

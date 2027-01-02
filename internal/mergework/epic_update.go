@@ -15,6 +15,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
+	"github.com/mbell-nzl/fid/internal/policysnapshot"
 	"github.com/mbell-nzl/fid/internal/project"
 	"github.com/mbell-nzl/fid/internal/validation"
 )
@@ -246,6 +247,14 @@ func recordUpdateRepair(ctx context.Context, o Options, s updateSnapshot, update
 		}
 		if !reflect.DeepEqual(s, fresh) {
 			return journal.Event{}, fmt.Errorf("epic update changed before repair creation")
+		}
+		if update.LandingFix != nil {
+			// Replay must use the same default policy as the live admission,
+			// even when draft CI failed before any green landing CI receipt.
+			loaded := policy.Loaded{Source: fresh.History.Default, Effective: fresh.Policy}
+			if err := policysnapshot.Ensure(w.lock, w.conn, loaded, w.now); err != nil {
+				return journal.Event{}, err
+			}
 		}
 		cfg, err := config.ReadProjectConfig(filepath.Join(config.LedgerDir(o.WorkspaceRoot), config.ConfigFileName))
 		if err != nil {

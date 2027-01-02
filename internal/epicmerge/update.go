@@ -75,8 +75,13 @@ func AdmitRepair(q reviewrecord.Queryer, r epicrun.Repair) error {
 		}
 	}
 	if r.LandingFix != nil {
-		_, err := AdmitLanding(q, r.LandingBinding())
-		return err
+		if _, err := AdmitLanding(q, r.LandingBinding()); err != nil {
+			return err
+		}
+		if automaticLandingReturn(r) {
+			return admitLandingRework(q, run)
+		}
+		return nil
 	}
 	if _, err := UpdateSlot(q, run); err != nil {
 		return err
