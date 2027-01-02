@@ -166,9 +166,15 @@ func assertNonCountingReviewRefused(t *testing.T, m *epicPermitFixture, q *sql.D
 	latest.Evidence = &failedEvidence
 	assertReviewReplayAndArchiveRefused(t, f, q, latest, "missing counting check unit")
 	assertReviewReplayAndArchiveRefused(t, f, q, r, "missing counting check unit")
-	// The actual collection command restores the missing counting evidence.
+	// Ordinary collection preserves the failed receipt. An explicit retry
+	// restores counting evidence, but the earlier review is still stale.
 	o := reviewRunOptions(f, m.epic)
 	pr := m.facts.PR.URL
+	if _, err := epicwork.CollectLanding(t.Context(), o, r.Landing.RunID, r.Landing.Head, r.Landing.Base, pr, m.runner(t)); err != nil {
+		t.Fatal(err)
+	}
+	assertReviewReplayAndArchiveRefused(t, f, q, r, "missing counting check unit")
+	o.RetryFailedLandingChecks = true
 	if _, err := epicwork.CollectLanding(t.Context(), o, r.Landing.RunID, r.Landing.Head, r.Landing.Base, pr, m.runner(t)); err != nil {
 		t.Fatal(err)
 	}

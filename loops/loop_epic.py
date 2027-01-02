@@ -440,7 +440,8 @@ def advance_landing(cwd, actor, epic, *, fid, run, repo, backup, review_step):
     # failure can return the combined work for repair on the next poll.
     waiting = result["state"] == "waiting-ci"
     if result["missing_checks"] and not waiting:
-        raise RuntimeError("epic landing checks need attention: " + ", ".join(result["missing_checks"]))
+        raise RuntimeError("epic landing checks need attention: " + ", ".join(result["missing_checks"])
+                           + ". Inspect fid epic report before retrying with fid merge epic-landing --retry-failed-checks")
     missing_check_validations = {v["id"] for v in result["missing_validations"] if v["verifier"].startswith("check:")}
     failed_check_validations = any(v["id"] in missing_check_validations and v["state"] == "failed"
                                    for v in result["missing_validations"])

@@ -196,6 +196,19 @@ class EpicLandingTest(unittest.TestCase):
         backup.assert_called_once_with(".")
         review_step.assert_not_called()
 
+        # A repair response must identify the task to which the loop returns.
+        backup.reset_mock()
+        del result["repair_id"]
+        for fields in ({}, {"repair_id": ""}, {"repair_id": 123}):
+            with self.subTest(fields=fields), mock.patch.dict(result, fields), \
+                    mock.patch.dict("os.environ", {"LOOP_EPIC": epic["epic_id"]}), \
+                    mock.patch.object(loop_epic, "landing_pull_request", return_value="https://github.com/test/project/pull/17"):
+                with self.assertRaisesRegex(RuntimeError, "landing repair without its work item"):
+                    loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                                             repo="test/project", backup=backup, review_step=review_step)
+            backup.assert_not_called()
+            review_step.assert_not_called()
+
     def test_failed_local_landing_checks_wait_for_draft_ci(self):
         epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
                 "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}
@@ -226,7 +239,7 @@ class EpicLandingTest(unittest.TestCase):
             # Green draft CI still cannot excuse the failed local check.
             plan.update(result, state="collect")
             result.update(state="collect", ci_current=True)
-            with self.assertRaisesRegex(RuntimeError, "checks need attention: unit"):
+            with self.assertRaisesRegex(RuntimeError, "checks need attention: unit.*--retry-failed-checks"):
                 advance()
             review_step.assert_not_called()
             # A completed, confirmed CI failure returns to task selection.

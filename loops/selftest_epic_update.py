@@ -239,6 +239,22 @@ class EpicUpdateTest(unittest.TestCase):
             self.assertEqual(path.read_text(), "partly fixed")
             self.assertEqual(git("rev-parse", "HEAD"), base)
 
+            # A different main tip is not part of the pinned epic base.
+            other_main = git("commit-tree", main + "^{tree}", "-p", main, "-m", "Later main")
+            wrong_main = {**repair, "main": {"commit": other_main}}
+            with self.assertRaisesRegex(RuntimeError, "landing fix base does not include its pinned main commit"):
+                prepare_update_repair(root, wrong_main, run=run)
+            with self.assertRaisesRegex(RuntimeError, "landing fix branch has lost its pinned base or main commit"):
+                loop.resume_update_repair(root, {"issue": issue, "epic_repair": wrong_main}, run=run)
+            self.assertEqual(git("rev-parse", "HEAD"), base)
+            self.assertEqual(path.read_text(), "partly fixed")
+
+            # The repair branch must also retain the epic base itself.
+            git("reset", "--hard", main)
+            with self.assertRaisesRegex(RuntimeError, "landing fix branch has lost its pinned base or main commit"):
+                loop.resume_update_repair(root, {"issue": issue, "epic_repair": repair}, run=run)
+            self.assertEqual(git("rev-parse", "HEAD"), main)
+
     def test_resume_exact_proposal_and_pass_early_reason(self):
         branch = f"fid-update/{self.epic['id']}/{self.update['base']}-{self.update['main']['commit']}"
         existing = {"url": self.pr, "state": "OPEN", "baseRefName": self.epic["branch"], "headRefOid": self.head}

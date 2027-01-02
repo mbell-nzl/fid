@@ -3,13 +3,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicwork"
@@ -82,6 +85,66 @@ func TestPreApprovalRehearsalLandingPollRetainsFailedCheck(t *testing.T) {
 	if err != nil || !fresh.CICurrent || len(fresh.MissingChecks) != 0 || len(fresh.Records) != 5 ||
 		!fresh.Records[3].Current || fresh.Records[3].Check == nil || !fresh.Records[3].Check.Result.Counts {
 		t.Fatalf("historical failed check blocked checks on a fresh binding: %+v %v", fresh, err)
+	}
+}
+
+func TestPreApprovalRehearsalLandingResumesCancelledCheck(t *testing.T) {
+	t.Parallel()
+	marker := filepath.Join(t.TempDir(), "interrupted-once")
+	m := newEpicPermitFixture(t, "assured", "work.go", true, true, true, func(raw string) string {
+		// Only the first landing execution blocks long enough to be interrupted.
+		command := `if [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ] && [ ! -f "` + marker + `" ]; then touch "` + marker + `"; exec sleep 60; fi`
+		return strings.Replace(raw, "run = ['true']", "run = ['sh','-c','"+command+"']", 1)
+	})
+	head, base := recordEpicHistoryMerge(t, m), m.request.Base
+	pr := landingRemote(t, m, head, base)
+	o := reviewRunOptions(m.f, m.epic)
+	runID := m.request.Target.RunID
+	workflow := m.remote["actions/runs/23"].(map[string]any)
+	workflow["status"], workflow["conclusion"] = "in_progress", ""
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := os.Stat(marker); err == nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	_, err := epicwork.CollectLanding(ctx, o, runID, head, base, pr, m.runner(t))
+	cancel()
+	<-stopped
+	t.Logf("interrupted collection returned: %v", err)
+	interrupted, err := epicwork.LandingPlan(o, runID)
+	if err != nil || len(interrupted.Records) != 1 || !slices.Equal(interrupted.MissingChecks, []string{"unit"}) {
+		t.Fatalf("interruption did not retain the check receipt: %+v %v", interrupted, err)
+	}
+	receipt := interrupted.Records[0]
+	if !receipt.Current || receipt.Check == nil || receipt.Check.Result.Outcome != "cancelled" || receipt.Check.Result.Counts {
+		t.Fatalf("expected a current cancelled receipt: %+v", receipt)
+	}
+	if rebuilt := m.f.run("rebuild"); rebuilt.err != nil {
+		t.Fatal(rebuilt.stderr)
+	}
+	workflow["status"], workflow["conclusion"] = "completed", "success"
+	resumed, err := epicwork.CollectLanding(t.Context(), o, runID, head, base, pr, m.runner(t))
+	if err != nil || resumed.State != "collect" || !resumed.CICurrent || len(resumed.MissingChecks) != 0 || len(resumed.Records) != 3 {
+		t.Fatalf("ordinary collection did not resume the cancelled check: %+v %v", resumed, err)
+	}
+	if resumed.Records[0].ID != receipt.ID || resumed.Records[0].Current ||
+		!resumed.Records[1].Current || resumed.Records[1].Check == nil || !resumed.Records[1].Check.Result.Counts {
+		t.Fatalf("resumed collection must retain cancellation in history and record a counting pass: %+v", resumed)
 	}
 }
 
