@@ -811,9 +811,13 @@ use the same run, approval, head, base and tree. `missing_checks`, `missing_vali
 describe the current binding. Once the required landing checks count, the
 loop runs `epic validation verify` for missing before-landing check
 validations and requires the returned `landing` binding. It waits for pending draft CI even when a required Actions job,
-local check or check validation has failed. It retains those failed receipts.
-If draft CI settles green, failed local evidence still stops the loop before
-review. Human and review validations use the person-pass route against
+local check or check validation has failed. Collection skips a current failed
+check, and the loop skips verification of the batch if a current check validation
+has failed. Both rules apply through the poll that settles CI. If draft CI
+settles green, the failed local evidence still stops the loop before review.
+After investigation, an explicit collection with `--retry-failed-checks` or a
+separate keyed `epic validation verify` can record a new attempt on the same
+binding. Human and review validations use the person-pass route against
 the same binding. Later validations wait until landing. The loop never marks
 the draft ready or sends a landing merge.
 

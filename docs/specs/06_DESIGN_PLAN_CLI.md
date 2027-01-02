@@ -3634,7 +3634,11 @@ timeouts and Artifact retention in its own clean detached local shared
 clone at the epic head. The receipt retains the exact start and finish
 objects, result, definition, actor and binding. Even a change of commit
 without a change of tree during a check prevents its result counting.
-A failed attempt is retained and needs another passing attempt. The writer
+A failed attempt is retained and needs another passing attempt. Collection
+skips current non-counting check receipts on the same binding unless the caller
+explicitly requests `--retry-failed-checks` with the draft and tips. This allows
+an investigated failure to be retried. The loop only uses ordinary collection.
+Missing Artifacts from counting receipts can still be collected again. The writer
 rechecks the binding under the journal lock after execution.
 
 CI observation requires the same-repository open draft, green default
@@ -3647,9 +3651,10 @@ unsuccessful required Actions job on a landing draft also leaves CI waiting
 while its workflow is unsettled. After the workflow completes, fid requires
 successful CI or a confirmed failure that qualifies for repair. A mismatching
 attestation refuses collection. The loop retains failed local checks and
-check validations while polling draft CI. If CI settles green, the missing
-local passes must be resolved before whole-epic reviews. A repeated identical
-successful CI observation reuses its receipt.
+check validations while polling draft CI, including the poll that settles CI.
+It skips the check validation batch if a current validation has failed. If CI
+settles green, the missing local passes must be resolved before whole-epic
+reviews. A repeated identical successful CI observation reuses its receipt.
 
 A completed draft CI failure qualifies for repair when fid confirms the
 same required Actions job on the exact draft, workflow and attempt twice.

@@ -442,7 +442,13 @@ def advance_landing(cwd, actor, epic, *, fid, run, repo, backup, review_step):
     if result["missing_checks"] and not waiting:
         raise RuntimeError("epic landing checks need attention: " + ", ".join(result["missing_checks"]))
     missing_check_validations = {v["id"] for v in result["missing_validations"] if v["verifier"].startswith("check:")}
-    if missing_check_validations and not result["missing_checks"]:
+    failed_check_validations = any(v["id"] in missing_check_validations and v["state"] == "failed"
+                                   for v in result["missing_validations"])
+    # Verify runs the entire batch. A failed current validation must not be
+    # replaced by another attempt while polling, even if other passes are missing.
+    if failed_check_validations and not waiting:
+        raise RuntimeError("epic landing validation failed; inspect fid epic report")
+    if missing_check_validations and not failed_check_validations and not result["missing_checks"]:
         checks = fid(cwd, "epic", "validation", "verify", epic["epic_id"], "--actor", actor,
                      "--idempotency-key", "loop-landing-validation-" + uuid.uuid4().hex)
         backup(cwd)

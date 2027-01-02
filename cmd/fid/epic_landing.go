@@ -22,12 +22,17 @@ func init() {
 func newEpicLandingCommand(runner github.Runner) *cobra.Command {
 	const op = "merge.epic-landing"
 	var actor, pr, head, base, reviewInput string
+	var retryFailedChecks bool
 	cmd := &cobra.Command{Use: "epic-landing <epic> <run>", Short: "Collect exact-head checks, CI and reviews for an epic landing draft", Args: canonicalExactArgs(op, 2), RunE: func(cmd *cobra.Command, args []string) error {
 		o, err := epicLoopMergeOptions(cmd, op, actor, "")
 		if err != nil {
 			return err
 		}
 		options := epicwork.Options{WorkspaceRoot: o.WorkspaceRoot, MigrationsFS: o.MigrationsFS, EpicID: args[0], Actor: actor, Clock: o.Clock}
+		if retryFailedChecks && pr == "" {
+			return reviewFailure(cmd, op, fmt.Errorf("--retry-failed-checks requires draft collection"), "")
+		}
+		options.RetryFailedLandingChecks = retryFailedChecks
 		if cmd.Flags().Changed("review-input") {
 			if pr != "" || head != "" || base != "" {
 				return reviewFailure(cmd, op, fmt.Errorf("--review-input cannot be combined with draft collection"), "")
@@ -62,6 +67,7 @@ func newEpicLandingCommand(runner github.Runner) *cobra.Command {
 	cmd.Flags().StringVar(&pr, "pr", "", "Exact open landing draft")
 	cmd.Flags().StringVar(&head, "head", "", "Exact epic branch head")
 	cmd.Flags().StringVar(&base, "base", "", "Exact default branch tip")
+	cmd.Flags().BoolVar(&retryFailedChecks, "retry-failed-checks", false, "Explicitly retry failed checks for this landing binding")
 	cmd.Flags().StringVar(&reviewInput, "review-input", "", "Record a whole-epic review or rollback JSON file")
 	return cmd
 }

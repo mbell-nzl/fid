@@ -48,6 +48,7 @@ func TestPreApprovalRehearsalLandingReviewSchedulesFix(t *testing.T) {
 		t.Fatalf("repair differs from reviewed landing: %v", repair)
 	}
 	id := repair["repair_id"].(string)
+	assertLandingSourceFindingOpen(t, m, review.ID)
 	next, _ := lifecycleResult(t, m.f.run("--json", "next", "--epic", m.epic), "next.get")
 	if next["kind"] != "new" || next["task"].(map[string]any)["id"] != id || next["task"].(map[string]any)["lane"] != "assured" {
 		t.Fatalf("fix was not selected as Assured builder work: %v", next)
@@ -68,6 +69,41 @@ func TestPreApprovalRehearsalLandingReviewSchedulesFix(t *testing.T) {
 		t.Fatalf("builder lacks the source findings: %v", source)
 	}
 	finishLandingFix(t, m, o, b, id, review.ID)
+}
+
+func TestPreApprovalRehearsalLandingReviewRemainsOpenWithoutVerifiedFix(t *testing.T) {
+	t.Parallel()
+	m, o, b := finishedReviewFixture(t)
+	in := landingReviewInput(epicreview.Primary, "agent:reviewer", "unverified-fix-primary")
+	in.Verdict = "CHANGES"
+	in.Findings = []reviewrecord.FindingInput{{Profile: "code", Severity: "major", Summary: "Combined behavior is wrong", Evidence: "Wrong combined result", Fix: "Correct work.go"}}
+	review, err := submitWholeReview(t, o, b, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := epicwork.CollectLanding(t.Context(), o, b.RunID, b.Head, b.Base, m.facts.PR.URL, m.runner(t))
+	if err != nil || plan.State != "repair" || plan.RepairID == "" {
+		t.Fatalf("expected a repair: %+v %v", plan, err)
+	}
+	assertLandingSourceFindingOpen(t, m, review.ID)
+	permit := prepareLandingFixMerge(t, m, b, plan.RepairID)
+	attempt, err := mergework.RecordEpicMergeAttempt(t.Context(), m.options, permit, m.runner(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLandingSourceFindingOpen(t, m, review.ID)
+	m.remote["pr"].(map[string]any)["state"] = "CLOSED"
+	observed, err := mergework.ObserveEpicMerge(t.Context(), m.options, attempt.ID, m.runner(t))
+	if err == nil || observed.ID == "" || observed.State != "CLOSED" || observed.InEpic {
+		t.Fatalf("close must record an unsuccessful observation: %+v %v", observed, err)
+	}
+	assertLandingSourceFindingOpen(t, m, review.ID)
+}
+
+func assertLandingSourceFindingOpen(t *testing.T, m *epicPermitFixture, reviewID string) {
+	t.Helper()
+	report, _ := lifecycleResult(t, m.f.run("--json", "epic", "report", m.epic), "epic.report")
+	reportFact(t, report, "OPEN FINDINGS", "", reviewID, "major", "Combined behavior is wrong")
 }
 
 func TestPreApprovalRehearsalLandingCISchedulesFix(t *testing.T) {
@@ -96,7 +132,7 @@ func TestPreApprovalRehearsalLandingCISchedulesFix(t *testing.T) {
 
 // The fix uses the real task lifecycle and the existing merge gate. Only GitHub
 // and the CI processes outside the ledger are represented by fixture evidence.
-func finishLandingFix(t *testing.T, m *epicPermitFixture, o epicwork.Options, old epicrecord.LandingBinding, id, sourceReview string) string {
+func prepareLandingFixMerge(t *testing.T, m *epicPermitFixture, old epicrecord.LandingBinding, id string) mergework.EpicMergePermit {
 	t.Helper()
 	ctx := t.Context()
 	hold := claimReportTask(t, m.f, m.epic, id)
@@ -145,6 +181,14 @@ func finishLandingFix(t *testing.T, m *epicPermitFixture, o epicwork.Options, ol
 		!reflect.DeepEqual(permit.RepairPaths, []string{"work.go"}) {
 		t.Fatalf("fix permit lacks task evidence: %+v", permit)
 	}
+	return permit
+}
+
+func finishLandingFix(t *testing.T, m *epicPermitFixture, o epicwork.Options, old epicrecord.LandingBinding, id, sourceReview string) string {
+	t.Helper()
+	ctx := t.Context()
+	prepareLandingFixMerge(t, m, old, id)
+	tree := m.tree
 	merged := recordEpicHistoryMerge(t, m)
 	assertEpicTaskState(t, m.f.workspace, id, "in_epic")
 	assertEpicTaskState(t, m.f.workspace, m.task, "in_epic")
@@ -314,6 +358,23 @@ func TestPreApprovalRehearsalLandingSeparateReviewSchedulesFix(t *testing.T) {
 		t.Fatalf("review of another draft head authorized a fix: %v", err)
 	}
 	draft["headRefOid"] = b.Head
+	// The first view is exact, but the draft can move while fid confirms
+	// the branch tips. A final PR read must still match that first view.
+	runner := m.runner(t)
+	reads := 0
+	_, err = mergework.RecordLandingFix(t.Context(), m.options, b, mergework.LandingFixRequest{PR: m.facts.PR.URL, ReviewID: changes.ID}, func(ctx context.Context, args, env []string) github.Result {
+		if len(args) > 2 && args[0] == "pr" && args[1] == "view" {
+			reads++
+			if reads == 2 {
+				draft["baseRefOid"] = b.Head
+			}
+		}
+		return runner(ctx, args, env)
+	})
+	if reads != 2 || err == nil || !strings.Contains(err.Error(), "landing draft changed before fix creation") || startEventCount(t, m.f.workspace) != before {
+		t.Fatalf("changed final draft view created repair work: %d reads, %v", reads, err)
+	}
+	draft["baseRefOid"] = b.Base
 	plan, err := epicwork.CollectLanding(t.Context(), o, b.RunID, b.Head, b.Base, m.facts.PR.URL, m.runner(t))
 	if err != nil || plan.State != "repair" || plan.RepairID == "" {
 		t.Fatalf("separate changes did not schedule a repair: %+v %v", plan, err)

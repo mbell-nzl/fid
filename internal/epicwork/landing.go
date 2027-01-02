@@ -43,8 +43,9 @@ func LandingPlan(o Options, runID string) (epiclanding.Evidence, error) {
 	return epiclanding.Plan(tx, o.WorkspaceRoot, o.EpicID, runID)
 }
 
-// CollectLanding runs missing Assured checks in isolated checkouts and
-// observes CI on the draft. It returns evidence, never merge permission.
+// CollectLanding runs missing Assured checks in isolated checkouts, retaining
+// current failures unless explicitly retried, and observes CI on the draft.
+// It returns evidence, never merge permission.
 // The caller must supply the same endpoints it used to find the draft.
 func CollectLanding(ctx context.Context, o Options, runID, head, base, pr string, runner github.Runner) (epiclanding.Evidence, error) {
 	if err := epicrun.RequireEnabled(); err != nil {

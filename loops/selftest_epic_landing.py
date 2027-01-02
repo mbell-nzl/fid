@@ -241,10 +241,11 @@ class EpicLandingTest(unittest.TestCase):
         binding = {"epic_id": epic["epic_id"], "run_id": epic["id"], "approval_id": epic["id"],
                    "head": "b" * 40, "base": "a" * 40, "tree": "c" * 40}
         result = {"binding": binding, "state": "waiting-ci", "records": [], "missing_checks": [],
-                  "missing_validations": [{"id": "V2", "verifier": "check:unit", "state": "failed"}],
+                  "missing_validations": [{"id": "V2", "verifier": "check:unit", "state": "missing"}],
                   "ci_current": False}
         check = {"validation_id": "V2", "commit": binding["head"], "outcome": "failed"}
         backup, review_step = mock.Mock(), mock.Mock()
+        verified = mock.Mock(return_value={"landing": binding, "checks": [check]})
 
         def fid(cwd, *args):
             if args == ("status",):
@@ -252,7 +253,7 @@ class EpicLandingTest(unittest.TestCase):
             if args[:2] == ("merge", "epic-landing"):
                 return result if "--pr" in args else {**result, "state": "collect"}
             if args[:3] == ("epic", "validation", "verify"):
-                return {"landing": binding, "checks": [check]}
+                return verified(*args)
             self.fail(f"unexpected fid call {args}")
 
         def advance():
@@ -261,16 +262,38 @@ class EpicLandingTest(unittest.TestCase):
 
         with mock.patch.dict("os.environ", {"LOOP_EPIC": epic["epic_id"]}), \
                 mock.patch.object(loop_epic, "landing_pull_request", return_value="https://github.com/test/project/pull/17"):
-            self.assertTrue(advance())
-            backup.assert_called_once_with(".")
-            review_step.assert_not_called()
+            # A verification on the wrong head is still refused while CI waits.
             check["commit"] = "d" * 40
             with self.assertRaisesRegex(RuntimeError, "validation failed or changed head"):
                 advance()
             check["commit"] = binding["head"]
+            verified.reset_mock()
+            backup.reset_mock()
+
+            self.assertTrue(advance())
+            verified.assert_called_once()
+            backup.assert_called_once_with(".")
+            review_step.assert_not_called()
+
+            # The next plan reflects the failed receipt. The executor could
+            # pass on retry, but the loop must not call it again.
+            result["missing_validations"][0]["state"] = "failed"
+            check["outcome"] = "passed"
+            self.assertTrue(advance())
+            verified.assert_called_once()
+            backup.assert_called_once_with(".")
             result.update(state="collect", ci_current=True)
             with self.assertRaisesRegex(RuntimeError, "validation failed"):
                 advance()
+            verified.assert_called_once()
+            backup.assert_called_once_with(".")
+            review_step.assert_not_called()
+
+            # Red draft CI can still return the failed combination for repair.
+            result.update(state="repair", repair_id="FID-fix", ci_current=False)
+            self.assertTrue(advance())
+            verified.assert_called_once()
+            self.assertEqual(backup.call_count, 2)
             review_step.assert_not_called()
 
     def test_successful_check_validation_refreshes_before_review(self):

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
@@ -25,6 +26,13 @@ func runLandingChecks(ctx context.Context, o Options, plan epiclanding.Evidence)
 		return fmt.Errorf("default branch changed before landing checks")
 	}
 	for _, name := range plan.MissingChecks {
+		// Keep a failed receipt current throughout CI polling. A missing
+		// artifact from a counting pass can still be collected again.
+		if !o.RetryFailedLandingChecks && slices.ContainsFunc(plan.Records, func(r epiclanding.View) bool {
+			return r.Current && r.Check != nil && r.Check.Name == name && !r.Check.Result.Counts
+		}) {
+			continue
+		}
 		definition := checkrecord.DefinitionFor(loaded.Effective.Checks[name])
 		if err := runLandingCheck(ctx, o, b, name, definition); err != nil {
 			return err
