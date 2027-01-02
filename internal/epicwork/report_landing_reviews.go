@@ -37,10 +37,15 @@ func (r *reportReader) reportLandingReviews(run *epicrun.View) error {
 				receipt.Review.Reviewer.Actor, receipt.Answer.Actor, receipt.Answer.Decision)
 		default:
 			r.add(reportReviews, "", "%s · %s · %s · %s", summary, receipt.Review.Verdict, receipt.Review.Reviewer.Actor, unknown(receipt.Review.Reviewer.Model))
-			// A changed binding makes the opinion stale; the recorded findings
-			// remain open until a disposition is recorded.
-			for _, f := range receipt.Review.Findings {
-				r.add(reportFindings, "", "%s · %s · %s", summary, f.Severity, f.Summary)
+			// A stale opinion still has open findings unless a verified
+			// fix merge has addressed its return. The source finding and
+			// resolution remain in the run's repair history.
+			if fix := r.fixedReviews[receipt.ID]; fix != "" {
+				r.add(reportReviews, fix, "%s · returned to verified landing fix %s", receipt.ID, fix)
+			} else {
+				for _, f := range receipt.Review.Findings {
+					r.add(reportFindings, "", "%s · %s · %s", summary, f.Severity, f.Summary)
+				}
 			}
 			if receipt.Current && receipt.Landing != nil {
 				r.addReviewOpinion(opinion, receipt)

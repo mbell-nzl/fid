@@ -25,6 +25,8 @@ type Options struct {
 }
 
 type writeContext struct {
+	lock       *journal.WriteLock
+	now        time.Time
 	conn       *sql.DB
 	at         string
 	generateID func(string, journal.IDExistsFunc) (string, error)
@@ -59,7 +61,7 @@ func commit(options Options, lock *journal.WriteLock, conn *sql.DB, build func(w
 		now = options.Clock()
 	}
 	now = now.UTC().Truncate(time.Second)
-	event, err := build(writeContext{conn: conn, at: now.Format(time.RFC3339)})
+	event, err := build(writeContext{lock: lock, now: now, conn: conn, at: now.Format(time.RFC3339)})
 	if err != nil {
 		return err
 	}

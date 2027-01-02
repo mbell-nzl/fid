@@ -176,3 +176,28 @@ func repairHistoryRepository(t *testing.T) (string, func(...string) string, func
 	}
 	return root, git, write
 }
+
+// A landing fix starts after main was incorporated. Its work is subject to
+// the ordinary task comparison, including a matching commit on main since
+// the run started. It has no incoming main changes to exempt as an update.
+func TestLandingFixHistoryUsesOrdinaryTaskComparison(t *testing.T) {
+	t.Parallel()
+	root, git, write := repairHistoryRepository(t)
+	start := write("shared.go", "before\n")
+	replayed := write("shared.go", "after\n")
+	main := write("shared.go", "before\n")
+	git("checkout", "--detach", main)
+	base := write("unrelated.md", "prior epic work\n")
+	head := write("shared.go", "after\n")
+	const task = "FID-fix"
+	h := BranchHistory{
+		Start: start, Epic: policy.Source{Ref: "origin/epic/FID-epic", Commit: base},
+		Default: policy.Source{Ref: "origin/main", Commit: main},
+		Repairs: map[string]epicrun.Update{task: {Base: base, Main: policy.Source{Ref: "origin/main", Commit: main},
+			Tree: git("rev-parse", base+"^{tree}"), Conflicts: []string{}, LandingFix: &epicrun.LandingFix{ReviewID: "ELR-review"}}},
+		Handoffs: []taskHandoff{{TaskID: task, View: handoffrecord.View{Base: base, Head: head}}},
+	}
+	if err := h.AccountMain(root); err == nil || !strings.Contains(err.Error(), task) || !strings.Contains(err.Error(), replayed) {
+		t.Fatalf("landing fix improperly exempted a matching main commit: %v", err)
+	}
+}

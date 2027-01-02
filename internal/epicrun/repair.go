@@ -15,15 +15,18 @@ import (
 )
 
 // Update binds a main-to-epic update to its two original tips and Git's
-// automatic merge result. A repair has a durable work item outside the plan.
+// automatic merge result. For a landing fix, main is already incorporated
+// and Tree is the reviewed epic base tree. Both repairs have durable work
+// items outside the plan.
 type Update struct {
-	EpicID    string        `json:"epic_id"`
-	Base      string        `json:"base"`
-	Main      policy.Source `json:"main"`
-	Tree      string        `json:"tree"`
-	Conflicts []string      `json:"conflicts"`
-	RepairID  string        `json:"repair_id,omitempty"`
-	Reason    string        `json:"reason"`
+	EpicID     string        `json:"epic_id"`
+	Base       string        `json:"base"`
+	Main       policy.Source `json:"main"`
+	Tree       string        `json:"tree"`
+	Conflicts  []string      `json:"conflicts"`
+	RepairID   string        `json:"repair_id,omitempty"`
+	Reason     string        `json:"reason"`
+	LandingFix *LandingFix   `json:"landing_fix,omitempty"`
 }
 
 type Repair struct {
@@ -36,6 +39,35 @@ type Repair struct {
 }
 
 const RepairTitle = "Repair the update from main"
+const LandingFixTitle = "Fix the whole epic"
+
+type LandingFix struct {
+	PR       string              `json:"pr"`
+	ReviewID string              `json:"review_id,omitempty"`
+	Failure  *github.EpicFailure `json:"failure,omitempty"`
+}
+
+func (r Repair) Title() string {
+	if r.LandingFix != nil {
+		return LandingFixTitle
+	}
+	return RepairTitle
+}
+
+func (r Repair) LandingBinding() epicrecord.LandingBinding {
+	return epicrecord.LandingBinding{EpicID: r.EpicID, RunID: r.RunID, ApprovalID: r.ApprovalID, Head: r.Base, Base: r.Main.Commit, Tree: r.Tree}
+}
+
+func (f LandingFix) Reason(repo github.Repository) string {
+	var reasons []string
+	if f.ReviewID != "" {
+		reasons = append(reasons, "Whole-epic review "+f.ReviewID+" requests changes")
+	}
+	if f.Failure != nil {
+		reasons = append(reasons, fmt.Sprintf("Landing draft CI failed %s at %s (attempt %d)", f.Failure.Check, f.Failure.JobURL(repo), f.Failure.Attempt))
+	}
+	return strings.Join(reasons, ". ")
+}
 
 func (u Update) ValidFor(run Permission) bool {
 	reason, err := validation.NormalizeText("epic update reason", u.Reason, 4096)
@@ -136,6 +168,14 @@ func (r Repair) Validate(run Permission) error {
 	repo, err := github.ParseOrigin("https://github.com/" + run.Repository)
 	if err != nil {
 		return err
+	}
+	if r.LandingFix != nil {
+		pr, err := github.ParsePRURL(r.LandingFix.PR)
+		if err != nil || !pr.Repository.Equal(repo) || (r.LandingFix.ReviewID == "" && r.LandingFix.Failure == nil) ||
+			(r.LandingFix.Failure != nil && !r.LandingFix.Failure.Valid()) ||
+			len(r.Conflicts) != 0 || r.Reason != r.LandingFix.Reason(repo) {
+			return fmt.Errorf("invalid whole-epic fix source")
+		}
 	}
 	return github.ValidateGreenCI(repo, strings.TrimPrefix(r.Main.Ref, "origin/"), r.Main.Commit, r.CI)
 }

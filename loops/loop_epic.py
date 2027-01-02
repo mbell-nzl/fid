@@ -365,6 +365,10 @@ def prepare_update_repair(cwd, repair, *, run):
         raise RuntimeError("invalid pinned epic repair tips")
     if run(cwd, "git", "rev-parse", "HEAD") != base:
         raise RuntimeError("repair worktree is not at its pinned epic base")
+    if repair.get("landing_fix"):
+        if run(cwd, "git", "merge-base", base, main) != main:
+            raise RuntimeError("landing fix base does not include its pinned main commit")
+        return
     run(cwd, "git", "merge", "--no-ff", "--no-edit", main, allowed=(0, 1))
     # A successful clean merge already contains main. A conflict must leave
     # exactly that commit as MERGE_HEAD; other Git errors stop the builder.
@@ -422,26 +426,43 @@ def advance_landing(cwd, actor, epic, *, fid, run, repo, backup, review_step):
         return True
     if result.get("binding") != binding:
         raise RuntimeError("epic landing binding changed during collection; fetch and retry")
+    if result["state"] == "repair":
+        if not isinstance(result.get("repair_id"), str) or not result["repair_id"]:
+            raise RuntimeError("fid returned a landing repair without its work item")
+        backup(cwd)
+        print(f"epic landing: repair {result['repair_id']} created", flush=True)
+        return True
     if result["state"] not in ("collect", "waiting-ci", "complete"):
         raise RuntimeError("fid returned unknown landing collection state")
     if len(result["records"]) != len(plan["records"]):
         backup(cwd)
-    if result["missing_checks"]:
-        raise RuntimeError("epic landing checks need attention: " + ", ".join(result["missing_checks"]))
-    missing_checks = {v["id"] for v in result["missing_validations"] if v["verifier"].startswith("check:")}
-    if missing_checks:
+    # Preserve failed local evidence while CI settles. A confirmed draft
+    # failure can return the combined work for repair on the next poll.
+    waiting = result["state"] == "waiting-ci"
+    if result["missing_checks"] and not waiting:
+        raise RuntimeError("epic landing checks need attention: " + ", ".join(result["missing_checks"])
+                           + ". Inspect fid epic report before retrying with fid merge epic-landing --retry-failed-checks")
+    missing_check_validations = {v["id"] for v in result["missing_validations"] if v["verifier"].startswith("check:")}
+    failed_check_validations = any(v["id"] in missing_check_validations and v["state"] == "failed"
+                                   for v in result["missing_validations"])
+    # Verify runs the entire batch. A failed current validation must not be
+    # replaced by another attempt while polling, even if other passes are missing.
+    if failed_check_validations and not waiting:
+        raise RuntimeError("epic landing validation failed; inspect fid epic report")
+    if missing_check_validations and not failed_check_validations and not result["missing_checks"]:
         checks = fid(cwd, "epic", "validation", "verify", epic["epic_id"], "--actor", actor,
                      "--idempotency-key", "loop-landing-validation-" + uuid.uuid4().hex)
         backup(cwd)
-        if (checks.get("landing") != binding or not missing_checks <= {c["validation_id"] for c in checks["checks"]}
-                or any(c["commit"] != binding["head"] or c["outcome"] != "passed" for c in checks["checks"])):
+        outcomes = ("passed", "failed") if waiting else ("passed",)
+        if (checks.get("landing") != binding or not missing_check_validations <= {c["validation_id"] for c in checks["checks"]}
+                or any(c["commit"] != binding["head"] or c["outcome"] not in outcomes for c in checks["checks"])):
             raise RuntimeError("epic landing validation failed or changed head; inspect fid epic report")
-    if result["state"] == "waiting-ci":
+    if waiting:
         print(f"epic landing: waiting for draft CI on {binding['head']}", flush=True)
         return True
     if not result["ci_current"]:
         raise RuntimeError("epic landing CI has no current receipt")
-    if missing_checks:
+    if missing_check_validations:
         # Verification wrote new evidence; refresh the whole landing plan
         # before a reviewer sees it or a page is declared complete.
         return True

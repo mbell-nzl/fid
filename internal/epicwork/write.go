@@ -20,6 +20,7 @@ import (
 )
 
 type Options struct {
+	RetryFailedLandingChecks                            bool
 	RecipeSet, AfterLandingSet                          bool
 	WorkspaceRoot                                       string
 	MigrationsFS                                        fs.FS

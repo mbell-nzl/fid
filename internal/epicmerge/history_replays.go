@@ -161,7 +161,7 @@ func (h BranchHistory) singleTaskChanges(root, task, base, head string, newOnMai
 	// Earlier work already reachable from the run's original main tip
 	// is exempt, even for a hand-off with a still older comparison base.
 	exclude := []string{h.Start}
-	if repair, ok := h.Repairs[task]; ok {
+	if repair, ok := h.Repairs[task]; ok && repair.LandingFix == nil {
 		exclude = append(exclude, repair.Main.Commit)
 	}
 	commits, err := historyChanges(root, base, head, exclude...)
@@ -314,7 +314,7 @@ func (h BranchHistory) incorporatedMain(base string) string {
 }
 
 func (h BranchHistory) taskComparisonBase(task, base string) string {
-	if repair, ok := h.Repairs[task]; ok {
+	if repair, ok := h.Repairs[task]; ok && repair.LandingFix == nil {
 		return repair.Main.Commit
 	}
 	return base

@@ -74,6 +74,15 @@ func AdmitRepair(q reviewrecord.Queryer, r epicrun.Repair) error {
 			return err
 		}
 	}
+	if r.LandingFix != nil {
+		if _, err := AdmitLanding(q, r.LandingBinding()); err != nil {
+			return err
+		}
+		if automaticLandingReturn(r) {
+			return admitLandingRework(q, run)
+		}
+		return nil
+	}
 	if _, err := UpdateSlot(q, run); err != nil {
 		return err
 	}
@@ -94,7 +103,7 @@ func admitCleanUpdate(q reviewrecord.Queryer, p Permit) error {
 	if err != nil {
 		return err
 	}
-	if p.TaskID != "" || r.HandoffID != "" || !u.ValidFor(run) || len(u.Conflicts) != 0 || u.Base != r.Base ||
+	if p.TaskID != "" || r.HandoffID != "" || !u.ValidFor(run) || u.LandingFix != nil || len(u.Conflicts) != 0 || u.Base != r.Base ||
 		u.Main != p.Default || u.Tree != p.Tree || !run.Target().Equal(&r.Target) || p.Repository != run.Repository ||
 		p.Lane != "" || p.CheckLane != "" || p.WaiverID != "" || len(p.ReviewIDs) != 0 || len(p.CheckIDs) != 0 ||
 		len(p.RepairPaths) != 0 || p.RepairResolution != "" || len(p.UpdateCI) != 0 ||

@@ -19,7 +19,7 @@ func (h BranchHistory) repairComparisons(root string, changes []recordedChange) 
 	for i, change := range changes {
 		task := change.TaskID
 		repair, ok := h.Repairs[task]
-		if !ok {
+		if !ok || repair.LandingFix != nil {
 			continue
 		}
 		changes[i].RepairMain = repair.Main.Commit

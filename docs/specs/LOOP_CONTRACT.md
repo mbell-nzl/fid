@@ -808,10 +808,16 @@ branch tips. It records each result separately and returns `collect`,
 CI waits, collection returns `not-due` without a binding. The loop backs up
 any recorded evidence and retries from work selection. All current receipts
 use the same run, approval, head, base and tree. `missing_checks`, `missing_validations` and `ci_current`
-describe the current binding. The loop runs `epic validation verify` for
-missing before-landing check validations, requires the returned `landing`
-binding and passing results, waits for pending draft CI and reports failed
-checks or CI. Human and review validations use the person-pass route against
+describe the current binding. Once the required landing checks count, the
+loop runs `epic validation verify` for missing before-landing check
+validations and requires the returned `landing` binding. It waits for pending draft CI even when a required Actions job,
+local check or check validation has failed. Collection skips a current failed
+check, and the loop skips verification of the batch if a current check validation
+has failed. Both rules apply through the poll that settles CI. If draft CI
+settles green, the failed local evidence still stops the loop before review.
+After investigation, an explicit collection with `--retry-failed-checks` or a
+separate keyed `epic validation verify` can record a new attempt on the same
+binding. Human and review validations use the person-pass route against
 the same binding. Later validations wait until landing. The loop never marks
 the draft ready or sends a landing merge.
 
@@ -832,6 +838,30 @@ A review requesting changes leaves the recorded findings for repair. When
 `next` is `complete`, `epic report` presents the page with fid's facts and
 attributed reviewer opinion. Missing person validation passes remain visible,
 and the judge stays sealed. The landing decision follows separately.
+
+When exact draft CI fails, fid confirms a failed required Actions job twice
+against the draft's current head, base, workflow and attempt. A primary or
+separate whole-epic `CHANGES` review is another source of repair work.
+Collection creates one run-owned Assured fix at the current finished landing
+binding and returns `state: repair` with `repair_id`. The loop backs up the
+receipt and returns to task selection. The draft stays open. A later collection
+cannot create another repair while the first still owns the run's task slot.
+Automatic landing returns count once per repair against the default policy's
+Assured rework cap across that run, including merged repairs. An excess return
+refuses collection and stops the loop for a person. The repair still has its
+own ordinary task rework cap, and a person's send-back is exempt from the
+landing cap. The fix has its own branch from the epic tip, which already
+contains pinned main, and its own task PR into the epic. `show.epic_repair.landing_fix`
+identifies the source draft and the confirmed job, the review receipt, or
+both when the same head has both problems. `show.epic_fix_review` supplies the original changes review
+record to the builder and reviewers, even after the landing binding ceases
+to be current. The fix uses the same Assured checks, hand-off, reviews,
+judge and merge/observation gates as update repairs. Once verified in the
+epic, it releases the reservation and collection starts again at the new
+head, including before-landing validations and all whole-epic reviews.
+The page retains the returned review or failed job and the fix's resolution.
+The judge on the whole epic remains sealed. Ordinary builds still refuse
+these operations.
 
 A conflict creates one Assured run-owned repair. A clean PR whose required
 CI fails can also require edits, using `merge epic-update --repair --early <reason> --base <sha> --main <sha>`. The pinned tips must still match.
@@ -905,7 +935,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
   "fields": {
     "merge.epic-verify": ["epic_id", "run_id", "update_needed"],
     "epic.report": ["epic_id", "title", "sections[].heading", "sections[].facts[].text"],
-    "merge.epic-landing": ["state", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current", "whole_review?.next", "whole_review?.commits[]", "whole_review?.approved_plan", "whole_review?.required_profiles[]", "whole_review?.records[].id", "whole_review?.records[].kind", "whole_review?.records[].current", "whole_review?.records[].assessment?.rollback"],
+    "merge.epic-landing": ["state", "repair_id?", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current", "whole_review?.next", "whole_review?.commits[]", "whole_review?.approved_plan", "whole_review?.required_profiles[]", "whole_review?.records[].id", "whole_review?.records[].kind", "whole_review?.records[].current", "whole_review?.records[].assessment?.rollback"],
     "merge.epic-update": ["state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason", "required_checks?"],
     "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"],
     "merge.epic-observe": ["id", "attempt_id", "in_epic", "commit.sha"],

@@ -44,7 +44,7 @@ func (client *Client) EpicPRCI(ctx context.Context, pr PullRequest, tree string,
 	if workflowErr != nil && !errors.As(workflowErr, &waiting) {
 		return EpicCI{}, workflowErr
 	}
-	checks, err := client.epicHeadChecks(ctx, pr.HeadSHA, required, waiting == nil)
+	checks, err := client.epicHeadChecks(ctx, pr, required, waiting == nil)
 	if err != nil {
 		return EpicCI{}, err
 	}
@@ -65,7 +65,7 @@ func (client *Client) EpicPRCI(ctx context.Context, pr PullRequest, tree string,
 	return attestation, nil
 }
 
-func (client *Client) epicWorkflow(ctx context.Context, pr PullRequest) (WorkflowRun, error) {
+func (client *Client) latestEpicWorkflow(ctx context.Context, pr PullRequest) (WorkflowRun, error) {
 	ci, err := client.commitCI(ctx, pr.HeadSHA, "&branch="+url.QueryEscape(pr.HeadRef)+"&event=pull_request", defaultRunsProjection)
 	if err != nil {
 		return WorkflowRun{}, err
@@ -81,6 +81,25 @@ func (client *Client) epicWorkflow(ctx context.Context, pr PullRequest) (Workflo
 	}
 	if current.ID == 0 || current.Status != "completed" {
 		return WorkflowRun{}, &EpicCIWaiting{Message: "latest pull request CI workflow has no successful completion"}
+	}
+	return current, nil
+}
+
+// EpicWorkflowFailed identifies a completed failed CI workflow. A fix still
+// requires a confirmed required job on that workflow's exact PR and attempt.
+type EpicWorkflowFailed struct{}
+
+func (*EpicWorkflowFailed) Error() string {
+	return "latest pull request CI workflow has no successful completion"
+}
+
+func (client *Client) epicWorkflow(ctx context.Context, pr PullRequest) (WorkflowRun, error) {
+	current, err := client.latestEpicWorkflow(ctx, pr)
+	if err != nil {
+		return WorkflowRun{}, err
+	}
+	if current.Conclusion == "failure" {
+		return WorkflowRun{}, &EpicWorkflowFailed{}
 	}
 	if current.Conclusion != "success" {
 		return WorkflowRun{}, fmt.Errorf("latest pull request CI workflow has no successful completion")

@@ -169,7 +169,7 @@ func validateCurrentEvent(tx *sql.Tx, event Event) error {
 	if event.EventType == EpicLandingReviewFamily || event.EventType == EpicLandingReviewAnswerFamily {
 		return validateEpicLandingReview(tx, event)
 	}
-	if event.EventType == EpicRepairFamily {
+	if event.EventType == EpicRepairFamily || event.EventType == EpicLandingFixFamily {
 		return validateEpicRepair(tx, event)
 	}
 	if event.EventType == EpicMergeAttemptFamily || event.EventType == EpicMergeObservationFamily {

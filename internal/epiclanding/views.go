@@ -33,6 +33,7 @@ type Evidence struct {
 	MissingValidations []ValidationNeed           `json:"missing_validations"`
 	CICurrent          bool                       `json:"ci_current"`
 	Records            []View                     `json:"records"`
+	RepairID           string                     `json:"repair_id,omitempty"`
 	WholeReview        *epicreview.Page           `json:"whole_review,omitempty"`
 }
 

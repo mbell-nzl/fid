@@ -87,16 +87,26 @@ def run_url(run_id):
 
 
 def failed_quality(pr):
-    return os.getenv("STUB_FAIL_QUALITY") or (os.getenv("STUB_FAIL_CLEAN_UPDATE") and pr["headRefName"].startswith("fid-update/"))
+    return (os.getenv("STUB_FAIL_QUALITY")
+            or os.getenv("STUB_FAIL_CLEAN_UPDATE") and pr["headRefName"].startswith("fid-update/")
+            or os.getenv("STUB_FAIL_LANDING_CI") and landing(pr) and not pr.get("landing_revision"))
+
+
+def workflow_id(pr):
+    return 100 + pr["number"] + 1000 * pr.get("landing_revision", 0)
+
+
+def artifact_id(pr):
+    return 200 + pr["number"] + 1000 * pr.get("landing_revision", 0)
 
 
 def workflow(pr):
     number = pr["number"]
-    return {"id": 100 + number, "run_attempt": 1, "workflow_id": 8, "name": "ci",
+    return {"id": workflow_id(pr), "run_attempt": 1, "workflow_id": 8, "name": "ci",
             "path": ".github/workflows/ci.yml", "event": "pull_request",
             "head_sha": pr["headRefOid"], "head_branch": pr["headRefName"],
             "status": "completed", "conclusion": "failure" if failed_quality(pr) else "success",
-            "html_url": run_url(100 + number),
+            "html_url": run_url(workflow_id(pr)),
             "pull_requests": [{"number": number, "head": {"ref": pr["headRefName"], "sha": pr["headRefOid"]},
                                "base": {"ref": pr["baseRefName"], "sha": pr["baseRefOid"]}}]}
 
@@ -124,12 +134,12 @@ def landing_registration_pending(pr, endpoint):
 def checks(pr):
     if pr["isDraft"] and not landing(pr):
         return []
-    runs = [{"name": name, "id": pr["number"] * 1000 + i, "head_sha": pr["headRefOid"],
+    runs = [{"name": name, "id": pr["number"] * 1000 + i + 100000 * pr.get("landing_revision", 0), "head_sha": pr["headRefOid"],
              "status": "completed", "conclusion": "success", "completed_at": FINISHED,
              "app": {"id": 15368}} for i, name in enumerate(CHECKS, 1)]
     if failed_quality(pr):
         quality = next(check for check in runs if check["name"] == "quality")
-        quality.update(conclusion="failure", details_url=run_url(100 + pr["number"]) + f"/job/{quality['id']+10000}")
+        quality.update(conclusion="failure", details_url=run_url(workflow_id(pr)) + f"/job/{quality['id']+10000}")
     return runs
 
 
@@ -173,6 +183,11 @@ def github_api():
                   mergeCommit={"oid": sha})
         save_pr(pr)
         log("merge", task=pr["task"], branch=pr["baseRefName"], head=fields["sha"], base=pr["baseRefOid"], commit=sha)
+        for draft in all_prs():
+            if landing(draft) and draft["state"] == "OPEN":
+                draft.update(headRefOid=sha, baseRefOid=tip("trunk"), landing_revision=draft.get("landing_revision", 0) + 1)
+                draft["tested"] = merge_commit(draft, "CI test updated landing draft")
+                save_pr(draft)
         if (os.getenv("STUB_ADVANCE_MAIN") or os.getenv("STUB_ADVANCE_MAIN_CONFLICT")) and pr["task"] == os.environ["STUB_SECOND"]:
             old_main = tip("trunk")
             tree = commit_facts(old_main)["tree"]
@@ -218,27 +233,33 @@ def github_api():
             runs = [workflow(pr)] if not pr["isDraft"] or landing(pr) else []
             if landing_registration_pending(pr, "workflow"):
                 runs = []
+            if os.getenv("STUB_DELAY_FAILED_LANDING_CI") and landing(pr) and failed_quality(pr):
+                observed = STATE / f"landing-{pr['number']}-failed-workflow-observed"
+                if not observed.exists():
+                    observed.touch()
+                    runs[0].update(status="in_progress", conclusion="")
+                    log("landing-ci-finishing-red", head=head)
         emit({"total_count": len(runs), "runs": runs})
     elif path.startswith("actions/runs/"):
-        pr = read_pr(int(parts[2]) - 100)
+        pr = next(pr for pr in all_prs() if workflow_id(pr) == int(parts[2]))
         if len(parts) == 3:
             emit(workflow(pr))
         elif parts[-1] == "jobs":
             emit(collection("jobs", [
-                {"id": c["id"]+10000, "run_id": 100+pr["number"], "name": c["name"],
+                {"id": c["id"]+10000, "run_id": workflow_id(pr), "name": c["name"],
                  "head_sha": pr["headRefOid"], "status": "completed", "conclusion": c["conclusion"],
                  "check_run_url": f"https://api.github.com/repos/{REPO}/check-runs/{c['id']}",
                  "started_at": STARTED, "completed_at": FINISHED} for c in checks(pr)]))
         elif parts[-1] == "artifacts":
-            emit(collection("artifacts", [{"id": 200+pr["number"], "name": "ci-tree-"+commit_facts(pr["tested"])["tree"],
+            emit(collection("artifacts", [{"id": artifact_id(pr), "name": "ci-tree-"+commit_facts(pr["tested"])["tree"],
                                             "expired": False, "created_at": FINISHED}]))
         else:
             raise AssertionError(ARGS)
     elif path.startswith("actions/artifacts/") and parts[-1] == "zip":
-        pr = read_pr(int(parts[2])-200)
+        pr = next(pr for pr in all_prs() if artifact_id(pr) == int(parts[2]))
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as z:
-            z.writestr("ci-tree.json", json.dumps({"tree": commit_facts(pr["tested"])["tree"], "commit": pr["tested"], "run": run_url(100+pr["number"])}))
+            z.writestr("ci-tree.json", json.dumps({"tree": commit_facts(pr["tested"])["tree"], "commit": pr["tested"], "run": run_url(workflow_id(pr))}))
         sys.stdout.buffer.write(archive.getvalue())
     elif path.startswith("commits/"):
         head = parts[1]
@@ -365,6 +386,10 @@ def landing_agent(ctx):
                  for v in ctx["approved_plan"]["validations"] if v.get("after_landing")}
         submission["assessment"] = {"commits": {c: "Reviewed epic change" for c in commits}, "later_validations": later,
                                     "check_effect": "not-weakened", "check_reason": "Fixture checks retain their effect", "rollback": "Revert the epic merge"}
+    if role == "primary" and os.getenv("STUB_LANDING_REVIEW_CHANGES") and not (STATE / "landing-changes").exists():
+        (STATE / "landing-changes").write_text(binding["head"])
+        review.update(verdict="CHANGES", findings=[{"profile": "code", "severity": "major",
+            "summary": "Combined fixture problem", "evidence": "Combined result loses work", "fix": "Fix the combined result"}])
     if role == "judge":
         assert [r["kind"] for r in ctx["reviews"]] == ["primary", "rollback", "separate"]
         review.update(profiles=["merge"], verdict="HOLD", reason="private landing judge")
@@ -411,7 +436,21 @@ def agent():
             pin = repair["main"]["commit"]
             (STATE / "repair-task").write_text(task)
             assert git("branch", "--show-current", cwd=cwd).startswith("reset-" + task + "-")
-            if not repair["conflicts"]:
+            if repair.get("landing_fix"):
+                assert git("rev-parse", "HEAD", cwd=cwd) == repair["base"] == tip(EPIC)
+                assert git("merge-base", pin, repair["base"], cwd=cwd) == pin == tip("trunk")
+                assert not git("status", "--porcelain", cwd=cwd)
+                fix = repair["landing_fix"]
+                if fix.get("review_id"):
+                    source = ctx["epic_fix_review"]
+                    assert source["id"] == fix["review_id"] and source["review"]["findings"][0]["summary"] == "Combined fixture problem"
+                else:
+                    assert fix["failure"]["check"] == "quality" and fix["failure"]["attempt"] == 1
+                Path(cwd, task+".txt").write_text("Fixed combined result\n")
+                git("add", task+".txt", cwd=cwd)
+                git("commit", "-qm", "Fix the combined result", cwd=cwd)
+                report = "Resolved the recorded landing problem."
+            elif not repair["conflicts"]:
                 assert os.getenv("STUB_FAIL_CLEAN_UPDATE"), repair
                 head = git("rev-parse", "HEAD", cwd=cwd)
                 assert git("show", "-s", "--format=%P", head, cwd=cwd).split() == [repair["base"], pin]

@@ -13,6 +13,7 @@ import (
 	"github.com/mbell-nzl/fid/internal/decisionview"
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/handoffrecord"
 	"github.com/mbell-nzl/fid/internal/holds"
@@ -52,6 +53,7 @@ type IssueView struct {
 	Merge      *mergerecord.ReviewState
 	EpicMerge  *epicmerge.Receipt
 	Repair     *epicrun.Repair
+	FixReview  *epicreview.Record
 }
 
 // IssueReference names another issue and its state.
@@ -126,6 +128,13 @@ func ReadIssueView(options GetOptions) (IssueView, error) {
 		view.Repair, err = epicrun.ReadRepair(conn, issue.ID)
 		if err != nil {
 			return IssueView{}, err
+		}
+		if repair := view.Repair; repair != nil && repair.LandingFix != nil && repair.LandingFix.ReviewID != "" {
+			record, err := epicreview.FixReview(conn, repair.LandingBinding(), repair.LandingFix.ReviewID)
+			if err != nil {
+				return IssueView{}, err
+			}
+			view.FixReview = &record
 		}
 		if isOpen(issue.StatusCategory) {
 			run, err := epicrun.ForTask(conn, issue.ID)

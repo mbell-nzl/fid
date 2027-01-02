@@ -38,3 +38,39 @@ func AdmitLanding(q reviewrecord.Queryer, b epicrecord.LandingBinding) (epicrun.
 	}
 	return run, nil
 }
+
+// Automatic landing returns spend the run's own budget, even after their
+// repair tasks merge. A combined review and CI return reserves one repair.
+// The source predicate also leaves person send-backs outside this budget.
+func automaticLandingReturn(r epicrun.Repair) bool {
+	return r.LandingFix != nil && (r.LandingFix.ReviewID != "" || r.LandingFix.Failure != nil)
+}
+
+// The writer snapshots current default policy under the same lock as repair
+// creation. The ledger can therefore enforce the cap on append and replay
+// without consulting Git, using the policy in effect at that event.
+func admitLandingRework(q reviewrecord.Queryer, run epicrun.Permission) error {
+	var cap int64
+	var ref string
+	if err := q.QueryRow(`SELECT source_ref,json_extract(effective_json,'$.lanes.assured.rework_cap')
+		FROM policy_snapshots ORDER BY sequence DESC LIMIT 1`).Scan(&ref, &cap); err != nil {
+		return fmt.Errorf("read landing rework policy: %w", err)
+	}
+	if ref != run.Base.Ref || cap < 0 {
+		return fmt.Errorf("landing rework requires the recorded default policy")
+	}
+	repairs, err := epicrun.Repairs(q, run.ID)
+	if err != nil {
+		return err
+	}
+	var count int64
+	for _, repair := range repairs {
+		if automaticLandingReturn(repair) {
+			count++
+		}
+	}
+	if count >= cap {
+		return fmt.Errorf("%s reached its landing rework cap (%d automatic returns, cap %d)", run.EpicID, count, cap)
+	}
+	return nil
+}

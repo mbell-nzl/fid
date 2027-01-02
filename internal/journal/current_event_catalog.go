@@ -44,6 +44,7 @@ var retainedCurrentRules = map[string]currentEventRule{
 	EpicLandingReviewAnswerFamily: currentRule("epic-landing-review-answer", personActors, currentStage(1, currentEffectKey("epic_landing_review_answers", "insert"))),
 
 	EpicRepairFamily:           currentRule("epic-repair", "agent", currentStage(1, currentEffectKey("issues", "insert")), currentStage(1, currentEffectKey("acceptance_criteria", "insert")), currentStage(1, currentEffectKey("epic_run_repairs", "insert"))),
+	EpicLandingFixFamily:       currentRule("epic-repair", "agent", currentStage(1, currentEffectKey("issues", "insert")), currentStage(1, currentEffectKey("acceptance_criteria", "insert")), currentStage(1, currentEffectKey("epic_run_repairs", "insert"))),
 	EpicMergeAttemptFamily:     currentRule("epic-merge-attempt", "agent", currentStage(1, currentEffectKey("epic_task_merge_attempts", "insert"))),
 	EpicMergeObservationFamily: currentRule("epic-merge-observation", "agent", currentStage(1, currentEffectKey("epic_task_merge_observations", "insert")), currentStage(0, currentEffectKey("issues", "update")), currentStage(0, currentEffectKey("holds", "update"))),
 	"epic.reapprove":           currentRule("epic", personActors, currentStage(1, currentEffectKey("epic_run_reapprovals", "insert"))),

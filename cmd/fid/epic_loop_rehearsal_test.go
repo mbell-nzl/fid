@@ -287,11 +287,15 @@ type epicLoopRehearsal struct {
 	env               []string
 }
 
-func newEpicLoopRehearsal(t *testing.T) epicLoopRehearsal {
+func newEpicLoopRehearsal(t *testing.T, policyEdits ...func(string) string) epicLoopRehearsal {
 	t.Helper()
 	f, epic, first := preApprovalFixtureWithTask(t, "sequential", `[".fid.toml", "protected/**"]`, "", "human:mark", "assured")
 	configured := strings.ReplaceAll(string(mustReadCommandFile(t, filepath.Join(f.workspace, ".fid.toml"))), "checks = []", "checks = ['unit']")
-	writeBackupTestFile(t, filepath.Join(f.workspace, ".fid.toml"), strings.Replace(configured, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1)+"\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\ndefined_by = ['Makefile']\n")
+	configured = strings.Replace(configured, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1) + "\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\ndefined_by = ['Makefile']\n"
+	for _, edit := range policyEdits {
+		configured = edit(configured)
+	}
+	writeBackupTestFile(t, filepath.Join(f.workspace, ".fid.toml"), configured)
 	configureEpicTargetMerge(t, f)
 	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Whole epic check", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "landing-check-validation"), "epic.validation.add")
 	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Use installed work", "--verifier", "review:code", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "later-landing-validation"), "epic.validation.add")

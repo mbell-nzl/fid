@@ -8,7 +8,7 @@ rehearsal build tag and a stub GitHub reader. The normal-build recovery journey
 proves the restored record cannot grant permission.
 
 ```sh
-go test -tags fid_epic_rehearsal ./cmd/fid -run '^Test(PreApproval|Reapproval)Rehearsal' -count=1
+go test -tags fid_epic_rehearsal ./cmd/fid -run '^Test(PreApproval|Reapproval)Rehearsal' -count=1 -timeout=30m
 go test ./cmd/fid -run '^TestPreApprovalDisabled' -count=1
 go test ./internal/mergework -run '^TestEpicMergePermissionDisabledInNormalBuild$' -count=1
 ```
@@ -179,6 +179,32 @@ receipts, and a same-tree update requires a new page. The two-task loop
 journey runs all three fresh whole-epic sessions using trusted instructions
 on the exact detached head, after checks and draft CI, and retains their
 receipts without landing the branch.
+
+The whole-epic fix journeys
+(`TestPreApprovalRehearsalLandingReviewSchedulesFix`,
+`TestPreApprovalRehearsalLandingSeparateReviewSchedulesFix`,
+`TestPreApprovalRehearsalLandingCISchedulesFix`,
+`TestPreApprovalRehearsalLandingFailureMustBeCurrent`,
+`TestPreApprovalRehearsalLandingFailureWhileWorkflowFinishes`,
+`TestPreApprovalRehearsalLandingFixCombinesSources`,
+`TestPreApprovalRehearsalLandingFixRequiresFinishedPlan` and
+`TestPreApprovalRehearsalLandingFixStopsOnRedMain`) use the run's
+repair work item for a current changes review or a twice-confirmed failed
+draft job. An unrecorded or approving review, a different tested base,
+a mismatched check-run link or a changed job on confirmation cannot
+reserve repair work. Each repair needs its own Assured task evidence,
+and rebuild, export/import and backup/restore retain the source and
+resolution. The landing cap journeys
+(`TestPreApprovalRehearsalLandingFixRespectsZeroReworkCap`,
+`TestPreApprovalRehearsalLandingFixCapAcrossMerges` and
+`TestPreApprovalRehearsalLandingFixUsesCurrentDefaultCap`) refuse an excess
+automatic return on the original or recovered ledger. They count a combined
+review and CI return once, retain the count after verified merges, and use
+the current default policy even before a green draft receipt.
+`TestPreApprovalRehearsalLoopRepairsLanding` runs the actual loop through
+a failing local check and an unsettled failing draft, then a whole-epic
+finding. It requires two fix PRs into the epic, one open landing draft,
+historical failed local evidence and fresh evidence for the final head.
 
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
