@@ -30,10 +30,12 @@ func ValidationViews(q epicplan.Queryer, root, epic string) ([]epicplan.View, er
 			binding, effective = &b, loaded.Effective
 		}
 	}
-	return views, applyValidationCurrency(views, binding, effective, root)
+	return views, ApplyValidationCurrency(views, binding, effective, root)
 }
 
-func applyValidationCurrency(views []epicplan.View, binding *epicrecord.LandingBinding, effective policy.Effective, root string) error {
+// ApplyValidationCurrency uses an already observed landing binding and policy.
+// A report can use the same observations for checks, reviews and validations.
+func ApplyValidationCurrency(views []epicplan.View, binding *epicrecord.LandingBinding, effective policy.Effective, root string) error {
 	for i := range views {
 		v := &views[i]
 		if v.Pass == nil {

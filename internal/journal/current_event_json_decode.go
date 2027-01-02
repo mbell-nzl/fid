@@ -19,6 +19,18 @@ func ValidateJSONText(raw string) error {
 	return validateTypedJSONText(raw, nil)
 }
 
+// DecodeStrictRecordJSON applies the journal's typed key rules before
+// decoding a closed record. Case aliases of a struct field cannot override
+// each other, while map entries retain their exact keys.
+func DecodeStrictRecordJSON(raw string, target any) error {
+	if err := validateTypedJSONText(raw, reflect.TypeOf(target)); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(target)
+}
+
 // Use the same wire type at admission and stored-Event decoding. Map entries
 // stay case-sensitive; only objects decoded into structs alias field names.
 func validateEventJSONText(raw string, schema int) error {

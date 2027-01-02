@@ -1527,6 +1527,9 @@ from the canonical journal.
 
 ### FID-43beae — Whole-epic review evidence
 
+The head-only format introduced here is superseded by the full landing
+binding in FID-d718d6 below.
+
 Migration `0062_epic_landing_reviews` and projection cache version 45 install
 `epic_landing_reviews` and `epic_landing_review_answers`. The review table
 has `id` (PK), `epic_run_id` (FK), `approval_id`, `head`, `kind` and
@@ -1553,6 +1556,38 @@ A read view reveals only the judge whose receipt has such an answer.
 Both families undergo the same validation on append, replay and archive
 import. The archive schema advances to 62. Before any new records exist,
 the down migration removes both tables. After these records are written,
+fix forward from the journal.
+
+### FID-d718d6 — Whole-epic decision page
+
+Migration `0066_epic_landing_review_binding` and projection cache version 49
+retain the existing tables and event families. Review receipt uniqueness
+covers the run, approval, head, default tip, tested tree and kind. The
+`landing` field binds the full comparison. The primary receipt retains
+`assessment`, with commit notes, later validation confirmations and reasons,
+check effect and reason, and rollback text.
+
+A CI receipt in `epic_landing_evidence` now also retains
+`review_requirements`: the recorded default policy snapshot sequence and
+digest, and the changed paths as Git bytes. Its admission checks that the
+policy was recorded and the configured GitHub checks agree. Each review
+and rollback receipt names its `evidence`: the current CI ID, counting
+required check IDs by name, and counting before-landing check validation
+IDs by validation. Journal admission recomputes the required checks and
+profiles from the CI receipt's frozen policy and paths and verifies the
+exact IDs against the ledger at that event. A later pass cannot qualify an
+earlier review. It also checks the accounted merge and proposal commits,
+approved later validation IDs, reviewer independence and receipt ordering.
+Live admission checks Artifact availability and verifies the policy, paths
+and full committed range against Git. The sealed view retains only the
+judge's identity and bindings.
+
+Archive schema 66 supports these receipt shapes. Earlier rehearsal CI
+receipts without `review_requirements`, head-only reviews without `landing`,
+and reviews without frozen `evidence` are refused with a reason on append,
+replay and archive import. The down migration restores the former uniqueness
+rule before new records exist. Stop the loops and accept matching scripts
+and executable before writing these records. After an incompatible write,
 fix forward from the journal.
 
 ### FID-1bb7e4 — Stops during a pre-approved run

@@ -15,6 +15,7 @@ func TestReapprovalRehearsalValidationAndLinkDelta(t *testing.T) {
 	f, epic, task := preApprovalFixture(t, "sequential", `[".fid.toml"]`, "")
 	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Unchanged validation", "--verifier", "review:code", "--actor", "human:mark", "--idempotency-key", "unchanged"), "epic.validation.add")
 	addPlanCriterion(t, f, task, "Unchanged criterion", 1)
+	approveTestEpic(t, f, epic)
 	original := runPreApproval(f, preApprovalRunner(t, f, "success"), "human:mark", epic, epic+"\n", true, true)
 	if original.err != nil {
 		t.Fatalf("initial approval: %#v", original)
@@ -49,6 +50,13 @@ func TestReapprovalRehearsalValidationAndLinkDelta(t *testing.T) {
 		}
 	}
 	assertPreApprovalPermission(t, f, epic, runID, "current")
+	approvalID := decodeCanonicalResult(t, r.stdout)["reapproval"].(map[string]any)["id"].(string)
+	report, _ := lifecycleResult(t, f.run("--json", "epic", "report", epic), "epic.report")
+	reportFact(t, report, "PLAN CHANGES", "", "Ordinary epic approval history")
+	reportFact(t, report, "PLAN CHANGES", "", "first full-plan approval", "human:mark")
+	reportFact(t, report, "PLAN CHANGES", "", "Validation revision history for pre-approved run", runID)
+	reportFact(t, report, "PLAN CHANGES", "", "V1", "Changed validation", "confirmed by approval", approvalID, "human:mark")
+	reportFact(t, report, "PLAN CHANGES", "", "V2", "Unchanged validation", "confirmed by approval", runID, "human:mark")
 }
 
 func TestReapprovalRehearsalProtectedPathChange(t *testing.T) {

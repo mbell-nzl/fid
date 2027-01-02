@@ -18,7 +18,6 @@ import (
 	"github.com/mbell-nzl/fid/internal/epicmerge"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicreview"
-	"github.com/mbell-nzl/fid/internal/epicwork"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/gittest"
 	"github.com/mbell-nzl/fid/internal/mergework"
@@ -489,10 +488,9 @@ func testEpicUpdateRepair(t *testing.T, scenario string) {
 	if len(shown["plan"].([]any)) != 2 || len(shown["children"].([]any)) != 2 {
 		t.Fatalf("repair changed the plan: %v", shown)
 	}
-	landing := reviewRunOptions(m.f, m.epic)
-	binding := *readLandingEvidence(t, landing).Binding
+	binding := epicrecord.LandingBinding{EpicID: m.epic, RunID: m.request.Target.RunID, ApprovalID: m.request.Target.RunID, Head: merged, Base: advanced, Tree: m.tree}
 	reused := landingReviewInput(epicreview.Primary, "agent:reviewer", "repair-separate")
-	if _, err := epicwork.RecordLandingReview(landing, binding, reused); err == nil || !strings.Contains(err.Error(), repair) {
+	if err := dryRunLandingSession(t, m.f, binding, reused); err == nil || !strings.Contains(err.Error(), repair) {
 		t.Fatalf("repair reviewer could review the whole epic in the same session: %v", err)
 	}
 	next, _ := lifecycleResult(t, m.f.run("--json", "next", "--epic", m.epic), "next.get")

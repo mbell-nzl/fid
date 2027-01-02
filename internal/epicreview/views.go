@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/reviewrecord"
 )
 
@@ -17,9 +18,9 @@ type View struct {
 }
 
 type Evidence struct {
-	Binding  *Binding `json:"binding,omitempty"`
-	Records  []View   `json:"records"`
-	Complete bool     `json:"complete"`
+	Binding  *epicrecord.LandingBinding `json:"binding,omitempty"`
+	Records  []View                     `json:"records"`
+	Complete bool                       `json:"complete"`
 }
 
 func decodeRecord(raw string) (Record, error) {
@@ -27,7 +28,13 @@ func decodeRecord(raw string) (Record, error) {
 	if err := json.Unmarshal([]byte(raw), &r); err != nil {
 		return r, err
 	}
-	return r, r.Validate()
+	if err := r.Validate(); err != nil {
+		return r, err
+	}
+	if r.Evidence == nil {
+		return r, fmt.Errorf("epic landing review %s lacks frozen evidence from an earlier rehearsal build; use a fresh rehearsal ledger", r.ID)
+	}
+	return r, nil
 }
 
 func read(q reviewrecord.Queryer, runID string) ([]Record, error) {
@@ -75,8 +82,8 @@ func readAnswer(q reviewrecord.Queryer, judgeID string) (*Answer, error) {
 
 // Visible returns a receipt safe for human and JSON output. Even provenance,
 // reviewer attribution and verification text from a sealed judge are hidden.
-func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
-	v := View{Record: r, Current: current != nil && r.Binding == *current}
+func Visible(q reviewrecord.Queryer, r Record, current *epicrecord.LandingBinding) (View, error) {
+	v := View{Record: r, Current: current != nil && r.Landing != nil && *r.Landing == *current}
 	if r.Kind != Judge {
 		return v, nil
 	}
@@ -92,7 +99,7 @@ func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
 		return v, nil
 	}
 	v.Sealed = true
-	v.Record = Record{ID: r.ID, Kind: Judge, Binding: r.Binding}
+	v.Record = Record{ID: r.ID, Kind: Judge, Binding: r.Binding, Landing: r.Landing}
 	return v, nil
 }
 
@@ -100,7 +107,7 @@ func Visible(q reviewrecord.Queryer, r Record, current *Binding) (View, error) {
 // current binding. A nil binding (for example, offline or paused) counts none.
 // Completeness is evidence presence; it does not authorize landing or expose
 // the judge's verdict.
-func Read(q reviewrecord.Queryer, runID string, current *Binding) (Evidence, error) {
+func Read(q reviewrecord.Queryer, runID string, current *epicrecord.LandingBinding) (Evidence, error) {
 	result := Evidence{Binding: current, Records: []View{}}
 	records, err := read(q, runID)
 	if err != nil {

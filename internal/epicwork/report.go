@@ -9,6 +9,8 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicplan"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/issues"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/policy"
@@ -65,9 +67,12 @@ func (r *Report) add(section int, task, format string, args ...any) *ReportFact 
 }
 
 type reportReader struct {
-	root    string
-	conn    *sql.Tx
-	current *policy.Effective
+	root         string
+	conn         *sql.Tx
+	current      *policy.Effective
+	policyCommit string
+	landingRun   *epicrun.View
+	landing      *epicrecord.LandingBinding
 	Report
 }
 
@@ -115,7 +120,7 @@ func (r *reportReader) read() error {
 	if err != nil {
 		r.add(reportRules, "", "default-branch policy missing: %s", err)
 	} else {
-		r.current = &loaded.Effective
+		r.current, r.policyCommit = &loaded.Effective, loaded.Source.Commit
 		r.add(reportRules, "", "Policy %s", strings.TrimSpace(loaded.Source.Ref+" "+loaded.Source.Commit))
 	}
 	tasks := 0
@@ -133,6 +138,12 @@ func (r *reportReader) read() error {
 	if err := r.readPlan(plan.Binding); err != nil {
 		return err
 	}
+	if r.landing != nil {
+		b, err := epiclanding.Binding(r.conn, r.root, epicrun.Approved(r.landingRun.Run, r.landingRun.Reapprovals))
+		if err != nil || b != *r.landing {
+			return fmt.Errorf("landing binding changed while reading decision page")
+		}
+	}
 	for i := range r.Sections {
 		if len(r.Sections[i].Facts) == 0 {
 			r.add(i, "", "No task records in this epic")
@@ -145,20 +156,26 @@ func (r *reportReader) readPlan(binding epicplan.Binding) error {
 	if err := r.readPreApproval(); err != nil {
 		return err
 	}
-	approval, err := epicplan.Current(r.conn, r.EpicID, r.root)
+	runID, hasApproval, err := r.readPlanConfirmation(binding)
 	if err != nil {
 		return err
 	}
-	if err := r.readPlanApprovals(approval, binding); err != nil {
-		return err
-	}
-	history, err := r.readValidationChanges(approval)
+	history, err := r.readValidationChanges(hasApproval, runID)
 	if err != nil {
 		return err
 	}
-	views, err := epiclanding.ValidationViews(r.conn, r.root, r.EpicID)
+	views, err := epicplan.Views(r.conn, r.EpicID, r.root)
 	if err != nil {
 		return err
+	}
+	if r.landingRun != nil && r.landingRun.State != "withdrawn" {
+		var effective policy.Effective
+		if r.current != nil {
+			effective = *r.current
+		}
+		if err := epiclanding.ApplyValidationCurrency(views, r.landing, effective, r.root); err != nil {
+			return err
+		}
 	}
 	if err := r.readEpicChecks(views); err != nil {
 		return err
@@ -192,19 +209,28 @@ func (r *reportReader) readPlan(binding epicplan.Binding) error {
 // Find the first approval whose validation-list generation includes each
 // revision, within that revision's lifetime. An edit superseded before an
 // approval was never itself part of an approved list.
-func (r *reportReader) readValidationChanges(approval epicplan.Approval) (bool, error) {
+func (r *reportReader) readValidationChanges(hasApproval bool, runID string) (bool, error) {
+	if runID != "" {
+		r.add(reportPlanChanges, "", "Validation revision history for pre-approved run %s", runID)
+	}
 	rows, err := r.conn.Query(`WITH revisions AS (
  SELECT ordinal,generation,claim,verifier,recipe,after_landing,removed,
  lead(generation) OVER (PARTITION BY ordinal ORDER BY generation) AS next_generation
  FROM epic_validation_changes WHERE epic_id=?
 ), approvals AS (
- SELECT id,actor,rowid,json_extract(binding_json,'$.generation') AS generation
- FROM person_decisions WHERE kind='approve-epic' AND subject_id=?
+ SELECT id,actor,json_extract(binding_json,'$.generation') AS generation, 0 AS phase, rowid
+ FROM person_decisions WHERE kind='approve-epic' AND subject_id=? AND ?=''
+ UNION ALL
+ SELECT id,json_extract(record_json,'$.actor'),json_extract(record_json,'$.plan.generation'),0,rowid
+ FROM epic_runs WHERE id=?
+ UNION ALL
+ SELECT a.id,json_extract(a.record_json,'$.actor'),json_extract(a.record_json,'$.plan.generation'),1,a.rowid
+ FROM epic_run_reapprovals a WHERE a.epic_run_id=?
 )
 SELECT r.ordinal,r.generation,r.claim,r.verifier,r.recipe,r.after_landing,r.removed,r.next_generation IS NOT NULL,
  (SELECT a.id || ' · ' || a.actor FROM approvals a WHERE a.generation>=r.generation
- AND (r.next_generation IS NULL OR a.generation<r.next_generation) ORDER BY a.rowid LIMIT 1)
-FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID)
+ AND (r.next_generation IS NULL OR a.generation<r.next_generation) ORDER BY a.phase, a.rowid LIMIT 1)
+FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID, runID, runID, runID)
 	if err != nil {
 		return false, err
 	}
@@ -232,7 +258,7 @@ FROM revisions r ORDER BY r.generation`, r.EpicID, r.EpicID)
 			state = "confirmed by approval " + confirmedBy.String
 		case superseded:
 			state = "superseded before approval"
-		case approval.ID != "":
+		case hasApproval:
 			action += " since approval"
 			state = "awaiting approval"
 		}

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbell-nzl/fid/internal/epiclanding"
+	"github.com/mbell-nzl/fid/internal/epicrecord"
 	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/journal"
 	"github.com/mbell-nzl/fid/internal/reviewwork"
@@ -32,20 +34,23 @@ func TestPreApprovalRehearsalLandingReviewJournal(t *testing.T) {
 		}
 		e.Effects = []journal.Effect{{Op: "insert", Table: "epic_landing_reviews", PK: map[string]any{"id": id},
 			Values: map[string]any{"epic_run_id": runID, "approval_id": runID, "head": head, "kind": "rollback", "record_json": encodeTestJSON(t, record)}}}
-		_, err := journal.CommitEvent(lock, q, e)
-		return err
+		if err := journal.DryRunProjectEvent(q, e); err == nil || !strings.Contains(err.Error(), "earlier rehearsal build") {
+			t.Fatalf("head-only review admitted: %v", err)
+		}
+		return nil
 	})
-	if rebuilt := f.run("rebuild"); rebuilt.err != nil {
-		t.Fatalf("rebuild: %#v", rebuilt)
-	}
-	evidence := readLandingEvidence(t, reviewRunOptions(f, epic))
-	if len(evidence.Records) != 1 || evidence.Records[0].ID != id || evidence.Records[0].Rollback != "Revert the epic merge commit." || !evidence.Records[0].Current {
-		t.Fatalf("journal receipt lost after rebuild: %+v", evidence)
-	}
-	assertLandingReviewAdmission(t, f, *evidence.Binding)
+	archive, _ := exportForTest(t, f.workspace)
+	members := exportMembersForBackup(t, archive)
+	legacy := epicreview.Record{ID: id, Kind: epicreview.Rollback, Binding: epicreview.Binding{EpicID: epic, RunID: runID, ApprovalID: runID, Head: head},
+		Rollback: "Revert the epic merge commit.", RecordedBy: "human:mark", At: f.clock().UTC().Truncate(time.Second).Format(time.RFC3339)}
+	old := archiveWithProjectionSchema(t, appendLandingReviewArchive(t, members, legacy), 62)
+	assertLandingArchiveRefused(t, f, old, "head-only record from an earlier rehearsal build")
+	m, _, b := finishedReviewFixture(t)
+	assertLandingReviewAdmission(t, m, b)
 }
 
-func assertLandingReviewAdmission(t *testing.T, f *statusFixture, binding epicreview.Binding) {
+func assertLandingReviewAdmission(t *testing.T, m *epicPermitFixture, binding epicrecord.LandingBinding) {
+	f := m.f
 	t.Helper()
 	q, err := reviewwork.OpenProjection(f.workspace)
 	if err != nil {
@@ -54,19 +59,17 @@ func assertLandingReviewAdmission(t *testing.T, f *statusFixture, binding epicre
 	defer func() { _ = q.Close() }()
 	at := f.clock().UTC().Truncate(time.Second)
 	makeEvent := func(record epicreview.Record) journal.Event {
-		t.Helper()
-		effect, err := journal.EpicLandingReviewEffect(record)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return journal.Event{EventSchema: journal.EventSchemaV2, EventType: journal.EpicLandingReviewFamily, CommandName: journal.EpicLandingReviewFamily,
-			Aggregate: journal.Aggregate{Type: "epic-landing-review", ID: record.ID, Sequence: 1}, OccurredAt: at,
-			ActorV2: journal.EventActor{ActorType: "agent", ActorID: "loop", Producer: "fid-standalone", ProvenanceRef: "project-local-attribution"},
-			Effects: []journal.Effect{effect}}
+		return landingReviewEvent(t, record)
 	}
 	in := landingReviewInput(epicreview.Primary, "agent:reviewer", "review-session")
-	record := epicreview.Record{ID: "ELR-primary", Kind: epicreview.Primary, Binding: binding,
-		Review: &in, RecordedBy: "agent:loop", At: at.Format(time.RFC3339)}
+	submission := rehearsalSubmission(t, reviewRunOptions(f, m.epic), binding, in)
+	record := epicreview.Record{ID: "ELR-primary", Kind: epicreview.Primary, Binding: epicreview.ReviewBinding(binding), Landing: &binding,
+		Review: &in, Assessment: submission.Assessment, RecordedBy: "agent:loop", At: at.Format(time.RFC3339)}
+	evidence, _, err := epiclanding.ReviewEvidence(q, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Evidence = &evidence
 	if err := journal.DryRunProjectEvent(q, makeEvent(record)); err != nil {
 		t.Fatalf("valid review event refused: %v", err)
 	}
@@ -96,4 +99,20 @@ func assertLandingReviewAdmission(t *testing.T, f *statusFixture, binding epicre
 			t.Errorf("journal admitted mismatching landing review %s", tc.name)
 		}
 	}
+}
+
+func landingReviewEvent(t *testing.T, record epicreview.Record) journal.Event {
+	t.Helper()
+	effect, err := journal.EpicLandingReviewEffect(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := time.Parse(time.RFC3339, record.At)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actorType, actorID, _ := strings.Cut(record.RecordedBy, ":")
+	return journal.Event{EventSchema: journal.EventSchemaV2, EventType: journal.EpicLandingReviewFamily, CommandName: journal.EpicLandingReviewFamily,
+		Aggregate: journal.Aggregate{Type: "epic-landing-review", ID: record.ID, Sequence: 1}, OccurredAt: at,
+		ActorV2: journal.EventActor{ActorType: actorType, ActorID: actorID, Producer: "fid-standalone", ProvenanceRef: "test"}, Effects: []journal.Effect{effect}}
 }

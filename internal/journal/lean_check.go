@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/mbell-nzl/fid/internal/checkrecord"
@@ -20,12 +19,7 @@ func decodeCheckJSON(raw any, target any) error {
 	if !ok {
 		return fmt.Errorf("check record requires JSON text")
 	}
-	if err := validateTypedJSONText(text, reflect.TypeOf(target)); err != nil {
-		return err
-	}
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(target)
+	return DecodeStrictRecordJSON(text, target)
 }
 
 func validateLeanCheck(tx *sql.Tx, event Event) error {

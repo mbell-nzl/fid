@@ -1,10 +1,12 @@
 package epicwork
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 )
 
@@ -16,6 +18,10 @@ func (r *reportReader) reportLandingEvidence(run *epicrun.View) error {
 			binding = &b
 		}
 	}
+	if binding != nil && binding.Base != r.policyCommit {
+		return fmt.Errorf("landing binding changed while reading decision page")
+	}
+	r.landing = binding
 	e, err := epiclanding.Read(r.conn, r.root, run.Run.ID, binding)
 	if err != nil {
 		return err
@@ -38,6 +44,31 @@ func (r *reportReader) reportLandingEvidence(run *epicrun.View) error {
 			r.add(reportChecks, "", "whole-epic landing evidence needs a current approval, completed epic branch and fetched tips")
 		}
 		return nil
+	}
+	r.add(reportChecks, "", "Whole-epic decision page · approval %s · head %s · base %s · tree %s", binding.ApprovalID, binding.Head, binding.Base, binding.Tree)
+	switch e.WholeReview.Next {
+	case "complete":
+		r.add(reportReviews, "", "whole-epic review evidence complete for %s", binding.Head)
+	case "changes":
+		r.add(reportReviews, "", "whole-epic review requests changes for %s", binding.Head)
+	default:
+		r.add(reportReviews, "", "whole-epic review evidence needed for %s · %s", binding.Head, e.WholeReview.Next)
+	}
+	present := map[string]bool{}
+	for _, receipt := range e.WholeReview.Records {
+		present[receipt.Kind] = true
+	}
+	var missing []string
+	for _, kind := range []string{epicreview.Primary, epicreview.Rollback, epicreview.Separate, epicreview.Judge} {
+		if !present[kind] {
+			missing = append(missing, kind)
+		}
+	}
+	if len(missing) != 0 {
+		r.add(reportReviews, "", "whole-epic receipts missing · %s", strings.Join(missing, ", "))
+	}
+	for _, v := range e.MissingValidations {
+		r.add(reportValidations, "", "whole epic · %s · %s pass needed for %s · %s", v.ID, v.Verifier, binding.Head, v.State)
 	}
 	if len(e.MissingChecks) > 0 {
 		r.add(reportChecks, "", "whole epic · counting passes needed for %s · %s", binding.Head, strings.Join(e.MissingChecks, ", "))

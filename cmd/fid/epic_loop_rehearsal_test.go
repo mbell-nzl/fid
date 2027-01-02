@@ -63,6 +63,13 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 		len(plan.MissingValidations) != 1 || plan.MissingValidations[0].ID != "V1" {
 		t.Fatalf("loop did not collect full evidence for the open landing draft: %+v %v", plan, err)
 	}
+	if plan.WholeReview == nil || plan.WholeReview.Next != "complete" || len(plan.WholeReview.Records) != 4 {
+		t.Fatalf("loop did not record the whole-epic review page: %+v", plan.WholeReview)
+	}
+	assertLandingReviewSessions(t, r, tip, base)
+	if strings.Contains(string(out), "private landing judge") {
+		t.Fatal("loop output revealed the whole-epic judge")
+	}
 	assertLandingRegistrationWait(t, state, tip, base, string(out))
 	if len(plan.Records) != 2 || plan.Records[1].CI == nil || plan.Records[1].CI.PR != "https://github.com/example/practice/pull/3" || plan.Records[1].Binding.Head != tip || plan.Records[1].Binding.Base != base {
 		t.Fatalf("landing evidence did not come from the retried draft: %+v", plan.Records)
@@ -74,6 +81,36 @@ func TestPreApprovalRehearsalLoopBuildsTwoTasks(t *testing.T) {
 	if err := json.Unmarshal(mustReadCommandFile(t, filepath.Join(state, "pr-3.json")), &draft); err != nil ||
 		!draft.IsDraft || draft.State != "OPEN" || draft.HeadRefName != branch || draft.BaseRefName != "trunk" || draft.HeadRefOid != tip {
 		t.Fatalf("landing PR was not left as the exact open draft: %+v %v", draft, err)
+	}
+}
+
+func assertLandingReviewSessions(t *testing.T, r epicLoopRehearsal, head, base string) {
+	t.Helper()
+	var roles []string
+	sessions := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(mustReadCommandFile(t, filepath.Join(r.state, "calls.jsonl")))), "\n") {
+		var row struct{ Kind, Role, Head, Base, Session string }
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Kind != "landing-agent" {
+			continue
+		}
+		if row.Head != head || row.Base != base || row.Session == "" || sessions[row.Session] {
+			t.Fatalf("whole-epic review used a different binding or session: %+v", row)
+		}
+		sessions[row.Session] = true
+		roles = append(roles, row.Role)
+	}
+	if !slices.Equal(roles, []string{"primary", "separate", "judge"}) {
+		t.Fatalf("whole-epic review sessions = %v", roles)
+	}
+	report, _ := lifecycleResult(t, r.ledger.run("--json", "epic", "report", r.fixture.epic), "epic.report")
+	reportFact(t, report, "REVIEWER OPINION", "", "Fixture reviewed the combined epic")
+	reportFact(t, report, "REVIEWER OPINION", "", "V3", "Needs the installed result")
+	reportFact(t, report, "REVIEWS", "", "judge", "sealed", head)
+	if strings.Contains(encodeTestJSON(t, report), "private landing judge") {
+		t.Fatal("page leaked the judge's verdict")
 	}
 }
 
@@ -257,6 +294,7 @@ func newEpicLoopRehearsal(t *testing.T) epicLoopRehearsal {
 	writeBackupTestFile(t, filepath.Join(f.workspace, ".fid.toml"), strings.Replace(configured, "[lanes.assured]", "[lanes.assured]\nseparate_review = false", 1)+"\n[checks.unit]\nrun = ['true']\ntimeout = '1m'\ndefined_by = ['Makefile']\n")
 	configureEpicTargetMerge(t, f)
 	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Whole epic check", "--verifier", "check:unit", "--actor", "human:mark", "--idempotency-key", "landing-check-validation"), "epic.validation.add")
+	lifecycleResult(t, f.run("--json", "epic", "validation", "add", epic, "--claim", "Use installed work", "--verifier", "review:code", "--after-landing", "Needs installation", "--actor", "human:mark", "--idempotency-key", "later-landing-validation"), "epic.validation.add")
 	secondResult, _ := lifecycleResult(t, f.run("--json", "issue", "create", "--kind", "task", "--epic", epic, "--sequence", "2", "--title", "Next work", "--lane", "standard", "--actor", "human:mark", "--idempotency-key", "next"), "issue.create")
 	second := secondResult["issue"].(map[string]any)["id"].(string)
 	linkPlanBlocker(t, f, first, second)
@@ -276,7 +314,7 @@ func newEpicLoopRehearsal(t *testing.T) epicLoopRehearsal {
 		}
 		writeBackupTestFile(t, filepath.Join(f.workspace, "loops", name), string(raw))
 	}
-	for _, name := range []string{"builder", "reviewer", "judge"} {
+	for _, name := range []string{"builder", "reviewer", "judge", "epic-review"} {
 		writeBackupTestFile(t, filepath.Join(f.workspace, "loops/prompts", name+".md"), "Trusted "+name+" prompt\n"+string(mustReadCommandFile(t, filepath.Join(repository, "loops/prompts", name+".md"))))
 	}
 	writeBackupTestFile(t, filepath.Join(f.workspace, "docs/specs/LOOP_CONTRACT.md"), string(mustReadCommandFile(t, filepath.Join(repository, "docs/specs/LOOP_CONTRACT.md"))))

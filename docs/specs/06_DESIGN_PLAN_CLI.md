@@ -3679,14 +3679,13 @@ for the later whole-epic review and landing decision.
 
 ### Whole-epic review evidence (FID-43beae)
 
-In a rehearsal build, the internal writers
-`epicwork.RecordLandingReview` and `epicwork.RecordLandingRollback`
-record evidence against the current run, its approval ID and the exact
-locally observed epic branch head. The supplied head must match the local
-remote-tracking ref when recording. Each receipt has its own ID, recording
-actor and time. Review receipts retain the reviewer's actor, model, session,
-profiles, verdict, findings and verification. Rollback receipts retain the
-text of the rollback plan.
+In a rehearsal build, `epicwork.SubmitLandingReview` records evidence
+against the current run, its approval ID and the full landing binding
+(see FID-d718d6 below). Each receipt has its own ID, recording actor and time.
+Review receipts retain the reviewer's actor, model, session, profiles,
+verdict, findings and verification. Rollback receipts retain the text of
+the rollback plan. Head-only receipts from earlier rehearsal builds are
+refused.
 
 Both the primary and separate reviews must approve, each with the code
 profile. A CHANGES review retains its findings for the next fix. The
@@ -3699,17 +3698,17 @@ reviewer actor may review the whole epic in a fresh session.
 A judge can record one MERGE or HOLD call after both reviews approve and
 the rollback plan is recorded. A waiver or a project policy that omits a
 task's separate review cannot supply any of these receipts. The exact
-approval and head admit one receipt of each kind. A repeated record is
+landing binding admits one receipt of each kind. A repeated record is
 refused and the earlier receipt remains available to read.
 
 `epicwork.ReadLandingReviews` returns the latest run's history and whether
-its current binding has complete review evidence. The current approval
-and remote-tracking head must match exactly. After a new commit or plan
+its current binding has complete review evidence. The current approval, both remote-tracking tips and the tested tree must
+match exactly. After a new commit or plan
 approval, earlier reviews, rollback and judge calls remain historical.
 A missing target, paused or withdrawn run, or disabled build counts no
 review evidence. Completeness describes the presence of the reviews,
-rollback and a judge call. Landing still requires the later checks, CI,
-branch accounting, page and person's decision.
+rollback and a judge call. Landing also requires current landing evidence,
+branch accounting, the decision page and the person's decision.
 
 The recording result, read view and `fid epic report` expose only the
 identity and binding of a sealed whole-epic judge. Its verdict, reason,
@@ -3725,6 +3724,49 @@ The REVIEWS section of `epic report` includes these whole-epic receipts
 with their recorded head, approval and locally known currency, including
 the rollback text and the judge's sealed or disclosed state. Recording and
 disclosure do not use ordinary task-review or individual approval records.
+
+### Whole-epic decision page (FID-d718d6)
+
+The loop uses the existing `merge epic-landing` operation to submit review
+and rollback evidence with `--review-input <file>`. The input identifies
+one full landing `binding` (run, approval, head, base and tree) and either
+`review` or `rollback`. Primary review input also includes an `assessment`:
+
+- `commits` maps every commit in `base..head`, including merge and repair
+  commits, to the reviewer's explanation of its role in the approved plan.
+- `later_validations` maps every approved after-landing validation ID to
+  `confirmed` and a `reason`. An unconfirmed reason requires a CHANGES review.
+- `check_effect` is `weakened` or `not-weakened` and `check_reason` explains
+  the assessment. `rollback` describes how to undo the epic.
+
+The writer refuses another binding, incomplete commit or validation
+accounting, a review out of order, or missing whole-epic checks, check
+validations or CI. CI retains the observed default policy and combined
+changed paths. The review receipt names the required check, CI and check
+validation IDs that counted when it was written. Replay and import verify
+these against the ledger at that event, using the frozen requirements to
+select checks and review profiles. The primary reviewer, separate reviewer and judge each
+use a fresh session at the exact detached epic head, with prompts and
+instructions from the default branch. The earlier review admission rules
+apply, with the required profiles selected by the default policy and the
+combined changed paths. The loop records the rollback plan from the primary review as its own
+receipt. It refreshes both branches before recording a session. The ledger
+allows restart from the next missing stage. CHANGES preserves the findings
+and stops page preparation for repair. A judge call is sealed even if HOLD.
+
+The `whole_review` result lists the exact approved plan, epic-only commits,
+current receipts and next review stage. `fid epic report` gives the binding
+and missing evidence, including before-landing validation passes, and a
+REVIEWER OPINION section for the current primary and separate reviews.
+The existing rules, plan changes, conflict resolutions, questions, checks,
+CI and validation sections retain their recorded facts. For a pre-approved
+run, its approval and re-approvals attribute the confirmed validation
+revisions. Ordinary approvals, when present, appear as their own history. A new head or
+approval supersedes the page, even when the tree is unchanged. The page
+reader uses one observed binding for checks, reviews and validations and
+refuses if the fetched tips change while assembling it. The reports and the
+review stages grant no landing permission. The later decision
+command owns acceptance and any merge.
 
 ### Epic evidence report (FID-6b87d5)
 
@@ -3754,8 +3796,9 @@ The sections appear in the following order.
   include their original revision and verifier, even after a retry, edit
   or removal. CI BY COMMIT lists observed merges and completed CI
   attempts with commit, run, attempt and conclusion. Earlier or ignored
-  attempts remain visible. PR-head CI is missing from the current ledger
-  format.
+  attempts remain visible. Ordinary task PR-head CI is missing from the
+  current ledger format. A run task's epic merge receipt supplies its
+  PR-head CI, tested tree and observed epic merge under the pre-approval.
 - REVIEWS lists builder and reviewer models, review streams, profiles and
   their recorded commits. Reviews from a builder's model family are marked.
   Missing model attribution stays unknown. Required review evidence gaps

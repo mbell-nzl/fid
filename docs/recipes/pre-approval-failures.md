@@ -170,6 +170,16 @@ during pending draft CI returns landing to `not-due`. A recorded red-CI run
 stop refuses whole-epic checks, CI and validation evidence even after CI
 turns green, until a person clears the stop.
 
+`TestPreApprovalRehearsalLandingDecisionPage` also refuses incomplete commit
+accounting, absent or unconfirmed later validation reasons on an approval,
+a stale binding and out-of-order reviews. It keeps the primary opinion
+separate from fid's facts, shows missing validation evidence and leaves the
+judge sealed. Rebuild, export/import and backup/restore preserve the page
+receipts, and a same-tree update requires a new page. The two-task loop
+journey runs all three fresh whole-epic sessions using trusted instructions
+on the exact detached head, after checks and draft CI, and retains their
+receipts without landing the branch.
+
 The practice repository is a local Git repository with its own copy of fid's ledger
 and a stand-in for GitHub. Nothing is created on GitHub. For the unaccounted-commit
 failure below, push the commit straight to the local repository's epic branch.
