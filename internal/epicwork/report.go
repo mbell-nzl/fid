@@ -73,6 +73,7 @@ type reportReader struct {
 	policyCommit string
 	landingRun   *epicrun.View
 	landing      *epicrecord.LandingBinding
+	fixedReviews map[string]string
 	Report
 }
 

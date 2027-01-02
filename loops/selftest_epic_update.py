@@ -203,6 +203,42 @@ class EpicUpdateTest(unittest.TestCase):
             git("commit", "-qm", "resolve")
             self.assertEqual(git("show", "-s", "--format=%P", "HEAD").split(), [base, main])
 
+    def test_landing_fix_starts_at_epic_tip_and_keeps_partial_work(self):
+        with tempfile.TemporaryDirectory(prefix="fid-landing-fix-") as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            env = startup_env(Path(tmp))
+            env.update(GIT_AUTHOR_NAME="fid test", GIT_AUTHOR_EMAIL="fid@example.test",
+                       GIT_COMMITTER_NAME="fid test", GIT_COMMITTER_EMAIL="fid@example.test",
+                       GIT_CEILING_DIRECTORIES=str(root.parent), GIT_ALLOW_PROTOCOL="file")
+
+            def run(cwd, *args, allowed=(0,)):
+                self.assertEqual(args[0], "git")
+                return loop.run(cwd, *args, allowed=allowed, env=env)
+
+            def git(*args):
+                return run(root, "git", *args)
+
+            git("init", "-q", "--template=", "-b", "trunk")
+            git("commit", "--allow-empty", "-qm", "main")
+            main = git("rev-parse", "HEAD")
+            issue = {"id": "FID-fix", "title": "Fix whole epic", "spec_md_path": None}
+            branch = loop.task_branch(issue)
+            git("switch", "-c", branch)
+            path = root / "work.go"
+            path.write_text("epic work")
+            git("add", "work.go")
+            git("commit", "-qm", "epic")
+            base = git("rev-parse", "HEAD")
+            repair = {"base": base, "main": {"commit": main}, "landing_fix": {"review_id": "ELR-review"}}
+            prepare_update_repair(root, repair, run=run)
+            self.assertEqual(git("rev-parse", "HEAD"), base)
+            self.assertEqual(run(root, "git", "rev-parse", "-q", "--verify", "MERGE_HEAD", allowed=(0, 1)), "")
+            path.write_text("partly fixed")
+            loop.resume_update_repair(root, {"issue": issue, "epic_repair": repair}, run=run)
+            self.assertEqual(path.read_text(), "partly fixed")
+            self.assertEqual(git("rev-parse", "HEAD"), base)
+
     def test_resume_exact_proposal_and_pass_early_reason(self):
         branch = f"fid-update/{self.epic['id']}/{self.update['base']}-{self.update['main']['commit']}"
         existing = {"url": self.pr, "state": "OPEN", "baseRefName": self.epic["branch"], "headRefOid": self.head}

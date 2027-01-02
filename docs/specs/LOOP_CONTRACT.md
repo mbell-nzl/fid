@@ -833,6 +833,26 @@ A review requesting changes leaves the recorded findings for repair. When
 attributed reviewer opinion. Missing person validation passes remain visible,
 and the judge stays sealed. The landing decision follows separately.
 
+When exact draft CI fails, fid confirms a failed required Actions job twice
+against the draft's current head, base, workflow and attempt. A primary or
+separate whole-epic `CHANGES` review is another source of repair work.
+Collection creates one run-owned Assured fix at the current finished landing
+binding and returns `state: repair` with `repair_id`. The loop backs up the
+receipt and returns to task selection. The draft stays open. A later collection
+cannot create another repair while the first still owns the run's task slot.
+The fix has its own branch from the epic tip, which already contains pinned
+main, and its own task PR into the epic. `show.epic_repair.landing_fix`
+identifies the source draft and the confirmed job, the review receipt, or
+both when the same head has both problems. `show.epic_fix_review` supplies the original changes review
+record to the builder and reviewers, even after the landing binding ceases
+to be current. The fix uses the same Assured checks, hand-off, reviews,
+judge and merge/observation gates as update repairs. Once verified in the
+epic, it releases the reservation and collection starts again at the new
+head, including before-landing validations and all whole-epic reviews.
+The page retains the returned review or failed job and the fix's resolution.
+The judge on the whole epic remains sealed. Ordinary builds still refuse
+these operations.
+
 A conflict creates one Assured run-owned repair. A clean PR whose required
 CI fails can also require edits, using `merge epic-update --repair --early <reason> --base <sha> --main <sha>`. The pinned tips must still match.
 The loop confirms the same required Actions job failure twice before creating
@@ -905,7 +925,7 @@ with placeholders in goldens; journeys assert task identity and exclusivity.
   "fields": {
     "merge.epic-verify": ["epic_id", "run_id", "update_needed"],
     "epic.report": ["epic_id", "title", "sections[].heading", "sections[].facts[].text"],
-    "merge.epic-landing": ["state", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current", "whole_review?.next", "whole_review?.commits[]", "whole_review?.approved_plan", "whole_review?.required_profiles[]", "whole_review?.records[].id", "whole_review?.records[].kind", "whole_review?.records[].current", "whole_review?.records[].assessment?.rollback"],
+    "merge.epic-landing": ["state", "repair_id?", "binding?.epic_id", "binding?.run_id", "binding?.approval_id", "binding?.head", "binding?.base", "binding?.tree", "required_checks[]", "missing_checks[]", "missing_validations[].id", "missing_validations[].verifier", "missing_validations[].state", "ci_current", "records[].id", "records[].current", "whole_review?.next", "whole_review?.commits[]", "whole_review?.approved_plan", "whole_review?.required_profiles[]", "whole_review?.records[].id", "whole_review?.records[].kind", "whole_review?.records[].current", "whole_review?.records[].assessment?.rollback"],
     "merge.epic-update": ["state", "update?.epic_id", "update?.base", "update?.main.ref", "update?.main.commit", "update?.tree", "update?.conflicts[]", "update?.repair_id?", "update?.reason", "required_checks?"],
     "merge.epic-record": ["id", "attribution", "method", "permit.task_id", "permit.actor", "permit.repository", "permit.request.handoff_id", "permit.request.pr", "permit.request.head", "permit.request.base", "permit.request.target.run_id", "permit.request.target.branch", "permit.update?.epic_id", "permit.update?.base", "permit.update?.main.ref", "permit.update?.main.commit", "permit.update?.tree", "permit.update?.conflicts[]", "permit.update?.repair_id?", "permit.update?.reason"],
     "merge.epic-observe": ["id", "attempt_id", "in_epic", "commit.sha"],

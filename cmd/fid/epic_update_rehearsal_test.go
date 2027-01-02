@@ -542,7 +542,7 @@ func updateReportFacts(report map[string]any) []string {
 		for _, fact := range raw.(map[string]any)["facts"].([]any) {
 			text := fact.(map[string]any)["text"].(string)
 			if strings.Contains(text, "clean update (Git's merge tree)") || strings.Contains(text, "reviewed update repair") ||
-				strings.Contains(text, "run repair · main") || strings.Contains(text, "repair paths:") || strings.Contains(text, "update review receipts") {
+				strings.Contains(text, "run repair · main") || strings.Contains(text, "repair paths:") || strings.Contains(text, "update review receipts") || strings.Contains(text, "landing fix") {
 				facts = append(facts, text)
 			}
 		}

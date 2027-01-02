@@ -365,6 +365,10 @@ def prepare_update_repair(cwd, repair, *, run):
         raise RuntimeError("invalid pinned epic repair tips")
     if run(cwd, "git", "rev-parse", "HEAD") != base:
         raise RuntimeError("repair worktree is not at its pinned epic base")
+    if repair.get("landing_fix"):
+        if run(cwd, "git", "merge-base", base, main) != main:
+            raise RuntimeError("landing fix base does not include its pinned main commit")
+        return
     run(cwd, "git", "merge", "--no-ff", "--no-edit", main, allowed=(0, 1))
     # A successful clean merge already contains main. A conflict must leave
     # exactly that commit as MERGE_HEAD; other Git errors stop the builder.
@@ -422,6 +426,12 @@ def advance_landing(cwd, actor, epic, *, fid, run, repo, backup, review_step):
         return True
     if result.get("binding") != binding:
         raise RuntimeError("epic landing binding changed during collection; fetch and retry")
+    if result["state"] == "repair":
+        if not isinstance(result.get("repair_id"), str) or not result["repair_id"]:
+            raise RuntimeError("fid returned a landing repair without its work item")
+        backup(cwd)
+        print(f"epic landing: repair {result['repair_id']} created", flush=True)
+        return True
     if result["state"] not in ("collect", "waiting-ci", "complete"):
         raise RuntimeError("fid returned unknown landing collection state")
     if len(result["records"]) != len(plan["records"]):

@@ -127,3 +127,27 @@ func Read(q reviewrecord.Queryer, runID string, current *epicrecord.LandingBindi
 	result.Complete = reviewsComplete(counting) && counting[Judge].ID != ""
 	return result, nil
 }
+
+// FixReview resolves the exact recorded review that returned this landing.
+// Only a primary or separate CHANGES receipt can authorize a review fix.
+func FixReview(q reviewrecord.Queryer, binding epicrecord.LandingBinding, id string) (Record, error) {
+	records, err := read(q, binding.RunID)
+	if err != nil {
+		return Record{}, err
+	}
+	current := map[string]Record{}
+	for _, r := range records {
+		if *r.Landing == binding {
+			current[r.Kind] = r
+		}
+	}
+	if nextReview(current) == "changes" {
+		for _, kind := range []string{Primary, Separate} {
+			r := current[kind]
+			if r.ID == id && r.Review != nil && r.Review.Verdict == "CHANGES" {
+				return r, nil
+			}
+		}
+	}
+	return Record{}, fmt.Errorf("whole-epic fix requires the changes review of its exact landing binding")
+}

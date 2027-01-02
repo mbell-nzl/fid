@@ -3646,6 +3646,25 @@ Pending check runs and unsettled commit statuses leave CI waiting. A
 completed failure or mismatching attestation refuses collection. A repeated
 identical successful CI observation reuses its receipt.
 
+A completed draft CI failure qualifies for repair when fid confirms the
+same required Actions job on the exact draft, workflow and attempt twice.
+A current whole-epic primary or separate review requesting changes also
+qualifies. Collection creates a run-owned Assured fix under the current
+approval, using the repair lifecycle outside the frozen plan. The new
+`epic.landing-fix-created` event records the original landing binding
+through the repair's pinned epic base, main commit, tree and approval,
+and records the draft plus the source review ID, failed job identity or
+both if CI failed after a review requested changes on the same head.
+Replay requires the exact changes review when that is the source.
+The task starts on the pinned epic tip with main already included.
+The merge permit binds its repair paths, PR report, checks and all three
+review rounds. The verified merge releases the repair reservation.
+The open draft's new head needs fresh full checks, CI, validations and
+whole-epic reviews, and the report retains the source and resolution.
+An older executable cannot read the new record or permit shape. Stop the
+loops and accept matching fid and loop code before writing it. No new
+projection table is required.
+
 The response includes `state`, the current `binding` if collection is due,
 `required_checks`, `missing_checks`, `missing_validations`, `ci_current`
 and `records`. A receipt's current flag describes its binding and the

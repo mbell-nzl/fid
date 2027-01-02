@@ -118,6 +118,9 @@ func (result Result) Fields() map[string]any {
 	if result.Repair != nil {
 		fields["epic_repair"] = result.Repair
 	}
+	if result.FixReview != nil {
+		fields["epic_fix_review"] = result.FixReview
+	}
 	if result.EpicMerge != nil {
 		fields["epic_merge"] = result.EpicMerge
 	}

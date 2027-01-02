@@ -12,6 +12,7 @@ import (
 
 	"github.com/mbell-nzl/fid/internal/epiclanding"
 	"github.com/mbell-nzl/fid/internal/epicrecord"
+	"github.com/mbell-nzl/fid/internal/epicreview"
 	"github.com/mbell-nzl/fid/internal/epicrun"
 	"github.com/mbell-nzl/fid/internal/github"
 	"github.com/mbell-nzl/fid/internal/journal"
@@ -78,15 +79,27 @@ func CollectLanding(ctx context.Context, o Options, runID, head, base, pr string
 	}
 	ci, err := observeLandingCI(ctx, o, b, client, target, observed, runner)
 	if err != nil {
+		var failed *github.EpicWorkflowFailed
+		if errors.As(err, &failed) {
+			current, planErr := LandingPlan(o, runID)
+			if planErr != nil {
+				return plan, planErr
+			}
+			fixed, fixErr := scheduleLandingFix(ctx, o, current, b, pr, true, runner)
+			var waiting *github.EpicCIWaiting
+			if errors.As(fixErr, &waiting) {
+				return landingWaitingPlan(o, runID)
+			}
+			if fixErr != nil {
+				return plan, errors.Join(err, fixErr)
+			}
+			return fixed, nil
+		}
 		var waiting *github.EpicCIWaiting
 		if !errors.As(err, &waiting) {
 			return plan, err
 		}
-		plan, err = LandingPlan(o, runID)
-		if err == nil && plan.Binding != nil {
-			plan.State, plan.CICurrent = "waiting-ci", false
-		}
-		return plan, err
+		return landingWaitingPlan(o, runID)
 	}
 	plan, err = LandingPlan(o, runID)
 	if err != nil {
@@ -94,13 +107,53 @@ func CollectLanding(ctx context.Context, o Options, runID, head, base, pr string
 	}
 	for _, r := range plan.Records {
 		if r.Current && reflect.DeepEqual(r.CI, &ci) {
-			return plan, nil
+			return returnLandingReviewFix(ctx, o, plan, b, pr, runner)
 		}
 	}
 	if err := writeLandingRecord(o, epiclanding.Record{Binding: b, CI: &ci}, ""); err != nil {
 		return plan, err
 	}
-	return LandingPlan(o, runID)
+	plan, err = LandingPlan(o, runID)
+	if err != nil {
+		return plan, err
+	}
+	return returnLandingReviewFix(ctx, o, plan, b, pr, runner)
+}
+
+func landingWaitingPlan(o Options, runID string) (epiclanding.Evidence, error) {
+	plan, err := LandingPlan(o, runID)
+	if err == nil && plan.Binding != nil {
+		plan.State, plan.CICurrent = "waiting-ci", false
+	}
+	return plan, err
+}
+
+func returnLandingReviewFix(ctx context.Context, o Options, plan epiclanding.Evidence, b epicrecord.LandingBinding, pr string, runner github.Runner) (epiclanding.Evidence, error) {
+	if plan.WholeReview == nil || plan.WholeReview.Next != "changes" {
+		return plan, nil
+	}
+	return scheduleLandingFix(ctx, o, plan, b, pr, false, runner)
+}
+
+func scheduleLandingFix(ctx context.Context, o Options, plan epiclanding.Evidence, b epicrecord.LandingBinding, pr string, failedCI bool, runner github.Runner) (epiclanding.Evidence, error) {
+	request := mergework.LandingFixRequest{PR: pr, FailedCI: failedCI}
+	if plan.WholeReview != nil && plan.WholeReview.Next == "changes" {
+		for _, r := range plan.WholeReview.Records {
+			if (r.Kind == epicreview.Primary || r.Kind == epicreview.Separate) && r.Review.Verdict == "CHANGES" {
+				request.ReviewID = r.ID
+				break
+			}
+		}
+		if request.ReviewID == "" {
+			return plan, fmt.Errorf("missing whole-epic changes review")
+		}
+	}
+	repair, err := mergework.RecordLandingFix(ctx, mergeOptions(o), b, request, runner)
+	if err != nil {
+		return plan, err
+	}
+	plan.State, plan.RepairID, plan.CICurrent = "repair", repair.Update.RepairID, false
+	return plan, nil
 }
 
 func landingClients(ctx context.Context, o Options, b epicrecord.LandingBinding, runner github.Runner) (*github.Client, string, error) {

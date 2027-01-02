@@ -172,6 +172,30 @@ class EpicLandingTest(unittest.TestCase):
                             repo="test/project", backup=mock.Mock(), review_step=review_step)
             review_step.assert_not_called()
 
+    def test_landing_fix_returns_to_task_selection(self):
+        epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
+                "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}
+        binding = {"epic_id": epic["epic_id"], "run_id": epic["id"], "approval_id": epic["id"],
+                   "head": "b" * 40, "base": "a" * 40, "tree": "c" * 40}
+        plan = {"binding": binding, "state": "collect", "records": [], "missing_checks": [],
+                "missing_validations": [], "ci_current": False}
+        result = {**plan, "state": "repair", "repair_id": "FID-fix"}
+        backup, review_step = mock.Mock(), mock.Mock()
+
+        def fid(cwd, *args):
+            if args == ("status",):
+                return {"epic_run": epic}
+            if args[:2] == ("merge", "epic-landing"):
+                return result if "--pr" in args else plan
+            self.fail(f"unexpected fid call {args}")
+
+        with mock.patch.dict("os.environ", {"LOOP_EPIC": epic["epic_id"]}), \
+                mock.patch.object(loop_epic, "landing_pull_request", return_value="https://github.com/test/project/pull/17"):
+            self.assertTrue(loop_epic.advance_landing(".", "agent:loop", epic, fid=fid, run=mock.Mock(),
+                            repo="test/project", backup=backup, review_step=review_step))
+        backup.assert_called_once_with(".")
+        review_step.assert_not_called()
+
     def test_successful_check_validation_refreshes_before_review(self):
         epic = {"id": "EPR-run", "epic_id": "FID-epic", "branch": "epic/FID-epic",
                 "state": "current", "base": {"ref": "origin/trunk", "commit": "a" * 40}}

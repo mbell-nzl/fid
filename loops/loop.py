@@ -152,6 +152,11 @@ def resume_update_repair(cwd, shown, *, run):
             run(cwd, "git", "switch", "-c", branch, repair["base"])
     head = run(cwd, "git", "rev-parse", "HEAD")
     main = repair["main"]["commit"]
+    if repair.get("landing_fix"):
+        if (run(cwd, "git", "merge-base", head, main) != main
+                or run(cwd, "git", "merge-base", head, repair["base"]) != repair["base"]):
+            raise RuntimeError("landing fix branch has lost its pinned base or main commit")
+        return
     if head == repair["base"]:
         merging = run(cwd, "git", "rev-parse", "-q", "--verify", "MERGE_HEAD", allowed=(0, 1))
         if merging == main:
@@ -831,6 +836,14 @@ def agent_command(command, usage_format, launch, env, worktrees):
 def repair_prompt(role, context):
     if context.get("epic_repair") is None:
         return ""
+    if context["epic_repair"].get("landing_fix"):
+        return ("This is a run-owned fix of the whole epic under its existing pre-approval. "
+                "The fix starts at the pinned epic tip, which already contains the pinned main commit. "
+                "Address all recorded landing review findings and failed draft CI supplied in the context. "
+                "Keep the approved plan, protected paths and check definitions. "
+                "The builder describes the resolution and rollback in the PR report and runs the Assured checks. "
+                "If a confirmed CI failure does not recur, record the check evidence and make a fresh commit to rerun landing evidence. "
+                "Reviewers and the judge assess the repair against its recorded source and exact hand-off.\n")
     if role == "builder":
         return ("This is a run-owned update repair under the epic's existing pre-approval. "
                 "The loop has prepared the pinned main merge. If Git left conflicts, resolve them. "
@@ -866,6 +879,8 @@ def agent(cwd, role, actor, model, work, output, *, worktrees):
         context["reviews"]["rounds"] = rounds
     if shown.get("epic_repair") is not None:
         context["epic_repair"] = shown["epic_repair"]
+        if shown.get("epic_fix_review") is not None:
+            context["epic_fix_review"] = shown["epic_fix_review"]
     if shown.get("approved_brief") is not None:
         context["approved_brief"] = shown["approved_brief"]
     (output / "context.json").write_text(json.dumps(context))

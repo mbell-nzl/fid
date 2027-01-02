@@ -154,7 +154,7 @@ func PlanEpicUpdate(ctx context.Context, o Options, epic, runID string, request 
 	if request.Repair && (strings.TrimSpace(request.Early) == "" || request.Base != plan.Update.Base || request.Main != plan.Update.Main.Commit) {
 		return UpdatePlan{}, fmt.Errorf("an update requiring edits needs its reason and exact inspected tips")
 	}
-	ci, err := verifyUpdateSource(ctx, o, s, runner)
+	ci, err := verifyUpdateSource(ctx, o, s, "merge.epic-update", runner)
 	if err != nil {
 		var waiting *github.EpicCIWaiting
 		if errors.As(err, &waiting) {
@@ -175,10 +175,10 @@ func PlanEpicUpdate(ctx context.Context, o Options, epic, runID string, request 
 	return recordUpdateRepair(ctx, o, s, *plan.Update, ci, runner)
 }
 
-func verifyUpdateSource(ctx context.Context, o Options, s updateSnapshot, runner github.Runner) ([]github.WorkflowRun, error) {
+func verifyUpdateSource(ctx context.Context, o Options, s updateSnapshot, command string, runner github.Runner) ([]github.WorkflowRun, error) {
 	h := s.History
 	if err := h.AccountMain(o.WorkspaceRoot); err != nil {
-		return nil, recordLocalEpicStop(ctx, o, h, err, "merge.epic-update", runner)
+		return nil, recordLocalEpicStop(ctx, o, h, err, command, runner)
 	}
 	repo, err := github.ParseOrigin("https://github.com/" + h.Repository)
 	if err != nil {
@@ -193,7 +193,7 @@ func verifyUpdateSource(ctx context.Context, o Options, s updateSnapshot, runner
 		return nil, err
 	}
 	if err := h.CheckPRs(ctx, o.WorkspaceRoot, main); err != nil {
-		return nil, recordEpicStop(o, h, err, "merge.epic-update")
+		return nil, recordEpicStop(o, h, err, command)
 	}
 	for _, branch := range []*github.Client{main, epic} {
 		if err := branch.RequireEpicRules(ctx); err != nil {
@@ -205,7 +205,7 @@ func verifyUpdateSource(ctx context.Context, o Options, s updateSnapshot, runner
 	}
 	ci, err := main.DefaultCommitCI(ctx, h.Default.Commit)
 	if err != nil {
-		return nil, recordEpicStop(o, h, err, "merge.epic-update")
+		return nil, recordEpicStop(o, h, err, command)
 	}
 	if err := confirmBranchTips(ctx, main, epic, h); err != nil {
 		return nil, err
@@ -233,6 +233,10 @@ func recordUpdateRepair(ctx context.Context, o Options, s updateSnapshot, update
 			return UpdatePlan{}, appendEpicStop(o, h, stop, fmt.Errorf("%s", reason), "merge.epic-update", true)
 		}
 	}
+	command := "merge.epic-update"
+	if update.LandingFix != nil {
+		command = "merge.epic-landing"
+	}
 	var failedHistory epicmerge.BranchHistory
 	err = withWrite(o, func(w writeContext) (journal.Event, error) {
 		fresh, err := captureUpdate(o, w, s.Run.EpicID, s.Run.ID)
@@ -256,10 +260,11 @@ func recordUpdateRepair(ctx context.Context, o Options, s updateSnapshot, update
 		if err != nil {
 			return journal.Event{}, err
 		}
-		return journal.Event{EventType: journal.EpicRepairFamily, CommandName: journal.EpicRepairFamily, Aggregate: journal.Aggregate{Type: "epic-repair", ID: r.RepairID}, Effects: effects}, nil
+		family := journal.EpicRepairEventFamily(r)
+		return journal.Event{EventType: family, CommandName: family, Aggregate: journal.Aggregate{Type: "epic-repair", ID: r.RepairID}, Effects: effects}, nil
 	})
 	if err != nil {
-		return UpdatePlan{}, recordLocalEpicStop(ctx, o, failedHistory, err, "merge.epic-update", runner)
+		return UpdatePlan{}, recordLocalEpicStop(ctx, o, failedHistory, err, command, runner)
 	}
 	return UpdatePlan{State: "repair", Update: &update}, nil
 }

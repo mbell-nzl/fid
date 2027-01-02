@@ -26,30 +26,11 @@ type epicCheckRun struct {
 // configured checks, but cannot stand in for the six trusted Actions jobs.
 // Missing jobs may still register while the workflow is unsettled.
 func (client *Client) epicHeadChecks(ctx context.Context, head string, required []string, requireComplete bool) (map[string]epicCheckRun, error) {
+	latest, err := client.latestEpicChecks(ctx, head)
+	if err != nil {
+		return nil, err
+	}
 	endpoint := "commits/" + head
-	pages, err := client.epicPages(ctx, endpoint+"/check-runs?filter=all&per_page=100")
-	if err != nil {
-		return nil, err
-	}
-	runs, err := epicCollection[epicCheckRun](pages, "check_runs")
-	if err != nil {
-		return nil, err
-	}
-	latest := map[string]epicCheckRun{}
-	seen := map[int64]bool{}
-	for _, run := range runs {
-		if run.Head != head || run.ID <= 0 || run.Name == "" || seen[run.ID] {
-			return nil, unavailable(MalformedResponse, "invalid check run identity", nil)
-		}
-		seen[run.ID] = true
-		if run.Status != "completed" || run.CompletedAt.IsZero() {
-			return nil, &EpicCIWaiting{Message: fmt.Sprintf("GitHub check %s is unfinished", run.Name)}
-		}
-		prior := latest[run.Name]
-		if run.CompletedAt.After(prior.CompletedAt) || run.CompletedAt.Equal(prior.CompletedAt) && run.ID > prior.ID {
-			latest[run.Name] = run
-		}
-	}
 	passed := map[string]bool{}
 	for name, run := range latest {
 		if run.Conclusion == "skipped" && !slices.Contains(required, name) {
@@ -117,4 +98,31 @@ func (client *Client) epicCommitStatuses(ctx context.Context, endpoint, head str
 		return waiting
 	}
 	return nil
+}
+
+func (client *Client) latestEpicChecks(ctx context.Context, head string) (map[string]epicCheckRun, error) {
+	pages, err := client.epicPages(ctx, "commits/"+head+"/check-runs?filter=all&per_page=100")
+	if err != nil {
+		return nil, err
+	}
+	runs, err := epicCollection[epicCheckRun](pages, "check_runs")
+	if err != nil {
+		return nil, err
+	}
+	latest := map[string]epicCheckRun{}
+	seen := map[int64]bool{}
+	for _, run := range runs {
+		if run.Head != head || run.ID <= 0 || run.Name == "" || seen[run.ID] {
+			return nil, unavailable(MalformedResponse, "invalid check run identity", nil)
+		}
+		seen[run.ID] = true
+		if run.Status != "completed" || run.CompletedAt.IsZero() {
+			return nil, &EpicCIWaiting{Message: fmt.Sprintf("GitHub check %s is unfinished", run.Name)}
+		}
+		prior := latest[run.Name]
+		if run.CompletedAt.After(prior.CompletedAt) || run.CompletedAt.Equal(prior.CompletedAt) && run.ID > prior.ID {
+			latest[run.Name] = run
+		}
+	}
+	return latest, nil
 }
